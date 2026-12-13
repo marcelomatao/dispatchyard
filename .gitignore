@@ -1,0 +1,107 @@
+# ---- Go ----
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.prof
+*.pprof
+coverage.out
+coverage.html
+*.coverprofile
+go.work
+go.work.sum
+/vendor/
+
+# ---- Local broker data ----
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+/data/
+.dispatchyard/
+exports/
+*.ndjson.gz
+
+# ---- Secrets, keys and credentials ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+*.jks
+*.kubeconfig
+kubeconfig
+credentials.json
+secrets*.yaml
+secrets*.yml
+values.local.yaml
+*.local.yaml
+.vault-token
+cosign.key
+*.tfstate
+*.tfstate.*
+.terraform/
+# Test fixtures may keep throwaway keys and certificates
+!**/testdata/**/*.pem
+!**/testdata/**/*.key
+!**/testdata/**/*.crt
+
+# ---- Helm ----
+charts/*.tgz
+charts/**/charts/
+
+# ---- Release tooling ----
+*.sbom.json
+*.sig
+*.cert.pem
+
+# ---- TypeScript client ----
+node_modules/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+/clients/typescript/dist/
+
+# ---- Python client ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+/clients/python/build/
+/clients/python/dist/
+
+# ---- Editors and OS ----
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ---- Logs and scratch ----
+*.log
+tmp/
+scratch/
+
+# ---- Local agent settings ----
+.claude/settings.local.json
+CLAUDE.local.md

@@ -1,0 +1,23 @@
+# Dispatchyard
+
+Dispatchyard is an open-source agent broker. It sits between many AI agents and the things they compete for: machines, model accounts and people's attention.
+
+- **Leases.** An agent asks for room before a heavy step, and gets it only when a machine or model account can fit the step.
+- **A blockers board.** A stuck agent raises a question; rules answer what they can, and the rest goes to the lowest level allowed to answer, with a signed answer pushed back to the agent.
+- **Learning.** Step sizes, model choice and rules are learned from the broker's own event log, and a person confirms every rule.
+
+Agents connect through the Model Context Protocol (MCP), so any runtime that speaks MCP can join. People see everything on a live board.
+
+It runs as one Go binary: on a laptop with a single data file, or on a cluster with broker servers on Postgres and a small node agent on every machine.
+
+## Status
+
+Design stage. There is no code yet, and nothing here is ready to use.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). Contributions need a contributor agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+
+Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
