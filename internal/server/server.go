@@ -104,7 +104,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return errors.Join(fmt.Errorf("connect the gateway: %w", err),
 			grpcLis.Close(), httpLis.Close())
 	}
-	gateway, err := httptransport.NewHandler(ctx, conn)
+	gateway, err := httptransport.NewHandler(ctx, conn, nil)
 	if err != nil {
 		return errors.Join(err, conn.Close(), grpcLis.Close(), httpLis.Close())
 	}

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/observe"
 )
 
 // The HTTP server's limits. Admin calls are small and quick.
@@ -29,9 +30,13 @@ const (
 
 // NewHandler returns the JSON gateway for the admin API, which sends each
 // call on conn. The routes are those in admin_http.yaml. A JSON request body
-// with a field the API does not have is refused rather than ignored.
-func NewHandler(ctx context.Context, conn grpc.ClientConnInterface) (http.Handler, error) {
+// with a field the API does not have is refused rather than ignored. Each
+// request is recorded with rec, named by its route; a nil rec records
+// nothing. For the gRPC call's span to join the request's trace, conn must
+// carry trace context, as grpctransport.UnaryTraceClientInterceptor does.
+func NewHandler(ctx context.Context, conn grpc.ClientConnInterface, rec *observe.Requests) (http.Handler, error) {
 	mux := runtime.NewServeMux(
+		runtime.WithMiddlewares(routeMiddleware),
 		runtime.WithMarshalerOption(runtime.MIMEWildcard, &runtime.JSONPb{
 			MarshalOptions:   protojson.MarshalOptions{EmitUnpopulated: true},
 			UnmarshalOptions: protojson.UnmarshalOptions{DiscardUnknown: false},
@@ -41,7 +46,7 @@ func NewHandler(ctx context.Context, conn grpc.ClientConnInterface) (http.Handle
 	if err := adminv1.RegisterAdminServiceHandlerClient(ctx, mux, client); err != nil {
 		return nil, fmt.Errorf("register admin routes: %w", err)
 	}
-	return mux, nil
+	return observeHandler(rec, mux), nil
 }
 
 // NewServer returns an HTTP server for h with read, write and idle timeouts,

@@ -66,7 +66,7 @@ func startGateway(t *testing.T, admin *fakeAdmin) *httptest.Server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	h, err := NewHandler(t.Context(), conn)
+	h, err := NewHandler(t.Context(), conn, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
