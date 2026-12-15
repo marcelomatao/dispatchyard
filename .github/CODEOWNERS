@@ -1,0 +1,3 @@
+# Every change needs a review from a maintainer before it reaches main.
+# Branch protection, which makes this binding, is set in the repository settings (P0-03).
+* @marcelomatao
