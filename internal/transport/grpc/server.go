@@ -1,0 +1,92 @@
+// Package grpctransport serves Dispatchyard's admin API over gRPC. It is a
+// thin adapter: every call passes an Authenticator first, and the calls
+// themselves hold no domain logic.
+package grpctransport
+
+import (
+	"context"
+	"errors"
+	"net"
+	"runtime"
+	"sync/atomic"
+
+	"google.golang.org/grpc"
+
+	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
+)
+
+// maxRecvBytes bounds one request. Admin calls are small; 1 MiB is generous.
+const maxRecvBytes = 1 << 20
+
+// Options configure a Server.
+type Options struct {
+	// Version is the running binary's version, as Version reports it.
+	Version string
+	// Authenticator checks every call. It is required.
+	Authenticator Authenticator
+}
+
+// Server is the admin API's gRPC server.
+type Server struct {
+	grpc  *grpc.Server
+	admin *adminService
+}
+
+// New returns a server for the admin API. It does not listen until Serve.
+func New(opts Options) (*Server, error) {
+	if opts.Authenticator == nil {
+		return nil, errors.New("grpc server: no authenticator")
+	}
+	admin := &adminService{version: opts.Version}
+	srv := grpc.NewServer(
+		grpc.MaxRecvMsgSize(maxRecvBytes),
+		grpc.ChainUnaryInterceptor(UnaryAuthInterceptor(opts.Authenticator)),
+		grpc.ChainStreamInterceptor(StreamAuthInterceptor(opts.Authenticator)),
+	)
+	adminv1.RegisterAdminServiceServer(srv, admin)
+	return &Server{grpc: srv, admin: admin}, nil
+}
+
+// Serve answers calls on lis until Shutdown. It returns nil after Shutdown.
+func (s *Server) Serve(lis net.Listener) error {
+	return s.grpc.Serve(lis)
+}
+
+// Shutdown makes Health report NOT_SERVING, stops taking calls and waits for
+// running ones to finish, or until ctx is done, when it cuts them off.
+func (s *Server) Shutdown(ctx context.Context) {
+	s.admin.stopping.Store(true)
+	done := make(chan struct{})
+	go func() {
+		s.grpc.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		s.grpc.Stop()
+		<-done
+	}
+}
+
+// adminService implements AdminService.
+type adminService struct {
+	adminv1.UnimplementedAdminServiceServer
+
+	version  string
+	stopping atomic.Bool
+}
+
+// Health reports SERVING until shutdown starts, then NOT_SERVING.
+func (a *adminService) Health(context.Context, *adminv1.HealthRequest) (*adminv1.HealthResponse, error) {
+	status := adminv1.HealthResponse_STATUS_SERVING
+	if a.stopping.Load() {
+		status = adminv1.HealthResponse_STATUS_NOT_SERVING
+	}
+	return &adminv1.HealthResponse{Status: status}, nil
+}
+
+// Version reports the binary's version and the Go version it was built with.
+func (a *adminService) Version(context.Context, *adminv1.VersionRequest) (*adminv1.VersionResponse, error) {
+	return &adminv1.VersionResponse{Version: a.version, GoVersion: runtime.Version()}, nil
+}
