@@ -1,11 +1,12 @@
--- Dispatchyard's Postgres schema, version 1. Setup runs it as the owner role,
--- in one transaction, with {{schema}} and {{app}} replaced by the quoted names
--- of the schema and of the role the store connects as.
+-- Version 1 of Dispatchyard's Postgres schema: the version table and the
+-- log. Setup runs each migration once, as the owner role, in its own
+-- transaction, with {{schema}} and {{app}} replaced by the quoted names of the
+-- schema and of the role the store connects as, and records its version in
+-- schema_version.
 
 CREATE TABLE {{schema}}.schema_version (
     version integer PRIMARY KEY
 );
-INSERT INTO {{schema}}.schema_version (version) VALUES (1);
 
 -- The log: one row per event and one sequence per customer. body holds the
 -- event's canonical bytes, which are the record; the other columns are copies

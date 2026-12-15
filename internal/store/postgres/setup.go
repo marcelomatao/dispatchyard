@@ -8,73 +8,113 @@ package postgres
 
 import (
 	"context"
-	_ "embed" // schema.sql
+	"embed"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/marcelomatao/dispatchyard/internal/migrate"
 )
 
-// Version is the schema version this build reads and writes.
+// Version is the schema version this build reads and writes: the version
+// the embedded migrations reach.
 const Version = 1
 
-//go:embed schema.sql
-var schemaSQL string
+// migrationDir holds the migrations, 0001_name.sql and on.
+const migrationDir = "migrations"
 
-// Setup creates the store's tables in schema, which must already exist, and
-// grants appRole what the store needs. Run it connected as the role that is to
-// own the tables, never as appRole. When the schema is already set up at
-// Version it does nothing.
-func Setup(ctx context.Context, conn *pgx.Conn, schema, appRole string) (err error) {
+// migrationFiles are the schema migrations, built into the binary.
+//
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+// Setup brings the store's tables in schema, which must already exist, to
+// Version, and grants appRole what the store needs. Run it connected as the
+// role that is to own the tables, never as appRole. It applies each migration
+// the schema lacks in its own transaction, under a lock that makes a second
+// Setup wait, and records its version there, so a failed migration leaves the
+// schema at the version before it. It refuses a schema at a newer version;
+// on a schema already at Version it does nothing.
+func Setup(ctx context.Context, conn *pgx.Conn, schema, appRole string) error {
+	migrations, err := migrate.Load(migrationFiles, migrationDir)
+	if err != nil {
+		return fmt.Errorf("postgres: %w", err)
+	}
+	return setup(ctx, conn, schema, appRole, migrations)
+}
+
+// setup is Setup with the migrations given, which must run from version 1
+// with no gap, as migrate.Load returns them.
+func setup(ctx context.Context, conn *pgx.Conn, schema, appRole string, migrations []migrate.Migration) error {
 	if schema == "" || appRole == "" {
 		return errors.New("postgres: setup needs a schema and an app role")
 	}
+	for {
+		done, err := applyNext(ctx, conn, schema, appRole, migrations)
+		if err != nil || done {
+			return err
+		}
+	}
+}
+
+// applyNext applies the migration after the schema's version, if any, and
+// reports whether the schema is now at the last version.
+func applyNext(ctx context.Context, conn *pgx.Conn, schema, appRole string, migrations []migrate.Migration) (done bool, err error) {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("postgres: setup: %w", err)
+		return false, fmt.Errorf("postgres: setup: %w", err)
 	}
 	defer func() {
-		if err != nil {
+		if err != nil || done {
 			err = errors.Join(err, rollback(ctx, tx))
 		}
 	}()
-	// Two setups at once would both see no tables; the second waits here.
+	// Two setups at once would both apply the same migration; the second waits here.
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
 		"dispatchyard setup "+schema); err != nil {
-		return fmt.Errorf("postgres: setup lock: %w", err)
+		return false, fmt.Errorf("postgres: setup lock: %w", err)
 	}
 	q := pgx.Identifier{schema}.Sanitize()
-	var exists bool
-	if err := tx.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", q+".schema_version").Scan(&exists); err != nil {
-		return fmt.Errorf("postgres: setup: %w", err)
+	v, err := schemaVersion(ctx, tx, q)
+	switch {
+	case err != nil:
+		return false, err
+	case v > len(migrations):
+		return false, fmt.Errorf("postgres: schema %s is at version %d, newer than this build's version %d; "+
+			"run a newer dispatchyard", q, v, len(migrations))
+	case v == len(migrations):
+		return true, nil
 	}
-	if exists {
-		if err := checkVersion(ctx, tx, q); err != nil {
-			return err
-		}
-	} else {
-		sql := strings.NewReplacer("{{schema}}", q, "{{app}}", pgx.Identifier{appRole}.Sanitize()).Replace(schemaSQL)
-		if _, err := tx.Exec(ctx, sql); err != nil {
-			return fmt.Errorf("postgres: create schema %s: %w", q, err)
-		}
+	m := migrations[v]
+	sql := strings.NewReplacer("{{schema}}", q, "{{app}}", pgx.Identifier{appRole}.Sanitize()).Replace(m.SQL)
+	if _, err := tx.Exec(ctx, sql); err != nil {
+		return false, fmt.Errorf("postgres: migration %s on schema %s: %w", m.Name, q, err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO "+q+".schema_version (version) VALUES ($1)", m.Version); err != nil {
+		return false, fmt.Errorf("postgres: record migration %s: %w", m.Name, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("postgres: setup commit: %w", err)
+		return false, fmt.Errorf("postgres: commit migration %s: %w", m.Name, err)
 	}
-	return nil
+	return false, nil
 }
 
-// checkVersion returns an error unless the schema is at Version.
-func checkVersion(ctx context.Context, tx pgx.Tx, quotedSchema string) error {
+// schemaVersion returns the schema's version, 0 for a schema with no tables.
+func schemaVersion(ctx context.Context, tx pgx.Tx, quotedSchema string) (int, error) {
+	var exists bool
+	if err := tx.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", quotedSchema+".schema_version").Scan(&exists); err != nil {
+		return 0, fmt.Errorf("postgres: setup: %w", err)
+	}
+	if !exists {
+		return 0, nil
+	}
 	var v int
-	if err := tx.QueryRow(ctx, "SELECT max(version) FROM "+quotedSchema+".schema_version").Scan(&v); err != nil {
-		return fmt.Errorf("postgres: read schema version: %w", err)
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM "+quotedSchema+".schema_version").Scan(&v); err != nil {
+		return 0, fmt.Errorf("postgres: read schema version: %w", err)
 	}
-	if v != Version {
-		return fmt.Errorf("postgres: schema %s is at version %d, this build needs %d", quotedSchema, v, Version)
-	}
-	return nil
+	return v, nil
 }
 
 func rollback(ctx context.Context, tx pgx.Tx) error {
