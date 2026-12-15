@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 
@@ -65,7 +64,7 @@ func (l *fileList) Set(v string) error {
 	return nil
 }
 
-func runLogVerify(args []string, stdout, stderr io.Writer) int {
+func runLogVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var fl logVerifyFlags
 	fs := flag.NewFlagSet("dispatchyard ctl log verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -91,8 +90,6 @@ func runLogVerify(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 	if err := fl.run(ctx, stdout); err != nil {
 		printf(stderr, "dispatchyard ctl log verify: %v\n", err)
 		return 1

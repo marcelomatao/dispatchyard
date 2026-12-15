@@ -3,8 +3,11 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/marcelomatao/dispatchyard/internal/cli"
 )
@@ -13,7 +16,15 @@ import (
 var version = ""
 
 func main() {
-	os.Exit(cli.Run(os.Args[1:], buildVersion(), os.Stdout, os.Stderr))
+	os.Exit(run())
+}
+
+// run runs the command line until it is done or the process gets SIGINT or
+// SIGTERM, which cancel its context so a server stops cleanly.
+func run() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return cli.Run(ctx, os.Args[1:], buildVersion(), os.Stdout, os.Stderr)
 }
 
 // buildVersion is the release version, or the module version Go recorded in

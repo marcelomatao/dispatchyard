@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,17 +25,24 @@ Run "dispatchyard <command> --help" for a command's flags.
 type command struct {
 	name    string
 	summary string
+	// flags adds the command's own flags to fs and returns the function that
+	// runs it once they are parsed. Nil means the command is not built yet.
+	flags func(fs *flag.FlagSet) runFunc
 }
 
+// runFunc runs a command and returns the process exit code.
+type runFunc func(ctx context.Context, version string, stdout, stderr io.Writer) int
+
 var commands = []command{
-	{name: "server", summary: "run a broker server"},
+	{name: "server", summary: "run a broker server", flags: serverFlags},
 	{name: "node", summary: "run the node agent on this machine"},
 	{name: "ctl", summary: "talk to a running broker"},
 }
 
-// Run runs the command line args (without the program name) and returns the
-// process exit code: 0 for success, 1 for a failure, 2 for a usage error.
-func Run(args []string, version string, stdout, stderr io.Writer) int {
+// Run runs the command line args (without the program name) until it is done
+// or ctx is, and returns the process exit code: 0 for success, 1 for a
+// failure, 2 for a usage error.
+func Run(ctx context.Context, args []string, version string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printf(stderr, "%s", usage)
 		return 2
@@ -48,18 +56,18 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if args[0] == "ctl" {
-		return runCtl(args[1:], version, stdout, stderr)
+		return runCtl(ctx, args[1:], version, stdout, stderr)
 	}
 	for _, c := range commands {
 		if c.name == args[0] {
-			return runCommand(c, args[1:], version, stdout, stderr)
+			return runCommand(ctx, c, args[1:], version, stdout, stderr)
 		}
 	}
 	printf(stderr, "dispatchyard: unknown command %q\n\n%s", args[0], usage)
 	return 2
 }
 
-func runCommand(c command, args []string, version string, stdout, stderr io.Writer) int {
+func runCommand(ctx context.Context, c command, args []string, version string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("dispatchyard "+c.name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -67,6 +75,10 @@ func runCommand(c command, args []string, version string, stdout, stderr io.Writ
 		fs.PrintDefaults()
 	}
 	showVersion := fs.Bool("version", false, "print the version and exit")
+	var run runFunc
+	if c.flags != nil {
+		run = c.flags(fs)
+	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -76,6 +88,9 @@ func runCommand(c command, args []string, version string, stdout, stderr io.Writ
 	if *showVersion {
 		printf(stdout, "dispatchyard %s %s\n", c.name, version)
 		return 0
+	}
+	if run != nil {
+		return run(ctx, version, stdout, stderr)
 	}
 	printf(stderr, "dispatchyard %s: not built yet\n", c.name)
 	return 1
@@ -92,7 +107,7 @@ Flags:
 `
 
 // runCtl runs the ctl command: its own flags, then a subcommand.
-func runCtl(args []string, version string, stdout, stderr io.Writer) int {
+func runCtl(ctx context.Context, args []string, version string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("dispatchyard ctl", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -111,7 +126,7 @@ func runCtl(args []string, version string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if rest := fs.Args(); len(rest) >= 2 && rest[0] == "log" && rest[1] == "verify" {
-		return runLogVerify(rest[2:], stdout, stderr)
+		return runLogVerify(ctx, rest[2:], stdout, stderr)
 	}
 	fs.Usage()
 	return 2

@@ -56,7 +56,7 @@ func rewrite(t *testing.T, path string, customer eventlog.CustomerID, n int, seq
 func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code = Run(args, "dev", &out, &errOut)
+	code = Run(t.Context(), args, "dev", &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 

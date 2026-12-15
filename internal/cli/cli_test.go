@@ -21,7 +21,7 @@ func TestRunVersion(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			code := Run(tt.args, "v1.2.3", &stdout, &stderr)
+			code := Run(t.Context(), tt.args, "v1.2.3", &stdout, &stderr)
 			if code != 0 {
 				t.Fatalf("exit %d, stderr %q", code, stderr.String())
 			}
@@ -44,7 +44,7 @@ func TestRunUsageErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			if code := Run(tt.args, "dev", &stdout, &stderr); code != 2 {
+			if code := Run(t.Context(), tt.args, "dev", &stdout, &stderr); code != 2 {
 				t.Errorf("exit %d, want 2", code)
 			}
 			if !strings.Contains(stderr.String(), "usage: dispatchyard") {
@@ -59,7 +59,7 @@ func TestRunUsageErrors(t *testing.T) {
 
 func TestRunHelp(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"help"}, "dev", &stdout, &stderr); code != 0 {
+	if code := Run(t.Context(), []string{"help"}, "dev", &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	for _, cmd := range []string{"server", "node", "ctl", "version"} {
@@ -71,15 +71,48 @@ func TestRunHelp(t *testing.T) {
 
 // A command that is not built yet says so and fails, rather than pretending to run.
 func TestRunCommandNotBuiltYet(t *testing.T) {
-	for _, cmd := range []string{"server", "node"} {
+	for _, cmd := range []string{"node"} {
 		t.Run(cmd, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			if code := Run([]string{cmd}, "dev", &stdout, &stderr); code != 1 {
+			if code := Run(t.Context(), []string{cmd}, "dev", &stdout, &stderr); code != 1 {
 				t.Errorf("exit %d, want 1", code)
 			}
 			if !strings.Contains(stderr.String(), "not built yet") {
 				t.Errorf("stderr %q, want a not built yet message", stderr.String())
 			}
 		})
+	}
+}
+
+// The server refuses to listen anywhere but loopback until sign-in and TLS
+// are built, and says so as a usage error before opening anything.
+func TestRunServerRefusesPublicAddress(t *testing.T) {
+	tests := [][]string{
+		{"server", "--grpc-addr", "0.0.0.0:7070"},
+		{"server", "--http-addr", ":7080"},
+		{"server", "--http-addr", "192.0.2.1:7080"},
+	}
+	for _, args := range tests {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := Run(t.Context(), args, "dev", &stdout, &stderr); code != 2 {
+				t.Errorf("exit %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), "loopback") {
+				t.Errorf("stderr %q, want it to name loopback", stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunServerHelpListsAddresses(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--help"}, "dev", &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, flag := range []string{"-grpc-addr", "-http-addr"} {
+		if !strings.Contains(stderr.String(), flag) {
+			t.Errorf("server help does not list %s:\n%s", flag, stderr.String())
+		}
 	}
 }
