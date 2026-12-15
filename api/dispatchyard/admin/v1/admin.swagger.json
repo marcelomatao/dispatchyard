@@ -1,0 +1,130 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "dispatchyard/admin/v1/admin.proto",
+    "version": "version not set"
+  },
+  "tags": [
+    {
+      "name": "AdminService",
+      "description": "AdminService is the admin API."
+    }
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "summary": "Health reports whether this broker is serving calls.",
+        "operationId": "AdminService_Health",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1HealthResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/v1/version": {
+      "get": {
+        "summary": "Version reports the version of the running binary.",
+        "operationId": "AdminService_Version",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1VersionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AdminService"
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "googleRpcStatus": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/protobufAny"
+          }
+        }
+      }
+    },
+    "protobufAny": {
+      "type": "object",
+      "properties": {
+        "@type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "v1HealthResponse": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/v1HealthResponseStatus"
+        }
+      },
+      "description": "HealthResponse is the broker's health."
+    },
+    "v1HealthResponseStatus": {
+      "type": "string",
+      "enum": [
+        "STATUS_UNSPECIFIED",
+        "STATUS_SERVING",
+        "STATUS_NOT_SERVING"
+      ],
+      "default": "STATUS_UNSPECIFIED",
+      "description": "Status is whether the broker serves calls.\n\n - STATUS_UNSPECIFIED: Not set; never sent.\n - STATUS_SERVING: The broker is serving calls.\n - STATUS_NOT_SERVING: The broker is running but stopping, and takes no new work."
+    },
+    "v1VersionResponse": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The release version, such as v1.2.3, or \"dev\" for a local build."
+        },
+        "goVersion": {
+          "type": "string",
+          "description": "The Go version the binary was built with, such as go1.27.5."
+        }
+      },
+      "description": "VersionResponse is the version of the running binary."
+    }
+  }
+}

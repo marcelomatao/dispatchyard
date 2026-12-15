@@ -1,0 +1,46 @@
+// Version 1 of Dispatchyard's admin API, for people and tools. It is served
+// over gRPC and, through a JSON gateway, over HTTP; admin_http.yaml maps each
+// call to its HTTP route, and admin.swagger.json is the OpenAPI file generated
+// from both. Field numbers are never reused; a change that is not backward
+// compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.admin.v1;
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1";
+
+// AdminService is the admin API.
+service AdminService {
+  // Health reports whether this broker is serving calls.
+  rpc Health(HealthRequest) returns (HealthResponse);
+  // Version reports the version of the running binary.
+  rpc Version(VersionRequest) returns (VersionResponse);
+}
+
+// HealthRequest asks for the broker's health. It has no fields.
+message HealthRequest {}
+
+// HealthResponse is the broker's health.
+message HealthResponse {
+  // Status is whether the broker serves calls.
+  enum Status {
+    // Not set; never sent.
+    STATUS_UNSPECIFIED = 0;
+    // The broker is serving calls.
+    STATUS_SERVING = 1;
+    // The broker is running but stopping, and takes no new work.
+    STATUS_NOT_SERVING = 2;
+  }
+  Status status = 1;
+}
+
+// VersionRequest asks for the broker's version. It has no fields.
+message VersionRequest {}
+
+// VersionResponse is the version of the running binary.
+message VersionResponse {
+  // The release version, such as v1.2.3, or "dev" for a local build.
+  string version = 1;
+  // The Go version the binary was built with, such as go1.27.5.
+  string go_version = 2;
+}

@@ -1,0 +1,13 @@
+# The HTTP routes of the admin API, for the JSON gateway and the OpenAPI file
+# (grpc-gateway's grpc_api_configuration). They live here rather than as
+# google.api.http options in admin.proto, so generating the code needs no
+# googleapis files.
+type: google.api.Service
+config_version: 3
+
+http:
+  rules:
+    - selector: dispatchyard.admin.v1.AdminService.Health
+      get: /v1/health
+    - selector: dispatchyard.admin.v1.AdminService.Version
+      get: /v1/version

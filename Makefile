@@ -77,5 +77,15 @@ pg-env:           ## print the export line for the test Postgres, for eval
 
 PROTOS = $(shell find api -name '*.proto')
 
-generate:         ## regenerate the Go code for the protobuf files in api/ (needs protoc and protoc-gen-go)
-	protoc -I api --go_out=api --go_opt=paths=source_relative $(PROTOS)
+# The admin API's HTTP routes, for the JSON gateway and the OpenAPI file.
+ADMIN_PROTO = api/dispatchyard/admin/v1/admin.proto
+ADMIN_HTTP  = api/dispatchyard/admin/v1/admin_http.yaml
+
+generate:         ## regenerate the code and OpenAPI file for api/ (protoc and its Go, gRPC, gateway, openapiv2 plugins)
+	protoc -I api --go_out=api --go_opt=paths=source_relative \
+	  --go-grpc_out=api --go-grpc_opt=paths=source_relative $(PROTOS)
+	protoc -I api \
+	  --grpc-gateway_out=api \
+	  --grpc-gateway_opt=paths=source_relative,grpc_api_configuration=$(ADMIN_HTTP) \
+	  --openapiv2_out=api --openapiv2_opt=grpc_api_configuration=$(ADMIN_HTTP) \
+	  $(ADMIN_PROTO)
