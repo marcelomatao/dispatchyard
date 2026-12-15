@@ -1,0 +1,51 @@
+# CI beyond the harness: harness.yml runs the guards and the four layers; this
+# workflow adds the checks that are this project's own.
+#   fresh-clone  a new developer's path from a clean checkout: the commands the
+#                README's Develop section gives, every layer, CI=true (P0-07)
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fresh-clone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          # A new developer starts with an empty build cache.
+          cache: false
+      - name: make hooks
+        run: make hooks
+      - name: make pg-up
+        run: make pg-up
+      - name: make check, with the test Postgres
+        run: |
+          eval "$(make -s pg-env)"
+          make check
+      - name: The checkout is still clean
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "make check left files that git does not ignore:"
+            git status --porcelain
+            exit 1
+          fi
+      - name: make pg-down
+        if: always()
+        run: make pg-down
