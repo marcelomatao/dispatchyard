@@ -75,3 +75,15 @@ func TestRunRefusesBadConfig(t *testing.T) {
 		})
 	}
 }
+
+// The metrics page is on loopback too, like the admin API.
+func TestRunRefusesPublicMetricsAddr(t *testing.T) {
+	err := Run(t.Context(), Config{
+		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", MetricsAddr: "0.0.0.0:0",
+		Authenticator: grpctransport.AllowAllUntilSignIn{},
+		Ready:         func(Addrs) { t.Error("Run became ready with a public metrics address") },
+	})
+	if !errors.Is(err, ErrNotLoopback) {
+		t.Errorf("Run = %v, want ErrNotLoopback", err)
+	}
+}

@@ -1,5 +1,5 @@
-// Package server runs a broker's network listeners: the admin API over gRPC
-// and its JSON gateway over HTTP. It wires the transports together and owns
+// Package server runs a broker's network listeners: the admin API over gRPC,
+// its JSON gateway over HTTP and the Prometheus metrics page. It wires the transports together and owns
 // their start and clean stop; it holds no domain logic.
 package server
 
@@ -13,9 +13,12 @@ import (
 	"sync"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/marcelomatao/dispatchyard/internal/observe"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
 )
@@ -36,12 +39,19 @@ type Config struct {
 	// port 0 picks a free port.
 	GRPCAddr string
 	HTTPAddr string
+	// MetricsAddr is the loopback host:port for the Prometheus metrics page,
+	// /metrics. Empty serves no metrics page.
+	MetricsAddr string
 	// Version is the running binary's version.
 	Version string
 	// Authenticator checks every admin API call. It is required.
 	Authenticator grpctransport.Authenticator
-	// Logger receives the server's own log lines. Nil discards them.
+	// Logger receives the server's own log lines and one per request. Nil
+	// discards them. Build it with observe.NewLogger, so secrets are masked.
 	Logger *slog.Logger
+	// TracerProvider makes the request spans. Nil means an OpenTelemetry SDK
+	// provider with no exporter, which Run logs at start.
+	TracerProvider trace.TracerProvider
 	// Ready, when set, is called with the bound addresses once both
 	// listeners are open.
 	Ready func(Addrs)
@@ -51,6 +61,8 @@ type Config struct {
 type Addrs struct {
 	GRPC string
 	HTTP string
+	// Metrics is empty when there is no metrics page.
+	Metrics string
 }
 
 // CheckLoopback returns nil when addr is host:port with host a loopback IP
@@ -69,9 +81,11 @@ func CheckLoopback(addr string) error {
 	return fmt.Errorf("address %q: %w", addr, ErrNotLoopback)
 }
 
-// Run serves the admin API on cfg.GRPCAddr and its JSON gateway on
-// cfg.HTTPAddr until ctx is done, then stops both, letting running calls
-// finish for up to ten seconds. It returns nil after a clean stop.
+// Run serves the admin API on cfg.GRPCAddr, its JSON gateway on
+// cfg.HTTPAddr and, when cfg.MetricsAddr is set, the metrics page until ctx
+// is done, then stops them all, letting running calls finish for up to ten
+// seconds. Every request is traced, logged and counted. It returns nil after
+// a clean stop.
 func Run(ctx context.Context, cfg Config) error {
 	if err := check(cfg); err != nil {
 		return err
@@ -80,51 +94,74 @@ func Run(ctx context.Context, cfg Config) error {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	tp := cfg.TracerProvider
+	var ownTP *sdktrace.TracerProvider
+	if tp == nil {
+		// Spans get trace ids for the log lines but go nowhere until an
+		// exporter is configured.
+		ownTP = sdktrace.NewTracerProvider()
+		tp = ownTP
+		log.InfoContext(ctx, "tracing with no trace exporter configured: "+
+			"spans are not exported, and log lines carry their trace ids")
+	}
+	reg := observe.NewRegistry()
+	requests, err := observe.NewRequests(observe.Options{
+		Logger: log, TracerProvider: tp, Registerer: reg,
+	})
+	if err != nil {
+		return err
+	}
 	grpcSrv, err := grpctransport.New(grpctransport.Options{
-		Version: cfg.Version, Authenticator: cfg.Authenticator,
+		Version: cfg.Version, Authenticator: cfg.Authenticator, Requests: requests,
 	})
 	if err != nil {
 		return err
 	}
 
-	var lc net.ListenConfig
-	grpcLis, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
+	lis, err := listen(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("listen for grpc: %w", err)
-	}
-	httpLis, err := lc.Listen(ctx, "tcp", cfg.HTTPAddr)
-	if err != nil {
-		return errors.Join(fmt.Errorf("listen for http: %w", err), grpcLis.Close())
+		return err
 	}
 	// The gateway calls the gRPC server over loopback, so every JSON call
-	// passes the same interceptors as a gRPC call.
-	conn, err := grpc.NewClient(grpcLis.Addr().String(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// passes the same interceptors as a gRPC call, in the same trace.
+	conn, err := grpc.NewClient(lis.grpc.Addr().String(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(grpctransport.UnaryTraceClientInterceptor()),
+		grpc.WithStreamInterceptor(grpctransport.StreamTraceClientInterceptor()))
 	if err != nil {
-		return errors.Join(fmt.Errorf("connect the gateway: %w", err),
-			grpcLis.Close(), httpLis.Close())
+		return errors.Join(fmt.Errorf("connect the gateway: %w", err), lis.close())
 	}
-	gateway, err := httptransport.NewHandler(ctx, conn, nil)
+	gateway, err := httptransport.NewHandler(ctx, conn, requests)
 	if err != nil {
-		return errors.Join(err, conn.Close(), grpcLis.Close(), httpLis.Close())
+		return errors.Join(err, conn.Close(), lis.close())
 	}
-	httpSrv := httptransport.NewServer(gateway)
+	httpSrvs := []*http.Server{httptransport.NewServer(gateway)}
+	httpLis := []net.Listener{lis.http}
+	if lis.metrics != nil {
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", observe.MetricsHandler(reg))
+		httpSrvs = append(httpSrvs, httptransport.NewServer(mux))
+		httpLis = append(httpLis, lis.metrics)
+	}
 
 	var wg sync.WaitGroup
-	serveErr := make(chan error, 2) // one slot per listener, so neither blocks
+	serveErr := make(chan error, 3) // one slot per listener, so none blocks
 	wg.Go(func() {
-		if err := grpcSrv.Serve(grpcLis); err != nil {
+		if err := grpcSrv.Serve(lis.grpc); err != nil {
 			serveErr <- fmt.Errorf("serve grpc: %w", err)
 		}
 	})
-	wg.Go(func() {
-		if err := httpSrv.Serve(httpLis); !errors.Is(err, http.ErrServerClosed) {
-			serveErr <- fmt.Errorf("serve http: %w", err)
-		}
-	})
+	for i, srv := range httpSrvs {
+		wg.Go(func() {
+			if err := srv.Serve(httpLis[i]); !errors.Is(err, http.ErrServerClosed) {
+				serveErr <- fmt.Errorf("serve http: %w", err)
+			}
+		})
+	}
 
-	addrs := Addrs{GRPC: grpcLis.Addr().String(), HTTP: httpLis.Addr().String()}
-	log.InfoContext(ctx, "listening", "grpc_addr", addrs.GRPC, "http_addr", addrs.HTTP)
+	addrs := lis.addrs()
+	log.InfoContext(ctx, "listening", "grpc_addr", addrs.GRPC, "http_addr", addrs.HTTP,
+		"metrics_addr", addrs.Metrics)
 	if cfg.Ready != nil {
 		cfg.Ready(addrs)
 	}
@@ -137,12 +174,17 @@ func Run(ctx context.Context, cfg Config) error {
 	log.InfoContext(ctx, "stopping")
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	stopErr := httpSrv.Shutdown(stopCtx)
+	errs := []error{failed}
+	for _, srv := range httpSrvs {
+		errs = append(errs, srv.Shutdown(stopCtx))
+	}
 	grpcSrv.Shutdown(stopCtx)
-	closeErr := conn.Close()
+	errs = append(errs, conn.Close())
+	if ownTP != nil {
+		errs = append(errs, ownTP.Shutdown(stopCtx))
+	}
 	wg.Wait()
 	close(serveErr)
-	errs := []error{failed, stopErr, closeErr}
 	for err := range serveErr {
 		errs = append(errs, err)
 	}
@@ -151,6 +193,51 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	log.InfoContext(ctx, "stopped")
 	return nil
+}
+
+// listeners are Run's open listeners; metrics is nil when there is no
+// metrics page.
+type listeners struct {
+	grpc, http, metrics net.Listener
+}
+
+// listen opens the listeners cfg names, or none.
+func listen(ctx context.Context, cfg Config) (*listeners, error) {
+	var lc net.ListenConfig
+	l := &listeners{}
+	var err error
+	if l.grpc, err = lc.Listen(ctx, "tcp", cfg.GRPCAddr); err != nil {
+		return nil, fmt.Errorf("listen for grpc: %w", err)
+	}
+	if l.http, err = lc.Listen(ctx, "tcp", cfg.HTTPAddr); err != nil {
+		return nil, errors.Join(fmt.Errorf("listen for http: %w", err), l.close())
+	}
+	if cfg.MetricsAddr == "" {
+		return l, nil
+	}
+	if l.metrics, err = lc.Listen(ctx, "tcp", cfg.MetricsAddr); err != nil {
+		return nil, errors.Join(fmt.Errorf("listen for metrics: %w", err), l.close())
+	}
+	return l, nil
+}
+
+// close closes the open listeners.
+func (l *listeners) close() error {
+	var errs []error
+	for _, lis := range []net.Listener{l.grpc, l.http, l.metrics} {
+		if lis != nil {
+			errs = append(errs, lis.Close())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (l *listeners) addrs() Addrs {
+	a := Addrs{GRPC: l.grpc.Addr().String(), HTTP: l.http.Addr().String()}
+	if l.metrics != nil {
+		a.Metrics = l.metrics.Addr().String()
+	}
+	return a
 }
 
 func check(cfg Config) error {
@@ -162,6 +249,12 @@ func check(cfg Config) error {
 	}
 	if err := CheckLoopback(cfg.HTTPAddr); err != nil {
 		return fmt.Errorf("http %w", err)
+	}
+	if cfg.MetricsAddr == "" {
+		return nil
+	}
+	if err := CheckLoopback(cfg.MetricsAddr); err != nil {
+		return fmt.Errorf("metrics %w", err)
 	}
 	return nil
 }
