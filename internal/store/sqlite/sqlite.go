@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
@@ -44,8 +45,12 @@ var schemaSQL string
 // Store is an eventlog.Store on one SQLite file. Use Open to make one and
 // Close when done. It is safe for concurrent use.
 type Store struct {
-	writer *sql.DB // one connection: every write goes through it, in turn
-	reader *sql.DB // read-only connections
+	mu     sync.Mutex // held for a whole append, so appends never interleave
+	writer *sql.DB    // one connection: every write goes through it
+	reader *sql.DB    // read-only connections
+
+	notifyMu sync.Mutex
+	notify   chan struct{} // closed and replaced after every committed append
 }
 
 // Open opens the SQLite log at path, creating the file with mode 0600 and its
@@ -60,7 +65,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err := prepareFile(path); err != nil {
 		return nil, err
 	}
-	s := &Store{}
+	s := &Store{notify: make(chan struct{})}
 	s.writer, err = sql.Open("sqlite", dsn(path, url.Values{
 		"_journal_mode": {"WAL"},
 		"_synchronous":  {"FULL"},
