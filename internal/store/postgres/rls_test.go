@@ -76,6 +76,23 @@ func TestIntegrationRowLevelSecurity(t *testing.T) {
 	})
 }
 
+// The policy binds only roles that neither own the table nor bypass it, so
+// New refuses to run as one that does.
+func TestIntegrationNewRefusesRolesAboveThePolicy(t *testing.T) {
+	f := newFixture(t)
+	f.setup(t)
+	f.exec(t, f.super, "ALTER ROLE "+ident(f.app)+" BYPASSRLS")
+	for _, role := range []string{f.owner, f.app} {
+		s, err := New(t.Context(), f.pool(t, role), f.schema)
+		if err == nil {
+			s.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "bypasses row-level security") {
+			t.Fatalf("New as %s: got %v, want a refusal for a role above the policy", role, err)
+		}
+	}
+}
+
 func countByCustomer(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, table string) (map[string]int, error) {

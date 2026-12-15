@@ -24,7 +24,7 @@ func TestIntegrationNewRefusesOtherVersion(t *testing.T) {
 	f := newFixture(t)
 	f.setup(t)
 	f.exec(t, f.super, "UPDATE "+ident(f.schema)+".schema_version SET version = 2")
-	if s, err := New(t.Context(), f.pool(t), f.schema); err == nil {
+	if s, err := New(t.Context(), f.pool(t, f.app), f.schema); err == nil {
 		s.Close()
 		t.Fatal("New on a schema at version 2 succeeded")
 	}
@@ -45,12 +45,12 @@ func TestIntegrationReadRefusesMismatchedRow(t *testing.T) {
 	}
 }
 
-// pool opens a pool as the app role, closed when the test ends.
-func (f *fixture) pool(t *testing.T) *pgxpool.Pool {
+// pool opens a pool as role, closed when the test ends.
+func (f *fixture) pool(t *testing.T, role string) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.NewWithConfig(t.Context(), f.config(t, f.app))
+	pool, err := pgxpool.NewWithConfig(t.Context(), f.config(t, role))
 	if err != nil {
-		t.Fatalf("pool as %s: %v", f.app, err)
+		t.Fatalf("pool as %s: %v", role, err)
 	}
 	t.Cleanup(pool.Close)
 	return pool
@@ -59,7 +59,7 @@ func (f *fixture) pool(t *testing.T) *pgxpool.Pool {
 // store opens a Store as the app role, closed when the test ends.
 func (f *fixture) store(t *testing.T) *Store {
 	t.Helper()
-	s, err := New(t.Context(), f.pool(t), f.schema)
+	s, err := New(t.Context(), f.pool(t, f.app), f.schema)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}

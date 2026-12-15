@@ -44,6 +44,9 @@ func New(ctx context.Context, pool *pgxpool.Pool, schema string) (*Store, error)
 	if v != Version {
 		return nil, fmt.Errorf("postgres: schema %s is at version %d, this build needs %d", q, v, Version)
 	}
+	if err := checkBoundByPolicy(ctx, pool, q+".events"); err != nil {
+		return nil, err
+	}
 	// The listener outlives New's context; Close stops it.
 	lctx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	s := &Store{
@@ -222,6 +225,24 @@ func (s *Store) inTx(ctx context.Context, c eventlog.CustomerID, fn func(pgx.Tx)
 		}
 		return fn(tx)
 	})
+}
+
+// checkBoundByPolicy returns an error unless the connected role is bound by
+// the events table's row-level security: not a superuser, without BYPASSRLS,
+// and not the table's owner nor a member of it, since the owner may turn the
+// policy off.
+func checkBoundByPolicy(ctx context.Context, pool *pgxpool.Pool, events string) error {
+	var role string
+	var above bool
+	err := pool.QueryRow(ctx, `SELECT r.rolname, r.rolsuper OR r.rolbypassrls OR pg_has_role(r.oid, c.relowner, 'MEMBER')
+		FROM pg_roles r, pg_class c WHERE r.rolname = current_user AND c.oid = to_regclass($1)`, events).Scan(&role, &above)
+	if err != nil {
+		return fmt.Errorf("postgres: check the store's role: %w", err)
+	}
+	if above {
+		return fmt.Errorf("postgres: role %q owns %s or bypasses row-level security; connect as the app role", role, events)
+	}
+	return nil
 }
 
 func (s *Store) head(ctx context.Context, tx pgx.Tx, c eventlog.CustomerID) (eventlog.Anchor, error) {
