@@ -2,16 +2,19 @@ package cli
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/marcelomatao/dispatchyard/internal/checkpoint"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/store/postgres"
 	"github.com/marcelomatao/dispatchyard/internal/store/sqlite"
@@ -36,6 +39,10 @@ For Postgres, the DSN comes from $` + dsnEnv + ` or from the file
 --postgres-dsn-file names, never from a flag. Connect as the app role.
 --all needs --sqlite: the Postgres app role cannot see every customer.
 
+With --checkpoints, the log is also checked against its signed checkpoints,
+which catches a changed and resealed last event and events dropped from the
+end; each --checkpoint-key names a trusted public key file, ID.pub.
+
 Flags:
 `
 
@@ -44,6 +51,18 @@ type logVerifyFlags struct {
 	sqlite, pgSchema, pgDSNFile string
 	customer                    string
 	all                         bool
+	checkpoints                 string
+	keys                        fileList
+}
+
+// fileList is a flag that may be given more than once.
+type fileList []string
+
+func (l *fileList) String() string { return strings.Join(*l, ",") }
+
+func (l *fileList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
 }
 
 func runLogVerify(args []string, stdout, stderr io.Writer) int {
@@ -59,6 +78,8 @@ func runLogVerify(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&fl.pgDSNFile, "postgres-dsn-file", "", "a `file` holding the Postgres DSN, readable by its owner only")
 	fs.StringVar(&fl.customer, "customer", "", "the customer `id` whose log to verify")
 	fs.BoolVar(&fl.all, "all", false, "verify every customer in the log")
+	fs.StringVar(&fl.checkpoints, "checkpoints", "", "the checkpoint `folder`")
+	fs.Var(&fl.keys, "checkpoint-key", "a trusted checkpoint public key `file` ID.pub; may be repeated")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -100,6 +121,13 @@ func (fl *logVerifyFlags) check(fs *flag.FlagSet) error {
 		return errors.New("--all needs --sqlite; name the customer with --customer")
 	case set["postgres-schema"] && fl.pgDSNFile == "" && os.Getenv(dsnEnv) == "":
 		return fmt.Errorf("set $%s or --postgres-dsn-file", dsnEnv)
+	case (fl.checkpoints == "") != (len(fl.keys) == 0):
+		return errors.New("--checkpoints and --checkpoint-key go together")
+	}
+	for _, k := range fl.keys {
+		if filepath.Ext(k) != ".pub" {
+			return fmt.Errorf("--checkpoint-key %s does not end in .pub", k)
+		}
 	}
 	return nil
 }
@@ -115,13 +143,17 @@ func (fl *logVerifyFlags) run(ctx context.Context, stdout io.Writer) error {
 		return err
 	}
 	defer closeLog()
+	opts, err := fl.options()
+	if err != nil {
+		return err
+	}
 	if len(customers) == 0 {
 		printf(stdout, "no customer has events in the log\n")
 		return nil
 	}
 	var broken bool
 	for _, c := range customers {
-		head, err := verify.Log(ctx, log, c, verify.Options{})
+		head, err := verify.Log(ctx, log, c, opts)
 		var b *verify.Break
 		switch {
 		case errors.As(err, &b):
@@ -137,6 +169,37 @@ func (fl *logVerifyFlags) run(ctx context.Context, stdout io.Writer) error {
 		return errBroken
 	}
 	return nil
+}
+
+// options returns the verify options for the checkpoint flags.
+func (fl *logVerifyFlags) options() (verify.Options, error) {
+	if fl.checkpoints == "" {
+		return verify.Options{}, nil
+	}
+	// NewFolderStore creates a missing folder; a verify must not.
+	info, err := os.Stat(fl.checkpoints)
+	switch {
+	case err != nil:
+		return verify.Options{}, fmt.Errorf("checkpoint folder: %w", err)
+	case !info.IsDir():
+		return verify.Options{}, fmt.Errorf("checkpoint folder %s is not a folder", fl.checkpoints)
+	}
+	store, err := checkpoint.NewFolderStore(fl.checkpoints)
+	if err != nil {
+		return verify.Options{}, err
+	}
+	keys := make(map[string]ed25519.PublicKey, len(fl.keys))
+	for _, k := range fl.keys {
+		id := strings.TrimSuffix(filepath.Base(k), ".pub")
+		if keys[id], err = checkpoint.LoadPublicKey(filepath.Dir(k), id); err != nil {
+			return verify.Options{}, err
+		}
+	}
+	v, err := checkpoint.NewVerifier(keys)
+	if err != nil {
+		return verify.Options{}, err
+	}
+	return verify.Options{Checkpoints: store, Verifier: v}, nil
 }
 
 // open opens the store the flags name, and returns the customers to verify

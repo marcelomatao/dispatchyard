@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/checkpoint"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog/storetest"
 	"github.com/marcelomatao/dispatchyard/internal/store/sqlite"
@@ -166,5 +168,83 @@ func TestLogVerifyDSNFile(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr, filepath.Base(file)) || strings.Contains(stderr, "secret") {
 			t.Fatalf("%s: exit %d, stderr %q; want 1 naming the file and no password", filepath.Base(file), code, stderr)
 		}
+	}
+}
+
+// signedSQLiteLog writes 5 events for acme with a checkpoint at the last one,
+// and returns the log file, the checkpoint folder and the public key file.
+func signedSQLiteLog(t *testing.T) (path, checkpoints, key string) {
+	t.Helper()
+	path = sqliteLog(t, 5, "acme")
+	keys, checkpoints := t.TempDir(), t.TempDir()
+	signer, err := checkpoint.GenerateKey(keys, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := checkpoint.NewFolderStore(checkpoints)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := storetest.Events("acme", eventlog.Anchor{}, 5)[4].Anchor()
+	cp, err := signer.Sign("acme", head, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Append(t.Context(), cp); err != nil {
+		t.Fatal(err)
+	}
+	return path, checkpoints, filepath.Join(keys, "k1.pub")
+}
+
+func TestLogVerifyChecksCheckpoints(t *testing.T) {
+	path, checkpoints, key := signedSQLiteLog(t)
+	args := []string{"ctl", "log", "verify", "--sqlite", path, "--customer", "acme"}
+	withCheckpoints := append(args[:len(args):len(args)], "--checkpoints", checkpoints, "--checkpoint-key", key)
+	if code, stdout, stderr := runCLI(t, withCheckpoints...); code != 0 {
+		t.Fatalf("sound log and checkpoint: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+
+	// The last event rewritten and resealed: only the checkpoint shows it.
+	events := storetest.Events("acme", eventlog.Anchor{}, 5)
+	tip := events[4]
+	tip.Subject = "rewritten"
+	tip = tip.Seal(events[3].Anchor())
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // test setup
+	if _, err := db.ExecContext(t.Context(), "UPDATE events SET body = ?, hash = ? WHERE seq = 5",
+		tip.MarshalCanonical(), tip.Hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, _ := runCLI(t, args...); code != 0 {
+		t.Fatalf("chain only over a resealed tip: exit %d, stdout %q; want 0", code, stdout)
+	}
+	code, stdout, stderr := runCLI(t, withCheckpoints...)
+	if code != 1 || !strings.HasPrefix(stdout, "customer \"acme\": broken at seq 5: ") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 1 and the break at seq 5", code, stdout, stderr)
+	}
+}
+
+func TestLogVerifyCheckpointErrors(t *testing.T) {
+	path, checkpoints, key := signedSQLiteLog(t)
+	base := []string{"ctl", "log", "verify", "--sqlite", path, "--customer", "acme"}
+	for name, args := range map[string][]string{
+		"no key":         {"--checkpoints", checkpoints},
+		"no checkpoints": {"--checkpoint-key", key},
+		"not a .pub":     {"--checkpoints", checkpoints, "--checkpoint-key", strings.TrimSuffix(key, ".pub") + ".key"},
+	} {
+		if code, _, stderr := runCLI(t, append(base[:len(base):len(base)], args...)...); code != 2 {
+			t.Errorf("%s: exit %d, stderr %q; want 2", name, code, stderr)
+		}
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	if code, _, stderr := runCLI(t, append(base, "--checkpoints", missing, "--checkpoint-key", key)...); code != 1 ||
+		!strings.Contains(stderr, "missing") {
+		t.Errorf("a missing checkpoint folder: exit %d, stderr %q; want 1 naming it", code, stderr)
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("verify created the checkpoint folder: %v", err)
 	}
 }
