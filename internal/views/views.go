@@ -38,22 +38,33 @@ const DefaultPageSize = 500
 // any time. After any error the Runner stays stopped and returns that error
 // again; make a new one to start over.
 type Runner[V View] struct {
-	store    eventlog.Store
-	customer eventlog.CustomerID
-	pageSize int
+	store     eventlog.Store
+	customer  eventlog.CustomerID
+	pageSize  int
+	snapshots SnapshotStore // nil when snapshots are off
+	every     uint64        // events between automatic snapshots; 0 for none
+	format    uint32
 
-	mu     sync.Mutex // guards view, anchor, err and applied
-	view   V
-	anchor eventlog.Anchor
-	err    error         // why the runner stopped, once it has
-	notify chan struct{} // closed and replaced when anchor moves or the runner stops
+	mu      sync.Mutex // guards the fields below it
+	view    V
+	anchor  eventlog.Anchor
+	started bool          // CatchUp has begun building the view
+	dirty   bool          // Apply failed, so the view may be part way through an event
+	err     error         // why the runner stopped, once it has
+	notify  chan struct{} // closed and replaced when anchor moves or the runner stops
+
+	snapMu  sync.Mutex // held while a snapshot is taken and stored, so they stay in order
+	snapSeq uint64     // seq of the last snapshot stored
 }
 
 // Option sets an optional Runner setting.
 type Option func(*options)
 
 type options struct {
-	pageSize int
+	pageSize  int
+	snapshots SnapshotStore
+	every     uint64
+	format    uint32
 }
 
 // WithPageSize sets how many events are read from the store at a time. A size
@@ -69,16 +80,19 @@ func WithPageSize(n int) Option {
 // New returns a Runner for customer's events in store, feeding a view made by
 // newView. It reads nothing until CatchUp or Run.
 func New[V View](store eventlog.Store, customer eventlog.CustomerID, newView func() V, opts ...Option) *Runner[V] {
-	o := options{pageSize: DefaultPageSize}
+	o := options{pageSize: DefaultPageSize, format: 1}
 	for _, opt := range opts {
 		opt(&o)
 	}
 	return &Runner[V]{
-		store:    store,
-		customer: customer,
-		pageSize: o.pageSize,
-		view:     newView(),
-		notify:   make(chan struct{}),
+		store:     store,
+		customer:  customer,
+		pageSize:  o.pageSize,
+		snapshots: o.snapshots,
+		every:     o.every,
+		format:    o.format,
+		view:      newView(),
+		notify:    make(chan struct{}),
 	}
 }
 
@@ -103,9 +117,13 @@ func (r *Runner[V]) Read(fn func(view V, anchor eventlog.Anchor)) {
 // by page, checking each page's hash chain before applying any of it. It
 // returns when it has applied the last event the store returned. A broken chain
 // stops it with an error that wraps the *eventlog.ChainError.
+//
+// With automatic snapshots on, a snapshot is taken after each page that
+// reaches the interval; failing to store it stops the runner.
 func (r *Runner[V]) CatchUp(ctx context.Context) error {
 	r.mu.Lock()
 	err := r.err
+	r.started = true
 	r.mu.Unlock()
 	if err != nil {
 		return err
@@ -120,6 +138,9 @@ func (r *Runner[V]) CatchUp(ctx context.Context) error {
 			return nil
 		}
 		if err := r.apply(page); err != nil {
+			return r.stop(err)
+		}
+		if err := r.snapshotIfDue(ctx); err != nil {
 			return r.stop(err)
 		}
 		if len(page) < r.pageSize {
@@ -144,6 +165,7 @@ func (r *Runner[V]) apply(page []eventlog.Event) error {
 	defer r.wake()
 	for _, e := range page {
 		if err := r.view.Apply(e); err != nil {
+			r.dirty = true
 			return fmt.Errorf("views: %q: apply seq %d (%s): %w", r.customer, e.Seq, e.Type, err)
 		}
 		r.anchor = e.Anchor()
