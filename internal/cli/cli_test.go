@@ -116,3 +116,29 @@ func TestRunServerHelpListsAddresses(t *testing.T) {
 		}
 	}
 }
+
+// The metrics page is on loopback only too.
+func TestRunServerRefusesPublicMetricsAddress(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:7090", ":7090"} {
+		t.Run(addr, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args := []string{"server", "--metrics-addr", addr}
+			if code := Run(t.Context(), args, "dev", &stdout, &stderr); code != 2 {
+				t.Errorf("exit %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), "loopback") {
+				t.Errorf("stderr %q, want it to name loopback", stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunServerHelpListsMetricsAddress(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--help"}, "dev", &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(stderr.String(), "-metrics-addr") {
+		t.Errorf("server help does not list -metrics-addr:\n%s", stderr.String())
+	}
+}
