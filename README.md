@@ -21,6 +21,24 @@ go build ./cmd/dispatchyard
 
 To work on the code, read [AGENTS.md](AGENTS.md) and run `make hooks` once per clone.
 
+## Develop
+
+You need Go and Docker. From a clean checkout:
+
+```bash
+make hooks                     # the git hooks, once per clone
+make pg-up                     # a throwaway Postgres 18 on 127.0.0.1:55432 (container dy-pg)
+export DISPATCHYARD_TEST_POSTGRES_DSN='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'
+make check                     # every test layer, in order
+```
+
+Or in two commands: `make setup` (the hooks and the Postgres), then
+`eval "$(make -s pg-env)" && make check`. `make pg-down` stops the Postgres and drops its data. `make help` lists every target,
+including one per test layer. The static layer also runs golangci-lint and govulncheck
+when they are installed; CI installs the versions pinned in
+[.github/workflows/harness.yml](.github/workflows/harness.yml).
+There is no seed data yet: nothing in the code reads stored data so far.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). Contributions need a contributor agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).
