@@ -1,0 +1,42 @@
+# Fake secrets for the masking tests. None of them is real or was ever valid:
+# each is made up for this file and marked FAKE or EXAMPLE where the format allows.
+# Format: kind<TAB>text<TAB>needle. The text is one line, with \n for a newline;
+# the needle is the part of the secret that must not survive masking.
+aws-access-key-id	AKIAFAKE0EXAMPLE0KEY	FAKE0EXAMPLE0KEY
+aws-access-key-id	aws_access_key_id = ASIAFAKEEXAMPLE00001	FAKEEXAMPLE00001
+aws-secret-key	aws_secret_access_key=FAKEexampleSECRETkey0000000000000000/+0Z	FAKEexampleSECRETkey
+aws-secret-key	AWS_SECRET_ACCESS_KEY: "FAKE/example+SECRET0key000000000000000000"	FAKE/example+SECRET0key
+github-token	ghp_FAKEexample000000000000000000000000X	FAKEexample000000000000000000000000X
+github-token	gho_FAKEexample011111111111111111111111Y	FAKEexample011111111111111111111111Y
+github-token	ghu_FAKEexample022222222222222222222222Z	FAKEexample022222222222222222222222Z
+github-token	ghs_FAKEexample033333333333333333333333W	FAKEexample033333333333333333333333W
+github-token	ghr_FAKEexample044444444444444444444444V	FAKEexample044444444444444444444444V
+github-token	github_pat_11FAKEEXAMPLE0000000000_FAKEexample00000000000000000000000000000000000000000000000	11FAKEEXAMPLE0000000000_FAKEexample
+anthropic-key	sk-ant-api03-FAKEexample-0000000000000000000000000000000000-EXAMPLEAA	FAKEexample-000000000000
+openai-key	sk-proj-FAKEexample0000000000000000000000000000T3BlbkFJ	FAKEexample000000000000
+openai-key	sk-FAKEexample0123456789abcdefghijklmnop	FAKEexample0123456789
+slack-token	xoxb-000000000000-0000000000000-FAKEexampleSlackTokn0000	FAKEexampleSlackTokn
+slack-token	xoxp-111111111111-222222222222-FAKEexampleUser00000000	FAKEexampleUser
+google-api-key	AIzaFAKEexample000000000000000000000000	FAKEexample0000000000
+stripe-key	sk_live_FAKEexample000000000000000000	FAKEexample000000000000
+stripe-key	rk_live_FAKEexampleRestricted0000000000	FAKEexampleRestricted
+stripe-key	sk_test_FAKEexampleTestKey00000000000	FAKEexampleTestKey
+jwt	eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJGQUtFLUVYQU1QTEUtVVNFUiIsImlhdCI6MH0.FAKEexampleSignature0000000000000000000000x	eyJzdWIiOiJGQUtFLUVYQU1QTEUtVVNFUiIsImlhdCI6MH0
+private-key	-----BEGIN RSA PRIVATE KEY-----\nMIIEFAKEexampleNOTaREALkey000000000000000000000000000\nFAKEexampleSECONDline000000000000000000000000000000\n-----END RSA PRIVATE KEY-----	FAKEexampleSECONDline
+private-key	-----BEGIN PRIVATE KEY-----\nMIGFAKEexamplePKCS8key0000000000000000000\n-----END PRIVATE KEY-----	FAKEexamplePKCS8key
+private-key	-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaFAKEexampleOpenSSH0000000000000\n-----END OPENSSH PRIVATE KEY-----	FAKEexampleOpenSSH
+url-password	postgres://app:FAKEexamplePassw0rd@db.example.invalid:5432/app	FAKEexamplePassw0rd
+url-password	redis://:FAKEredisPass1@cache.example.invalid:6379/0	FAKEredisPass1
+url-password	https://deploy:FAKE@pass-with@sign@git.example.invalid/repo.git	FAKE@pass-with@sign
+bearer-token	Authorization: Bearer FAKEexampleOpaqueToken0000000000	FAKEexampleOpaqueToken
+bearer-token	curl -H 'authorization: bearer FAKEexample.opaque~token+0000/==' https://api.example.invalid	FAKEexample.opaque~token
+basic-auth	Authorization: Basic RkFLRTpleGFtcGxlLXBhc3N3b3Jk	RkFLRTpleGFtcGxlLXBhc3N3b3Jk
+password	password=FAKEhunter2example	FAKEhunter2example
+password	DB_PASSWORD='FAKE example pass phrase'	FAKE example pass phrase
+password	{"user":"app","password":"FAKEjsonPassw0rd"}	FAKEjsonPassw0rd
+password	smtp_passwd: FAKEyamlPass99	FAKEyamlPass99
+credential	client_secret=FAKEclientSECRET0001	FAKEclientSECRET0001
+credential	api_key=FAKEapiKEY0001	FAKEapiKEY0001
+credential	X-Api-Key: FAKEexampleHeaderKey123	FAKEexampleHeaderKey123
+credential	GET /v1/items?page=2&access_token=FAKEaccessTOKEN0001&sort=asc	FAKEaccessTOKEN0001
+credential	secret => "FAKE secret with spaces"	FAKE secret with spaces

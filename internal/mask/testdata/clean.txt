@@ -1,0 +1,30 @@
+# Lines that hold no secret and must come out of masking unchanged, one per line.
+lease granted to agent build-7 on runner-3 for 15m0s
+blocker raised: the agent needs a person to choose between two designs
+The token is checked on every request, and an expired token is refused.
+Invalid token: expired
+Reset your password from the account page; the password reset email was sent.
+Bearer authentication is configured for the admin API.
+the secret of good logs is to say what happened and why
+commit 3f5e2a9c0d1b4e6f8a7c9b0d2e4f6a8c0b1d3e5f merged into main
+short sha 3f5e2a9 and tag v1.4.2
+request id 123e4567-e89b-12d3-a456-426614174000 took 42ms
+aGVsbG8= is hello and b2s= is ok and d29ybGQ= is world
+eyJ is how a JSON object starts in base64
+AKIA is the prefix of an AWS access key id
+ghp_ is the prefix of a GitHub token and sk- of many API keys
+sk-learn and task-runner-for-the-build-farm-workers are names, not keys
+max_tokens=1024 token_count=42 tokens=7
+token_type=bearer expires_in=3600
+key=value name=build-7 path=/var/lib/dispatchyard
+https://example.invalid:8443/v1/leases?page=2&sort=asc
+https://user@example.invalid/path
+ssh://git@git.example.invalid:2222/org/repo.git
+postgres://db.example.invalid:5432/app?sslmode=verify-full
+mailto:dev@example.invalid and user@example.invalid
+-----BEGIN PUBLIC KEY-----
+-----BEGIN CERTIFICATE-----
+time 12:30:45 on 2026-12-15 at ::1 port 8080
+map[cpu:4 memory:8GiB] [masked:jwt] stays as it is
+password=
+password=""
