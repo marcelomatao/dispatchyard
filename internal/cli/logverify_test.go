@@ -1,0 +1,147 @@
+package cli
+
+import (
+	"bytes"
+	"database/sql"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog/storetest"
+	"github.com/marcelomatao/dispatchyard/internal/store/sqlite"
+)
+
+// sqliteLog writes n events for each customer to a new SQLite log file and
+// returns its path.
+func sqliteLog(t *testing.T, n int, customers ...eventlog.CustomerID) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "log.db")
+	s, err := sqlite.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close() //nolint:errcheck // test setup
+	for _, c := range customers {
+		if err := s.Append(t.Context(), eventlog.Anchor{}, storetest.Events(c, eventlog.Anchor{}, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+// rewrite replaces the stored body of customer's event at seq with the same
+// event with another subject, keeping its stored hash, as a forger who does
+// not know to reseal would.
+func rewrite(t *testing.T, path string, customer eventlog.CustomerID, n int, seq uint64) {
+	t.Helper()
+	e := storetest.Events(customer, eventlog.Anchor{}, n)[seq-1]
+	e.Subject = "rewritten"
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck // test setup
+	if _, err := db.ExecContext(t.Context(), "UPDATE events SET body = ? WHERE customer = ? AND seq = ?",
+		e.MarshalCanonical(), string(customer), int64(seq)); err != nil { //nolint:gosec // a small test seq
+		t.Fatal(err)
+	}
+}
+
+func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = Run(args, "dev", &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestLogVerifySoundSQLiteLog(t *testing.T) {
+	path := sqliteLog(t, 5, "acme")
+	code, stdout, stderr := runCLI(t, "ctl", "log", "verify", "--sqlite", path, "--customer", "acme")
+	if code != 0 || stdout != "customer \"acme\": sound, 5 events\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 0 and one sound line", code, stdout, stderr)
+	}
+}
+
+func TestLogVerifyNamesTheFirstBrokenEvent(t *testing.T) {
+	path := sqliteLog(t, 5, "acme")
+	rewrite(t, path, "acme", 5, 3)
+	code, stdout, stderr := runCLI(t, "ctl", "log", "verify", "--sqlite", path, "--customer", "acme")
+	if code != 1 || !strings.HasPrefix(stdout, "customer \"acme\": broken at seq 3: ") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 1 and the break at seq 3", code, stdout, stderr)
+	}
+}
+
+func TestLogVerifyAllCustomers(t *testing.T) {
+	path := sqliteLog(t, 4, "globex", "acme")
+	rewrite(t, path, "globex", 4, 2)
+	code, stdout, stderr := runCLI(t, "ctl", "log", "verify", "--sqlite", path, "--all")
+	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	if code != 1 || len(lines) != 2 || lines[0] != "customer \"acme\": sound, 4 events" ||
+		!strings.HasPrefix(lines[1], "customer \"globex\": broken at seq 2: ") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 1, acme sound and globex broken at seq 2", code, stdout, stderr)
+	}
+
+	empty := sqliteLog(t, 0)
+	code, stdout, _ = runCLI(t, "ctl", "log", "verify", "--sqlite", empty, "--all")
+	if code != 0 || !strings.Contains(stdout, "no customer") {
+		t.Fatalf("an empty log: exit %d, stdout %q; want 0 and no customer", code, stdout)
+	}
+}
+
+// A customer with no events has a sound, empty log.
+func TestLogVerifyUnknownCustomer(t *testing.T) {
+	path := sqliteLog(t, 2, "acme")
+	code, stdout, _ := runCLI(t, "ctl", "log", "verify", "--sqlite", path, "--customer", "globex")
+	if code != 0 || stdout != "customer \"globex\": sound, 0 events\n" {
+		t.Fatalf("exit %d, stdout %q", code, stdout)
+	}
+}
+
+// verify reads a log; it never creates one where there was none.
+func TestLogVerifyMissingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	code, _, stderr := runCLI(t, "ctl", "log", "verify", "--sqlite", path, "--customer", "acme")
+	if code != 1 || !strings.Contains(stderr, "missing.db") {
+		t.Fatalf("exit %d, stderr %q; want 1 naming the file", code, stderr)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("verify created %s: %v", path, err)
+	}
+}
+
+func TestLogVerifyUsageErrors(t *testing.T) {
+	path := sqliteLog(t, 1, "acme")
+	tests := map[string][]string{
+		"no store":          {"--customer", "acme"},
+		"an empty store":    {"--sqlite", "", "--customer", "acme"},
+		"no customer":       {"--sqlite", path},
+		"customer and all":  {"--sqlite", path, "--customer", "acme", "--all"},
+		"an argument":       {"--sqlite", path, "--customer", "acme", "extra"},
+		"an unknown flag":   {"--sqlite", path, "--customer", "acme", "--bogus"},
+		"an empty customer": {"--sqlite", path, "--customer", ""},
+	}
+	for name, args := range tests {
+		t.Run(name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, append([]string{"ctl", "log", "verify"}, args...)...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "usage: dispatchyard ctl log verify") {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want 2 and the usage help", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestCtlUsage(t *testing.T) {
+	for _, args := range [][]string{{"ctl"}, {"ctl", "log"}, {"ctl", "log", "check"}, {"ctl", "launch"}} {
+		code, stdout, stderr := runCLI(t, args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "log verify") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2 and the ctl usage", args, code, stdout, stderr)
+		}
+	}
+	if code, _, stderr := runCLI(t, "ctl", "--help"); code != 0 || !strings.Contains(stderr, "log verify") {
+		t.Errorf("ctl --help: exit %d, stderr %q; want 0 and the ctl usage", code, stderr)
+	}
+}

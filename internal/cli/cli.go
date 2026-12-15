@@ -47,6 +47,9 @@ func Run(args []string, version string, stdout, stderr io.Writer) int {
 		printf(stdout, "%s", usage)
 		return 0
 	}
+	if args[0] == "ctl" {
+		return runCtl(args[1:], version, stdout, stderr)
+	}
 	for _, c := range commands {
 		if c.name == args[0] {
 			return runCommand(c, args[1:], version, stdout, stderr)
@@ -76,6 +79,42 @@ func runCommand(c command, args []string, version string, stdout, stderr io.Writ
 	}
 	printf(stderr, "dispatchyard %s: not built yet\n", c.name)
 	return 1
+}
+
+const ctlUsage = `usage: dispatchyard ctl [flags] <command> [flags]
+
+Commands:
+  log verify   check that event logs are unbroken hash chains
+
+Run "dispatchyard ctl <command> --help" for a command's flags.
+
+Flags:
+`
+
+// runCtl runs the ctl command: its own flags, then a subcommand.
+func runCtl(args []string, version string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("dispatchyard ctl", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		printf(stderr, "%s", ctlUsage)
+		fs.PrintDefaults()
+	}
+	showVersion := fs.Bool("version", false, "print the version and exit")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *showVersion {
+		printf(stdout, "dispatchyard ctl %s\n", version)
+		return 0
+	}
+	if rest := fs.Args(); len(rest) >= 2 && rest[0] == "log" && rest[1] == "verify" {
+		return runLogVerify(rest[2:], stdout, stderr)
+	}
+	fs.Usage()
+	return 2
 }
 
 // printf writes to a terminal stream. There is nothing useful to do when that

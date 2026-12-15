@@ -71,7 +71,7 @@ func TestRunHelp(t *testing.T) {
 
 // A command that is not built yet says so and fails, rather than pretending to run.
 func TestRunCommandNotBuiltYet(t *testing.T) {
-	for _, cmd := range []string{"server", "node", "ctl"} {
+	for _, cmd := range []string{"server", "node"} {
 		t.Run(cmd, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			if code := Run([]string{cmd}, "dev", &stdout, &stderr); code != 1 {
