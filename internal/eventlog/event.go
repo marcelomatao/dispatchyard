@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // Hash is a SHA-256 hash in the chain.
@@ -54,7 +55,8 @@ const (
 var ErrInvalid = errors.New("eventlog: invalid event")
 
 // Validate checks the fields an event needs before it is sealed and stored:
-// the identifying fields are set and every field is within its size limit.
+// the identifying fields are set, every text field is UTF-8 (the protobuf
+// envelope requires it) and every field is within its size limit.
 // The chain fields (Seq, PrevHash, Hash) are the log's to set and not checked.
 func (e Event) Validate() error {
 	required := []struct{ name, v string }{
@@ -71,6 +73,9 @@ func (e Event) Validate() error {
 		if len(f.v) > MaxFieldSize {
 			return fmt.Errorf("%w: %s is %d bytes, over %d", ErrInvalid, f.name, len(f.v), MaxFieldSize)
 		}
+		if !utf8.ValidString(f.v) {
+			return fmt.Errorf("%w: %s is not valid UTF-8", ErrInvalid, f.name)
+		}
 	}
 	if len(e.Data) > MaxDataSize {
 		return fmt.Errorf("%w: data is %d bytes, over %d", ErrInvalid, len(e.Data), MaxDataSize)
@@ -84,8 +89,9 @@ func (e Event) Validate() error {
 	return nil
 }
 
-// ErrMalformed is returned for bytes that are not a canonical event encoding.
-var ErrMalformed = errors.New("eventlog: malformed canonical event")
+// ErrMalformed is returned for bytes or an envelope that do not decode to an
+// event: a damaged canonical encoding, or a protobuf envelope with bad hashes.
+var ErrMalformed = errors.New("eventlog: malformed event encoding")
 
 // canonicalMagic starts every canonical encoding and names its version.
 const canonicalMagic = "DYE1"

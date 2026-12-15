@@ -11,7 +11,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help setup hooks check test test-static test-unit test-integration test-e2e \
-	pg-up pg-down pg-env fuzz
+	pg-up pg-down pg-env fuzz generate
 
 # The local test Postgres the dispatchyard-testing skill names. It listens on
 # the loopback address only, because its password is the well-known "test".
@@ -74,3 +74,8 @@ pg-down:          ## stop the test Postgres; the container and its data go
 
 pg-env:           ## print the export line for the test Postgres, for eval
 	@echo "$(PG_EXPORT)"
+
+PROTOS = $(shell find api -name '*.proto')
+
+generate:         ## regenerate the Go code for the protobuf files in api/ (needs protoc and protoc-gen-go)
+	protoc -I api --go_out=api --go_opt=paths=source_relative $(PROTOS)

@@ -1,0 +1,45 @@
+// Version 1 of Dispatchyard's event envelope: the CloudEvents fields, then
+// Dispatchyard's own. Field numbers are never reused; a change that is not
+// backward compatible goes into a v2 package beside this one.
+//
+// The hash chain is not computed over this wire format, which protobuf does not
+// make canonical. It is computed over the canonical bytes that
+// internal/eventlog.Event.MarshalCanonical writes from the same fields.
+syntax = "proto3";
+
+package dispatchyard.event.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/event/v1;eventv1";
+
+// Event is one entry in a customer's log.
+message Event {
+  // CloudEvents id: unique within its source.
+  string id = 1;
+  // CloudEvents source: what produced the event, as a URI reference.
+  string source = 2;
+  // CloudEvents type, reverse-DNS, such as dev.dispatchyard.task.created.
+  string type = 3;
+  // CloudEvents subject: what the event is about, within its source.
+  string subject = 4;
+  // CloudEvents time: when it happened.
+  google.protobuf.Timestamp time = 5;
+  // CloudEvents datacontenttype of data.
+  string data_content_type = 6;
+  // CloudEvents data: the payload, at most 256 KiB.
+  bytes data = 7;
+
+  // The customer the event belongs to. Each customer has its own sequence and chain.
+  string customer = 8;
+  // Who caused the event: a person, an agent or the broker itself.
+  string actor = 9;
+  // The event's place in its customer's log, counting from 1.
+  uint64 seq = 10;
+  // SHA-256 hash of the event before it, 32 bytes; 32 zero bytes for seq 1.
+  bytes prev_hash = 11;
+  // SHA-256 hash of this event's canonical bytes with this field zeroed, 32 bytes.
+  bytes hash = 12;
+  // Version of the data schema for this type.
+  uint32 schema_version = 13;
+}
