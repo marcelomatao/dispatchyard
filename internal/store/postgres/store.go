@@ -1,0 +1,233 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+)
+
+// Store is the Postgres eventlog.Store. Make one with New, connected as the
+// app role, and stop it with Close.
+type Store struct {
+	pool   *pgxpool.Pool
+	schema string // the schema name as given
+	events string // the events table, quoted
+
+	l    *listener
+	stop context.CancelFunc
+	done chan struct{}
+}
+
+var _ eventlog.Store = (*Store)(nil)
+
+// New returns a store on the tables Setup made in schema. It checks the
+// schema version and starts the connection that listens for appends. The
+// caller keeps the pool and closes it after Close.
+func New(ctx context.Context, pool *pgxpool.Pool, schema string) (*Store, error) {
+	q := pgx.Identifier{schema}.Sanitize()
+	var v int
+	if err := pool.QueryRow(ctx, "SELECT max(version) FROM "+q+".schema_version").Scan(&v); err != nil {
+		return nil, fmt.Errorf("postgres: read schema version of %s: %w", q, err)
+	}
+	if v != Version {
+		return nil, fmt.Errorf("postgres: schema %s is at version %d, this build needs %d", q, v, Version)
+	}
+	// The listener outlives New's context; Close stops it.
+	lctx, stop := context.WithCancel(context.WithoutCancel(ctx))
+	s := &Store{
+		pool:   pool,
+		schema: schema,
+		events: q + ".events",
+		l:      newListener(pool.Config().ConnConfig, schema),
+		stop:   stop,
+		done:   make(chan struct{}),
+	}
+	go func() {
+		defer close(s.done)
+		s.l.run(lctx)
+	}()
+	return s, nil
+}
+
+// Close stops the listening connection and waits for it to end.
+func (s *Store) Close() {
+	s.stop()
+	<-s.done
+}
+
+// Append implements eventlog.Store, in one transaction: lock the customer's
+// log, check its head is after, insert the batch and notify waiters.
+func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []eventlog.Event) error {
+	if err := eventlog.CheckBatch(after, events); err != nil {
+		return err
+	}
+	if last := events[len(events)-1].Seq; last > math.MaxInt64 {
+		return fmt.Errorf("%w: seq %d does not fit in a bigint", eventlog.ErrInvalid, last)
+	}
+	c := events[0].Customer
+	cols := newColumns(len(events))
+	for _, e := range events {
+		cols.add(e)
+	}
+	err := s.inTx(ctx, c, func(tx pgx.Tx) error {
+		// Writers to one customer queue here; the primary key catches any that do not.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", s.schema+"/"+string(c)); err != nil {
+			return err
+		}
+		head, err := s.head(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		if head != after {
+			return fmt.Errorf("%w: head of %s is seq %d", eventlog.ErrConflict, c, head.Seq)
+		}
+		// One INSERT of arrays, not COPY: COPY FROM refuses tables with row-level security.
+		if _, err := tx.Exec(ctx, "INSERT INTO "+s.events+" (customer, seq, id, type, time, hash, body)"+
+			" SELECT * FROM unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::timestamptz[], $6::bytea[], $7::bytea[])",
+			cols.customer, cols.seq, cols.id, cols.typ, cols.time, cols.hash, cols.body); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "SELECT pg_notify($1, $2)", s.schema, notifyKey(c))
+		return err
+	})
+	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return fmt.Errorf("%w: %s already has seq %d", eventlog.ErrConflict, c, events[0].Seq)
+	}
+	if err != nil && !errors.Is(err, eventlog.ErrConflict) {
+		return fmt.Errorf("postgres: append to %s: %w", c, err)
+	}
+	return err
+}
+
+// Read implements eventlog.Store.
+func (s *Store) Read(ctx context.Context, c eventlog.CustomerID, from uint64, limit int) ([]eventlog.Event, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("%w: read limit %d", eventlog.ErrInvalid, limit)
+	}
+	if from > math.MaxInt64 {
+		return nil, nil
+	}
+	var out []eventlog.Event
+	err := s.inTx(ctx, c, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT seq, body FROM "+s.events+
+			" WHERE customer = $1 AND seq >= $2 ORDER BY seq LIMIT $3", string(c), int64(from), limit) //nolint:gosec // from checked against MaxInt64 above
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var seq int64
+			var body []byte
+			if err := rows.Scan(&seq, &body); err != nil {
+				return err
+			}
+			e, err := eventlog.UnmarshalCanonical(body)
+			if err != nil {
+				return err
+			}
+			if e.Customer != c || int64(e.Seq) != seq { //nolint:gosec // a seq above MaxInt64 differs either way
+				return fmt.Errorf("%w: row seq %d holds %s seq %d", eventlog.ErrMalformed, seq, e.Customer, e.Seq)
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgres: read %s from %d: %w", c, from, err)
+	}
+	return out, nil
+}
+
+// Head implements eventlog.Store.
+func (s *Store) Head(ctx context.Context, c eventlog.CustomerID) (eventlog.Anchor, error) {
+	var head eventlog.Anchor
+	err := s.inTx(ctx, c, func(tx pgx.Tx) (err error) {
+		head, err = s.head(ctx, tx, c)
+		return err
+	})
+	if err != nil {
+		return eventlog.Anchor{}, fmt.Errorf("postgres: head of %s: %w", c, err)
+	}
+	return head, nil
+}
+
+// Wait implements eventlog.Store.
+func (s *Store) Wait(ctx context.Context, c eventlog.CustomerID, after uint64) error {
+	wake, unsubscribe := s.l.subscribe(c)
+	defer unsubscribe()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		head, err := s.Head(ctx, c)
+		if err != nil {
+			return err
+		}
+		if head.Seq > after {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wake:
+		}
+	}
+}
+
+// columns holds a batch as one slice per column, for an INSERT of arrays.
+type columns struct {
+	customer, id, typ []string
+	seq               []int64
+	time              []time.Time
+	hash, body        [][]byte
+}
+
+func newColumns(n int) *columns {
+	return &columns{
+		customer: make([]string, 0, n), id: make([]string, 0, n), typ: make([]string, 0, n),
+		seq: make([]int64, 0, n), time: make([]time.Time, 0, n),
+		hash: make([][]byte, 0, n), body: make([][]byte, 0, n),
+	}
+}
+
+// add appends one event; Append has checked that its seq fits in an int64.
+func (c *columns) add(e eventlog.Event) {
+	c.customer = append(c.customer, string(e.Customer))
+	c.seq = append(c.seq, int64(e.Seq)) //nolint:gosec // checked by Append
+	c.id = append(c.id, e.ID)
+	c.typ = append(c.typ, e.Type)
+	c.time = append(c.time, e.Time)
+	c.hash = append(c.hash, e.Hash[:])
+	c.body = append(c.body, e.MarshalCanonical())
+}
+
+// inTx runs fn in a transaction for customer c.
+func (s *Store) inTx(ctx context.Context, _ eventlog.CustomerID, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, fn)
+}
+
+func (s *Store) head(ctx context.Context, tx pgx.Tx, c eventlog.CustomerID) (eventlog.Anchor, error) {
+	var seq int64
+	var hash []byte
+	err := tx.QueryRow(ctx, "SELECT seq, hash FROM "+s.events+
+		" WHERE customer = $1 ORDER BY seq DESC LIMIT 1", string(c)).Scan(&seq, &hash)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return eventlog.Anchor{}, nil
+	case err != nil:
+		return eventlog.Anchor{}, err
+	case len(hash) != len(eventlog.Hash{}):
+		return eventlog.Anchor{}, fmt.Errorf("%w: seq %d has a %d-byte hash", eventlog.ErrMalformed, seq, len(hash))
+	}
+	a := eventlog.Anchor{Seq: uint64(seq)} //nolint:gosec // the table's check keeps seq at 1 or more
+	copy(a.Hash[:], hash)
+	return a, nil
+}
