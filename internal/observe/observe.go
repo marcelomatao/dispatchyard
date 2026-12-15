@@ -1,6 +1,7 @@
 // Package observe records what a broker does for its operators: structured
-// log lines with secrets masked, and OpenTelemetry traces. The transports use
-// it to record each request once, as a span and a log line.
+// log lines with secrets masked, Prometheus metrics and OpenTelemetry traces.
+// The transports use it to record each request once, as a span, a log line
+// and a count.
 package observe
 
 import (
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -33,18 +35,29 @@ type Options struct {
 	Logger *slog.Logger
 	// TracerProvider makes the request spans. Nil makes none.
 	TracerProvider trace.TracerProvider
+	// Registerer receives the request metrics. Nil counts nothing.
+	Registerer prometheus.Registerer
 }
 
 // Requests records requests. A nil *Requests records nothing.
 type Requests struct {
-	log    *slog.Logger
-	tracer trace.Tracer
-	now    func() time.Time
+	log     *slog.Logger
+	tracer  trace.Tracer
+	metrics *metrics
+	now     func() time.Time
 }
 
-// NewRequests returns a request recorder.
-func NewRequests(opts Options) *Requests {
+// NewRequests returns a request recorder. It fails when the request metrics
+// cannot be registered, as when opts.Registerer already holds them.
+func NewRequests(opts Options) (*Requests, error) {
 	r := &Requests{log: opts.Logger, now: time.Now}
+	if opts.Registerer != nil {
+		m, err := newMetrics(opts.Registerer)
+		if err != nil {
+			return nil, err
+		}
+		r.metrics = m
+	}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
@@ -53,7 +66,7 @@ func NewRequests(opts Options) *Requests {
 		tp = noop.NewTracerProvider()
 	}
 	r.tracer = tp.Tracer(scope)
-	return r
+	return r, nil
 }
 
 // Request is one request being recorded. A nil *Request records nothing.
@@ -78,7 +91,8 @@ func (r *Requests) Start(ctx context.Context, transport, name string) (context.C
 }
 
 // End finishes the request; ctx is the context Start returned. method is
-// what was called (a gRPC method or an HTTP route), code its result, and err,
+// what was called (a gRPC method or an HTTP route, never a raw path, since it
+// labels metrics), code its result, and err,
 // when the request failed, why. The span is renamed to method and marked as
 // an error without err's text, since spans are not masked; the log line
 // holds err masked.
@@ -96,6 +110,7 @@ func (q *Request) End(ctx context.Context, method, code string, err error) {
 		q.span.SetStatus(codes.Error, code)
 	}
 	q.span.End()
+	r.metrics.observe(q.transport, method, code, elapsed)
 
 	attrs := []slog.Attr{
 		slog.String("transport", q.transport),

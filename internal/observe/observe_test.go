@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -23,6 +24,7 @@ type fixture struct {
 	spans    *tracetest.InMemoryExporter
 	tp       *sdktrace.TracerProvider
 	log      *bytes.Buffer
+	reg      *prometheus.Registry
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -30,10 +32,16 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{
 		spans: tracetest.NewInMemoryExporter(),
 		log:   &bytes.Buffer{},
+		reg:   prometheus.NewRegistry(),
 	}
 	f.tp = sdktrace.NewTracerProvider(sdktrace.WithSyncer(f.spans))
 	t.Cleanup(func() { _ = f.tp.Shutdown(context.Background()) })
-	r := NewRequests(Options{Logger: NewLogger(f.log, nil), TracerProvider: f.tp})
+	r, err := NewRequests(Options{
+		Logger: NewLogger(f.log, nil), TracerProvider: f.tp, Registerer: f.reg,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	clock := time.Unix(1000, 0)
 	r.now = func() time.Time { clock = clock.Add(250 * time.Millisecond); return clock }
 	f.requests = r
