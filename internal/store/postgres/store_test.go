@@ -46,7 +46,7 @@ func TestIntegrationReadRefusesMismatchedRow(t *testing.T) {
 }
 
 // pool opens a pool as role, closed when the test ends.
-func (f *fixture) pool(t *testing.T, role string) *pgxpool.Pool {
+func (f *fixture) pool(t testing.TB, role string) *pgxpool.Pool {
 	t.Helper()
 	pool, err := pgxpool.NewWithConfig(t.Context(), f.config(t, role))
 	if err != nil {
@@ -57,7 +57,7 @@ func (f *fixture) pool(t *testing.T, role string) *pgxpool.Pool {
 }
 
 // store opens a Store as the app role, closed when the test ends.
-func (f *fixture) store(t *testing.T) *Store {
+func (f *fixture) store(t testing.TB) *Store {
 	t.Helper()
 	s, err := New(t.Context(), f.pool(t, f.app), f.schema)
 	if err != nil {

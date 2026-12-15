@@ -29,7 +29,7 @@ type fixture struct {
 
 // newFixture creates the roles and the schema through the superuser DSN in
 // DISPATCHYARD_TEST_POSTGRES_DSN. Without it the test skips, or fails in CI.
-func newFixture(t *testing.T) *fixture {
+func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	dsn := os.Getenv(dsnEnv)
 	if dsn == "" {
@@ -78,7 +78,7 @@ func newFixture(t *testing.T) *fixture {
 func ident(s string) string { return pgx.Identifier{s}.Sanitize() }
 
 // config returns a pool config that connects as role.
-func (f *fixture) config(t *testing.T, role string) *pgxpool.Config {
+func (f *fixture) config(t testing.TB, role string) *pgxpool.Config {
 	t.Helper()
 	cfg, err := pgxpool.ParseConfig(f.superDSN)
 	if err != nil {
@@ -89,7 +89,7 @@ func (f *fixture) config(t *testing.T, role string) *pgxpool.Config {
 }
 
 // connect opens a single connection as role, closed when the test ends.
-func (f *fixture) connect(t *testing.T, role string) *pgx.Conn {
+func (f *fixture) connect(t testing.TB, role string) *pgx.Conn {
 	t.Helper()
 	conn, err := pgx.ConnectConfig(t.Context(), f.config(t, role).ConnConfig)
 	if err != nil {
@@ -100,14 +100,14 @@ func (f *fixture) connect(t *testing.T, role string) *pgx.Conn {
 }
 
 // setup runs Setup as the owner role.
-func (f *fixture) setup(t *testing.T) {
+func (f *fixture) setup(t testing.TB) {
 	t.Helper()
 	if err := Setup(t.Context(), f.connect(t, f.owner), f.schema, f.app); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 }
 
-func (f *fixture) exec(t *testing.T, conn *pgx.Conn, sql string, args ...any) {
+func (f *fixture) exec(t testing.TB, conn *pgx.Conn, sql string, args ...any) {
 	t.Helper()
 	if _, err := conn.Exec(t.Context(), sql, args...); err != nil {
 		t.Fatalf("%s: %v", sql, err)
