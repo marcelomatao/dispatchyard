@@ -99,3 +99,18 @@ func TestReadDetectsRowThatDisagreesWithItsBody(t *testing.T) {
 		})
 	}
 }
+
+// A corrupt row is reported as a malformed event too, as the Postgres store
+// reports it, so a caller can treat both stores alike.
+func TestCorruptRowIsAMalformedEvent(t *testing.T) {
+	s, _ := openTemp(t)
+	if err := s.Append(t.Context(), eventlog.Anchor{}, storetest.Events("acme", eventlog.Anchor{}, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.writer.ExecContext(t.Context(), "UPDATE events SET hash = zeroblob(32) WHERE seq = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Read(t.Context(), "acme", 1, 10); !errors.Is(err, eventlog.ErrMalformed) || !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("read a row whose hash column was changed: got %v, want ErrCorrupt and eventlog.ErrMalformed", err)
+	}
+}

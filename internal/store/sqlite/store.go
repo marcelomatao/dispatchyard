@@ -11,8 +11,9 @@ import (
 )
 
 // ErrCorrupt is returned by Read and Head for a stored row whose columns do
-// not agree with its canonical body, or that cannot be decoded.
-var ErrCorrupt = errors.New("sqlite: corrupt event row")
+// not agree with its canonical body, or that cannot be decoded. It wraps
+// eventlog.ErrMalformed, which the Postgres store returns for the same rows.
+var ErrCorrupt = fmt.Errorf("sqlite: corrupt event row: %w", eventlog.ErrMalformed)
 
 var _ eventlog.Store = (*Store)(nil)
 
