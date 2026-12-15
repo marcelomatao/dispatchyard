@@ -1,0 +1,16 @@
+# Automatic dependency updates (plan task P0-06). Each update arrives as a pull
+# request that must pass the harness checks like any other change.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for the OpenTelemetry modules, which move together.
+      opentelemetry:
+        patterns: ["go.opentelemetry.io/*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
