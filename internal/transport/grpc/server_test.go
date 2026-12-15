@@ -80,3 +80,20 @@ func TestNewNeedsAuthenticator(t *testing.T) {
 		t.Error("New with no authenticator succeeded, want an error")
 	}
 }
+
+// A Serve that starts after Shutdown returns nil and closes its listener, so
+// a server stopped before its serving goroutine ran still stops cleanly.
+func TestServeAfterShutdown(t *testing.T) {
+	srv, err := New(Options{Version: "dev", Authenticator: AllowAllUntilSignIn{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Shutdown(t.Context())
+	lis := bufconn.Listen(1 << 10)
+	if err := srv.Serve(lis); err != nil {
+		t.Errorf("Serve after Shutdown = %v, want nil", err)
+	}
+	if _, err := lis.DialContext(t.Context()); err == nil {
+		t.Error("the listener still accepts connections")
+	}
+}

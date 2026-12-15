@@ -47,9 +47,13 @@ func New(opts Options) (*Server, error) {
 	return &Server{grpc: srv, admin: admin}, nil
 }
 
-// Serve answers calls on lis until Shutdown. It returns nil after Shutdown.
+// Serve answers calls on lis until Shutdown. It returns nil after Shutdown,
+// also when Shutdown came first, and it always closes lis.
 func (s *Server) Serve(lis net.Listener) error {
-	return s.grpc.Serve(lis)
+	if err := s.grpc.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
+		return err
+	}
+	return nil
 }
 
 // Shutdown makes Health report NOT_SERVING, stops taking calls and waits for
