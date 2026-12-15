@@ -1,0 +1,57 @@
+# golangci-lint v2 config. Base set from Uber's Go style guide (errcheck,
+# goimports, revive, govet, staticcheck), plus checks for the bugs the
+# go-review skill blocks on. Installed by the open-source harness.
+version: "2"
+
+run:
+  build-tags: [integration, e2e]
+
+linters:
+  default: none
+  enable:
+    - errcheck       # unhandled errors
+    - govet          # vet's analyzers
+    - staticcheck    # includes the old gosimple and stylecheck
+    - revive         # style mistakes (successor of golint)
+    - ineffassign
+    - unused
+    - errorlint      # %w, errors.Is/As instead of == and type assertions
+    - bodyclose      # HTTP response bodies
+    - contextcheck   # contexts that are not passed on
+    - noctx          # HTTP requests without a context
+    - rowserrcheck   # rows.Err() after iterating
+    - sqlclosecheck  # rows and statements closed
+    - gosec          # common security mistakes
+    - misspell
+    - unconvert
+    - usestdlibvars
+  settings:
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      disable: [fieldalignment, shadow]
+    revive:
+      rules:
+        - name: exported
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: receiver-naming
+        - name: var-naming
+        - name: unexported-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: unreachable-code
+        - name: redefines-builtin-id
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

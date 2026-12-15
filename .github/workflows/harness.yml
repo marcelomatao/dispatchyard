@@ -1,0 +1,70 @@
+# Installed by the open-source harness (oss-skills). Edit the source, not the copy.
+#
+# The same guards as the local hooks, so a commit made with --no-verify or
+# without the hooks installed is still caught before it merges:
+#   commits  every commit of a pull request: subject, size, test presence
+#   layers   static, unit, integration, e2e, one step each, in order
+name: harness
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check every commit in the pull request
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/guards/check-commit.sh --range "$BASE" "$HEAD"
+
+  layers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      DISPATCHYARD_TEST_POSTGRES_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # go.mod's go and toolchain lines pick the exact version once it exists.
+          go-version: stable
+      - name: Install the linters
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - name: "Layer 1: static"
+        run: scripts/guards/test-layers.sh --worktree --layer static
+      - name: "Layer 2: unit"
+        run: scripts/guards/test-layers.sh --worktree --layer unit
+      - name: "Layer 3: integration"
+        run: scripts/guards/test-layers.sh --worktree --layer integration
+      - name: "Layer 4: e2e"
+        run: scripts/guards/test-layers.sh --worktree --layer e2e

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# commit-msg: subject length, commit size and test presence (scripts/guards/check-commit.sh).
+root="$(git rev-parse --show-toplevel)" || exit 0
+guard="$root/scripts/guards/check-commit.sh"
+if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then exit 0; fi   # a merge brings commits already checked
+[ -x "$guard" ] || { echo "GUARD ERROR: $guard is missing; the commit was NOT checked" >&2; exit 0; }
+exec "$guard" --staged "$1"

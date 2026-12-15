@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# pre-push: every commit being published passes check-commit.sh, and the pushed
+# tip passes every test layer, in order (scripts/guards/test-layers.sh).
+# One deliberate red push: HARNESS_ALLOW_RED_PUSH=1 git push ... (say why in the PR).
+root="$(git rev-parse --show-toplevel)" || exit 0
+guards="$root/scripts/guards"
+[ -x "$guards/check-commit.sh" ] && [ -x "$guards/test-layers.sh" ] \
+  || { echo "GUARD ERROR: scripts/guards is missing; the push was NOT checked" >&2; exit 0; }
+
+zero=0000000000000000000000000000000000000000
+refused=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue                   # deleting a branch
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac # tags and other refs
+
+  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    commits="$(git rev-list --reverse --no-merges "$local_sha" --not --remotes)"
+  else
+    commits="$(git rev-list --reverse --no-merges "$remote_sha..$local_sha")"
+  fi
+  for c in $commits; do
+    "$guards/check-commit.sh" --commit "$c" || refused=1
+  done
+
+  if [ "${HARNESS_ALLOW_RED_PUSH:-0}" = 1 ]; then
+    echo "NOTE: test layers SKIPPED for ${local_sha:0:7} by HARNESS_ALLOW_RED_PUSH=1; say why in the pull request" >&2
+  else
+    "$guards/test-layers.sh" --rev "$local_sha" < /dev/null || refused=1
+  fi
+done
+exit "$refused"
