@@ -11,7 +11,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help setup hooks check test test-static test-unit test-integration test-e2e \
-	pg-up pg-down pg-env
+	pg-up pg-down pg-env fuzz
 
 # The local test Postgres the dispatchyard-testing skill names. It listens on
 # the loopback address only, because its password is the well-known "test".
@@ -44,6 +44,11 @@ test-integration: ## layer 3: integration tests (Postgres from DISPATCHYARD_TEST
 	@scripts/guards/test-layers.sh --worktree --layer integration
 test-e2e:         ## layer 4: the built binary, end to end
 	@scripts/guards/test-layers.sh --worktree --layer e2e
+
+FUZZTIME ?= 10s
+
+fuzz:             ## fuzz every Fuzz target for FUZZTIME each (default 10s; CI nightly: 5m)
+	@scripts/fuzz.sh $(FUZZTIME)
 
 pg-up:            ## start the test Postgres in docker (container dy-pg, port 55432)
 	@if [ -n "$$($(PG_RUNNING))" ]; then \

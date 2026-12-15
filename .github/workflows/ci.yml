@@ -5,6 +5,7 @@
 #   macos        the static and unit layers on macOS, where developers work too;
 #                macOS runners have no Docker, so the Postgres layers stay on
 #                Linux (P0-02)
+# The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
 on:

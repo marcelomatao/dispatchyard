@@ -1,0 +1,39 @@
+# The nightly jobs: checks too slow for every pull request.
+#   nightly-fuzz  every Fuzz target in the module, for a bounded time each
+#                 (scripts/fuzz.sh finds them, so a new one needs no change
+#                 here); a failing input is printed in the log
+name: nightly
+
+on:
+  schedule:
+    - cron: "23 3 * * *" # 03:23 UTC every night
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "time per fuzz target, any go test -fuzztime value (default 5m)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nightly-fuzz:
+    runs-on: ubuntu-latest
+    # Every target gets its fuzz time plus build and minimisation; raise this
+    # as targets are added.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Fuzz every target
+        env:
+          FUZZTIME: ${{ inputs.fuzztime }}
+        run: scripts/fuzz.sh "${FUZZTIME:-5m}"
