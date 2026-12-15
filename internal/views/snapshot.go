@@ -31,21 +31,35 @@ type SnapshotStore interface {
 	Get(ctx context.Context, customer eventlog.CustomerID) (Snapshot, error)
 }
 
-// ErrNoSnapshot is returned by SnapshotStore.Get for a customer with none.
-var ErrNoSnapshot = errors.New("views: no snapshot")
+var (
+	// ErrNoSnapshot is returned by SnapshotStore.Get for a customer with none.
+	ErrNoSnapshot = errors.New("views: no snapshot")
+	// ErrSnapshotUnusable is wrapped by the error SnapshotSkipped returns when a
+	// snapshot was found but the view was rebuilt from the log's start instead.
+	ErrSnapshotUnusable = errors.New("views: snapshot not used")
+)
 
-// WithSnapshots turns snapshots on: the runner stores a snapshot in store after
-// every `every` events it applies (checked after each page read), or only on
-// demand when every is 0.
+// WithSnapshots turns snapshots on: the runner starts from the latest usable
+// snapshot in store, and takes a new one after every `every` events it applies
+// (checked after each page read), or only on demand when every is 0.
 func WithSnapshots(store SnapshotStore, every uint64) Option {
 	return func(o *options) { o.snapshots, o.every = store, every }
 }
 
 // WithSnapshotFormat sets the view's snapshot format version, recorded in each
-// snapshot taken. The default is 1; change
+// snapshot taken and required of each snapshot used. The default is 1; change
 // it whenever the view's Snapshot encoding changes.
 func WithSnapshotFormat(v uint32) Option {
 	return func(o *options) { o.format = v }
+}
+
+// SnapshotSkipped returns why a snapshot found at start was not used, wrapping
+// ErrSnapshotUnusable, or nil when one was used, none was found or the runner
+// has not started.
+func (r *Runner[V]) SnapshotSkipped() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.skipped
 }
 
 // TakeSnapshot stores a snapshot of the view as it is now. It may be called
@@ -93,6 +107,85 @@ func (r *Runner[V]) snapshotIfDue(ctx context.Context) error {
 		return nil
 	}
 	return r.TakeSnapshot(ctx)
+}
+
+// restore starts the view from the latest snapshot if it is usable, and marks
+// the runner started. A snapshot that is not usable is recorded and skipped.
+func (r *Runner[V]) restore(ctx context.Context) error {
+	snap, view, err := r.loadSnapshot(ctx)
+	var skipped error
+	if errors.Is(err, ErrSnapshotUnusable) {
+		skipped, err = err, nil
+	}
+	if err != nil {
+		return err
+	}
+	r.snapMu.Lock()
+	defer r.snapMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.started, r.skipped = true, skipped
+	if snap != nil {
+		r.view, r.anchor, r.snapSeq = view, snap.Anchor, snap.Anchor.Seq
+		r.wake()
+	}
+	return nil
+}
+
+// loadSnapshot returns the latest snapshot and a view restored from it, nil
+// when there is none, or an error wrapping ErrSnapshotUnusable that says why
+// it does not fit. Any other error is the context's end or a failed log read.
+func (r *Runner[V]) loadSnapshot(ctx context.Context) (*Snapshot, V, error) {
+	var view V
+	if r.snapshots == nil {
+		return nil, view, nil
+	}
+	snap, err := r.snapshots.Get(ctx, r.customer)
+	switch {
+	case errors.Is(err, ErrNoSnapshot):
+		return nil, view, nil
+	case ctx.Err() != nil:
+		return nil, view, ctx.Err()
+	case err != nil:
+		return nil, view, fmt.Errorf("%w: %w", ErrSnapshotUnusable, err)
+	}
+	if err := r.checkSnapshot(ctx, snap); err != nil {
+		return nil, view, err
+	}
+	view = r.newView()
+	if err := view.Restore(snap.View); err != nil {
+		return nil, view, fmt.Errorf("%w: restore at seq %d: %w", ErrSnapshotUnusable, snap.Anchor.Seq, err)
+	}
+	return &snap, view, nil
+}
+
+// checkSnapshot returns an error wrapping ErrSnapshotUnusable when snap does
+// not fit this runner, or its anchor is not the event at that seq in the log.
+func (r *Runner[V]) checkSnapshot(ctx context.Context, snap Snapshot) error {
+	unusable := func(reason string, args ...any) error {
+		return fmt.Errorf("%w: snapshot of %q at seq %d: %s", ErrSnapshotUnusable,
+			snap.Customer, snap.Anchor.Seq, fmt.Sprintf(reason, args...))
+	}
+	switch {
+	case snap.Customer != r.customer:
+		return unusable("taken for another customer")
+	case snap.Format != r.format:
+		return unusable("format %d, want %d", snap.Format, r.format)
+	case snap.Anchor.Seq == 0 && snap.Anchor.Hash != eventlog.Hash{}:
+		return unusable("seq 0 with a hash")
+	case snap.Anchor.Seq == 0:
+		return nil
+	}
+	events, err := r.store.Read(ctx, r.customer, snap.Anchor.Seq, 1)
+	switch {
+	case err != nil:
+		return fmt.Errorf("views: read %q at snapshot seq %d: %w", r.customer, snap.Anchor.Seq, err)
+	case len(events) == 0 || events[0].Seq != snap.Anchor.Seq:
+		return unusable("the log has no event at that seq")
+	case events[0].Hash != snap.Anchor.Hash:
+		return unusable("the event at that seq has another hash")
+	}
+	return nil
 }
 
 // MemorySnapshots is a SnapshotStore in memory. It is safe for concurrent use.

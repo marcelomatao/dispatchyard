@@ -40,6 +40,7 @@ const DefaultPageSize = 500
 type Runner[V View] struct {
 	store     eventlog.Store
 	customer  eventlog.CustomerID
+	newView   func() V
 	pageSize  int
 	snapshots SnapshotStore // nil when snapshots are off
 	every     uint64        // events between automatic snapshots; 0 for none
@@ -48,13 +49,14 @@ type Runner[V View] struct {
 	mu      sync.Mutex // guards the fields below it
 	view    V
 	anchor  eventlog.Anchor
-	started bool          // CatchUp has begun building the view
+	started bool          // the snapshot, if any, has been looked at
 	dirty   bool          // Apply failed, so the view may be part way through an event
+	skipped error         // why the snapshot was not used at start
 	err     error         // why the runner stopped, once it has
 	notify  chan struct{} // closed and replaced when anchor moves or the runner stops
 
 	snapMu  sync.Mutex // held while a snapshot is taken and stored, so they stay in order
-	snapSeq uint64     // seq of the last snapshot stored
+	snapSeq uint64     // seq of the last snapshot stored or restored
 }
 
 // Option sets an optional Runner setting.
@@ -87,6 +89,7 @@ func New[V View](store eventlog.Store, customer eventlog.CustomerID, newView fun
 	return &Runner[V]{
 		store:     store,
 		customer:  customer,
+		newView:   newView,
 		pageSize:  o.pageSize,
 		snapshots: o.snapshots,
 		every:     o.every,
@@ -118,15 +121,21 @@ func (r *Runner[V]) Read(fn func(view V, anchor eventlog.Anchor)) {
 // returns when it has applied the last event the store returned. A broken chain
 // stops it with an error that wraps the *eventlog.ChainError.
 //
-// With automatic snapshots on, a snapshot is taken after each page that
-// reaches the interval; failing to store it stops the runner.
+// The first call starts from the latest snapshot when one is usable (see
+// SnapshotSkipped), and from the log's first event otherwise. With automatic
+// snapshots on, a snapshot is taken after each page that reaches the interval;
+// failing to store it stops the runner.
 func (r *Runner[V]) CatchUp(ctx context.Context) error {
 	r.mu.Lock()
-	err := r.err
-	r.started = true
+	err, started := r.err, r.started
 	r.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if !started {
+		if err := r.restore(ctx); err != nil {
+			return r.stop(err)
+		}
 	}
 	for {
 		from := r.Anchor().Seq + 1
