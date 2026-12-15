@@ -114,15 +114,20 @@ func TestLogVerifyMissingFile(t *testing.T) {
 }
 
 func TestLogVerifyUsageErrors(t *testing.T) {
+	t.Setenv(dsnEnv, "")
 	path := sqliteLog(t, 1, "acme")
 	tests := map[string][]string{
-		"no store":          {"--customer", "acme"},
-		"an empty store":    {"--sqlite", "", "--customer", "acme"},
-		"no customer":       {"--sqlite", path},
-		"customer and all":  {"--sqlite", path, "--customer", "acme", "--all"},
-		"an argument":       {"--sqlite", path, "--customer", "acme", "extra"},
-		"an unknown flag":   {"--sqlite", path, "--customer", "acme", "--bogus"},
-		"an empty customer": {"--sqlite", path, "--customer", ""},
+		"no store":           {"--customer", "acme"},
+		"an empty store":     {"--sqlite", "", "--customer", "acme"},
+		"two stores":         {"--sqlite", path, "--postgres-schema", "dy", "--customer", "acme"},
+		"no customer":        {"--sqlite", path},
+		"customer and all":   {"--sqlite", path, "--customer", "acme", "--all"},
+		"an argument":        {"--sqlite", path, "--customer", "acme", "extra"},
+		"an unknown flag":    {"--sqlite", path, "--customer", "acme", "--bogus"},
+		"an empty customer":  {"--sqlite", path, "--customer", ""},
+		"a dsn file, sqlite": {"--sqlite", path, "--customer", "acme", "--postgres-dsn-file", path},
+		"all on postgres":    {"--postgres-schema", "dy", "--all"},
+		"no postgres dsn":    {"--postgres-schema", "dy", "--customer", "acme"},
 	}
 	for name, args := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -143,5 +148,23 @@ func TestCtlUsage(t *testing.T) {
 	}
 	if code, _, stderr := runCLI(t, "ctl", "--help"); code != 0 || !strings.Contains(stderr, "log verify") {
 		t.Errorf("ctl --help: exit %d, stderr %q; want 0 and the ctl usage", code, stderr)
+	}
+}
+
+// The DSN file holds a password, so one that others may read is refused, and
+// so is a missing one.
+func TestLogVerifyDSNFile(t *testing.T) {
+	t.Setenv(dsnEnv, "")
+	dir := t.TempDir()
+	open := filepath.Join(dir, "open.dsn")
+	if err := os.WriteFile(open, []byte("postgres://u:secret@127.0.0.1:1/db\n"), 0o644); err != nil { //nolint:gosec // the mode under test
+		t.Fatal(err)
+	}
+	for _, file := range []string{open, filepath.Join(dir, "missing.dsn")} {
+		code, _, stderr := runCLI(t, "ctl", "log", "verify", "--postgres-schema", "dy", "--customer", "acme",
+			"--postgres-dsn-file", file)
+		if code != 1 || !strings.Contains(stderr, filepath.Base(file)) || strings.Contains(stderr, "secret") {
+			t.Fatalf("%s: exit %d, stderr %q; want 1 naming the file and no password", filepath.Base(file), code, stderr)
+		}
 	}
 }
