@@ -1,0 +1,49 @@
+# The monthly report of changed lines of non-test code per commit and per pull
+# request (P0-22), written to the job summary. It reads; it changes nothing.
+name: commit-size-report
+
+on:
+  schedule:
+    - cron: "17 6 1 * *" # 06:17 UTC on the 1st, for the month before
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "first day, YYYY-MM-DD (default: the 1st of last month)"
+        required: false
+      until:
+        description: "day after the last, YYYY-MM-DD (default: the 1st of this month)"
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Work out the span
+        env:
+          SINCE: ${{ inputs.since }}
+          UNTIL: ${{ inputs.until }}
+        run: |
+          echo "SINCE=${SINCE:-$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%F)}" >> "$GITHUB_ENV"
+          echo "UNTIL=${UNTIL:-$(date -u +%Y-%m-01)}" >> "$GITHUB_ENV"
+      - name: List the pull requests merged in the span
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/pulls?state=closed&per_page=100" --paginate \
+            --jq ".[] | select(.merged_at != null and .merged_at >= \"$SINCE\" and .merged_at < \"$UNTIL\")
+                  | \"\(.number) \(.base.sha) \(.head.sha)\"" > prs.txt
+          while read -r number _ _; do
+            git fetch -q origin "refs/pull/$number/head"
+          done < prs.txt
+      - name: Report
+        run: scripts/commit-size-report.sh --since "$SINCE" --until "$UNTIL" --prs prs.txt | tee -a "$GITHUB_STEP_SUMMARY"
