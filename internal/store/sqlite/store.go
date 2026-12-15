@@ -156,3 +156,26 @@ func head(ctx context.Context, q queryRower, c eventlog.CustomerID) (eventlog.An
 	copy(a.Hash[:], hash)
 	return a, nil
 }
+
+// Customers returns the id of every customer with at least one event, in
+// order. Local mode keeps every customer in one file, so the whole list can
+// be read; the Postgres store's row-level security hides it from its role.
+func (s *Store) Customers(ctx context.Context) ([]eventlog.CustomerID, error) {
+	rows, err := s.reader.QueryContext(ctx, "SELECT DISTINCT customer FROM events ORDER BY customer")
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: list customers: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read only; rows.Err reports what matters
+	var out []eventlog.CustomerID
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, fmt.Errorf("sqlite: list customers: %w", err)
+		}
+		out = append(out, eventlog.CustomerID(c))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: list customers: %w", err)
+	}
+	return out, nil
+}

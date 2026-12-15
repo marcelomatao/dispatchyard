@@ -114,3 +114,20 @@ func TestCorruptRowIsAMalformedEvent(t *testing.T) {
 		t.Fatalf("read a row whose hash column was changed: got %v, want ErrCorrupt and eventlog.ErrMalformed", err)
 	}
 }
+
+func TestCustomersListsEachCustomerWithEvents(t *testing.T) {
+	s, _ := openTemp(t)
+	got, err := s.Customers(t.Context())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("customers of an empty log: got %v, %v; want none", got, err)
+	}
+	for _, c := range []eventlog.CustomerID{"globex", "acme", "initech"} {
+		if err := s.Append(t.Context(), eventlog.Anchor{}, storetest.Events(c, eventlog.Anchor{}, 2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = s.Customers(t.Context())
+	if want := []eventlog.CustomerID{"acme", "globex", "initech"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("customers: got %v, %v; want %v", got, err, want)
+	}
+}
