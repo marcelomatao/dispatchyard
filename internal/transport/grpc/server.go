@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/observe"
 )
 
 // maxRecvBytes bounds one request. Admin calls are small; 1 MiB is generous.
@@ -24,6 +25,8 @@ type Options struct {
 	Version string
 	// Authenticator checks every call. It is required.
 	Authenticator Authenticator
+	// Requests records every call, refused ones included. Nil records none.
+	Requests *observe.Requests
 }
 
 // Server is the admin API's gRPC server.
@@ -40,8 +43,11 @@ func New(opts Options) (*Server, error) {
 	admin := &adminService{version: opts.Version}
 	srv := grpc.NewServer(
 		grpc.MaxRecvMsgSize(maxRecvBytes),
-		grpc.ChainUnaryInterceptor(UnaryAuthInterceptor(opts.Authenticator)),
-		grpc.ChainStreamInterceptor(StreamAuthInterceptor(opts.Authenticator)),
+		// Observe runs first, outside sign-in, so refused calls are recorded.
+		grpc.ChainUnaryInterceptor(UnaryObserveInterceptor(opts.Requests),
+			UnaryAuthInterceptor(opts.Authenticator)),
+		grpc.ChainStreamInterceptor(StreamObserveInterceptor(opts.Requests),
+			StreamAuthInterceptor(opts.Authenticator)),
 	)
 	adminv1.RegisterAdminServiceServer(srv, admin)
 	return &Server{grpc: srv, admin: admin}, nil
