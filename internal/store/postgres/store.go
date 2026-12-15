@@ -14,6 +14,10 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
+// customerSetting is the transaction setting that names the customer whose
+// rows a transaction may see and write; the row-level security policy reads it.
+const customerSetting = "dispatchyard.customer"
+
 // Store is the Postgres eventlog.Store. Make one with New, connected as the
 // app role, and stop it with Close.
 type Store struct {
@@ -209,9 +213,15 @@ func (c *columns) add(e eventlog.Event) {
 	c.body = append(c.body, e.MarshalCanonical())
 }
 
-// inTx runs fn in a transaction for customer c.
-func (s *Store) inTx(ctx context.Context, _ eventlog.CustomerID, fn func(pgx.Tx) error) error {
-	return pgx.BeginFunc(ctx, s.pool, fn)
+// inTx runs fn in a transaction that names customer c, so row-level security
+// lets it see and write c's rows and no others'.
+func (s *Store) inTx(ctx context.Context, c eventlog.CustomerID, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config($1, $2, true)", customerSetting, string(c)); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
 }
 
 func (s *Store) head(ctx context.Context, tx pgx.Tx, c eventlog.CustomerID) (eventlog.Anchor, error) {

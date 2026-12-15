@@ -21,6 +21,16 @@ CREATE TABLE {{schema}}.events (
     PRIMARY KEY (customer, seq)
 );
 
+-- Customer isolation: a transaction sees and writes only the rows of the
+-- customer it names with set_config('dispatchyard.customer', id, true), and
+-- with none named it sees nothing. FORCE binds the owner too; only a superuser
+-- or a role with BYPASSRLS escapes it, and the store refuses to run as either.
+ALTER TABLE {{schema}}.events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {{schema}}.events FORCE ROW LEVEL SECURITY;
+CREATE POLICY customer_isolation ON {{schema}}.events
+    USING (customer = NULLIF(current_setting('dispatchyard.customer', true), ''))
+    WITH CHECK (customer = NULLIF(current_setting('dispatchyard.customer', true), ''));
+
 -- The app role reads and appends, nothing more: the database itself refuses
 -- its UPDATE, DELETE and TRUNCATE.
 GRANT USAGE ON SCHEMA {{schema}} TO {{app}};
