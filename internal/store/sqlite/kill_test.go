@@ -28,11 +28,13 @@ const childEnv = "DISPATCHYARD_SQLITE_KILL_CHILD"
 
 const killCustomer eventlog.CustomerID = "acme"
 
-func TestMain(m *testing.M) {
-	if path := os.Getenv(childEnv); path != "" {
-		os.Exit(runWriter(path))
+// init has the test binary act as the writer child when childEnv names a log.
+func init() {
+	beforeTests = func() {
+		if path := os.Getenv(childEnv); path != "" {
+			os.Exit(runWriter(path))
+		}
 	}
-	os.Exit(m.Run())
 }
 
 // runWriter appends batches to the log at path until it is killed, and prints
