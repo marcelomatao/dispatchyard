@@ -1,0 +1,77 @@
+package server
+
+import (
+	"errors"
+	"testing"
+
+	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
+)
+
+func TestCheckLoopback(t *testing.T) {
+	tests := []struct {
+		addr string
+		ok   bool
+	}{
+		{addr: "127.0.0.1:7070", ok: true},
+		{addr: "127.0.0.1:0", ok: true},
+		{addr: "127.8.9.10:80", ok: true},
+		{addr: "[::1]:7070", ok: true},
+		{addr: "localhost:7070", ok: true},
+		{addr: "0.0.0.0:7070"},
+		{addr: ":7070"},
+		{addr: "[::]:7070"},
+		{addr: "192.168.1.10:7070"},
+		{addr: "example.invalid:7070"},
+		{addr: "127.0.0.1"},
+		{addr: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.addr, func(t *testing.T) {
+			err := CheckLoopback(tt.addr)
+			if (err == nil) != tt.ok {
+				t.Errorf("CheckLoopback(%q) = %v, want ok %v", tt.addr, err, tt.ok)
+			}
+			if err != nil && !errors.Is(err, ErrNotLoopback) {
+				t.Errorf("CheckLoopback(%q) = %v, want ErrNotLoopback", tt.addr, err)
+			}
+		})
+	}
+}
+
+// Run checks its config before it opens any listener.
+func TestRunRefusesBadConfig(t *testing.T) {
+	allow := grpctransport.AllowAllUntilSignIn{}
+	tests := []struct {
+		name string
+		cfg  Config
+		want error
+	}{
+		{
+			name: "public grpc address",
+			cfg:  Config{GRPCAddr: "0.0.0.0:0", HTTPAddr: "127.0.0.1:0", Authenticator: allow},
+			want: ErrNotLoopback,
+		},
+		{
+			name: "public http address",
+			cfg:  Config{GRPCAddr: "127.0.0.1:0", HTTPAddr: ":0", Authenticator: allow},
+			want: ErrNotLoopback,
+		},
+		{
+			name: "no authenticator",
+			cfg:  Config{GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0"},
+			want: errNoAuthenticator,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ready := false
+			tt.cfg.Ready = func(Addrs) { ready = true }
+			if err := Run(t.Context(), tt.cfg); !errors.Is(err, tt.want) {
+				t.Errorf("Run = %v, want %v", err, tt.want)
+			}
+			if ready {
+				t.Error("Run became ready with a bad config")
+			}
+		})
+	}
+}
