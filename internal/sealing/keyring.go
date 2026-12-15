@@ -20,6 +20,13 @@ const (
 	purposeKey   = "dispatchyard/sealing/key"
 )
 
+// KeyDestroyedType is the CloudEvents type of the event that records a
+// destroyed customer key. Its Data is empty: it holds no key material. The
+// caller appends it to the customer's log, then calls DestroyKey; DestroyKey
+// may be repeated, so a crash between the two is repaired by calling it again
+// for every such event when the log is replayed.
+const KeyDestroyedType = "dev.dispatchyard.sealing.key_destroyed"
+
 // Errors from Keyring.
 var (
 	// ErrNoCustomer is returned for an empty customer id.
@@ -50,7 +57,8 @@ func NewKeyring(master *MasterKey, store KeyStore) *Keyring {
 }
 
 // Encrypt seals plaintext for customer, creating the customer's key on first
-// use. binding names where the field belongs, for example the event id and
+// use. After DestroyKey it fails with ErrKeyDestroyed: a destroyed customer is
+// never given a new key. binding names where the field belongs, for example the event id and
 // the field name; Decrypt must be given the same customer and binding, so a
 // sealed field copied to another customer, event or field does not open. The
 // result is a version byte, a random nonce and the AES-256-GCM ciphertext.
@@ -65,7 +73,8 @@ func (k *Keyring) Encrypt(ctx context.Context, customer eventlog.CustomerID, pla
 
 // Decrypt opens a field sealed by Encrypt for the same customer and binding.
 // It returns an error matching ErrDecrypt when the field was changed or sealed
-// for another customer or binding, and ErrNoKey when the customer has no key.
+// for another customer or binding, ErrNoKey when the customer has no key, and
+// ErrKeyDestroyed when the customer's key was destroyed.
 func (k *Keyring) Decrypt(ctx context.Context, customer eventlog.CustomerID, sealed, binding []byte) ([]byte, error) {
 	key, err := k.dataKey(ctx, customer, false /* create */)
 	if err != nil {
@@ -77,6 +86,21 @@ func (k *Keyring) Decrypt(ctx context.Context, customer eventlog.CustomerID, sea
 		return nil, fmt.Errorf("%w: %w", ErrDecrypt, err)
 	}
 	return plaintext, nil
+}
+
+// DestroyKey deletes the customer's data key, so every field sealed for them
+// no longer opens, while the sealed bytes, and the log's hash chain over them,
+// stay as they were. Afterwards Encrypt and Decrypt for the customer fail with
+// ErrKeyDestroyed. It may be called again, and for a customer with no key. The
+// caller records the destruction in the log; see KeyDestroyedType.
+func (k *Keyring) DestroyKey(ctx context.Context, customer eventlog.CustomerID) error {
+	if customer == "" {
+		return ErrNoCustomer
+	}
+	if err := k.store.Destroy(ctx, customer); err != nil {
+		return fmt.Errorf("sealing: destroy key for %q: %w", customer, err)
+	}
+	return nil
 }
 
 // dataKey returns the customer's unwrapped data key, making and storing one
