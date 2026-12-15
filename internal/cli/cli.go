@@ -1,0 +1,85 @@
+// Package cli parses the dispatchyard command line and hands each command to
+// the package that does its work. It holds no domain logic.
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+)
+
+const usage = `usage: dispatchyard <command> [flags]
+
+Commands:
+  server    run a broker server
+  node      run the node agent on this machine
+  ctl       talk to a running broker
+  version   print the version
+
+Run "dispatchyard <command> --help" for a command's flags.
+`
+
+// command is one of the binary's top-level commands.
+type command struct {
+	name    string
+	summary string
+}
+
+var commands = []command{
+	{name: "server", summary: "run a broker server"},
+	{name: "node", summary: "run the node agent on this machine"},
+	{name: "ctl", summary: "talk to a running broker"},
+}
+
+// Run runs the command line args (without the program name) and returns the
+// process exit code: 0 for success, 1 for a failure, 2 for a usage error.
+func Run(args []string, version string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printf(stderr, "%s", usage)
+		return 2
+	}
+	switch args[0] {
+	case "--version", "-version", "version":
+		printf(stdout, "dispatchyard %s\n", version)
+		return 0
+	case "help", "--help", "-help", "-h":
+		printf(stdout, "%s", usage)
+		return 0
+	}
+	for _, c := range commands {
+		if c.name == args[0] {
+			return runCommand(c, args[1:], version, stdout, stderr)
+		}
+	}
+	printf(stderr, "dispatchyard: unknown command %q\n\n%s", args[0], usage)
+	return 2
+}
+
+func runCommand(c command, args []string, version string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("dispatchyard "+c.name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		printf(stderr, "usage: dispatchyard %s [flags]\n\n%s.\n\nFlags:\n", c.name, c.summary)
+		fs.PrintDefaults()
+	}
+	showVersion := fs.Bool("version", false, "print the version and exit")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *showVersion {
+		printf(stdout, "dispatchyard %s %s\n", c.name, version)
+		return 0
+	}
+	printf(stderr, "dispatchyard %s: not built yet\n", c.name)
+	return 1
+}
+
+// printf writes to a terminal stream. There is nothing useful to do when that
+// write fails, so the error is dropped here, in one place.
+func printf(w io.Writer, format string, a ...any) {
+	_, _ = fmt.Fprintf(w, format, a...)
+}

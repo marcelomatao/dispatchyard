@@ -12,7 +12,14 @@ It runs as one Go binary: on a laptop with a single data file, or on a cluster w
 
 ## Status
 
-Design stage. There is no code yet, and nothing here is ready to use.
+Early build. The binary and its three commands (`server`, `node`, `ctl`) exist, and the foundations are being built test first. Nothing here is ready to use yet.
+
+```bash
+go build ./cmd/dispatchyard
+./dispatchyard version
+```
+
+To work on the code, read [AGENTS.md](AGENTS.md) and run `make hooks` once per clone.
 
 ## License
 

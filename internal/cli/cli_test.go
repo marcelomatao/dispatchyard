@@ -1,0 +1,85 @@
+package cli
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestRunVersion(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"--version"}, want: "dispatchyard v1.2.3\n"},
+		{args: []string{"-version"}, want: "dispatchyard v1.2.3\n"},
+		{args: []string{"version"}, want: "dispatchyard v1.2.3\n"},
+		{args: []string{"server", "--version"}, want: "dispatchyard server v1.2.3\n"},
+		{args: []string{"node", "--version"}, want: "dispatchyard node v1.2.3\n"},
+		{args: []string{"ctl", "--version"}, want: "dispatchyard ctl v1.2.3\n"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(tt.args, "v1.2.3", &stdout, &stderr)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr.String())
+			}
+			if stdout.String() != tt.want {
+				t.Errorf("stdout %q, want %q", stdout.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestRunUsageErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "no command", args: nil},
+		{name: "unknown command", args: []string{"launch"}},
+		{name: "unknown flag", args: []string{"server", "--bogus"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := Run(tt.args, "dev", &stdout, &stderr); code != 2 {
+				t.Errorf("exit %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), "usage: dispatchyard") {
+				t.Errorf("stderr %q, want the usage help", stderr.String())
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout %q, want nothing", stdout.String())
+			}
+		})
+	}
+}
+
+func TestRunHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"help"}, "dev", &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, cmd := range []string{"server", "node", "ctl", "version"} {
+		if !strings.Contains(stdout.String(), cmd) {
+			t.Errorf("help does not mention %q:\n%s", cmd, stdout.String())
+		}
+	}
+}
+
+// A command that is not built yet says so and fails, rather than pretending to run.
+func TestRunCommandNotBuiltYet(t *testing.T) {
+	for _, cmd := range []string{"server", "node", "ctl"} {
+		t.Run(cmd, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := Run([]string{cmd}, "dev", &stdout, &stderr); code != 1 {
+				t.Errorf("exit %d, want 1", code)
+			}
+			if !strings.Contains(stderr.String(), "not built yet") {
+				t.Errorf("stderr %q, want a not built yet message", stderr.String())
+			}
+		})
+	}
+}
