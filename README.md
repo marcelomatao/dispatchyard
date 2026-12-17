@@ -39,6 +39,36 @@ when they are installed; CI installs the versions pinned in
 [.github/workflows/harness.yml](.github/workflows/harness.yml).
 There is no seed data yet: nothing in the code reads stored data so far.
 
+## Releases
+
+Each version tag publishes archives for Linux and macOS on amd64 and arm64, an SPDX
+components list (SBOM) per archive, the admin API's OpenAPI file, and a multi-arch image
+at `ghcr.io/marcelomatao/dispatchyard`. `checksums.txt` lists every file and is signed
+with [Sigstore](https://www.sigstore.dev/) by the release workflow; the image is signed
+by digest. Both also carry a signed SLSA build provenance. Verify with
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) v3:
+
+```bash
+TAG=v0.1.0   # the release you downloaded
+ID="https://github.com/marcelomatao/dispatchyard/.github/workflows/release.yml@refs/tags/$TAG"
+ISSUER=https://token.actions.githubusercontent.com
+
+# Next to checksums.txt, checksums.txt.sigstore.json and your archive:
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+sha256sum --check --ignore-missing checksums.txt
+
+# The image, and its provenance:
+cosign verify "ghcr.io/marcelomatao/dispatchyard:$TAG" \
+  --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+cosign verify-attestation --type slsaprovenance1 "ghcr.io/marcelomatao/dispatchyard:$TAG" \
+  --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+```
+
+Builds are reproducible: `goreleaser build --clean` on the tag, with the Go version the
+provenance records, gives binaries with the same sha256 as those in the archives. The
+release workflow checks this on every release.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). Contributions need a contributor agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).
