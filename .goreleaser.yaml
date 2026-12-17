@@ -61,6 +61,40 @@ checksum:
 metadata:
   mod_timestamp: "{{ .CommitTimestamp }}"
 
+# One multi-arch image, pushed by its version tag only: a release never moves
+# a tag like latest, and users pin the image by tag or, better, by digest.
+dockers_v2:
+  - id: image
+    ids: [dispatchyard]
+    dockerfile: deploy/container/Dockerfile
+    images:
+      - ghcr.io/marcelomatao/dispatchyard
+    tags:
+      - "{{ .Tag }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # The archives carry the Syft SBOMs, and the release workflow attests
+    # the image's provenance with cosign, so BuildKit adds neither: its SBOM
+    # scanner is an image it pulls unpinned, and its attestation manifests
+    # would sit in the image index beside the two platforms.
+    sbom: false
+    flags:
+      - --provenance=false
+    labels:
+      org.opencontainers.image.title: dispatchyard
+      org.opencontainers.image.source: https://github.com/marcelomatao/dispatchyard
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.version: "{{ .Tag }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+    # The same on the image index, where GHCR reads the source repository
+    # and description of a multi-arch image.
+    annotations:
+      org.opencontainers.image.source: https://github.com/marcelomatao/dispatchyard
+      org.opencontainers.image.description: A broker between AI agents and the machines and people they depend on
+      org.opencontainers.image.licenses: Apache-2.0
+
 release:
   github:
     owner: marcelomatao
