@@ -84,7 +84,7 @@ func TestProtectMainSettings(t *testing.T) {
 		t.Error("main must refuse force pushes and deletion")
 	}
 	jobs := pullRequestJobs(t)
-	want := []string{"commits", "layers", "fresh-clone", "release-config", "dco"}
+	want := []string{"commits", "layers", "fresh-clone", "release-config", "image", "dco"}
 	for _, c := range want {
 		if !strings.Contains(strings.Join(p.RequiredStatusChecks.Contexts, " "), c) {
 			t.Errorf("required checks %v leave out %q", p.RequiredStatusChecks.Contexts, c)
