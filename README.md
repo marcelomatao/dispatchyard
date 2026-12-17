@@ -1,6 +1,6 @@
 # Dispatchyard
 
-<!-- OpenSSF Scorecard (P0-06): .github/workflows/scorecard.yml runs weekly; its results are published only once the repository is public. Then uncomment this badge:
+<!-- OpenSSF Scorecard (P0-06): .github/workflows/scorecard.yml runs weekly; it runs once the repository is public. Then uncomment this badge:
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/marcelomatao/dispatchyard/badge)](https://securityscorecards.dev/viewer/?uri=github.com/marcelomatao/dispatchyard)
 -->
 
