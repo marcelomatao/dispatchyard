@@ -4,7 +4,13 @@ Thanks for your interest in Dispatchyard. The project is at the design stage, so
 
 ## Contributor agreement
 
-Every contribution needs a signed contributor agreement before it can be merged. The agreement lets the project keep its license choices open as it grows. The process for signing will be set up before the first outside contribution is accepted.
+Every commit in a pull request must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). By signing off you certify that you wrote the change, or otherwise have the right to submit it under the project's license. Add the line with `git commit -s`, which writes:
+
+```
+Signed-off-by: Your Name <your@email.example>
+```
+
+The email must match the commit's author. A check on every pull request (`scripts/check-dco.sh`) refuses commits without it. To sign off commits you already made: `git rebase --signoff main`.
 
 ## Before you send a change
 
