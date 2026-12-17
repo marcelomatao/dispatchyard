@@ -5,6 +5,9 @@
 #   macos        the static and unit layers on macOS, where developers work too;
 #                macOS runners have no Docker, so the Postgres layers stay on
 #                Linux (P0-02)
+#   release-config  goreleaser check on .goreleaser.yaml and the other release
+#                tests, with GoReleaser installed so they cannot skip (P0-05);
+#                the release itself is release.yml
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -75,3 +78,22 @@ jobs:
         run: scripts/guards/test-layers.sh --worktree --layer static
       - name: "Layer 2: unit"
         run: scripts/guards/test-layers.sh --worktree --layer unit
+
+  release-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6 # the version release.yml pins
+          install-only: true
+      - name: The release config and its tests
+        env:
+          DISPATCHYARD_REQUIRE_GORELEASER: "1"
+        run: go test -count=1 -v -run 'Goreleaser|Container|Provenance|Pinned' ./scripts/

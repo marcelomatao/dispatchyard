@@ -14,3 +14,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # The release image's base, pinned by digest in deploy/container/Dockerfile.
+  - package-ecosystem: docker
+    directory: /deploy/container
+    schedule:
+      interval: weekly

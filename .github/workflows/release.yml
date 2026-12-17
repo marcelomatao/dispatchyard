@@ -1,0 +1,310 @@
+# Release (plan task P0-05). A v* tag builds, signs and publishes a release;
+# a manual run (workflow_dispatch) builds the same as a snapshot, with nothing
+# signed or published, so the pipeline can be tried safely.
+#   release    tag: GoReleaser (.goreleaser.yaml) builds the binaries for
+#              linux and darwin on amd64 and arm64, their archives and Syft
+#              SBOMs, and the multi-arch image; signs checksums.txt and the
+#              image with keyless cosign; attests SLSA v1 provenance for both;
+#              pushes the image to GHCR and creates the GitHub release
+#   snapshot   manual run: the same build as a snapshot, unsigned, unpublished
+#   verify     tag: checks every published signature and attestation against
+#              the exact identity of this workflow at this tag, and every file
+#              against checksums.txt
+#   reproduce  both: builds the same commit again from a fresh checkout and
+#              compares each binary's sha256 with the first build's
+#
+# Signing writes entries to Sigstore's public transparency log (Rekor); each
+# names this repository, this workflow, the tag and the commit.
+#
+# The provenance is cosign's in-toto attestation of a predicate that
+# scripts/release-provenance.sh writes. GitHub's own artifact attestations
+# need a public repository or a paid plan, and the SLSA generator's reusable
+# workflows must be called by tag rather than by commit SHA, which the rule
+# that every action is pinned to a SHA forbids. The cost: the provenance is
+# written by the job that built the artifacts, not by an isolated builder.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Each job asks for what it needs and nothing more.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Exact versions, so a rebuild of a tag later uses the same tools and gets
+  # the same bytes. Change them in one commit, here only.
+  GO_VERSION: "1.27.5"
+  GOTOOLCHAIN: local
+  GORELEASER_VERSION: v2.20.6
+  COSIGN_VERSION: v3.1.6
+  SYFT_VERSION: v1.58.0
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+  IMAGE: ghcr.io/marcelomatao/dispatchyard
+  # A signature made here names this workflow at the tag, issued by GitHub's
+  # OIDC provider; verify accepts nothing else.
+  WORKFLOW_URL: https://github.com/marcelomatao/dispatchyard/.github/workflows/release.yml
+  OIDC_ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # create the GitHub release and upload its files
+      packages: write # push the image, its signature and attestation to GHCR
+      id-token: write # the GitHub OIDC token cosign signs with (keyless)
+    outputs:
+      image-digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # GoReleaser reads the tags
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # A release never builds from a cache that another run wrote.
+          cache: false
+      - name: Install Syft
+        # From the Go module proxy, checked against the checksum database.
+        run: go install "github.com/anchore/syft/cmd/syft@${SYFT_VERSION}"
+      # Before GoReleaser, so goreleaser-action checks GoReleaser's own
+      # signature with it.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Write the provenance predicate
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scripts/release-provenance.sh > "$RUNNER_TEMP/provenance.json"
+          echo "PROVENANCE_PREDICATE=$RUNNER_TEMP/provenance.json" >> "$GITHUB_ENV"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image digest
+        id: digest
+        run: |
+          digest="$(jq -r '[.[] | select(.type == "Docker Image") | .extra.Digest] | unique | .[]' dist/artifacts.json)"
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "want one image digest in dist/artifacts.json, got: $digest"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Image: $IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  snapshot:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Install Syft
+        run: go install "github.com/anchore/syft/cmd/syft@${SYFT_VERSION}"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      # A snapshot publishes nothing; --skip=sign keeps cosign out of it.
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --snapshot --clean --skip=sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot
+          path: |
+            dist/*.tar.gz
+            dist/*.sbom.json
+            dist/checksums.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # download the release's files
+      packages: read # read the image, its signature and attestation
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Download the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release
+      - name: Verify the signature and provenance of checksums.txt
+        working-directory: release
+        run: |
+          set -x
+          cosign verify-blob checksums.txt \
+            --bundle checksums.txt.sigstore.json \
+            --certificate-identity "$WORKFLOW_URL@$GITHUB_REF" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --certificate-github-workflow-sha "$GITHUB_SHA" \
+            --certificate-github-workflow-trigger push
+          cosign verify-blob-attestation checksums.txt \
+            --bundle checksums.txt.intoto.sigstore.json \
+            --type slsaprovenance1 \
+            --certificate-identity "$WORKFLOW_URL@$GITHUB_REF" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --certificate-github-workflow-sha "$GITHUB_SHA" \
+            --certificate-github-workflow-trigger push
+      - name: Every published file is in checksums.txt and matches it
+        working-directory: release
+        run: |
+          sha256sum --strict --check checksums.txt
+          status=0
+          for f in *; do
+            case "$f" in checksums.txt | checksums.txt.*sigstore.json) continue ;; esac
+            if ! cut -d' ' -f3- checksums.txt | grep -qxF -- "$f"; then
+              echo "$f is in the release but not in checksums.txt"
+              status=1
+            fi
+          done
+          n="$(ls *.tar.gz | wc -l)"
+          if [ "$n" -ne 4 ] || [ "$(ls *.tar.gz.sbom.json | wc -l)" -ne 4 ]; then
+            echo "want 4 archives, each with an SBOM; got $n archives"
+            status=1
+          fi
+          exit "$status"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify the image's signature and provenance
+        env:
+          DIGEST: ${{ needs.release.outputs.image-digest }}
+        run: |
+          set -x
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity "$WORKFLOW_URL@$GITHUB_REF" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --certificate-github-workflow-sha "$GITHUB_SHA" \
+            --certificate-github-workflow-trigger push > /dev/null
+          cosign verify-attestation "$IMAGE@$DIGEST" \
+            --type slsaprovenance1 \
+            --certificate-identity "$WORKFLOW_URL@$GITHUB_REF" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --certificate-github-workflow-sha "$GITHUB_SHA" \
+            --certificate-github-workflow-trigger push > /dev/null
+      - name: The tag's image is the one that was signed
+        env:
+          DIGEST: ${{ needs.release.outputs.image-digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          got="$(docker buildx imagetools inspect "$IMAGE:$TAG" | awk '$1 == "Digest:" { print $2; exit }')"
+          if [ "$got" != "$DIGEST" ]; then
+            echo "$IMAGE:$TAG is $got, but the signed image is $DIGEST"
+            exit 1
+          fi
+
+  reproduce:
+    needs: [release, snapshot]
+    # Whichever of the two ran; the other is skipped.
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.snapshot.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read # download the release's files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: src
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          install-only: true
+      - name: Download the released archives
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir first \
+            --pattern '*.tar.gz' --pattern checksums.txt
+      - name: Download the snapshot's archives
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot
+          path: first
+      - name: Unpack the first build's binaries
+        working-directory: first
+        run: |
+          sha256sum --strict --check --ignore-missing checksums.txt
+          for a in *.tar.gz; do
+            # dispatchyard_<version>_<os>_<arch>.tar.gz
+            platform="$(basename "$a" .tar.gz | awk -F_ '{ print $(NF-1) "_" $NF }')"
+            mkdir -p "bin/$platform"
+            tar -xzf "$a" -C "bin/$platform" dispatchyard
+          done
+      - name: Build the same commit again
+        working-directory: src
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            goreleaser build --clean --snapshot
+          else
+            goreleaser build --clean
+          fi
+      - name: Compare the binaries
+        run: |
+          status=0
+          n=0
+          while read -r platform path; do
+            n=$((n + 1))
+            want="$(sha256sum < "first/bin/$platform/dispatchyard" | cut -d' ' -f1)"
+            got="$(sha256sum < "src/$path" | cut -d' ' -f1)"
+            echo "$platform  first $want  again $got"
+            [ "$want" = "$got" ] || status=1
+          done < <(jq -r '.[] | select(.type == "Binary") | "\(.goos)_\(.goarch) \(.path)"' src/dist/artifacts.json)
+          if [ "$n" -ne 4 ]; then
+            echo "want 4 binaries, built $n"
+            status=1
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "the second build differs from the first"
+          fi
+          exit "$status"
