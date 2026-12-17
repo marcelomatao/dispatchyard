@@ -59,7 +59,9 @@ row() {
     [ "$s" -gt "$target" ] && over=$((over + 1))
   done
   local sorted median
-  mapfile -t sorted < <(printf '%s\n' "$@" | sort -n)
+  sorted=()
+  # A read loop rather than mapfile, which macOS's bash 3.2 does not have.
+  while IFS= read -r s; do sorted+=("$s"); done < <(printf '%s\n' "$@" | sort -n)
   if [ $((n % 2)) -eq 1 ]; then
     median="${sorted[$((n / 2))]}"
   else
