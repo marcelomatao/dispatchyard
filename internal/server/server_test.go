@@ -2,8 +2,11 @@ package server
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
 
@@ -85,5 +88,23 @@ func TestRunRefusesPublicMetricsAddr(t *testing.T) {
 	})
 	if !errors.Is(err, ErrNotLoopback) {
 		t.Errorf("Run = %v, want ErrNotLoopback", err)
+	}
+}
+
+// A socket in a directory others can reach is refused before any listener
+// opens.
+func TestRunRefusesAnOpenSocketDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := Run(t.Context(), Config{
+		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0",
+		SocketPath:    filepath.Join(dir, "dy.sock"),
+		Authenticator: grpctransport.AllowAllUntilSignIn{},
+		Ready:         func(Addrs) { t.Error("Run became ready with an open socket directory") },
+	})
+	if !errors.Is(err, local.ErrUnsafeDir) {
+		t.Errorf("Run = %v, want local.ErrUnsafeDir", err)
 	}
 }
