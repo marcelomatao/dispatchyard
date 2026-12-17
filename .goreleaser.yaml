@@ -95,6 +95,56 @@ dockers_v2:
       org.opencontainers.image.description: A broker between AI agents and the machines and people they depend on
       org.opencontainers.image.licenses: Apache-2.0
 
+# Keyless Sigstore signing with cosign, from the release workflow only: the
+# certificate names that workflow and the tag, and the signature goes into
+# Sigstore's public transparency log. Every signer needs PROVENANCE_PREDICATE,
+# which only the release workflow sets, so a local release without
+# --skip=sign stops here instead of starting a Sigstore sign-in.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    env:
+      - PROVENANCE_PREDICATE={{ .Env.PROVENANCE_PREDICATE }}
+    args: [sign-blob, --yes, "--bundle=${signature}", "${artifact}"]
+  # Build provenance: a SLSA v1 predicate the workflow writes, signed as an
+  # in-toto attestation whose subject is checksums.txt.
+  - id: checksums-provenance
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.intoto.sigstore.json"
+    env:
+      - PROVENANCE_PREDICATE={{ .Env.PROVENANCE_PREDICATE }}
+    args:
+      - attest-blob
+      - --yes
+      - --type=slsaprovenance1
+      - --predicate=${PROVENANCE_PREDICATE}
+      - --bundle=${signature}
+      - ${artifact}
+
+# The image is signed and attested by digest, after it is pushed; cosign
+# stores both in the registry beside it.
+docker_signs:
+  - id: image
+    cmd: cosign
+    artifacts: images
+    env:
+      - PROVENANCE_PREDICATE={{ .Env.PROVENANCE_PREDICATE }}
+    args: [sign, --yes, "${artifact}@${digest}"]
+  - id: image-provenance
+    cmd: cosign
+    artifacts: images
+    env:
+      - PROVENANCE_PREDICATE={{ .Env.PROVENANCE_PREDICATE }}
+    args:
+      - attest
+      - --yes
+      - --type=slsaprovenance1
+      - --predicate=${PROVENANCE_PREDICATE}
+      - ${artifact}@${digest}
+
 release:
   github:
     owner: marcelomatao
