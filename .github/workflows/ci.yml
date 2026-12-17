@@ -8,6 +8,9 @@
 #   release-config  goreleaser check on .goreleaser.yaml and the other release
 #                tests, with GoReleaser installed so they cannot skip (P0-05);
 #                the release itself is release.yml
+#   image        the release image built from deploy/container/Dockerfile, run
+#                read-only, as 65532, with no capabilities and no new
+#                privileges, then scanned with Trivy (P1-27); nothing is pushed
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -97,3 +100,72 @@ jobs:
         env:
           DISPATCHYARD_REQUIRE_GORELEASER: "1"
         run: go test -count=1 -v -run 'Goreleaser|Container|Provenance|Pinned' ./scripts/
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      IMAGE: dispatchyard:ci
+      # The server listens on loopback only until sign-in is built, so the
+      # health check runs curl in the server container's network namespace.
+      CURL_IMAGE: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Build the linux/amd64 binary where GoReleaser puts it
+        # The Dockerfile copies $TARGETPLATFORM/dispatchyard from its context.
+        run: |
+          mkdir -p "$RUNNER_TEMP/image/linux/amd64"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -X main.version=ci" \
+            -o "$RUNNER_TEMP/image/linux/amd64/dispatchyard" ./cmd/dispatchyard
+      - name: Build the image, locally only
+        run: |
+          docker build --platform linux/amd64 -f deploy/container/Dockerfile \
+            -t "$IMAGE" "$RUNNER_TEMP/image"
+      - name: version runs read-only, as 65532, with no capabilities
+        run: |
+          docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --user 65532:65532 "$IMAGE" version
+      - name: server starts and is healthy under the same limits
+        run: |
+          docker run -d --name dy --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --user 65532:65532 "$IMAGE" server
+          for _ in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Running}}' dy)" != true ]; then
+              echo "the server stopped under the limits"
+              exit 1
+            fi
+            if out="$(docker run --rm --network container:dy --read-only --cap-drop=ALL \
+                --security-opt=no-new-privileges --user 65532:65532 "$CURL_IMAGE" \
+                -fsS --max-time 2 http://127.0.0.1:7080/v1/health)"; then
+              echo "health: $out"
+              break
+            fi
+            sleep 1
+          done
+          [ "$out" = '{"status":"STATUS_SERVING"}' ] || { echo "no healthy answer"; exit 1; }
+          docker stop dy
+          code="$(docker inspect -f '{{.State.ExitCode}}' dy)"
+          [ "$code" = 0 ] || { echo "the server exited with $code on SIGTERM"; exit 1; }
+      - name: The server's log
+        if: always()
+        run: docker logs dy || true
+      - name: Scan the image
+        # Fails on a HIGH or CRITICAL vulnerability that has a fix. The report
+        # stays in the job log; nothing is uploaded, not even a cache.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          cache: false
