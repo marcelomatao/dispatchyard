@@ -1,0 +1,77 @@
+# GoReleaser config for a Dispatchyard release (plan task P0-05). The release
+# workflow, .github/workflows/release.yml, runs it on a version tag; it also
+# builds a snapshot locally:
+#
+#   goreleaser build --snapshot --clean                 the four binaries
+#   goreleaser release --snapshot --clean --skip=docker,sign
+#                                                       archives, SBOMs, checksums
+#
+# A build is reproducible: the same tag built again with the same Go version
+# gives the same binaries byte for byte. That is why every timestamp below is
+# the commit's, -trimpath drops the build machine's paths, and the version
+# comes from the tag alone (no build date in the binary).
+version: 2
+
+project_name: dispatchyard
+
+builds:
+  - id: dispatchyard
+    main: ./cmd/dispatchyard
+    binary: dispatchyard
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    # main.version is the one ldflag cmd/dispatchyard/main.go reads.
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: dispatchyard
+    ids: [dispatchyard]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
+
+# One SPDX components list per archive, made by Syft.
+sboms:
+  - id: archive
+    artifacts: archive
+
+# checksums.txt covers the archives, their SBOMs and the OpenAPI file; the
+# release workflow signs it, so one signature covers every file.
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+  extra_files:
+    - glob: api/dispatchyard/admin/v1/admin.swagger.json
+      name_template: dispatchyard-admin-v1.swagger.json
+
+metadata:
+  mod_timestamp: "{{ .CommitTimestamp }}"
+
+release:
+  github:
+    owner: marcelomatao
+    name: dispatchyard
+  # A tag like v1.2.0-rc.1 becomes a pre-release.
+  prerelease: auto
+  # The admin API's OpenAPI file is published with each release (P0-19).
+  extra_files:
+    - glob: api/dispatchyard/admin/v1/admin.swagger.json
+      name_template: dispatchyard-admin-v1.swagger.json
+
+# Release notes are written by hand on the release page for now.
+changelog:
+  disable: true
