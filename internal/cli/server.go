@@ -19,6 +19,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:7090",
 		"loopback `host:port` for the Prometheus metrics page, /metrics "+
 			"(port 0 picks a free port; empty serves none)")
+	socket := fs.String("socket", "",
+		"`path` of a Unix socket to serve the gRPC admin API on as well, to this "+
+			"user's own processes only; its directory is made with mode 0700 when "+
+			"missing, and refused when other users can reach it (empty serves none)")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
 		addrs := []string{*grpcAddr, *httpAddr}
 		if *metricsAddr != "" {
@@ -39,6 +43,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			GRPCAddr:      *grpcAddr,
 			HTTPAddr:      *httpAddr,
 			MetricsAddr:   *metricsAddr,
+			SocketPath:    *socket,
 			Version:       version,
 			Authenticator: grpctransport.AllowAllUntilSignIn{},
 			Logger:        log,

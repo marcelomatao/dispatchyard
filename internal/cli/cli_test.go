@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -140,5 +142,36 @@ func TestRunServerHelpListsMetricsAddress(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "-metrics-addr") {
 		t.Errorf("server help does not list -metrics-addr:\n%s", stderr.String())
+	}
+}
+
+func TestRunServerHelpListsSocket(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--help"}, "dev", &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(stderr.String(), "-socket") {
+		t.Errorf("server help does not list -socket:\n%s", stderr.String())
+	}
+}
+
+// A socket in a directory others can reach stops the server with an error
+// before it listens.
+func TestRunServerRefusesAnOpenSocketDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	args := []string{"server", "--grpc-addr", "127.0.0.1:0", "--http-addr", "127.0.0.1:0",
+		"--metrics-addr", "", "--socket", filepath.Join(dir, "dy.sock")}
+	if code := Run(t.Context(), args, "dev", &stdout, &stderr); code != 1 {
+		t.Errorf("exit %d, want 1:\n%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "socket directory is not private") {
+		t.Errorf("stderr does not say the socket directory is not private:\n%s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), `"msg":"listening"`) {
+		t.Errorf("the server listened with an open socket directory:\n%s", stderr.String())
 	}
 }
