@@ -1,6 +1,7 @@
 // Package local is Dispatchyard's identity in local mode: a Unix socket that
-// only the owner's account can open, and the operating system user of every
-// peer checked when it connects.
+// only the owner's account can open, with the operating system user of every
+// peer checked when it connects, and the token an agent started over stdio
+// takes from its environment.
 package local
 
 import (
