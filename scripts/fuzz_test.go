@@ -84,13 +84,19 @@ func TestFuzzRunsEveryTargetAndReportsFailures(t *testing.T) {
 	})
 
 	out, ok := runFuzz(t, dir, "2000x")
+	// go list reports package folders with symlinks resolved; on macOS the
+	// temp folder /var/... is really /private/var/....
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if ok {
 		t.Errorf("fuzz.sh passed with a failing target:\n%s", out)
 	}
 	for _, want := range []string{
 		"── fuzz: example.com/fz/a FuzzFail for 2000x ──",
-		"failing input " + filepath.Join(dir, "a", "testdata", "fuzz", "FuzzFail"),
+		"failing input " + filepath.Join(resolved, "a", "testdata", "fuzz", "FuzzFail"),
 		"── fuzz: example.com/fz/b FuzzPass for 2000x ──",
 		"── fuzz: 2 targets for 2000x each, 1 failed ──",
 		"FAILED: example.com/fz/a FuzzFail",
