@@ -95,9 +95,29 @@ func listen(ctx context.Context, path string, uid int, opts Options) (*Listener,
 	return &Listener{unix: unixLis, uid: uid, log: log}, nil
 }
 
-// Accept waits for the next connection.
+// Accept waits for the next connection from a process of the listener's own
+// user and returns it, with the process's Peer as its RemoteAddr. A
+// connection from any other user, or whose peer cannot be read, is closed at
+// once, before anything is read from it or written to it, logged, and not
+// returned.
 func (l *Listener) Accept() (net.Conn, error) {
-	return l.unix.Accept()
+	for {
+		c, err := l.unix.AcceptUnix()
+		if err != nil {
+			return nil, err
+		}
+		peer, err := peerOf(c)
+		switch {
+		case err != nil:
+			l.log.Warn("refused a connection whose user cannot be read", "err", err)
+		case int(peer.UID) != l.uid:
+			l.log.Warn("refused a connection from another user", "uid", peer.UID)
+		default:
+			return &conn{UnixConn: c, peer: peer}, nil
+		}
+		// The refused peer only learns that the connection closed.
+		_ = c.Close()
+	}
 }
 
 // Close stops listening and removes the socket file.
