@@ -14,6 +14,7 @@ type Identity struct {
 
 	roles    uint8 // bit r set for each role r held
 	maxLevel Level // the highest level an operator may answer; 0 otherwise
+	signIn   SignIn
 }
 
 // NewIdentity returns the identity called name holding roles. maxLevel is
