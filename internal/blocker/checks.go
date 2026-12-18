@@ -70,8 +70,8 @@ func (c Checks) duplicate(b, earlier Blocker, now time.Time) bool {
 }
 
 // open reports whether b may still be repeated at now: its deadline, if
-// any, has not come, and it was raised less than DuplicateWindow before now. Until answers are recorded, an
-// answered blocker counts as open too.
+// any, has not come, and it was raised less than DuplicateWindow before now.
+// An answered blocker is not open either; the view leaves it out first.
 func (c Checks) open(b Blocker, now time.Time) bool {
 	if !b.Deadline.IsZero() && !now.Before(b.Deadline) {
 		return false

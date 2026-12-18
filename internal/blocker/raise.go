@@ -16,9 +16,16 @@ import (
 // blocker. Its Subject is the blocker's id and its Data is JSON, version 1.
 const RaisedType = "dev.dispatchyard.blocker.raised"
 
+// AnsweredType is the CloudEvents type of the event that records a signed
+// answer to a blocker; package answer writes it. Its Subject is the
+// blocker's id, and its Data is JSON, version 1, with the blocker's id in
+// blocker_id. A blocker has at most one.
+const AnsweredType = "dev.dispatchyard.answer.recorded"
+
 const (
-	raisedVersion = 1
-	eventSource   = "/blocker"
+	raisedVersion   = 1
+	answeredVersion = 1
+	eventSource     = "/blocker"
 )
 
 // ErrForbidden is returned by Open when the reader is not of the blocker's

@@ -88,7 +88,7 @@ func (f *logFixture) view() *View {
 	return v
 }
 
-func ids(rs []raised) []string {
+func ids(rs []Status) []string {
 	var out []string
 	for _, r := range rs {
 		out = append(out, r.ID)
