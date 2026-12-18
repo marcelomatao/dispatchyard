@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
@@ -43,9 +44,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"(empty serves none)")
 	dataDir := fs.String("data-dir", "",
 		"`folder` of the local-mode event log, events.db, where agents' sessions and "+
-			"blockers are recorded, and of the keys blockers are sealed with, master.key and "+
-			"keys/, made on the first start for this user only; made with mode 0700 when "+
-			"missing (empty: register, heartbeat and raise_blocker are not available). "+
+			"blockers are recorded, of the keys blockers are sealed with, master.key and "+
+			"keys/, and of the key answers are signed with, answer.key, made on the first "+
+			"start for this user only; made with mode 0700 when "+
+			"missing (empty: register, heartbeat, raise_blocker and wait_for_answer are not available). "+
 			"Settings with data_dir set it too")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
@@ -95,7 +97,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 		var sessions server.AgentSessions
 		if store == nil {
 			log.WarnContext(ctx, "no --data-dir: the broker keeps no event log, so the MCP tools "+
-				"register, heartbeat and raise_blocker are not available")
+				"register, heartbeat, raise_blocker and wait_for_answer are not available")
 		} else {
 			defer func() {
 				if err := store.Close(); err != nil {
@@ -107,6 +109,11 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				log.ErrorContext(ctx, "open the keys that seal blockers", "err", err)
 				return 1
 			}
+			if sessions.Signer, err = openLocalAnswerKey(*dataDir); err != nil {
+				log.ErrorContext(ctx, "open the key that signs answers", "err", err)
+				return 1
+			}
+			log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", sessions.Signer.KeyID())
 		}
 		err = server.Run(ctx, server.Config{
 			GRPCAddr:      *grpcAddr,
@@ -176,6 +183,23 @@ func openLocalKeys(dir string) (*sealing.Keyring, error) {
 		return nil, err
 	}
 	return sealing.NewKeyring(master, store), nil
+}
+
+// openLocalAnswerKey returns the signer of local mode's answers, with the
+// key in dir/answer.key, made for this user only (mode 0600) on the first
+// start and refused when group or others may use it. Keeping it beside the
+// log suits one person's machine, as the master key does. It returns nil
+// for an empty dir.
+func openLocalAnswerKey(dir string) (*answer.Signer, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	path := filepath.Join(dir, "answer.key")
+	s, err := answer.LoadKeyFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		s, err = answer.GenerateKeyFile(path)
+	}
+	return s, err
 }
 
 // localFlags are the server flags of local mode only.
