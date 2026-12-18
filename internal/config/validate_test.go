@@ -31,6 +31,7 @@ func goodCluster() Settings {
 		AgentsFile:       "/etc/dispatchyard/agents.json",
 		PostgresSchema:   "dispatchyard",
 		MasterKeyFile:    "/etc/dispatchyard/master.key",
+		AnswerKeyFile:    "/etc/dispatchyard/answer.key",
 		KeysDir:          "/var/lib/dispatchyard/keys",
 	}
 }
@@ -409,8 +410,8 @@ func TestValidateNamesEachProblemOnce(t *testing.T) {
 		t.Fatal("Validate() = nil, want an error")
 	}
 	lines := strings.Split(err.Error(), "\n")
-	if len(lines) != 13 {
-		t.Fatalf("got %d problems, want 13:\n%v", len(lines), err)
+	if len(lines) != 14 {
+		t.Fatalf("got %d problems, want 14:\n%v", len(lines), err)
 	}
 	for _, l := range lines {
 		if !strings.HasPrefix(l, "config: ") {

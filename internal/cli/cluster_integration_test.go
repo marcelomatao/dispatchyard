@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
@@ -53,13 +55,22 @@ func TestIntegrationClusterKeepsAgentsInPostgres(t *testing.T) {
 	if _, err := sealing.GenerateMasterKey(filepath.Join(dir, "master.key")); err != nil {
 		t.Fatal(err)
 	}
+	answerKey, err := answer.GenerateKeyFile(filepath.Join(dir, "answer.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := config.Settings{
 		Mode: config.ModeCluster, PostgresDSN: appDSN, PostgresSchema: schema,
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
+		AnswerKeyFile: filepath.Join(dir, "answer.key"),
 	}
 	sessions, closeSessions, err := openClusterSessions(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if sessions.Signer == nil || sessions.Signer.KeyID() != answerKey.KeyID() {
+		t.Errorf("the sessions sign answers with %v, want the key in answer_key_file, %s",
+			sessions.Signer, answerKey.KeyID())
 	}
 	b := startTestCluster(t, sessions)
 	closeAfter(t, b, closeSessions)
@@ -125,9 +136,19 @@ func TestIntegrationClusterSessionsRefuse(t *testing.T) {
 	if _, err := sealing.GenerateMasterKey(filepath.Join(dir, "master.key")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := answer.GenerateKeyFile(filepath.Join(dir, "answer.key")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "open-answer.key"), bytes.Repeat([]byte{7}, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "open-answer.key"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	good := config.Settings{
 		Mode: config.ModeCluster, PostgresDSN: appDSN, PostgresSchema: schema,
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
+		AnswerKeyFile: filepath.Join(dir, "answer.key"),
 	}
 	for name, tc := range map[string]struct {
 		change func(*config.Settings)
@@ -136,6 +157,11 @@ func TestIntegrationClusterSessionsRefuse(t *testing.T) {
 		"the owner's DSN":     {func(s *config.Settings) { s.PostgresDSN = ownerDSN }, "app role"},
 		"no master key":       {func(s *config.Settings) { s.MasterKeyFile = filepath.Join(dir, "missing.key") }, "missing.key"},
 		"a schema not set up": {func(s *config.Settings) { s.PostgresSchema = schema + "_none" }, "schema"},
+		"no answer key": {func(s *config.Settings) { s.AnswerKeyFile = filepath.Join(dir, "missing-answer.key") },
+			"missing-answer.key"},
+		"an answer key others may read": {func(s *config.Settings) {
+			s.AnswerKeyFile = filepath.Join(dir, "open-answer.key")
+		}, "chmod 600"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := good
@@ -152,6 +178,9 @@ func TestIntegrationClusterSessionsRefuse(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "missing.key")); !os.IsNotExist(err) {
 		t.Errorf("a missing master key was made: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "missing-answer.key")); !os.IsNotExist(err) {
+		t.Errorf("a missing answer key was made: %v", err)
 	}
 }
 

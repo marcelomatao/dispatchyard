@@ -62,6 +62,15 @@ type Settings struct {
 	// makes every sealed field unreadable, so it is made and kept by the
 	// operator, such as with `head -c 32 /dev/urandom`.
 	MasterKeyFile string `json:"master_key_file"`
+	// AnswerKeyFile is the file of the key the broker signs answers with
+	// in cluster mode: a raw 32-byte Ed25519 seed, readable by its owner
+	// only. The broker does not make one: every broker of the cluster
+	// signs with the same key, which clients trust by its id, so a broker
+	// that made its own would sign answers no client accepts. It is made
+	// and kept by the operator, as the master key is, such as with
+	// `head -c 32 /dev/urandom > answer.key && chmod 600 answer.key`, and
+	// given to every broker of the cluster.
+	AnswerKeyFile string `json:"answer_key_file"`
 	// KeysDir is the folder of the customers' wrapped keys in cluster mode,
 	// made for its owner only when missing. It must persist across
 	// restarts, and only one broker may use it: its keys are files, which
@@ -145,6 +154,7 @@ func (s Settings) checkLocal(p *problems) {
 	}
 	for _, f := range []struct{ name, v string }{
 		{"postgres_schema", s.PostgresSchema}, {"master_key_file", s.MasterKeyFile}, {"keys_dir", s.KeysDir},
+		{"answer_key_file", s.AnswerKeyFile},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which keeps its log and keys in data_dir: "+
@@ -212,6 +222,9 @@ func (s Settings) checkCluster(p *problems) {
 	}
 	if s.KeysDir == "" {
 		p.invalidf("keys_dir is not set: cluster mode keeps the customers' wrapped keys in that folder")
+	}
+	if s.AnswerKeyFile == "" {
+		p.invalidf("answer_key_file is not set: cluster mode signs answers with the key in that file")
 	}
 	if s.Listen == "" {
 		p.invalidf("listen is not set: cluster mode needs a host:port to serve on")

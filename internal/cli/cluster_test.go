@@ -44,6 +44,7 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"agents_file": "` + agents + `",
 		"postgres_schema": "dispatchyard",
 		"master_key_file": "` + filepath.Join(dir, "master.key") + `",
+		"answer_key_file": "` + filepath.Join(dir, "answer.key") + `",
 		"keys_dir": "` + filepath.Join(dir, "keys") + `"
 	}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
@@ -162,23 +163,32 @@ func TestRunServerClusterRefusesAMissingAgentsFile(t *testing.T) {
 // log: it never makes a master key in place of a missing one, refuses one
 // others may read, and does not show the log's DSN, password and all.
 func TestRunServerClusterNeedsItsKeysAndLog(t *testing.T) {
+	noKey := func(string) error { return nil }
+	openKey := func(path string) error {
+		return os.WriteFile(path, bytes.Repeat([]byte{7}, 32), 0o644) //nolint:gosec // the test's point
+	}
 	for name, tc := range map[string]struct {
-		key  func(path string) error
-		dsn  string
-		want string
+		key, answerKey func(path string) error
+		dsn            string
+		want           string
 	}{
-		"no master key": {func(string) error { return nil }, "", "master.key"},
-		"a master key others read": {func(path string) error {
-			return os.WriteFile(path, bytes.Repeat([]byte{7}, 32), 0o644) //nolint:gosec // the test's point
-		}, "", "chmod 600"},
-		"a DSN that does not parse": {writeKey, "postgres://dy:hunter2@db.example.invalid:port/dy", "postgres_dsn"},
-		"a log that cannot be reached": {writeKey, "postgres://dy:hunter2@db.example.invalid/dy?connect_timeout=5",
-			"dispatchyard migrate"},
+		"no master key":             {noKey, writeKey, "", "master.key"},
+		"a master key others read":  {openKey, writeKey, "", "chmod 600"},
+		"no answer key":             {writeKey, noKey, "", "answer.key"},
+		"an answer key others read": {writeKey, openKey, "", "chmod 600"},
+		"a DSN that does not parse": {writeKey, writeKey, "postgres://dy:hunter2@db.example.invalid:port/dy",
+			"postgres_dsn"},
+		"a log that cannot be reached": {writeKey, writeKey,
+			"postgres://dy:hunter2@db.example.invalid/dy?connect_timeout=5", "dispatchyard migrate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := clusterSettings(t, "https://127.0.0.1:1")
 			key := filepath.Join(filepath.Dir(path), "master.key")
 			if err := tc.key(key); err != nil {
+				t.Fatal(err)
+			}
+			answerKey := filepath.Join(filepath.Dir(path), "answer.key")
+			if err := tc.answerKey(answerKey); err != nil {
 				t.Fatal(err)
 			}
 			if tc.dsn != "" {
@@ -194,11 +204,14 @@ func TestRunServerClusterNeedsItsKeysAndLog(t *testing.T) {
 			if _, err := os.Stat(key); name == "no master key" && !os.IsNotExist(err) {
 				t.Errorf("the server made a master key: %v", err)
 			}
+			if _, err := os.Stat(answerKey); name == "no answer key" && !os.IsNotExist(err) {
+				t.Errorf("the server made an answer key: %v", err)
+			}
 		})
 	}
 }
 
-// writeKey writes a master key, readable by its owner only, at path.
+// writeKey writes a master or answer key, readable by its owner only, at path.
 func writeKey(path string) error {
 	return os.WriteFile(path, bytes.Repeat([]byte{7}, 32), 0o600)
 }

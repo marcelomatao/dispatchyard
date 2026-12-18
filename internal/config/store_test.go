@@ -37,6 +37,10 @@ func TestValidateClusterStoreSettings(t *testing.T) {
 			[]string{"master_key_file is not set"}},
 		{"no keys folder", with(goodCluster(), func(s *Settings) { s.KeysDir = "" }),
 			[]string{"keys_dir is not set"}},
+		{"no answer key file", with(goodCluster(), func(s *Settings) { s.AnswerKeyFile = "" }),
+			[]string{"answer_key_file is not set"}},
+		{"local with an answer key file", with(goodLocal(), func(s *Settings) { s.AnswerKeyFile = "/k" }),
+			[]string{"answer_key_file", "no effect in local mode"}},
 		{"local with a schema", with(goodLocal(), func(s *Settings) { s.PostgresSchema = "dy" }),
 			[]string{"postgres_schema", "no effect in local mode"}},
 		{"local with a master key file", with(goodLocal(), func(s *Settings) { s.MasterKeyFile = "/k" }),
@@ -64,8 +68,10 @@ func TestLoadReadsTheClusterStoreSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.PostgresSchema != "dispatchyard" || s.MasterKeyFile != "/etc/dy/master.key" || s.KeysDir != "/var/lib/dy/keys" {
-		t.Errorf("Load() = schema %q, master key %q, keys %q", s.PostgresSchema, s.MasterKeyFile, s.KeysDir)
+	if s.PostgresSchema != "dispatchyard" || s.MasterKeyFile != "/etc/dy/master.key" || s.KeysDir != "/var/lib/dy/keys" ||
+		s.AnswerKeyFile != "/etc/dy/answer.key" {
+		t.Errorf("Load() = schema %q, master key %q, keys %q, answer key %q",
+			s.PostgresSchema, s.MasterKeyFile, s.KeysDir, s.AnswerKeyFile)
 	}
 }
 

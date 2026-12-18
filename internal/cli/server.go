@@ -274,13 +274,20 @@ func signInConfig(s config.Settings) oidc.Config {
 }
 
 // openClusterSessions opens what agents' sessions need in cluster mode, as
-// the settings s name them: the keyring that seals blockers, and the event
-// log in Postgres, connected as the app role, in a schema that
-// `dispatchyard migrate` set up. closeSessions closes the log.
+// the settings s name them: the keyring that seals blockers, the key that
+// signs answers, and the event log in Postgres, connected as the app role,
+// in a schema that `dispatchyard migrate` set up. closeSessions closes the
+// log.
 func openClusterSessions(ctx context.Context, s config.Settings) (_ server.AgentSessions, closeSessions func(), _ error) {
 	keys, err := openClusterKeys(s)
 	if err != nil {
 		return server.AgentSessions{}, nil, fmt.Errorf("open the keys that seal blockers: %w", err)
+	}
+	// The key must exist: every broker of the cluster signs with the one
+	// key clients trust, so a broker never makes its own.
+	signer, err := answer.LoadKeyFile(s.AnswerKeyFile)
+	if err != nil {
+		return server.AgentSessions{}, nil, fmt.Errorf("open the key that signs answers: %w", err)
 	}
 	cfg, err := pgxpool.ParseConfig(s.PostgresDSN)
 	if err != nil {
@@ -297,7 +304,7 @@ func openClusterSessions(ctx context.Context, s config.Settings) (_ server.Agent
 		return server.AgentSessions{}, nil, fmt.Errorf("open the event log: %w; run dispatchyard migrate "+
 			"as the owner role to set up the schema, and connect as the app role", err)
 	}
-	return server.AgentSessions{Store: store, Keys: keys}, func() {
+	return server.AgentSessions{Store: store, Keys: keys, Signer: signer}, func() {
 		store.Close()
 		pool.Close()
 	}, nil

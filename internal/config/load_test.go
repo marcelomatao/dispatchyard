@@ -31,6 +31,7 @@ const (
 		"agents_file": "/etc/dy/agents.json",
 		"postgres_schema": "dispatchyard",
 		"master_key_file": "/etc/dy/master.key",
+		"answer_key_file": "/etc/dy/answer.key",
 		"keys_dir": "/var/lib/dy/keys"
 	}`
 )
@@ -56,6 +57,7 @@ var clusterEnv = []string{
 	"DISPATCHYARD_AGENTS_FILE=/etc/dy/agents.json",
 	"DISPATCHYARD_POSTGRES_SCHEMA=dispatchyard",
 	"DISPATCHYARD_MASTER_KEY_FILE=/etc/dy/master.key",
+	"DISPATCHYARD_ANSWER_KEY_FILE=/etc/dy/answer.key",
 	"DISPATCHYARD_KEYS_DIR=/var/lib/dy/keys",
 }
 
@@ -76,6 +78,7 @@ var wantCluster = Settings{
 
 	PostgresSchema: "dispatchyard",
 	MasterKeyFile:  "/etc/dy/master.key",
+	AnswerKeyFile:  "/etc/dy/answer.key",
 	KeysDir:        "/var/lib/dy/keys",
 
 	OIDCClientSecret: "test-client-secret",

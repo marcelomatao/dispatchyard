@@ -194,6 +194,7 @@ func (s *Settings) fields() map[string]*string {
 		"postgres_dsn":       &s.PostgresDSN,
 		"postgres_schema":    &s.PostgresSchema,
 		"master_key_file":    &s.MasterKeyFile,
+		"answer_key_file":    &s.AnswerKeyFile,
 		"keys_dir":           &s.KeysDir,
 		"listen":             &s.Listen,
 		"tls_cert_file":      &s.TLSCertFile,

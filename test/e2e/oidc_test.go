@@ -179,9 +179,11 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 		t.Fatal(err)
 	}
 	// The broker keeps its log in a schema of its own, which migrate set
-	// up, and seals blockers with a master key the operator made.
+	// up, seals blockers with a master key the operator made, and signs
+	// answers with a key the operator made in the same form, 32 raw bytes.
 	appDSN, schema := clusterLog(t)
 	writeMasterKey(t, filepath.Join(dir, "master.key"))
+	writeMasterKey(t, filepath.Join(dir, "answer.key"))
 	values := map[string]string{
 		"mode":                    "cluster",
 		"postgres_dsn":            appDSN,
@@ -198,6 +200,7 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 		"agents_file":             agentsFile,
 		"postgres_schema":         schema,
 		"master_key_file":         filepath.Join(dir, "master.key"),
+		"answer_key_file":         filepath.Join(dir, "answer.key"),
 		"keys_dir":                filepath.Join(dir, "keys"),
 	}
 	maps.Copy(values, opts.settings)
