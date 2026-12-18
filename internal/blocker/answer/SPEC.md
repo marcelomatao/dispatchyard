@@ -217,6 +217,27 @@ its wait runs out. A new call of the same agent for the same blocker ends
 it and takes over, and the old call, if anyone still hears it, returns an
 error saying so. An agent may have at most eight calls open at once.
 
+## Answers by manager agents
+
+A manager agent answers with the `answer` tool, over HTTPS with its agent
+token; on a local broker's socket there is no manager agent, and the tool
+refuses. The token's issuer and client id name the agent in the broker's
+registry, which gives its registered name and customer. The broker records
+the answer only when one of that agent's delegations, in force, covers the
+blocker's agent and level, the blocker is not the manager's own, and its
+level is one an agent may answer at all (level C in version 1). It decides
+this from the blocker as it recorded it, within the same step that records
+the answer, before it looks at whether the blocker is answered already, so
+an agent no delegation covers learns nothing of where the blocker stands.
+Another customer's blocker is refused exactly as one that does not exist.
+
+The answer is signed with `answerer_kind` `agent`, `answered_by` the agent's
+registered name, `answerer_issuer` and `answerer_subject` its token's issuer
+and client id, `answerer_max_level` the delegation's level, never one the
+agent claims, and `sign_in_method` `agent-token` at the token's `iat`; a
+token without `iat` is refused. The agent that raised the blocker gets it
+from `wait_for_answer` and checks it as any other.
+
 ## Checking an answer
 
 A client acts on an answer only when every step below passes, in this order;
