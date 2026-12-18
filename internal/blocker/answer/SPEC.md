@@ -171,3 +171,20 @@ kind and name (`person:ana@example.com`). Its data is JSON with
 reason given for the answer (masked), sealed with the customer's key and bound
 to this answer's blocker and signature. Reading the event back gives the wire
 answer again, which is checked as above.
+
+## Test vectors
+
+`testdata/vectors.json` holds cases every client must give the same result
+for: good answers, forged and altered ones, answers moved to another blocker
+or customer, blockers whose evidence changed, answers checked out of their
+time, at a level above the answerer's, and malformed ones. For each case the
+client builds the blocker from `blocker`, checks its fingerprint against
+`fingerprint`, parses `answer`, checks it at the time `now` trusting only
+`trusted_keys`, and must get `want`; `results` says what each `want` means.
+`debug` holds the fingerprint input, the signed bytes and the token payload of
+the first case in hex, for finding where an encoder differs.
+
+The keys in the file are **test keys**, made from seeds that are in the file
+itself. Nothing may trust them. The file is written by
+`go test ./internal/blocker/answer -run TestVectorsFileIsCurrent -update`; a
+change to it is a change to the format every client implements.

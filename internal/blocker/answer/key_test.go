@@ -133,10 +133,15 @@ func otherSigner(t *testing.T) *Signer { return seedSigner(t, "test key 2") }
 
 func seedSigner(t *testing.T, name string) *Signer {
 	t.Helper()
-	seed := sha256.Sum256([]byte("dispatchyard answer TEST ONLY " + name))
+	seed := sha256Seed(name)
 	s, err := NewSigner(seed[:])
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// sha256Seed is the test-only seed named name.
+func sha256Seed(name string) [32]byte {
+	return sha256.Sum256([]byte("dispatchyard answer TEST ONLY " + name))
 }
