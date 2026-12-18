@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/feed"
 )
 
 // The subscribe tool, as version 1 of its schema allows it to work.
@@ -275,23 +276,12 @@ func (s *subscriber) run(ctx context.Context, sub subscription, send func(contex
 // checkKinds returns kinds checked to be one to three of the kinds the
 // schema allows, without repeats.
 func checkKinds(kinds []string) ([]string, error) {
-	if len(kinds) == 0 {
-		return nil, refusef("no kinds: name at least one of agent, blocker, answer")
+	out, err := feed.CheckKinds(kinds)
+	if r := (*feed.Refusal)(nil); errors.As(err, &r) {
+		// Checked against the schema already, so it is safe to echo.
+		return nil, refusef("%s", r)
 	}
-	if len(kinds) > len(kindPrefixes) {
-		return nil, refusef("%d kinds: name at most %d", len(kinds), len(kindPrefixes))
-	}
-	out := make([]string, 0, len(kinds))
-	for _, k := range kinds {
-		if !slices.ContainsFunc(kindPrefixes, func(p struct{ kind, prefix string }) bool { return p.kind == k }) {
-			// Checked against the schema already, so it is safe to echo.
-			return nil, refusef("unknown kind %q: name agent, blocker or answer", k)
-		}
-		if !slices.Contains(out, k) {
-			out = append(out, k)
-		}
-	}
-	return out, nil
+	return out, err
 }
 
 // enter counts a call of c's as open, and returns the function that ends
