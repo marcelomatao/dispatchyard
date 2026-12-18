@@ -43,6 +43,9 @@ type ClusterConfig struct {
 	// each in its agent's customer, and their sweeper, which sweeps the
 	// customers of the registered agents.
 	Sessions AgentSessions
+	// Checkpoints configures the signed checkpoints of Sessions.Store's
+	// logs.
+	Checkpoints Checkpoints
 	// Version is the running binary's version.
 	Version string
 	// Logger receives the server's log lines. Nil discards them. Build it
@@ -139,6 +142,15 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 	// TLS handshake errors and the like go to the JSON log, not stderr.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
+	stopCheckpoints, err := cfg.Checkpoints.start(ctx, checkpointDeps{
+		log: cfg.Sessions.Store, clock: cfg.Sessions.Clock, customers: backend.Customers, logger: log,
+	})
+	if err != nil {
+		return errors.Join(err, stopAdmin())
+	}
+	// Deferred before the sweeper, so it runs after it and after the
+	// listener closes: the final checkpoints then cover every event.
+	defer stopCheckpoints()
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp", cfg.Listen)
 	if err != nil {
