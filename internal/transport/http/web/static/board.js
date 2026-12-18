@@ -1,9 +1,17 @@
 // The board's only script, served by the broker itself under a policy that
 // allows no other. It never builds HTML: it reads attributes the broker
 // wrote, sets text or properties, and puts in the page sections of it that
-// the broker rendered and escaped, parsed inert in a <template>.
+// the broker rendered and escaped, parsed inert in a <template>, through
+// the one Trusted Types policy the page allows.
 "use strict";
 (function () {
+  // The one Trusted Types policy the page allows. The only HTML it passes
+  // is a section the broker rendered and escaped; a browser without
+  // Trusted Types takes the string as it is.
+  const policy = window.trustedTypes
+    ? window.trustedTypes.createPolicy("board", { createHTML: (html) => html })
+    : { createHTML: (html) => html };
+
   // Show each time under root in the reader's own zone; the broker writes
   // UTC.
   function localTimes(root) {
@@ -21,7 +29,7 @@
   // anything in it; a section the page does not have is dropped.
   function replaceSections(html) {
     const parsed = document.createElement("template");
-    parsed.innerHTML = html;
+    parsed.innerHTML = policy.createHTML(html);
     for (const section of Array.from(parsed.content.children)) {
       const old = section.id === "" ? null : document.getElementById(section.id);
       if (old !== null) {

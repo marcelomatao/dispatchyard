@@ -228,9 +228,13 @@ func displayName(s oidc.Session) string {
 // pagePolicy is the content security policy of every page: the broker's
 // own script and style sheet and nothing else, no inline script or style,
 // connections (the live route's stream) only to the broker, forms posted
-// only to the broker, no base element and no framing.
+// only to the broker, no base element and no framing. It requires Trusted
+// Types, with one policy, the board's: a script can put a string into a
+// sink that parses HTML or loads code only through it, and board.js passes
+// it only the sections the broker rendered.
 const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
-	"frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+	"frame-ancestors 'none'; form-action 'self'; base-uri 'none'; " +
+	"require-trusted-types-for 'script'; trusted-types board"
 
 // pageHeaders sets the headers of every page: HTML, never cached, sent to
 // no other site as a referrer, and under pagePolicy.
