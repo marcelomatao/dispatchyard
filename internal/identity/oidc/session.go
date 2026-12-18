@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"time"
@@ -9,8 +10,9 @@ import (
 
 // The messages of the session pages.
 const (
-	msgSignedOut = "You are signed out."
-	msgSignIn    = "Sign in to continue."
+	msgSignedOut    = "You are signed out."
+	msgSignIn       = "Sign in to continue."
+	msgNotFromBoard = "This sign-out was not sent from the board: sign out from a page of the board."
 )
 
 // sessionKey is the context key of the Session RequireSignIn found.
@@ -94,17 +96,39 @@ func (a *Auth) current(r *http.Request) (Session, bool) {
 }
 
 // handleLogout ends the session on the server, deletes the cookie and tells
-// the person they are signed out.
+// the person they are signed out, once the form posts the session's form
+// token: a post another site's page makes ends nothing. A request whose
+// cookie names no live session only has the cookie deleted.
 func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
-	setCookie(w, sessionCookie, "", -1)
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		if err := a.store.DeleteSession(r.Context(), storeKey(c.Value)); err != nil {
-			a.log.ErrorContext(r.Context(), "session not deleted at sign-out", "err", err)
+		ctx, key := r.Context(), storeKey(c.Value)
+		s, err := a.store.Session(ctx, key)
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
+			a.log.ErrorContext(ctx, "session not read at sign-out", "err", err)
 			page(w, http.StatusInternalServerError, msgBroken)
 			return
+		case !sameToken(r.PostFormValue("token"), s.FormToken):
+			a.log.WarnContext(ctx, "sign-out without the session's form token refused")
+			page(w, http.StatusForbidden, msgNotFromBoard)
+			return
+		default:
+			if err := a.store.DeleteSession(ctx, key); err != nil {
+				a.log.ErrorContext(ctx, "session not deleted at sign-out", "err", err)
+				page(w, http.StatusInternalServerError, msgBroken)
+				return
+			}
+			a.log.InfoContext(ctx, "signed out")
 		}
-		a.log.InfoContext(r.Context(), "signed out")
 	}
+	setCookie(w, sessionCookie, "", -1)
 	page(w, http.StatusOK, msgSignedOut)
+}
+
+// sameToken reports whether sent is the session's form token, which must
+// not be empty, in time that does not depend on where they differ.
+func sameToken(sent, token string) bool {
+	return token != "" && subtle.ConstantTimeCompare([]byte(sent), []byte(token)) == 1
 }

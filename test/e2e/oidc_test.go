@@ -60,10 +60,21 @@ func TestE2ESignInWithDex(t *testing.T) {
 		t.Error("the replayed callback set a session cookie")
 	}
 
-	// Signing out ends the session on the server: the old cookie, sent
-	// again by hand, no longer opens the board.
+	// A sign-out without the session's form token, as another site's page
+	// could post, ends nothing.
+	if code, _ := b.post(t, "/auth/logout"); code != http.StatusForbidden {
+		t.Errorf("POST /auth/logout without the form token = %d, want 403", code)
+	}
+	if code, _ := b.getNoFollow(t, "/board"); code != http.StatusForbidden {
+		t.Errorf("GET /board after a refused sign-out = %d, want 403: still signed in, with no role", code)
+	}
+
+	// Signing out from the board's form ends the session on the server:
+	// the old cookie, sent again by hand, no longer opens the board.
 	sessionValue := b.cookieValue(t, "__Host-dispatchyard_session")
-	if code, body := b.post(t, "/auth/logout"); code != http.StatusOK || !strings.Contains(body, "signed out") {
+	token := formToken(t, board)
+	if code, body := b.postForm(t, "/auth/logout", url.Values{"token": {token}}); code != http.StatusOK ||
+		!strings.Contains(body, "signed out") {
 		t.Errorf("POST /auth/logout = %d:\n%s", code, body)
 	}
 	if code, _ := b.getNoFollow(t, "/board"); code != http.StatusSeeOther {
@@ -389,6 +400,25 @@ func (b *browser) get(t *testing.T, rawURL string) (int, string) {
 func (b *browser) post(t *testing.T, path string) (int, string) {
 	t.Helper()
 	return b.send(t, http.MethodPost, b.base+path, url.Values{})
+}
+
+// postForm POSTs form to path on the broker.
+func (b *browser) postForm(t *testing.T, path string, form url.Values) (int, string) {
+	t.Helper()
+	return b.send(t, http.MethodPost, b.base+path, form)
+}
+
+// formTokenPattern finds the form token a page's forms post.
+var formTokenPattern = regexp.MustCompile(`<input type="hidden" name="token" value="([^"]+)">`)
+
+// formToken returns the form token the forms of page post, or fails.
+func formToken(t *testing.T, page string) string {
+	t.Helper()
+	m := formTokenPattern.FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("the page has no form token:\n%s", page)
+	}
+	return m[1]
 }
 
 // getNoFollow GETs path on the broker without following a redirect.
