@@ -160,9 +160,11 @@ func TestIntegrationLocalCheckpointErrorsDoNotStopTheServer(t *testing.T) {
 	}
 	appendTestEvents(t, store, mcptransport.LocalCustomer, 1)
 	tickTwice(ticks)
+	// The first tick has failed; the second, still due, may have too.
 	if code, page := fetch(t, "http://"+addrs.Metrics+"/metrics", nil); code != 200 ||
-		!strings.Contains(page, "dispatchyard_checkpoint_errors_total 1\n") {
-		t.Errorf("metrics page: %d, want one checkpoint failed:\n%s", code, page)
+		!strings.Contains(page, "dispatchyard_checkpoint_errors_total 1\n") &&
+			!strings.Contains(page, "dispatchyard_checkpoint_errors_total 2\n") {
+		t.Errorf("metrics page: %d, want one or two checkpoints failed:\n%s", code, page)
 	}
 	cancel()
 	if err := <-result; err != nil {
