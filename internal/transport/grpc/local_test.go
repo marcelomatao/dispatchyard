@@ -3,6 +3,7 @@ package grpctransport
 import (
 	"net"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/peer"
 
@@ -55,5 +56,27 @@ func TestLocalOwner(t *testing.T) {
 					id.Roles(), id.MaxLevel())
 			}
 		})
+	}
+}
+
+// TestLocalOwnerSignIn checks the owner's sign-in: by the local socket, as
+// "local" and the user id, at the time the call's connection was checked,
+// so it is always fresh enough to answer every level.
+func TestLocalOwnerSignIn(t *testing.T) {
+	now := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	auth := LocalOwner{UID: 1000, Clock: func() time.Time { return now }}
+	ctx := peer.NewContext(t.Context(), &peer.Peer{Addr: local.Peer{UID: 1000, PID: 42}})
+	got, err := auth.Authenticate(ctx, "/x/Y")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := role.FromContext(got)
+	in, ok := id.SignIn()
+	want := role.SignIn{Method: role.SignInLocalSocket, Issuer: "local", Subject: "1000", At: now}
+	if !ok || in != want {
+		t.Errorf("SignIn() = %+v, %v, want %+v", in, ok, want)
+	}
+	if !role.FreshFor(id, role.LevelD, now, time.Second) {
+		t.Error("the owner's sign-in is not fresh enough for level D")
 	}
 }
