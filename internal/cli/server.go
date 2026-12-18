@@ -29,6 +29,11 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"user's own processes only, who call as the install's operator; the "+
 			"loopback ports answer only Health. Its directory is made with mode 0700 "+
 			"when missing, and refused when other users can reach it (empty serves none)")
+	mcpSocket := fs.String("mcp-socket", "",
+		"`path` of a Unix socket to serve the MCP tools on to agents, over streamable "+
+			"HTTP at /mcp, to this user's own processes only, with the same checks as "+
+			"--socket; agents started as a command reach it through `dispatchyard mcp` "+
+			"(empty serves none)")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
@@ -71,6 +76,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			HTTPAddr:      *httpAddr,
 			MetricsAddr:   *metricsAddr,
 			SocketPath:    *socket,
+			MCPSocketPath: *mcpSocket,
 			Version:       version,
 			Authenticator: owner,
 			Logger:        log,
@@ -95,7 +101,7 @@ func localOwner() (grpctransport.LocalOwner, bool) {
 }
 
 // localFlags are the server flags of local mode only.
-var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket"}
+var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket"}
 
 // runCluster runs a cluster-mode server with settings s, which Load checked.
 func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr io.Writer) int {

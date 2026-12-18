@@ -84,7 +84,7 @@ func TestRunServerRefusesUnsafeSettings(t *testing.T) {
 // flags are for local mode, and setting one is a usage error.
 func TestRunServerClusterRefusesLocalFlags(t *testing.T) {
 	path := clusterSettings(t, "https://id.example.test")
-	for _, flag := range []string{"--grpc-addr", "--http-addr", "--metrics-addr", "--socket"} {
+	for _, flag := range []string{"--grpc-addr", "--http-addr", "--metrics-addr", "--socket", "--mcp-socket"} {
 		t.Run(flag, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			args := []string{"server", "--config", path, flag, "127.0.0.1:0"}

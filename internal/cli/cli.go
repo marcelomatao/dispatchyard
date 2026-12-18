@@ -14,6 +14,7 @@ const usage = `usage: dispatchyard <command> [flags]
 
 Commands:
   server    run a broker server
+  mcp       serve the broker's MCP tools to an agent on stdin and stdout
   node      run the node agent on this machine
   ctl       talk to a running broker
   version   print the version
@@ -35,6 +36,7 @@ type runFunc func(ctx context.Context, version string, stdout, stderr io.Writer)
 
 var commands = []command{
 	{name: "server", summary: "run a broker server", flags: serverFlags},
+	{name: "mcp", summary: "serve the broker's MCP tools to an agent on stdin and stdout", flags: mcpFlags},
 	{name: "node", summary: "run the node agent on this machine"},
 	{name: "ctl", summary: "talk to a running broker"},
 }
