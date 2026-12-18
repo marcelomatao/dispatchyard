@@ -21,6 +21,7 @@ const (
 	testClientID     = "dispatchyard"
 	testClientSecret = "test-client-secret"
 	testPublicURL    = "https://dispatchyard.example.test"
+	testAccessToken  = "fake-access-token-xyzzy"
 )
 
 // authRequest is what the broker sent to the fake provider's authorization
@@ -50,6 +51,10 @@ type fakeProvider struct {
 	now func() time.Time
 	// tokenStatus, when set, is the token endpoint's answer instead.
 	tokenStatus int
+	// noIDToken leaves the ID token out of the token endpoint's answer.
+	noIDToken bool
+	// signKey, when set, signs ID tokens instead of the published key.
+	signKey *rsa.PrivateKey
 }
 
 func newFakeProvider(t *testing.T, now func() time.Time) *fakeProvider {
@@ -124,7 +129,7 @@ func (p *fakeProvider) token(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	req, ok := p.codes[r.PostForm.Get("code")]
 	delete(p.codes, r.PostForm.Get("code"))
-	status := p.tokenStatus
+	status, noIDToken := p.tokenStatus, p.noIDToken
 	p.mu.Unlock()
 	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": "server_error"})
@@ -159,15 +164,22 @@ func (p *fakeProvider) token(w http.ResponseWriter, r *http.Request) {
 	if p.claims != nil {
 		p.claims(claims)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"access_token": "fake-access-token", "token_type": "Bearer",
-		"expires_in": 3600, "id_token": p.sign(claims),
-	})
+	answer := map[string]any{
+		"access_token": testAccessToken, "token_type": "Bearer", "expires_in": 3600,
+	}
+	if !noIDToken {
+		answer["id_token"] = p.sign(claims)
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // sign returns claims as a compact JWT signed with the provider's key.
 func (p *fakeProvider) sign(claims map[string]any) string {
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: p.key},
+	key := p.key
+	if p.signKey != nil {
+		key = p.signKey
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "k1"))
 	if err != nil {
 		p.t.Error(err)

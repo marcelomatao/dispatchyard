@@ -27,7 +27,8 @@ const (
 // browser refuse them unless they are Secure, have Path=/ and no Domain, so
 // no other host or plain-http page can set or read them.
 const (
-	loginCookie = "__Host-dispatchyard_login"
+	sessionCookie = "__Host-dispatchyard_session"
+	loginCookie   = "__Host-dispatchyard_login"
 )
 
 // The lifetimes.
@@ -133,6 +134,7 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 // Register puts the sign-in routes on mux.
 func (a *Auth) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+LoginPath, a.handleLogin)
+	mux.HandleFunc("GET "+CallbackPath, a.handleCallback)
 }
 
 func checkConfig(cfg Config) error {
