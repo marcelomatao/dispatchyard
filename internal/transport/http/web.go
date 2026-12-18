@@ -30,6 +30,7 @@ func webPermissions() map[string]role.Permission {
 		"GET /{$}":                 role.Public, // a redirect to the board
 		"GET /static/":             role.Public, // the board's style sheet and script
 		"GET /board":               role.Read,
+		"GET /board/blockers":      role.Read,
 	}
 }
 
@@ -54,6 +55,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board) (http.Handler, []string) {
 	bd := newBoard(b)
 	r.Handle("GET /static/", staticHandler())
 	r.HandleFunc("GET /board", bd.home)
+	r.HandleFunc("GET /board/blockers", bd.blockers)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	return r.mux, r.patterns
 }

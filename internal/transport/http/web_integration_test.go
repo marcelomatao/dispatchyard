@@ -40,6 +40,9 @@ type webRoute struct {
 	allowed []string
 }
 
+// readers are the personas whose roles allow reading the board.
+var readers = []string{"viewer", "operator", "admin", "admin and operator"}
+
 var allPersonas = []string{"no sign-in", "no role", "viewer", "operator", "admin", "auditor", "admin and operator"}
 
 // webRoutes is every route of the pages. TestIntegrationEveryWebRouteHasARow
@@ -52,7 +55,12 @@ var webRoutes = []webRoute{
 	{pattern: "GET /static/", method: http.MethodGet, path: "/static/board.css", status: http.StatusOK, allowed: allPersonas},
 	{
 		pattern: "GET /board", method: http.MethodGet, path: "/board", status: http.StatusOK,
-		allowed: []string{"viewer", "operator", "admin", "admin and operator"},
+		allowed: readers,
+	},
+	// With no customer named, the list sends readers to the first page.
+	{
+		pattern: "GET /board/blockers", method: http.MethodGet, path: "/board/blockers", status: http.StatusSeeOther,
+		allowed: readers,
 	},
 }
 

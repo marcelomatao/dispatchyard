@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
@@ -23,6 +25,8 @@ type Board struct {
 	// Customers are the broker's customers. Every page about one customer
 	// answers 404 for a customer it does not know.
 	Customers Customers
+	// Blockers reads blockers and records people's answers.
+	Blockers Blockers
 	// FreshSignIn is how recent a person's sign-in must be to answer a
 	// blocker of level C or D; zero means answer.DefaultFreshSignIn.
 	FreshSignIn time.Duration
@@ -38,7 +42,16 @@ type Customers interface {
 	Exists(ctx context.Context, id eventlog.CustomerID) (bool, error)
 }
 
-var _ Customers = (*customer.Service)(nil)
+// Blockers is what the pages use of *answer.Service.
+type Blockers interface {
+	Blockers(ctx context.Context, c eventlog.CustomerID) ([]blocker.Status, error)
+	Blocker(ctx context.Context, c eventlog.CustomerID, id string) (blocker.Blocker, blocker.Status, error)
+}
+
+var (
+	_ Customers = (*customer.Service)(nil)
+	_ Blockers  = (*answer.Service)(nil)
+)
 
 // The board's templates and static files, built into the binary.
 var (
@@ -50,7 +63,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error")
+var pages = parsePages("home", "error", "blockers")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
@@ -84,9 +97,46 @@ func newBoard(b Board) *board {
 	return out
 }
 
+// now is the time the pages decide at.
+func (b *board) now() time.Time {
+	if b.Clock != nil {
+		return b.Clock()
+	}
+	return time.Now()
+}
+
 // home lets a person open a customer's board.
 func (b *board) home(w http.ResponseWriter, r *http.Request) {
 	b.render(w, r, http.StatusOK, "home", view{Title: "Board"})
+}
+
+// customerOf returns the customer the request's "customer" parameter
+// names, once the broker knows it. Otherwise it answers the request itself
+// and returns false: with the board's first page when none is named.
+func (b *board) customerOf(w http.ResponseWriter, r *http.Request) (eventlog.CustomerID, bool) {
+	id := r.URL.Query().Get("customer")
+	switch {
+	case id == "":
+		http.Redirect(w, r, "/board", http.StatusSeeOther)
+		return "", false
+	case b.Customers == nil:
+		b.fail(w, r, http.StatusServiceUnavailable, "Not available: this broker keeps no event log.")
+		return "", false
+	case len(id) > eventlog.MaxFieldSize:
+		b.fail(w, r, http.StatusNotFound, "No such customer.")
+		return "", false
+	}
+	c := eventlog.CustomerID(id)
+	ok, err := b.Customers.Exists(r.Context(), c)
+	switch {
+	case err != nil:
+		b.internal(w, r, "customer not read", err)
+		return "", false
+	case !ok:
+		b.fail(w, r, http.StatusNotFound, "No such customer.")
+		return "", false
+	}
+	return c, true
 }
 
 // render renders the page name with v and the signed-in person, and sends
@@ -108,6 +158,18 @@ func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name 
 	w.WriteHeader(status)
 	// The status is sent; a failed write cannot be reported to anyone.
 	_, _ = buf.WriteTo(w)
+}
+
+// fail answers with status and msg on the board's error page.
+func (b *board) fail(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	b.render(w, r, status, "error", view{Title: http.StatusText(status), Page: msg})
+}
+
+// internal logs err, which may describe the server, and answers 500
+// without it.
+func (b *board) internal(w http.ResponseWriter, r *http.Request, what string, err error) {
+	b.log.ErrorContext(r.Context(), what, "err", err)
+	b.fail(w, r, http.StatusInternalServerError, "Something went wrong on the broker; it is logged.")
 }
 
 // staticHandler serves the board's style sheet and script, and no

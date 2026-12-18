@@ -1,0 +1,30 @@
+{{define "content"}}
+<nav class="states" aria-label="State">
+{{- range .Page.States}}
+{{if .Current}}<strong>{{.Name}}</strong>{{else}}<a href="{{.Href}}">{{.Name}}</a>{{end}}
+{{- end}}
+</nav>
+{{with .Page.Rows}}
+<table class="blockers">
+<thead><tr><th>Level</th><th>Question</th><th>Agent</th><th>Deadline</th><th>Raised</th><th>State</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="blocker-{{.ID}}">
+<td class="level level-{{.Level}}">{{.Level}}</td>
+<td><a href="{{.Href}}" class="agent-text">{{.Question}}</a></td>
+<td>{{.Agent}}</td>
+<td>{{with .Deadline}}<time datetime="{{.ISO}}">{{.Text}}</time>{{else}}none{{end}}</td>
+<td>{{with .Raised}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{.State}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No blockers here.</p>
+{{end}}
+<nav class="pages" aria-label="Pages">
+{{with .Page.Prev}}<a id="prev" href="{{.}}">Earlier page</a>{{end}}
+{{with .Page.Next}}<a id="next" href="{{.}}">Next page</a>{{end}}
+</nav>
+{{end}}

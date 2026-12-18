@@ -29,6 +29,16 @@ func (p page) all(tag string) []*html.Node {
 	return elements(p.root, tag)
 }
 
+// byID returns the element whose id is id, or nil.
+func (p page) byID(id string) *html.Node {
+	for _, n := range p.all("") {
+		if attr(n, "id") == id {
+			return n
+		}
+	}
+	return nil
+}
+
 // text returns the page's text, as a person reads it.
 func (p page) text() string { return textOf(p.root) }
 
