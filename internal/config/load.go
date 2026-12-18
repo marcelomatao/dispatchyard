@@ -52,18 +52,9 @@ func Load(path string, environ []string) (Settings, error) {
 
 // readFile fills s from the JSON object in the file at path.
 func (s *Settings) readFile(path string) error {
-	f, err := os.Open(filepath.Clean(path))
+	b, err := readSmallFile(path)
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	// The file is only read, so a failed close loses nothing.
-	defer func() { _ = f.Close() }()
-	b, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	if len(b) > maxFileSize {
-		return fmt.Errorf("%w: %s is over %d bytes", ErrInvalid, path, maxFileSize)
+		return err
 	}
 
 	// encoding/json matches keys without regard to case, so check the keys
@@ -89,6 +80,25 @@ func (s *Settings) readFile(path string) error {
 		return fmt.Errorf("%w: %s: %w", ErrInvalid, path, err)
 	}
 	return nil
+}
+
+// readSmallFile returns the contents of the file at path, refusing one over
+// maxFileSize bytes.
+func readSmallFile(path string) ([]byte, error) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	// The file is only read, so a failed close loses nothing.
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if len(b) > maxFileSize {
+		return nil, fmt.Errorf("%w: %s is over %d bytes", ErrInvalid, path, maxFileSize)
+	}
+	return b, nil
 }
 
 // applyEnv sets each field whose DISPATCHYARD_ variable is in environ.
