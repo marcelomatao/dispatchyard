@@ -3,6 +3,7 @@ package dispatchyard
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -14,7 +15,12 @@ import (
 	"github.com/marcelomatao/dispatchyard/sdk/go/verify"
 )
 
-func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
+func TestMain(m *testing.M) {
+	if os.Getenv(stdioBrokerEnv) == "1" {
+		os.Exit(serveStdioBroker())
+	}
+	goleak.VerifyTestMain(m)
+}
 
 var testNow = time.Date(2026, 12, 18, 10, 1, 0, 0, time.UTC)
 
