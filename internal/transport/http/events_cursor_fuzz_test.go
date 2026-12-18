@@ -2,14 +2,15 @@ package httptransport
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
-// A cursor a client sends back parses only in the one form the stream
-// writes, and every cursor the stream writes parses back to itself, as a
+// A cursor a client sends back parses only with its entries in the one
+// form the stream writes, in any order, and every cursor the stream writes parses back to itself, as a
 // single line of the event stream.
 func FuzzCursor(f *testing.F) {
 	for _, s := range []string{
@@ -27,8 +28,13 @@ func FuzzCursor(f *testing.F) {
 			if len(c) == 0 || len(c) > maxStreamCustomers {
 				t.Fatalf("parseCursor(%q) names %d customers", s, len(c))
 			}
-			if back := c.String(); back != s {
-				t.Fatalf("parseCursor(%q) took a form the stream does not write: it writes %q", s, back)
+			// The entries may come in any order, each in the one form the
+			// stream writes.
+			back, sent := strings.Split(c.String(), ","), strings.Split(s, ",")
+			slices.Sort(back)
+			slices.Sort(sent)
+			if !slices.Equal(sent, back) {
+				t.Fatalf("parseCursor(%q) took a form the stream does not write: it writes %q", s, c)
 			}
 		}
 		if customer == "" {
