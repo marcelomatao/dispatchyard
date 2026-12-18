@@ -94,3 +94,43 @@ a local broker, `local-socket` (the time the socket's owner was checked). A
 manager agent signs in with `agent-token` (the time its token was issued). No
 other pairing is valid. The broker masks the answer's text before it signs it,
 as it masks a blocker's.
+
+## The answer on the wire
+
+`wait_for_answer` (version 1 of its output schema) sends the answer as an
+object with `option`, `text`, `level`, `answered_by`, `answered_at`,
+`expires_at` and `signature`. `option` or `text` is left out when it is empty;
+at least one is there. `signature` is a token that carries the Ed25519
+signature and the signed fields the schema has no place for:
+
+```
+"dya1." + base64url(payload)        RFC 4648 section 5, without padding
+```
+
+where `payload` is, with nothing after it:
+
+```
+str(key_id)
+str(blocker_id)
+str(customer)
+str(fingerprint)            32 bytes
+str(answerer_kind)
+str(answerer_issuer)
+str(answerer_subject)
+str(answerer_max_level)
+str(sign_in_method)
+str(sign_in_at)
+str(signature)              the 64-byte Ed25519 signature
+```
+
+The whole token is at most 4096 characters. A token with another prefix, with
+padding or characters outside the base64url alphabet, with nonzero bits left
+over in its last character, or whose payload is cut short or followed by more
+bytes is malformed.
+
+The token's `blocker_id`, `customer` and `fingerprint` are there so that a
+client can say *why* an answer does not fit (another blocker, or changed
+content). A client must not sign-check with them: it builds the signed bytes
+from the blocker id it raised, the customer and the fingerprint it computes
+itself from its own copy of the blocker, so an answer to anything else fails
+the signature even if the comparisons were skipped.
