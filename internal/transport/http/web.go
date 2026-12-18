@@ -72,10 +72,22 @@ func WithLive(s *EventStream) WebOption {
 // gives it: a page but a public one needs a signed-in person whose groups
 // give, through roles, a role that allows it, and the stream a caller named
 // by their bearer token with such a role. Requests that change something
-// are refused when a browser sends them from another site.
+// are refused when a browser sends them from another site. Every response
+// carries the security headers, its errors and redirects included.
 func NewWebHandler(s SignIn, roles role.Mapping, b Board, opts ...WebOption) http.Handler {
 	h, _ := newWebMux(s, roles, b, opts...)
-	return http.NewCrossOriginProtection().Handler(h)
+	return withSecurityHeaders(http.NewCrossOriginProtection().Handler(h))
+}
+
+// withSecurityHeaders sets on every response, before next writes it, the
+// headers pageHeaders sets on a page but its type: the pages' policy, no
+// sniffing, no referrer and no caching. A handler may set its own
+// Cache-Control, as the static files do.
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		securityHeaders(w.Header())
+		next.ServeHTTP(w, r)
+	})
 }
 
 // newWebMux returns the pages' routes and the patterns registered, for the
@@ -223,8 +235,14 @@ const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; con
 // pageHeaders sets the headers of every page: HTML, never cached, sent to
 // no other site as a referrer, and under pagePolicy.
 func pageHeaders(w http.ResponseWriter) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	securityHeaders(w.Header())
+}
+
+// securityHeaders sets in h what every response of the web handler
+// carries: not cached, not sniffed, sent to no other site as a referrer,
+// and under pagePolicy.
+func securityHeaders(h http.Header) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")

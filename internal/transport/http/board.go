@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -207,7 +208,8 @@ func (b *board) internal(w http.ResponseWriter, r *http.Request, what string, er
 }
 
 // staticHandler serves the board's style sheet and script, and no
-// directory listing.
+// directory listing. A file it does not have is answered 404 before the
+// file server sees it, which would drop the response's Cache-Control.
 func staticHandler() http.Handler {
 	sub, err := fs.Sub(staticFiles, "web")
 	if err != nil {
@@ -215,7 +217,8 @@ func staticHandler() http.Handler {
 	}
 	files := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/") {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if fi, err := fs.Stat(sub, name); strings.HasSuffix(r.URL.Path, "/") || err != nil || fi.IsDir() {
 			http.NotFound(w, r)
 			return
 		}
