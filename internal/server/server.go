@@ -1,6 +1,7 @@
 // Package server runs a broker's listeners: the admin API over gRPC, also on
 // a Unix socket only the owner's account can open, its JSON gateway over
-// HTTP and the Prometheus metrics page. It wires the transports together and owns
+// HTTP, the Prometheus metrics page, and MCP for agents on another such
+// socket in local mode or over HTTPS in cluster mode. It wires the transports together and owns
 // their start and clean stop; it holds no domain logic.
 package server
 
@@ -23,6 +24,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
+	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
 // shutdownTimeout bounds how long running calls may take to finish at stop.
@@ -48,6 +50,11 @@ type Config struct {
 	// well, to processes of the server's own user only (see Listen in
 	// identity/local). Empty serves no socket.
 	SocketPath string
+	// MCPSocketPath, when set, is a Unix socket the MCP tools are served on,
+	// over streamable HTTP at /mcp, to processes of the server's own user
+	// only, with the same checks as SocketPath. It is a socket of its own
+	// because the admin socket speaks gRPC. Empty serves none.
+	MCPSocketPath string
 	// Version is the running binary's version.
 	Version string
 	// Authenticator checks every admin API call. It is required.
@@ -71,6 +78,8 @@ type Addrs struct {
 	Metrics string
 	// Socket is empty when there is no socket.
 	Socket string
+	// MCPSocket is empty when there is no MCP socket.
+	MCPSocket string
 }
 
 // CheckLoopback returns nil when addr is host:port with host a loopback IP
@@ -145,6 +154,14 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	httpSrvs := []*http.Server{httptransport.NewServer(gateway)}
 	httpLis := []net.Listener{lis.http}
+	if lis.mcpSocket != nil {
+		mcpSrv, err := mcptransport.NewServer(mcptransport.ServerOptions{Version: cfg.Version, Logger: log})
+		if err != nil {
+			return errors.Join(err, conn.Close(), lis.close())
+		}
+		httpSrvs = append(httpSrvs, mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{Logger: log}))
+		httpLis = append(httpLis, lis.mcpSocket)
+	}
 	if lis.metrics != nil {
 		mux := http.NewServeMux()
 		mux.Handle("GET /metrics", observe.MetricsHandler(reg))
@@ -153,11 +170,12 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 
 	var wg sync.WaitGroup
-	serveErr := make(chan error, 4) // one slot per listener, so none blocks
 	grpcLis := []net.Listener{lis.grpc}
 	if lis.socket != nil {
 		grpcLis = append(grpcLis, lis.socket)
 	}
+	// One slot per listener, so no failing listener blocks.
+	serveErr := make(chan error, len(grpcLis)+len(httpLis))
 	for _, l := range grpcLis {
 		wg.Go(func() {
 			if err := grpcSrv.Serve(l); err != nil {
@@ -175,7 +193,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	addrs := lis.addrs()
 	log.InfoContext(ctx, "listening", "grpc_addr", addrs.GRPC, "http_addr", addrs.HTTP,
-		"metrics_addr", addrs.Metrics, "socket", addrs.Socket)
+		"metrics_addr", addrs.Metrics, "socket", addrs.Socket, "mcp_socket", addrs.MCPSocket)
 	if cfg.Ready != nil {
 		cfg.Ready(addrs)
 	}
@@ -209,13 +227,13 @@ func Run(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-// listeners are Run's open listeners; metrics is nil when there is no
-// metrics page, and socket when there is no socket.
+// listeners are Run's open listeners; metrics, socket and mcpSocket are
+// nil when there is none.
 type listeners struct {
-	grpc, http, metrics, socket net.Listener
+	grpc, http, metrics, socket, mcpSocket net.Listener
 }
 
-// listen opens the listeners cfg names, or none. The socket opens first, so
+// listen opens the listeners cfg names, or none. The sockets open first, so
 // a socket path that is not private opens no port.
 func listen(ctx context.Context, cfg Config, log *slog.Logger) (*listeners, error) {
 	var lc net.ListenConfig
@@ -226,6 +244,13 @@ func listen(ctx context.Context, cfg Config, log *slog.Logger) (*listeners, erro
 			return nil, fmt.Errorf("listen on the socket: %w", err)
 		}
 		l.socket = sock
+	}
+	if cfg.MCPSocketPath != "" {
+		sock, err := local.Listen(ctx, cfg.MCPSocketPath, local.Options{Logger: log})
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("listen on the MCP socket: %w", err), l.close())
+		}
+		l.mcpSocket = sock
 	}
 	var err error
 	if l.grpc, err = lc.Listen(ctx, "tcp", cfg.GRPCAddr); err != nil {
@@ -246,7 +271,7 @@ func listen(ctx context.Context, cfg Config, log *slog.Logger) (*listeners, erro
 // close closes the open listeners.
 func (l *listeners) close() error {
 	var errs []error
-	for _, lis := range []net.Listener{l.grpc, l.http, l.metrics, l.socket} {
+	for _, lis := range []net.Listener{l.grpc, l.http, l.metrics, l.socket, l.mcpSocket} {
 		if lis != nil {
 			errs = append(errs, lis.Close())
 		}
@@ -261,6 +286,9 @@ func (l *listeners) addrs() Addrs {
 	}
 	if l.socket != nil {
 		a.Socket = l.socket.Addr().String()
+	}
+	if l.mcpSocket != nil {
+		a.MCPSocket = l.mcpSocket.Addr().String()
 	}
 	return a
 }
