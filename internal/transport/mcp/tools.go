@@ -21,6 +21,9 @@ type tools struct {
 	sessions *agentsession.Service
 	blockers *blocker.Service
 	log      *slog.Logger
+
+	// subs is nil when the broker runs without an event log.
+	subs *subscriber
 }
 
 func newToolSet(opts ServerOptions) *tools {
@@ -36,6 +39,9 @@ func newToolSet(opts ServerOptions) *tools {
 			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
 		}
 	}
+	if opts.Log != nil {
+		ts.subs = newSubscriber(opts.Log, subscribeLimitsOf(opts))
+	}
 	return ts
 }
 
@@ -49,6 +55,8 @@ func (ts *tools) add(s *mcp.Server, tool *mcp.Tool) bool {
 		mcp.AddTool(s, tool, ts.heartbeat())
 	case "raise_blocker":
 		mcp.AddTool(s, tool, ts.raiseBlocker())
+	case "subscribe":
+		mcp.AddTool(s, tool, ts.subscribe())
 	default:
 		return false
 	}

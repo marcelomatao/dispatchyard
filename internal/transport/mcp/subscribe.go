@@ -2,14 +2,141 @@ package mcptransport
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
+
+// The subscribe tool, as version 1 of its schema allows it to work.
+//
+// The schema's input names only the kinds, and its result only the
+// subscription's id, with events arriving "as notifications". So a call
+// is a long poll whose events arrive as MCP progress notifications on
+// the call's own progress token, which a client must send
+// (_meta.progressToken): each notification's progress is the event's
+// position in its customer's log (its sequence number) and its message
+// is the event as JSON (see delivered). Progress notifications travel on
+// the call's own stream, in order, before its result, on stdio and
+// streamable HTTP alike, and MCP SDKs hand them to a progress callback.
+// The other notifications a server may send after a call has returned
+// need the client to opt in (logging) or a newer protocol version
+// (resource subscriptions), and are lost when no stream is open.
+//
+// The call delivers the events of its kinds after a position, waits up
+// to subscribeLimits.wait for one when there are none yet, and returns
+// once it has delivered some or the wait ran out. Its result carries, in
+// _meta["dev.dispatchyard/position"], the position up to which it read:
+// past the last event delivered, and past events of other kinds. The
+// next call resumes there by sending it as
+// _meta["dev.dispatchyard/after"]; a call without it starts at the
+// customer's head. After a lost connection, an agent resumes after the
+// position of the last event it received, or of the last result: the
+// stream is ordered, so the events it received are all those before it,
+// and none is lost or sent twice. A client that handles notifications
+// after the result may see one twice across calls, and should drop an
+// event whose position it has seen.
+//
+// Version 1 of the schema has no field for either position, so they go
+// in _meta; a version 2 should make them an input and an output field.
+const (
+	metaAfter    = "dev.dispatchyard/after"
+	metaPosition = "dev.dispatchyard/position"
+)
+
+// maxPosition is the largest position a JSON number carries exactly.
+const maxPosition = 1 << 53
+
+type subscribeIn struct {
+	Kinds []string `json:"kinds"`
+}
+
+type subscribeOut struct {
+	SubscriptionID string `json:"subscription_id"`
+}
+
+var errNoProgressToken = errors.New("subscribe sends its events as progress notifications: " +
+	"call it with a progress token in _meta.progressToken")
+
+// subscribe serves the subscribe tool for the calling agent, within its
+// customer.
+func (ts *tools) subscribe() mcp.ToolHandlerFor[subscribeIn, subscribeOut] {
+	if ts.subs == nil {
+		return refuseAll[subscribeIn, subscribeOut](noLog("subscribe"))
+	}
+	return func(ctx context.Context, req *mcp.CallToolRequest, in subscribeIn) (*mcp.CallToolResult, subscribeOut, error) {
+		c, ok := CallerOf(req)
+		if !ok {
+			return nil, subscribeOut{}, errNoCaller
+		}
+		if req.Params == nil || req.Params.GetProgressToken() == nil {
+			return nil, subscribeOut{}, errNoProgressToken
+		}
+		sub := subscription{id: "sub_" + rand.Text(), caller: c, kinds: in.Kinds}
+		if after, ok, err := afterOf(req.Params.Meta); err != nil {
+			return nil, subscribeOut{}, err
+		} else if ok {
+			sub.after = &after
+		}
+		token := req.Params.GetProgressToken()
+		pos, err := ts.subs.run(ctx, sub, func(ctx context.Context, d delivered) error {
+			b, err := json.Marshal(d)
+			if err != nil {
+				return fmt.Errorf("encode event %d: %w", d.Position, err)
+			}
+			return req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
+				ProgressToken: token, Progress: float64(d.Position), Message: string(b),
+			})
+		})
+		switch {
+		case err == nil:
+		case errors.Is(err, errSubscription) || ctx.Err() != nil:
+			return nil, subscribeOut{}, err
+		default:
+			return nil, subscribeOut{}, ts.failed(ctx, "subscribe", err)
+		}
+		return &mcp.CallToolResult{Meta: mcp.Meta{metaPosition: pos}}, subscribeOut{SubscriptionID: sub.id}, nil
+	}
+}
+
+// afterOf returns the position in meta to resume after, and false when
+// there is none.
+func afterOf(meta mcp.Meta) (uint64, bool, error) {
+	v, ok := meta[metaAfter]
+	if !ok || v == nil {
+		return 0, false, nil
+	}
+	var n uint64
+	var err error
+	switch v := v.(type) {
+	case float64:
+		if v >= 0 && v <= maxPosition && v == math.Trunc(v) {
+			n = uint64(v)
+		} else {
+			err = errSubscription
+		}
+	case json.Number:
+		n, err = strconv.ParseUint(string(v), 10, 64)
+	case string:
+		n, err = strconv.ParseUint(v, 10, 64)
+	default:
+		err = errSubscription
+	}
+	if err != nil || n > maxPosition {
+		return 0, false, refusef("_meta %s must be a whole number from 0 to 2^53, the position of "+
+			"the last event received", metaAfter)
+	}
+	return n, true, nil
+}
 
 // subscribeLimits bound one subscribe call, and the calls of one agent.
 type subscribeLimits struct {
@@ -22,6 +149,23 @@ type subscribeLimits struct {
 	maxOpen int
 	// wait is how long a call that has caught up waits for a new event.
 	wait time.Duration
+}
+
+// defaultSubscribeLimits are the limits of the broker's subscribe tool.
+// The wait stays under the 30 seconds after which proxies and clients
+// commonly give up on a quiet request.
+var defaultSubscribeLimits = subscribeLimits{
+	page: 100, maxEvents: 100, maxScan: 1000, maxOpen: 8, wait: 25 * time.Second,
+}
+
+// subscribeLimitsOf returns the subscribe tool's limits on a broker with
+// opts.
+func subscribeLimitsOf(opts ServerOptions) subscribeLimits {
+	limits := defaultSubscribeLimits
+	if opts.SubscribeWait > 0 {
+		limits.wait = opts.SubscribeWait
+	}
+	return limits
 }
 
 // errSubscription marks a subscribe call the broker refuses for what it

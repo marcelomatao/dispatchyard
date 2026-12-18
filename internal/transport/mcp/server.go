@@ -45,6 +45,9 @@ type ServerOptions struct {
 	// Keys seal the blockers agents raise, with each customer's key. Nil
 	// runs without them: raise_blocker answers that it is not available.
 	Keys blocker.Keys
+	// SubscribeWait is how long a subscribe call that has caught up waits
+	// for a new event before it returns with none; zero means 25 seconds.
+	SubscribeWait time.Duration
 }
 
 // NewServer returns the broker's MCP server with the phase 1 tools. Each
