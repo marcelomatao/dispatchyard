@@ -19,6 +19,7 @@ Commands:
   node      run the node agent on this machine
   ctl       talk to a running broker
   login     sign in to a cluster's broker through its sign-in provider
+  agents    list a customer's agents
   version   print the version
 
 Run "dispatchyard <command> --help" for a command's flags.
@@ -45,6 +46,11 @@ var commands = []command{
 	{name: "login", summary: "sign in to a cluster's broker through its sign-in provider", flags: loginFlags},
 }
 
+// callGroups are the commands that call a broker's admin API, by group.
+var callGroups = map[string][]call{
+	"agents": agentCalls,
+}
+
 // Run runs the command line args (without the program name) until it is done
 // or ctx is, and returns the process exit code: 0 for success, 1 for a
 // failure, 2 for a usage error.
@@ -63,6 +69,9 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 	}
 	if args[0] == "ctl" {
 		return runCtl(ctx, args[1:], version, stdout, stderr)
+	}
+	if calls, ok := callGroups[args[0]]; ok {
+		return runGroup(ctx, args[0], calls, args[1:], stdout, stderr)
 	}
 	for _, c := range commands {
 		if c.name == args[0] {

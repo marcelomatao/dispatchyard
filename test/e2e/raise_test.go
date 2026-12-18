@@ -24,12 +24,12 @@ type localServer struct {
 	logDone chan struct{}
 }
 
-// startLocalServer starts the server with an MCP socket and a data dir and
-// waits until it listens.
-func startLocalServer(ctx context.Context, t *testing.T, sock, data string) *localServer {
+// startLocalServer starts the server with an MCP socket, a data dir and
+// more flags, and waits until it listens.
+func startLocalServer(ctx context.Context, t *testing.T, sock, data string, more ...string) *localServer {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, binary, "server", "--mcp-socket", sock, "--data-dir", data,
-		"--grpc-addr", "127.0.0.1:0", "--http-addr", "127.0.0.1:0", "--metrics-addr", "")
+	cmd := exec.CommandContext(ctx, binary, append([]string{"server", "--mcp-socket", sock, "--data-dir", data,
+		"--grpc-addr", "127.0.0.1:0", "--http-addr", "127.0.0.1:0", "--metrics-addr", ""}, more...)...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
