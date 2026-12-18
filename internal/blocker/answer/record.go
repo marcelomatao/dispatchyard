@@ -14,7 +14,8 @@ import (
 
 // RecordedType is the CloudEvents type of the event that records a signed
 // answer. Its Subject is the blocker's id and its Data is JSON, version 1.
-const RecordedType = "dev.dispatchyard.answer.recorded"
+// The blocker view reads it as blocker.AnsweredType.
+const RecordedType = blocker.AnsweredType
 
 // MaxReasonLen is the longest reason, in characters, the answer tool's limit.
 const MaxReasonLen = 2000
