@@ -1,0 +1,185 @@
+# Phase 1 threat check
+
+Checked: 2026-12-18, against `main` at `4d76e7b`, plus the one fix made by this
+check (below). Plan task P1-34.
+
+This page takes each row of the design's threat table, says whether phase 1 covers
+it, names the control as it is built and the tests that prove it, and lists what is
+still open. Every claim was checked in the code, not taken from commit messages or
+docs. Phase 1 is the log, the MCP server, the blockers board, people's sign-in,
+agent tokens, signed answers, the live board, the event stream, the command line,
+the Go SDK and the clients, and a first cluster install. It stands on phase 0 (the
+log, the hash chain, customer ids, sealing, masking, the release pipeline).
+
+Paths are under `internal/` unless they start otherwise. `I:` marks an integration
+test (`-tags=integration`) and `E:` an end-to-end test (`-tags=e2e`, in
+`test/e2e`); the rest are unit tests.
+
+## Fixed by this check
+
+- **A session's label and its heartbeat's "doing" text were stored unmasked.** Both
+  are text from the agent, kept in the log in clear, shown on the board and sent on
+  the event stream. They are now masked like a blocker's text
+  (`agentsession/service.go`; test `TestRegisterAndHeartbeatMaskTheCorpus`). Commit
+  `agentsession: mask secrets in a session's label and doing`.
+
+## The threats
+
+| # | Threat | Phase 1? | Control as built | Proved by | Open |
+| --- | --- | --- | --- | --- | --- |
+| T1 | **Forged approval**: an agent claims a person said yes | Yes | Only the broker signs answers, with Ed25519 over the blocker's id, customer and fingerprint (its masked text and evidence), level, option and text, the answerer (kind, issuer, subject, highest level), how and when they signed in, and an expiry of 1 s to 7 days (`blocker/answer`: `sign.go`, `fingerprint.go`, `SPEC.md`). Only the raising agent may wait for it (`blocker/answer/wait.go`). The level limits are fixed in code: D only a person, C a person or a delegated manager agent, A and B a person until phase 3 (`blocker/answer/limits.go`). Admins never answer (`identity/role`). Levels C and D need a sign-in from the last 10 minutes, on the board, the admin API and the CLI (`blocker/answer/person.go`). A manager agent answers only level C, only within an admin's delegation in force, never its own blocker (`blocker/delegation`, `transport/mcp/answertool.go`). The Go SDK checks key, blocker, fingerprint, signature, level and time before the agent sees an answer (`sdk/go`, `sdk/go/verify`). | `TestVerifyRefusesAForgedSignature`, `TestVerifyRefusesAnAnswerMovedToAnotherBlocker`, `TestVerifyRefusesChangedEvidence`, `TestVerifyRefusesAnAnswerOutsideItsTime`, `TestVerifyRefusesAnAnswerTheBrokerShouldNotHaveSigned`, `TestVectorsGiveTheirResult`, `TestKindMayAnswerIsFixed`, `TestNoWayToAnswerAboveTheAllowedLevel`, I: `TestIntegrationNoWayAboveTheLevelLimits`, `TestServiceWaitIsTheRaisingAgentsOnly`, `TestForPersonNeedsAFreshSignInForCAndD`, `TestAnswerFormNeedsAFreshSignInForCAndD`, `TestAnswerBlockerNeedsAFreshSignInForCAndD`, I: `TestIntegrationClusterAnswerNeedsARecentSignIn`, `TestAnswerRefusedForAnOldSignIn`, `TestMayAgentAnswerScopeAndLevel`, `TestOnlyAnAdminDelegates`, `TestAnswerToolRefuses`, `TestForgedAnswersNeverReachTheAgent`, I: `TestIntegrationAnAnswerSignedByAKeyNotPinnedIsRefused`, `TestCheckOnTheFixtures` | 3, 4, 6, 7, 8, 14 |
+| T2 | **Talking the judgment agent round**: blocker text claims approval | Partly | The judgment agent is phase 3 (P3-07 to P3-09). In phase 1 no model answers: levels A and B go to a person (T1). Agent text is shown as text: every page and live fragment is escaped by `html/template`, links in it are plain text, never clickable; the pages run under a strict content security policy with no inline script and Trusted Types required (`transport/http/web.go`, `transport/http/web/static/board.js`). | `TestBoardShowsHostileAgentTextAsText`, `TestLiveFragmentsEscapeAgentText`, `TestBlockersPageEscapesTheQuestion`, `TestBlockerPageShowsEvidenceAsPlainText`, `TestBoardPagesAreUnderAStrictPolicy`, `TestBoardRequiresTrustedTypes`, `TestBoardScriptMakesOneTrustedTypesPolicy`, `TestBoardScriptBuildsNoHTML`, E: `TestE2EBoardShowsHostileTextInChrome` | 19 |
+| T3 | **Teaching the broker a bad rule** | No, phase 3 | Rules and their confirmation are P3-01, P3-04, P3-05. Phase 1 has no rules; it only records answers. Duplicate blockers from one agent are dropped (`blocker/checks.go`). | `TestServiceRaiseDropsDuplicates`, `TestChecksDuplicate` | 9 |
+| T4 | **Lying about resource use** | No, phase 2 | The node agent's own measurements and caps are P2-08, P2-10, P2-12. | — | — |
+| T5 | **Using up the fleet** | No, phase 2 | Leases, quotas and admission are P2-02, P2-03. Phase 1 bounds what one request can cost: field sizes, 1 MiB request bodies, server timeouts, eight open `wait_for_answer` calls per agent, bounded `subscribe` calls and event streams per caller (`blocker/input.go`, `transport/http/gateway.go`, `transport/mcp/opencalls.go`). | `TestCheckLimits`, `TestNewServerSetsLimits`, `TestOpenCallsBoundEachAgent`, `TestSubscribeBoundsTheCallsOpenPerAgent`, `TestEventsBoundsTheStreamsOpenPerCaller`, `TestLiveStreamsAreBoundedAndClose`, `FuzzTools`, `FuzzRaise` | 5, 9, 10, 12 |
+| T6 | **Pretending to be an agent** (machines: phase 2, P2-09) | Yes, agents | Cluster mode: the MCP endpoint is an OAuth 2.1 resource server (`identity/agent`, `SPEC.md` maps each MCP authorization requirement to its test). Local mode: a socket only the owner's account can open, the peer's user id checked again on every connection (`identity/local`). A client can never choose its caller (`transport/mcp/caller.go`). The Host header must be the resource's host (`transport/mcp/https.go`). See "Agent tokens today" below for exactly what is checked. | I: `TestIntegrationRefusals`, `TestVerifyRefuses`, `TestGuardRefusesAnUnregisteredClient`, `TestGuardRefusesTooFewScopes`, `TestGuardNeverLogsTheToken`, I: `TestIntegrationClusterRefusesMCPRequests`, I: `TestIntegrationClusterChallengesAnAgentWithoutAToken`, I: `TestIntegrationAClientCannotChooseItsCaller`, `TestHTTPSHandlerRefusesAForeignHost`, I: `TestIntegrationAnotherUserIsRefused`, I: `TestIntegrationMCPSocketRefusesAnotherUser`, `TestListenRefusesAnOpenDir` | 2, 4, 22 |
+| T7 | **Stealing model keys** | No, phase 2 | The vault plugin is P2-15; phase 1 holds no model keys. The broker's own secrets (master key, answer key, checkpoint key, client secret) are files the broker refuses to read when group or others may use them (`sealing/masterkey.go`, `blocker/answer/key.go`, `checkpoint/keys.go`, `config/secret.go`). | `TestLoadMasterKeyRefusesOpenPermissions`, `TestLoadKeyFileRefuses`, `TestLoadSignerRefusesOpenPermissions`, `TestLoadReadsClientSecretFile`, `TestSecretIsNeverShown` | 6, 15 |
+| T8 | **Hiding what happened** | Yes | Every event is hash-chained to the one before; `dispatchyard log verify` names the first break (`eventlog/chain.go`, `verify`, `cli/logverify.go`). In Postgres the app role may only read and append (`store/postgres/migrations/0001_events.sql`). There is no delete call. Signed checkpoints and their check exist (`checkpoint`), but no running broker takes them: see item 1. | `TestVerifyChainNamesTheFirstBrokenEvent`, `FuzzIntegrationTamper` (both stores), I: `TestIntegrationAppRoleCannotChangeEvents`, `TestLogVerifyNamesTheFirstBrokenEvent`, I: `TestIntegrationLogVerifyPostgres`, E: `TestE2ELogVerify`, `TestVerifyCatchesAChangedAndResealedLastEvent`, `TestVerifyFailsOnAForgedCheckpoint`, `TestLogVerifyChecksCheckpoints` | 1, 13 |
+| T9 | **One customer seeing another's data** | Yes | A customer id on every event; Postgres row-level security, forced on the owner too, on the customer the transaction names, and the store refuses to run as a role that bypasses it (`store/postgres`). Blocker and answer text sealed with a key per customer, wrapped by the master key (`sealing`). Agents act only in their own customer: raise, wait, subscribe (`transport/mcp`). The event stream sends no sealed content and no actor (`feed`). | I: `TestIntegrationRowLevelSecurity`, I: `TestIntegrationNewRefusesRolesAboveThePolicy`, `TestDecryptWithTheWrongCustomerFails`, `TestWrappedKeyMovedToAnotherCustomerDoesNotUnwrap`, `TestOpenRefusesAnotherCustomersReader`, `TestServiceRaiseKeepsAgentsAndCustomersApart`, I: `TestIntegrationSubscribeKeepsEachAgentToItsCustomer`, `TestEventsSendsNoSealedContent`, `TestCloudEventOfARaisedBlockerHasNoSealedContent`, I: `TestIntegrationClusterRecordsAnAgentsSessionInItsCustomer` | 11, 15, 16 |
+| T10 | **A bad plugin** | No, phase 2 | The plugin host, manifests and signatures are P2-14; the plugin kit and signing P5-05. Phase 1 has no plugins. | — | — |
+| T11 | **A poisoned release** | Yes (built in phase 0 and P1-27) | Release binaries and image signed keylessly with cosign, Syft SBOMs, SLSA provenance, a second build compared byte for byte (`.github/workflows/release.yml`, `.goreleaser.yaml`). Every action pinned by commit SHA; `go.sum` checked, builds with `-mod=readonly`; govulncheck in the static layer; Dependabot with a 7-day cooldown; weekly Scorecard; the image distroless, non-root, run read-only in CI and scanned with Trivy (`ci.yml`, `deploy/container/Dockerfile`). | `release.yml` jobs `verify` and `reproduce`; `ci.yml` jobs `modules`, `image`, `release-config`; the static layer | 18 |
+| T12 | **Secrets in blocker text** | Yes | Known key and token shapes are masked before a blocker, an answer's text and reason, or (since this check) a session's label and doing is stored or shown, and in every log line (`mask`, `blocker/raise.go`, `blocker/answer/sign.go`, `blocker/answer/record.go`, `observe`). Each field has a size limit. Blocker and answer text is then sealed per customer (T9). | `TestMaskCorpus`, `FuzzMask`, `TestRaiseMasksTheCorpusInEveryFreeTextField`, `TestStoredBytesHoldNoPlainText`, `TestSignMasksTheText`, `TestRecordMasksTheReason`, `TestRegisterAndHeartbeatMaskTheCorpus`, `TestHandlerMasksEveryLoggedCorpusKey`, `TestNewLoggerMasks`, `TestCheckErrorsHoldNoInputText` | 15, 20 |
+
+## Agent tokens today
+
+Plan task P1-05 is not finished: its worked example with a real provider waits on a
+decision about providers that put no scope claim in client-credentials tokens. What
+the MCP endpoint enforces on `main` now (`identity/agent`):
+
+- **Enforced:** the token only in the `Authorization` header; a JWT signed with an
+  asymmetric key, with a `kid`, from the key set of one of `agent_auth_servers`
+  (`alg: none` and HMAC refused); `iss` one of those servers; `aud` exactly
+  `mcp_resource`; `exp` present and not past, `nbf` passed (30 s of skew); `typ`, if
+  present, `at+jwt` or `JWT`; at most 16 KiB; the client (`client_id`, else `azp`,
+  else `sub`) registered at that issuer in `agents_file`; the scope
+  `dispatchyard:agent` in `scope` or `scp`. The header is removed before the tools
+  run, and tokens are never logged.
+- **Not enforced:** a ceiling on a token's lifetime (any future `exp` is taken);
+  revocation (a stolen token works until it expires); sender-constrained tokens
+  (DPoP or mTLS). A provider that issues client-credentials tokens without a scope
+  claim cannot be used at all: every such token gets `403 insufficient_scope`.
+
+## Controls the table relies on
+
+- **Safe defaults.** Cluster mode will not start without TLS (1.3 only) and people's
+  sign-in, a roles file and the agents settings; local mode refuses any listen or
+  metrics address off loopback (`config/config.go`, `server/cluster.go`,
+  `server/server.go`; `TestValidateRefusesUnsafeSettings`,
+  `TestRunServerRefusesUnsafeSettings`, I: `TestIntegrationClusterRefusesOldTLS`,
+  I: `TestIntegrationClusterHasNoPlainHTTP`, `TestCheckLoopback`).
+- **Every call and page checks its role, deny by default** (`identity/role`,
+  `transport/grpc/auth.go`, `transport/http/web.go`; I:
+  `TestIntegrationEveryEndpointAgainstEveryRole`, I:
+  `TestIntegrationEveryWebRouteAgainstEveryRole`, `TestEveryMethodHasAPermission`,
+  `TestEveryWebRouteHasAPermission`).
+- **Cross-site requests.** The board's writes need Go's cross-origin protection and
+  the session's form token; cookies are `__Host-`, `Secure`, `HttpOnly`,
+  `SameSite=Lax`; the admin API and the event stream take only a bearer ID token,
+  never the cookie (`transport/http`, `identity/oidc`, `server/cluster_admin.go`;
+  `TestWebRefusesCrossSiteWrites`, `TestEveryWriteRouteRefusesForgedPosts`,
+  `TestLogoutRefusesAPostWithoutTheFormToken`, E: `TestE2EBoardHardening`).
+- **People's sign-in** uses OpenID Connect with PKCE, state and nonce, each sign-in
+  usable once (`identity/oidc`; `TestCallbackRefuses`, `TestCallbackWorksOnce`, E:
+  `TestE2ESignInRefusesATamperedState`). The CLI keeps its ID token in an owner-only
+  file (`cli/token.go`; `TestTokenLoadRefuses`).
+
+## Open items
+
+Severity is for a cluster broker that one team uses, as phase 1 deploys it.
+
+1. **No running broker takes checkpoints.** **High.** The checkpoint package signs
+   and verifies them, and `log verify --checkpoints` checks them, but neither the
+   local nor the cluster server runs the checkpointer, and there is no command to
+   make a checkpoint key. Someone who can write the events table as its owner can
+   rewrite history from any point and recompute the hashes, and verify passes.
+   Not planned: P0-13 built the parts, and P2-19 (write-once copies) assumes
+   checkpoints are taken. Needs a task: a checkpoint key setting, the checkpointer
+   in both servers, a key command.
+2. **Agent tokens are not finished (P1-05).** **Medium.** See "Agent tokens today":
+   no lifetime ceiling, no revocation, and scope-less providers are refused pending
+   the decision. Covered by P1-05.
+3. **Only Go agents check answers.** **Medium.** The Python and TypeScript clients
+   are not built (`clients/` holds only READMEs), so an agent in either language
+   that reads `wait_for_answer` itself must check the signature on its own. The
+   shared fixtures exist (`testdata/clients/answers.json`). Covered by P1-24, P1-25.
+4. **In local mode, every process of the owner's account is both agent and
+   operator.** **High under the design's assumption that any agent may be broken.**
+   The admin socket gives the owner's processes the local owner role, which answers
+   every level, with a sign-in that is always fresh; so an agent running as that
+   user can answer its own level D blocker, and the answer is validly signed. Agents
+   under another account cannot reach the socket at all. This is how local mode is
+   designed (one user); it should be stated in the docs. Not planned.
+5. **No rate limits on agents' calls.** **Medium.** `register`, `heartbeat`,
+   `raise_blocker` and `subscribe` have size and concurrency bounds but no rate
+   limit, per agent or per customer. Each `register` adds a session that stays in
+   memory for good (item 10). Not planned: P2-03 covers lease quotas only.
+6. **No answer-key rotation.** **Medium.** The broker loads one answer key and
+   publishes only it, though the key-set format holds up to 16. Replacing the key
+   makes every outstanding answer unverifiable, and a leaked key cannot be retired
+   gracefully. The key lives in a file; a cloud key service is not supported. Not
+   planned (the vault, P2-15, covers the key's storage, not rotation).
+7. **The answerer's name and subject stay in clear in answer events.** **Medium.**
+   `answered_by` and the actor hold the person's name (often an email), and the
+   signature token holds their issuer and subject; only the option, text and reason
+   are sealed. Destroying a customer's key does not remove them. Must be settled by
+   P5-07 (removal by key destruction).
+8. **The CLI's ID token cannot be revoked.** **Low.** It works on the admin API
+   until it expires at the provider; signing out of the board does not end it. Not
+   planned.
+9. **The board can be flooded.** **Medium.** An agent can raise many blockers that
+   differ by a word: the duplicate check drops only identical ones, and nothing
+   limits how many an agent raises. Not planned (rules in phase 3 learn from
+   answers, not raises).
+10. **Views grow without bound.** **Medium.** The in-memory views of sessions,
+    blockers, delegations and customers never drop an entry; stale sessions and
+    answered blockers stay for the life of the process, and every admin list call
+    copies the whole list before paging. With item 5, one agent can grow the
+    broker's memory and start-up time. Not planned; the load tests (P5-09) would
+    show it.
+11. **People's roles are broker-wide.** **Medium on a shared broker, none for one
+    team.** A role from the roles file applies to every customer: any viewer reads
+    every customer's board and event stream (unsealed parts), any admin manages
+    every customer. Covered by P5-06.
+12. **Sign-in can be blocked by anyone, and is lost on restart.** **Medium.**
+    `/auth/login` needs no sign-in and has no rate limit; each request holds one of
+    10 000 places for 10 minutes, so about 17 requests a second keep everyone out.
+    Sessions and sign-ins live in memory only, so a restart signs everyone out, and
+    two brokers (P2-21) would not share them. Not planned.
+13. **Who may act is not in the log.** **Medium.** The agents file and the roles
+    file are read at start; adding an agent, changing its customer or giving a group
+    a role leaves no event, so the log does not show who was allowed to act when.
+    Delegations and customers are events. Not planned.
+14. **One admin can widen who answers level C.** **Low.** A delegation is one
+    admin's act, with no second person, so a stolen admin login plus a manager
+    agent's client credentials can approve level C. Level D stays a person's. By
+    design (P1-11); not planned.
+15. **The Postgres connection need not use TLS.** **Medium.** The broker takes any
+    `postgres_dsn`; nothing requires `sslmode=verify-full`, so sealed and clear event
+    data and the database password may cross the network unprotected. Not planned;
+    belongs with the chart and the database setup (P1-28, P1-29).
+16. **Session labels and "doing" text are not sealed.** **Low.** They are masked
+    (fixed above) but kept in clear, and survive a customer's key destruction. Not
+    planned.
+17. **Admin list calls page by offset.** **Low.** A page token is an offset into a
+    list rebuilt on each call, so an item added or removed between pages makes the
+    next page skip or repeat one. Correctness only; no data crosses customers. Not
+    planned.
+18. **Supply chain leftovers.** **Low.** The dependency-review step named in P0-02 is
+    not in the workflows (govulncheck, the module checks and Trivy cover known
+    vulnerabilities, not new dependencies' licences); the Helm chart's network
+    policy and restricted pod security are not built. Covered by P0-02 and P1-28.
+19. **Links in agent text are not marked.** **Low.** They are shown as plain text and
+    never clickable, which is what P1-16 asks; the design also asks that they be
+    marked as links so people notice them. Not planned.
+20. **Masking knows only known shapes.** **Low.** A secret of a shape the corpus does
+    not hold is stored as written (sealed, for blocker and answer text) and shown to
+    people. Inherent; the corpus grows as shapes are found.
+21. **Cluster gRPC runs through `grpc.Server.ServeHTTP`.** **Low.** It shares the
+    HTTPS listener with the board and MCP, but grpc-go marks it experimental, and
+    some server options (such as keepalive enforcement) do not apply to it. Not
+    planned.
+22. **Local mode opens loopback TCP ports.** **Low.** By default a local broker
+    listens on `127.0.0.1:7070` (gRPC) and `127.0.0.1:7080` (JSON), where only
+    Health and Version answer; every other call is refused because it did not come
+    through the socket. The design says local mode opens no port. Covered by P5-01
+    (local mode for anyone) if it removes them.
