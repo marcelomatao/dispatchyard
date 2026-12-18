@@ -112,3 +112,20 @@ func TestRunServerClusterFailsWithoutShowingTheSecret(t *testing.T) {
 		t.Errorf("stderr shows the client secret:\n%s", stderr.String())
 	}
 }
+
+// A roles file that names a role that does not exist stops the server as a
+// usage error, before anything opens.
+func TestRunServerClusterRefusesABadRolesFile(t *testing.T) {
+	path := clusterSettings(t, "https://127.0.0.1:1")
+	roles := filepath.Join(filepath.Dir(path), "roles.json")
+	if err := os.WriteFile(roles, []byte(`{"groups": [{"group": "dy", "roles": ["owner"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--config", path}, "dev", &stdout, &stderr); code != 2 {
+		t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), `"owner"`) || strings.Contains(stderr.String(), "server failed") {
+		t.Errorf("stderr does not name the unknown role before starting:\n%s", stderr.String())
+	}
+}

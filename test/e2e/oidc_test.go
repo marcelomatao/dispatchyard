@@ -23,16 +23,18 @@ import (
 )
 
 // TestE2ESignInWithDex signs a person in to a cluster-mode broker through
-// Dex, as a browser would, and checks they reach the board; then that a
-// replayed callback is refused, that the session cookie has the right
-// attributes, and that signing out ends the session on the server.
+// Dex, as a browser would, and checks they come back signed in to the
+// board, which refuses them since Dex gives them no group and so no role;
+// then that a replayed callback is refused, that the session cookie has the
+// right attributes, and that signing out ends the session on the server.
 func TestE2ESignInWithDex(t *testing.T) {
 	c := startSignInCluster(t)
 
 	b := c.browser(t)
-	board, cb := b.signIn(t)
-	if !strings.Contains(board, "signed in as ada@example.test") {
-		t.Fatalf("the board does not show the person:\n%s", board)
+	code, board, cb := b.signIn(t)
+	if code != http.StatusForbidden || !strings.Contains(board, "signed in as ada@example.test") ||
+		!strings.Contains(board, "no role") {
+		t.Fatalf("the board = %d, want 403 naming the person, who has no role:\n%s", code, board)
 	}
 
 	set := b.setCookie("__Host-dispatchyard_session")
@@ -287,8 +289,9 @@ func (b *browser) checkRedirect(req *http.Request, _ []*http.Request) error {
 
 // signIn opens the board, follows it to Dex's password form, signs in as
 // ada@example.test with the password "test", and follows the redirects
-// back. It returns the last page and the callback it went through.
-func (b *browser) signIn(t *testing.T) (string, callbackVisit) {
+// back. It returns the last status and page and the callback it went
+// through.
+func (b *browser) signIn(t *testing.T) (int, string, callbackVisit) {
 	t.Helper()
 	code, form := b.get(t, b.base+"/board")
 	if code != http.StatusOK || !strings.Contains(form, `name="password"`) {
@@ -304,10 +307,12 @@ func (b *browser) signIn(t *testing.T) (string, callbackVisit) {
 	}
 	code, page := b.send(t, http.MethodPost, b.last.ResolveReference(post).String(),
 		url.Values{"login": {"ada@example.test"}, "password": {"test"}})
-	if !b.stopAtCallback && code != http.StatusOK {
+	// The board answers 403 to a person with no role, as everyone who
+	// signs in through Dex's password database is.
+	if !b.stopAtCallback && code != http.StatusOK && code != http.StatusForbidden {
 		t.Fatalf("signing in at Dex ended with %d:\n%s", code, page)
 	}
-	return page, callbackVisit{url: b.callback, loginCookie: b.loginCookie}
+	return code, page, callbackVisit{url: b.callback, loginCookie: b.loginCookie}
 }
 
 func (b *browser) get(t *testing.T, rawURL string) (int, string) {

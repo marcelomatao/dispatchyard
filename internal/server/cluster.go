@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
 )
 
@@ -24,6 +25,9 @@ type ClusterConfig struct {
 	TLSKeyFile  string
 	// SignIn configures people's sign-in. Its Logger is set to Logger.
 	SignIn oidc.Config
+	// Roles gives signed-in people their roles from their groups. The zero
+	// Mapping gives no one a role, so only the sign-in pages open.
+	Roles role.Mapping
 	// Logger receives the server's log lines. Nil discards them. Build it
 	// with observe.NewLogger, so secrets are masked.
 	Logger *slog.Logger
@@ -35,7 +39,8 @@ type ClusterConfig struct {
 // RunCluster serves the pages people use in cluster mode over HTTPS, TLS
 // 1.3 only, on cfg.Listen until ctx is done, then stops, letting running
 // requests finish for up to ten seconds. Every page but sign-in needs a
-// signed-in person. It returns nil after a clean stop.
+// signed-in person with a role that opens it. It returns nil after a clean
+// stop.
 //
 // The admin API is not served in cluster mode yet: it waits for the roles
 // and agent tokens that check its callers.
@@ -58,7 +63,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return fmt.Errorf("server: set up sign-in: %w", err)
 	}
 
-	srv := httptransport.NewServer(httptransport.NewWebHandler(auth))
+	srv := httptransport.NewServer(httptransport.NewWebHandler(auth, cfg.Roles))
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 	// TLS handshake errors and the like go to the JSON log, not stderr.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)

@@ -3,22 +3,32 @@ package httptransport
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
 // fakeSignIn signs everyone in as session, or no one when signedIn is false.
+// It registers the routes oidc.Auth does, plus extra.
 type fakeSignIn struct {
 	signedIn bool
 	session  oidc.Session
+	extra    []string
 }
 
-func (f fakeSignIn) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+oidc.LogoutPath, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("signed out"))
-	})
+func (f fakeSignIn) Register(mux oidc.Router) {
+	page := func(body string) func(http.ResponseWriter, *http.Request) {
+		return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }
+	}
+	mux.HandleFunc("GET "+oidc.LoginPath, page("to the provider"))
+	mux.HandleFunc("GET "+oidc.CallbackPath, page("back from the provider"))
+	mux.HandleFunc("POST "+oidc.LogoutPath, page("signed out"))
+	for _, pattern := range f.extra {
+		mux.HandleFunc(pattern, page("extra"))
+	}
 }
 
 func (f fakeSignIn) RequireSignIn(next http.Handler) http.Handler {
@@ -38,7 +48,7 @@ func serveWeb(t *testing.T, s SignIn, method, target string, header http.Header)
 		req.Header[k] = v
 	}
 	rec := httptest.NewRecorder()
-	NewWebHandler(s).ServeHTTP(rec, req)
+	NewWebHandler(s, testRoles(t)).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -50,17 +60,17 @@ func TestBoardShowsWhoIsSignedIn(t *testing.T) {
 	}{
 		{
 			name:    "a verified email",
-			session: oidc.Session{Subject: "person-1", Email: "ada@example.test", EmailVerified: true},
+			session: oidc.Session{Subject: "person-1", Email: "ada@example.test", EmailVerified: true, Groups: viewers},
 			want:    "signed in as ada@example.test",
 		},
 		{
 			name:    "an email not verified shows the subject",
-			session: oidc.Session{Subject: "person-1", Email: "ada@example.test"},
+			session: oidc.Session{Subject: "person-1", Email: "ada@example.test", Groups: viewers},
 			want:    "signed in as person-1",
 		},
 		{
 			name:    "the name is escaped",
-			session: oidc.Session{Subject: `<script>alert("x")</script>`},
+			session: oidc.Session{Subject: `<script>alert("x")</script>`, Groups: viewers},
 			want:    "signed in as &lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;",
 		},
 	}
@@ -118,5 +128,78 @@ func TestWebRefusesCrossSiteWrites(t *testing.T) {
 	same := http.Header{"Sec-Fetch-Site": {"same-origin"}}
 	if rec := serveWeb(t, fakeSignIn{}, http.MethodPost, oidc.LogoutPath, same); rec.Code != http.StatusOK {
 		t.Errorf("same-origin POST %s = %d, want 200", oidc.LogoutPath, rec.Code)
+	}
+}
+
+// viewers are the groups of a person the test roles make a viewer.
+var viewers = []string{"dy-viewers"}
+
+// testRoles maps a group to each role, and two operator groups.
+func testRoles(t *testing.T) role.Mapping {
+	t.Helper()
+	m, err := role.NewMapping([]role.Grant{
+		{Group: "dy-viewers", Roles: []role.Role{role.Viewer}},
+		{Group: "dy-operators", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelC},
+		{Group: "dy-admins", Roles: []role.Role{role.Admin}},
+		{Group: "dy-auditors", Roles: []role.Role{role.Auditor}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// A signed-in person whose groups give no role that opens the board is
+// refused, told who they are signed in as, and offered a way out.
+func TestBoardRefusesAPersonWithoutTheRole(t *testing.T) {
+	for _, groups := range [][]string{nil, {"staff"}, {"dy-auditors"}} {
+		s := fakeSignIn{signedIn: true, session: oidc.Session{
+			Subject: "person-1", Email: "ada@example.test", EmailVerified: true, Groups: groups,
+		}}
+		rec := serveWeb(t, s, http.MethodGet, "/board", nil)
+		body := rec.Body.String()
+		if rec.Code != http.StatusForbidden || !strings.Contains(body, "signed in as ada@example.test") ||
+			!strings.Contains(body, "no role") {
+			t.Errorf("groups %v: GET /board = %d, want 403 naming the person and the missing role:\n%s",
+				groups, rec.Code, body)
+		}
+		if !strings.Contains(body, `action="/auth/logout"`) {
+			t.Errorf("groups %v: the refusal has no sign-out form:\n%s", groups, body)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("groups %v: Cache-Control = %q, want no-store", groups, got)
+		}
+	}
+}
+
+// TestEveryWebRouteHasAPermission fails when a route the pages register,
+// sign-in's included, has no entry in the permissions table, or the table
+// names a route nothing registers, so a new page cannot be added without
+// deciding who may open it.
+func TestEveryWebRouteHasAPermission(t *testing.T) {
+	_, registered := newWebMux(fakeSignIn{}, role.Mapping{})
+	perms := webPermissions()
+	for _, pattern := range registered {
+		if _, ok := perms[pattern]; !ok {
+			t.Errorf("route %q has no permission: add it to webPermissions", pattern)
+		}
+	}
+	for pattern := range perms {
+		if !slices.Contains(registered, pattern) {
+			t.Errorf("webPermissions names %q, which nothing registers", pattern)
+		}
+	}
+}
+
+// A route registered with no entry in the table is refused to everyone,
+// whatever their roles.
+func TestWebRouteWithoutAPermissionIsRefused(t *testing.T) {
+	everyone := []string{"dy-viewers", "dy-operators", "dy-admins", "dy-auditors"}
+	for _, signedIn := range []bool{false, true} {
+		s := fakeSignIn{signedIn: signedIn, session: oidc.Session{Subject: "p", Groups: everyone},
+			extra: []string{"GET /new-page"}}
+		if rec := serveWeb(t, s, http.MethodGet, "/new-page", nil); rec.Code != http.StatusForbidden {
+			t.Errorf("signed in %v: GET /new-page = %d, want 403", signedIn, rec.Code)
+		}
 	}
 }

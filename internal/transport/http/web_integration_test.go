@@ -1,0 +1,108 @@
+//go:build integration
+
+package httptransport
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+)
+
+// webPersona is a person in the table: not signed in, or signed in with
+// groups that the test roles map to roles.
+type webPersona struct {
+	name     string
+	signedIn bool
+	groups   []string
+}
+
+var webPersonas = []webPersona{
+	{name: "no sign-in"},
+	{name: "no role", signedIn: true, groups: []string{"staff"}},
+	{name: "viewer", signedIn: true, groups: []string{"dy-viewers"}},
+	{name: "operator", signedIn: true, groups: []string{"dy-operators"}},
+	{name: "admin", signedIn: true, groups: []string{"dy-admins"}},
+	{name: "auditor", signedIn: true, groups: []string{"dy-auditors"}},
+	{name: "admin and operator", signedIn: true, groups: []string{"dy-admins", "dy-operators"}},
+}
+
+// webRoute is one route of the pages with what each persona gets: the
+// status for those in allowed, and for the others a redirect to sign in
+// when not signed in and 403 when signed in.
+type webRoute struct {
+	pattern string
+	method  string
+	path    string
+	status  int
+	allowed []string
+}
+
+var allPersonas = []string{"no sign-in", "no role", "viewer", "operator", "admin", "auditor", "admin and operator"}
+
+// webRoutes is every route of the pages. TestIntegrationEveryWebRouteHasARow
+// fails when one is missing.
+var webRoutes = []webRoute{
+	{pattern: "GET " + oidc.LoginPath, method: http.MethodGet, path: oidc.LoginPath, status: http.StatusOK, allowed: allPersonas},
+	{pattern: "GET " + oidc.CallbackPath, method: http.MethodGet, path: oidc.CallbackPath, status: http.StatusOK, allowed: allPersonas},
+	{pattern: "POST " + oidc.LogoutPath, method: http.MethodPost, path: oidc.LogoutPath, status: http.StatusOK, allowed: allPersonas},
+	{pattern: "GET /{$}", method: http.MethodGet, path: "/", status: http.StatusSeeOther, allowed: allPersonas},
+	{
+		pattern: "GET /board", method: http.MethodGet, path: "/board", status: http.StatusOK,
+		allowed: []string{"viewer", "operator", "admin", "admin and operator"},
+	},
+}
+
+// TestIntegrationEveryWebRouteAgainstEveryRole opens every page over HTTP
+// as every persona.
+func TestIntegrationEveryWebRouteAgainstEveryRole(t *testing.T) {
+	roles := testRoles(t)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	for _, p := range webPersonas {
+		s := fakeSignIn{signedIn: p.signedIn, session: oidc.Session{Subject: "person-1", Groups: p.groups}}
+		srv := httptest.NewServer(NewWebHandler(s, roles))
+		for _, r := range webRoutes {
+			t.Run(r.pattern+" as "+p.name, func(t *testing.T) {
+				want := r.status
+				switch {
+				case slices.Contains(r.allowed, p.name):
+				case !p.signedIn:
+					want = http.StatusSeeOther
+				default:
+					want = http.StatusForbidden
+				}
+				req, err := http.NewRequestWithContext(t.Context(), r.method, srv.URL+r.path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != want {
+					t.Errorf("%s %s = %d, want %d", r.method, r.path, resp.StatusCode, want)
+				}
+				if want == http.StatusSeeOther && !slices.Contains(r.allowed, p.name) &&
+					resp.Header.Get("Location") != oidc.LoginURL(r.path, 0) {
+					t.Errorf("redirect to %q, want to sign in", resp.Header.Get("Location"))
+				}
+			})
+		}
+		srv.Close()
+	}
+}
+
+// TestIntegrationEveryWebRouteHasARow fails when a route of the pages has
+// no row in webRoutes.
+func TestIntegrationEveryWebRouteHasARow(t *testing.T) {
+	for pattern := range webPermissions() {
+		if !slices.ContainsFunc(webRoutes, func(r webRoute) bool { return r.pattern == pattern }) {
+			t.Errorf("route %q has no row in webRoutes", pattern)
+		}
+	}
+}

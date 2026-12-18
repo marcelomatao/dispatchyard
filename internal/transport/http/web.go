@@ -5,29 +5,137 @@ import (
 	"net/http"
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
 // SignIn is what the web pages need from people's sign-in, as *oidc.Auth
 // gives it.
 type SignIn interface {
 	// Register puts the sign-in routes on mux.
-	Register(mux *http.ServeMux)
+	Register(mux oidc.Router)
 	// RequireSignIn guards next with the person's session.
 	RequireSignIn(next http.Handler) http.Handler
 }
 
 var _ SignIn = (*oidc.Auth)(nil)
 
-// NewWebHandler returns the pages people use in cluster mode: the sign-in
-// routes and the board, which needs a signed-in person. Requests that change
-// something are refused when a browser sends them from another site.
-func NewWebHandler(s SignIn) http.Handler {
-	mux := http.NewServeMux()
-	s.Register(mux)
-	mux.Handle("GET /board", s.RequireSignIn(http.HandlerFunc(boardPlaceholder)))
-	mux.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
-	return http.NewCrossOriginProtection().Handler(mux)
+// webPermissions is the permission each route of the pages needs, the
+// sign-in routes' included. Every route NewWebHandler registers has an entry
+// (TestEveryWebRouteHasAPermission); one without is refused to everyone.
+func webPermissions() map[string]role.Permission {
+	return map[string]role.Permission{
+		"GET " + oidc.LoginPath:    role.Public,
+		"GET " + oidc.CallbackPath: role.Public,
+		"POST " + oidc.LogoutPath:  role.Public,
+		"GET /{$}":                 role.Public, // a redirect to the board
+		"GET /board":               role.Read,
+	}
 }
+
+// NewWebHandler returns the pages people use in cluster mode: the sign-in
+// routes and the board. Each route needs the permission webPermissions
+// gives it: any but a public one needs a signed-in person whose groups give,
+// through roles, a role that allows it. Requests that change something are
+// refused when a browser sends them from another site.
+func NewWebHandler(s SignIn, roles role.Mapping) http.Handler {
+	h, _ := newWebMux(s, roles)
+	return http.NewCrossOriginProtection().Handler(h)
+}
+
+// newWebMux returns the pages' routes and the patterns registered, for the
+// test that each has a permission.
+func newWebMux(s SignIn, roles role.Mapping) (http.Handler, []string) {
+	r := &guardedMux{
+		mux: http.NewServeMux(), perms: webPermissions(), signIn: s, roles: roles,
+	}
+	s.Register(r)
+	r.Handle("GET /board", http.HandlerFunc(boardPlaceholder))
+	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
+	return r.mux, r.patterns
+}
+
+// guardedMux registers each route behind the check its permission needs.
+type guardedMux struct {
+	mux      *http.ServeMux
+	perms    map[string]role.Permission
+	signIn   SignIn
+	roles    role.Mapping
+	patterns []string
+}
+
+var _ oidc.Router = (*guardedMux)(nil)
+
+// Handle registers h for pattern: as it is for a public route, behind
+// sign-in and the role check for any other, and in place of h a refusal for
+// a pattern with no permission.
+func (g *guardedMux) Handle(pattern string, h http.Handler) {
+	g.patterns = append(g.patterns, pattern)
+	p, ok := g.perms[pattern]
+	switch {
+	case !ok:
+		h = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+		})
+	case p != role.Public:
+		h = g.signIn.RequireSignIn(requireRole(g.roles, p, h))
+	}
+	g.mux.Handle(pattern, h)
+}
+
+// HandleFunc registers f for pattern, as Handle does.
+func (g *guardedMux) HandleFunc(pattern string, f func(http.ResponseWriter, *http.Request)) {
+	g.Handle(pattern, http.HandlerFunc(f))
+}
+
+// requireRole calls next, with the person's role.Identity in the request's
+// context, when the groups of the session RequireSignIn found give a role
+// that allows p, and otherwise answers 403.
+func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s, ok := oidc.SessionFrom(r.Context())
+		if !ok {
+			http.Error(w, "not signed in", http.StatusUnauthorized)
+			return
+		}
+		id := roles.Identity(displayName(s), s.Groups)
+		if !role.Allows(id, p) {
+			pageHeaders(w)
+			w.WriteHeader(http.StatusForbidden)
+			// The status is sent; a failed write cannot be reported.
+			_ = noRolePage.Execute(w, id.Name)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(role.NewContext(r.Context(), id)))
+	})
+}
+
+// displayName is the person's verified email, or else their subject.
+func displayName(s oidc.Session) string {
+	if s.EmailVerified && s.Email != "" {
+		return s.Email
+	}
+	return s.Subject
+}
+
+// pageHeaders sets the headers of every page: HTML, never cached, and
+// allowed to load nothing.
+func pageHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'")
+}
+
+// noRolePage tells a signed-in person their groups give no role that opens
+// the page, and lets them sign out to try another account.
+var noRolePage = template.Must(template.New("no-role").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dispatchyard</title></head>
+<body><p>signed in as {{.}}, with no role that opens this page.
+Ask an admin to add you to a group that gives one.</p>
+<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+</body></html>
+`))
 
 // boardPage is the placeholder board: who is signed in, and a way out. The
 // board's own pages replace it.
@@ -41,21 +149,13 @@ var boardPage = template.Must(template.New("board").Parse(`<!doctype html>
 // boardPlaceholder shows the signed-in person's verified email, or else
 // their subject, escaped.
 func boardPlaceholder(w http.ResponseWriter, r *http.Request) {
-	s, ok := oidc.SessionFrom(r.Context())
+	id, ok := role.FromContext(r.Context())
 	if !ok {
 		http.Error(w, "not signed in", http.StatusUnauthorized)
 		return
 	}
-	name := s.Subject
-	if s.EmailVerified && s.Email != "" {
-		name = s.Email
-	}
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'")
+	pageHeaders(w)
 	// The status is sent with the first write; a failed write cannot be
 	// reported to anyone.
-	_ = boardPage.Execute(w, name)
+	_ = boardPage.Execute(w, id.Name)
 }

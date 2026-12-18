@@ -17,6 +17,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
 // runningCluster is a cluster-mode server started by startCluster, and a
@@ -49,6 +50,7 @@ func startCluster(t *testing.T) *runningCluster {
 				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
 				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
 			},
+			Roles: viewersMapping(t),
 			Ready: func(addr string) { ready <- addr },
 		})
 	}()
@@ -163,4 +165,14 @@ func TestIntegrationClusterHasNoPlainHTTP(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("plain-http GET /board = %d, want it refused", resp.StatusCode)
 	}
+}
+
+// viewersMapping makes the group dy-viewers viewers.
+func viewersMapping(t *testing.T) role.Mapping {
+	t.Helper()
+	m, err := role.NewMapping([]role.Grant{{Group: "dy-viewers", Roles: []role.Role{role.Viewer}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }

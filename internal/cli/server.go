@@ -112,8 +112,13 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr
 			"cluster mode serves on the listen setting only\n", strings.Join(set, ", "))
 		return 2
 	}
+	roles, err := config.LoadRoles(s.RolesFile)
+	if err != nil {
+		printf(stderr, "dispatchyard server: %v\n", err)
+		return 2
+	}
 	log := observe.NewLogger(stderr, nil)
-	err := server.RunCluster(ctx, server.ClusterConfig{
+	err = server.RunCluster(ctx, server.ClusterConfig{
 		Listen:      s.Listen,
 		TLSCertFile: s.TLSCertFile,
 		TLSKeyFile:  s.TLSKeyFile,
@@ -123,6 +128,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr
 			ClientSecret: s.OIDCClientSecret.Reveal(),
 			PublicURL:    s.PublicURL,
 		},
+		Roles:  roles,
 		Logger: log,
 	})
 	if err != nil {
