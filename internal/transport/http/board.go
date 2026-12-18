@@ -18,6 +18,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
@@ -96,15 +97,17 @@ func parsePages(names ...string) map[string]*template.Template {
 	return out
 }
 
-// view is what every page renders: its title, who is signed in, the
-// customer it is about, if one, the page's own data, and the live route
-// that keeps it up to date, if any.
+// view is what every page renders: its title, who is signed in and their
+// session's form token, which the page's sign-out form posts, the customer
+// it is about, if one, the page's own data, and the live route that keeps
+// it up to date, if any.
 type view struct {
-	Title    string
-	Who      string
-	Customer eventlog.CustomerID
-	Page     any
-	Live     string
+	Title     string
+	Who       string
+	FormToken string
+	Customer  eventlog.CustomerID
+	Page      any
+	Live      string
 }
 
 // board serves the board's pages from Board's services.
@@ -164,12 +167,15 @@ func (b *board) customerOf(w http.ResponseWriter, r *http.Request) (eventlog.Cus
 	return c, true
 }
 
-// render renders the page name with v and the signed-in person, and sends
-// it with status. A page that does not render is logged and answered 500,
+// render renders the page name with v, the signed-in person and their
+// form token, and sends it with status. A page that does not render is logged and answered 500,
 // with nothing of it sent.
 func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	if id, ok := role.FromContext(r.Context()); ok {
 		v.Who = id.Name
+	}
+	if s, ok := oidc.SessionFrom(r.Context()); ok {
+		v.FormToken = s.FormToken
 	}
 	var buf bytes.Buffer
 	if err := pages[name].ExecuteTemplate(&buf, "layout", v); err != nil {

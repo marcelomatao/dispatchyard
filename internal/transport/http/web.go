@@ -210,7 +210,7 @@ func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.
 			pageHeaders(w)
 			w.WriteHeader(http.StatusForbidden)
 			// The status is sent; a failed write cannot be reported.
-			_ = noRolePage.Execute(w, id.Name)
+			_ = noRolePage.Execute(w, struct{ Who, FormToken string }{id.Name, s.FormToken})
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(role.NewContext(r.Context(), id)))
@@ -250,11 +250,13 @@ func securityHeaders(h http.Header) {
 }
 
 // noRolePage tells a signed-in person their groups give no role that opens
-// the page, and lets them sign out to try another account.
+// the page, and lets them sign out, with their session's form token, to
+// try another account.
 var noRolePage = template.Must(template.New("no-role").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Dispatchyard</title></head>
-<body><p>signed in as {{.}}, with no role that opens this page.
+<body><p>signed in as {{.Who}}, with no role that opens this page.
 Ask an admin to add you to a group that gives one.</p>
-<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+<form method="post" action="/auth/logout"><input type="hidden" name="token" value="{{.FormToken}}">
+<button type="submit">Sign out</button></form>
 </body></html>
 `))

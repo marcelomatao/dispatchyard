@@ -20,7 +20,7 @@
 {{- end}}
 </nav>
 <p class="who">signed in as {{.Who}}</p>
-<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+<form method="post" action="/auth/logout"><input type="hidden" name="token" value="{{.FormToken}}"><button type="submit">Sign out</button></form>
 </header>
 <main{{with .Live}} data-live-url="{{.}}"{{end}}>
 <h1>{{.Title}}</h1>
