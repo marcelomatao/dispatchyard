@@ -135,6 +135,15 @@ echo 'package a' > a/untracked_broken.go; echo 'func ( {' >> a/untracked_broken.
 expect "uncommitted files on disk do not change the result" pass scripts/guards/test-layers.sh --no-cache
 rm a/untracked_broken.go
 
+# A probe like `find | grep -q .` stops reading at the first match; with more
+# names than a pipe holds, find then dies of SIGPIPE, and under pipefail the
+# probe reported "no tests" for a project that has thousands of them.
+mkdir -p a/testdata/many
+for i in $(seq 1 3000); do : > "a/testdata/many/a_long_enough_name_to_fill_the_pipe_buffer_$i"_test.go; done
+commit -m "a: add many test files"
+expect "a has-tests probe that stops reading early still finds the tests" pass scripts/guards/test-layers.sh --layer unit
+git rm -rqf a/testdata && commit -m "a: drop the many test files"
+
 sed -i "s/^HARNESS_OMITTED_LAYERS=.*/HARNESS_OMITTED_LAYERS=( 'e2e: none yet' )/" harness.conf
 commit -m "chore: stop omitting integration" -m "Tests-omitted: config only"
 EXPECT_TEXT="layer 'integration' has no tests"

@@ -86,7 +86,10 @@ for layer in "${HARNESS_LAYERS[@]}"; do
     continue
   fi
   reason="$(omitted_reason "$layer")"; is_omitted=$?
-  if "layer_has_tests_$layer"; then
+  # The probe runs without pipefail: a probe such as `find | grep -q .` stops
+  # reading at the first match, and the writer's SIGPIPE must not read as
+  # "no tests".
+  if (set +o pipefail; "layer_has_tests_$layer"); then
     if [ "$is_omitted" -eq 0 ]; then
       harness_finding "layer '$layer' has tests but harness.conf still lists it as omitted ($reason)" \
         "Remove its line from HARNESS_OMITTED_LAYERS, so the layer runs and the list stays true."
