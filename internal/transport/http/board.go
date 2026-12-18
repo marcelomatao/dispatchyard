@@ -168,8 +168,8 @@ func (b *board) customerOf(w http.ResponseWriter, r *http.Request) (eventlog.Cus
 }
 
 // render renders the page name with v, the signed-in person and their
-// form token, and sends it with status. A page that does not render is logged and answered 500,
-// with nothing of it sent.
+// form token, and sends it with status. A page that does not render is
+// logged and answered 500, with nothing of it sent.
 func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	if id, ok := role.FromContext(r.Context()); ok {
 		v.Who = id.Name
