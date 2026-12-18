@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"io"
+	"math"
 	"os"
 	"strings"
 
@@ -25,8 +26,9 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"(port 0 picks a free port; empty serves none)")
 	socket := fs.String("socket", "",
 		"`path` of a Unix socket to serve the gRPC admin API on as well, to this "+
-			"user's own processes only; its directory is made with mode 0700 when "+
-			"missing, and refused when other users can reach it (empty serves none)")
+			"user's own processes only, who call as the install's operator; the "+
+			"loopback ports answer only Health. Its directory is made with mode 0700 "+
+			"when missing, and refused when other users can reach it (empty serves none)")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
@@ -55,15 +57,22 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 		}
 		// Every line, request lines included, goes through the masking.
 		log := observe.NewLogger(stderr, nil)
-		log.WarnContext(ctx, "sign-in is not built yet: every admin API call is allowed, "+
-			"so the server listens on loopback only")
+		owner, ok := localOwner()
+		if !ok {
+			printf(stderr, "dispatchyard server: this system gives no user id for the local owner\n")
+			return 1
+		}
+		if *socket == "" {
+			log.WarnContext(ctx, "no --socket: only Health can be called, since the loopback "+
+				"ports cannot tell who calls; the owner's calls go through the socket")
+		}
 		err := server.Run(ctx, server.Config{
 			GRPCAddr:      *grpcAddr,
 			HTTPAddr:      *httpAddr,
 			MetricsAddr:   *metricsAddr,
 			SocketPath:    *socket,
 			Version:       version,
-			Authenticator: grpctransport.AllowAllUntilSignIn{},
+			Authenticator: owner,
 			Logger:        log,
 		})
 		if err != nil {
@@ -72,6 +81,17 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 		}
 		return 0
 	}
+}
+
+// localOwner returns the authenticator of local mode: a call through the
+// socket from this process's own user runs as the operator of the
+// single-user install (role.LocalOwner); any other call has no identity.
+func localOwner() (grpctransport.LocalOwner, bool) {
+	uid := os.Geteuid()
+	if uid < 0 || uint64(uid) > math.MaxUint32 {
+		return grpctransport.LocalOwner{}, false
+	}
+	return grpctransport.LocalOwner{UID: uint32(uid)}, true
 }
 
 // localFlags are the server flags of local mode only.

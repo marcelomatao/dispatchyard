@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 )
 
@@ -96,7 +97,7 @@ func dialBufconn(t *testing.T, srv *Server) adminv1.AdminServiceClient {
 // span in the same trace, a child of the caller's span.
 func TestServerTracesCallsInCallersTrace(t *testing.T) {
 	rec := newRecorder(t)
-	srv, err := New(Options{Version: "dev", Authenticator: AllowAllUntilSignIn{}, Requests: rec.requests})
+	srv, err := New(Options{Version: "dev", Authenticator: as(role.NewIdentity("viewer", 0, role.Viewer)), Requests: rec.requests})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,11 +132,12 @@ func TestServerRecordsRefusedCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = dialBufconn(t, srv).Health(t.Context(), &adminv1.HealthRequest{})
+	// Health is public, so the refused call is Version.
+	_, err = dialBufconn(t, srv).Version(t.Context(), &adminv1.VersionRequest{})
 	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("Health = %v, want Unauthenticated", err)
+		t.Fatalf("Version = %v, want Unauthenticated", err)
 	}
-	span := rec.spanNamed(t, healthMethod)
+	span := rec.spanNamed(t, adminv1.AdminService_Version_FullMethodName)
 	if got := attr(span, "dispatchyard.code"); got != "Unauthenticated" {
 		t.Errorf("span code %q, want Unauthenticated", got)
 	}

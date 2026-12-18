@@ -22,7 +22,6 @@ import (
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
-	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
 
 // syncBuffer is a bytes.Buffer that the server's goroutines and the test
@@ -82,7 +81,7 @@ func startObservedServer(t *testing.T, tp trace.TracerProvider) *observedServer 
 			HTTPAddr:       "127.0.0.1:0",
 			MetricsAddr:    "127.0.0.1:0",
 			Version:        "v9.8.7",
-			Authenticator:  grpctransport.AllowAllUntilSignIn{},
+			Authenticator:  aViewer,
 			Logger:         logger,
 			TracerProvider: tp,
 			Ready:          func(a Addrs) { ready <- a },

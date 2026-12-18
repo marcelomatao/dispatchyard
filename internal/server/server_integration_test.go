@@ -94,7 +94,7 @@ func getJSON(t *testing.T, url string) (int, map[string]any) {
 }
 
 func TestIntegrationHealthAndVersionOverGRPC(t *testing.T) {
-	r := startServer(t, grpctransport.AllowAllUntilSignIn{})
+	r := startServer(t, aViewer)
 	health, err := r.admin.Health(t.Context(), &adminv1.HealthRequest{})
 	if err != nil || health.GetStatus() != adminv1.HealthResponse_STATUS_SERVING {
 		t.Errorf("Health = (%v, %v), want SERVING", health, err)
@@ -106,7 +106,7 @@ func TestIntegrationHealthAndVersionOverGRPC(t *testing.T) {
 }
 
 func TestIntegrationHealthAndVersionOverJSON(t *testing.T) {
-	r := startServer(t, grpctransport.AllowAllUntilSignIn{})
+	r := startServer(t, aViewer)
 	base := "http://" + r.addrs.HTTP
 	code, body := getJSON(t, base+"/v1/health")
 	if code != http.StatusOK || body["status"] != "STATUS_SERVING" {
@@ -118,26 +118,27 @@ func TestIntegrationHealthAndVersionOverJSON(t *testing.T) {
 	}
 }
 
+// Without sign-in only Health, the liveness probe, answers.
 func TestIntegrationRefusedWithoutSignIn(t *testing.T) {
 	r := startServer(t, refuseAll{})
-	_, err := r.admin.Health(t.Context(), &adminv1.HealthRequest{})
-	if status.Code(err) != codes.Unauthenticated {
-		t.Errorf("gRPC Health = %v, want Unauthenticated", err)
+	if _, err := r.admin.Health(t.Context(), &adminv1.HealthRequest{}); err != nil {
+		t.Errorf("gRPC Health = %v, want it answered", err)
 	}
-	_, err = r.admin.Version(t.Context(), &adminv1.VersionRequest{})
+	_, err := r.admin.Version(t.Context(), &adminv1.VersionRequest{})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Errorf("gRPC Version = %v, want Unauthenticated", err)
 	}
-	for _, path := range []string{"/v1/health", "/v1/version"} {
-		if code, body := getJSON(t, "http://"+r.addrs.HTTP+path); code != http.StatusUnauthorized {
-			t.Errorf("GET %s = %d %v, want 401", path, code, body)
-		}
+	if code, body := getJSON(t, "http://"+r.addrs.HTTP+"/v1/health"); code != http.StatusOK {
+		t.Errorf("GET /v1/health = %d %v, want 200", code, body)
+	}
+	if code, body := getJSON(t, "http://"+r.addrs.HTTP+"/v1/version"); code != http.StatusUnauthorized {
+		t.Errorf("GET /v1/version = %d %v, want 401", code, body)
 	}
 }
 
 // Cancelling the context stops both listeners and Run returns nil.
 func TestIntegrationStopsOnCancel(t *testing.T) {
-	r := startServer(t, grpctransport.AllowAllUntilSignIn{})
+	r := startServer(t, aViewer)
 	r.stop()
 	select {
 	case err := <-r.result:

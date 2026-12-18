@@ -18,18 +18,19 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 )
 
-// peerRecorder lets every call through and keeps the local peer of the last.
+// peerRecorder keeps the local peer of the last call, and names its caller
+// as the local owner does.
 type peerRecorder struct {
 	peers chan local.Peer
 }
 
-func (r peerRecorder) Authenticate(ctx context.Context, _ string) (context.Context, error) {
+func (r peerRecorder) Authenticate(ctx context.Context, method string) (context.Context, error) {
 	if p, ok := peer.FromContext(ctx); ok {
 		if lp, ok := local.PeerOf(p.Addr); ok {
 			r.peers <- lp
 		}
 	}
-	return ctx, nil
+	return ownerAuth().Authenticate(ctx, method)
 }
 
 // The admin API is served on the user-only socket too, each call carries
@@ -70,6 +71,10 @@ func TestIntegrationHealthOverSocket(t *testing.T) {
 	health, err := adminv1.NewAdminServiceClient(conn).Health(t.Context(), &adminv1.HealthRequest{})
 	if err != nil || health.GetStatus() != adminv1.HealthResponse_STATUS_SERVING {
 		t.Errorf("Health over the socket = (%v, %v), want SERVING", health, err)
+	}
+	// Health is public, so it is Version's sign-in that sees the peer.
+	if _, err := adminv1.NewAdminServiceClient(conn).Version(t.Context(), &adminv1.VersionRequest{}); err != nil {
+		t.Errorf("Version over the socket = %v", err)
 	}
 	_ = conn.Close()
 	select {

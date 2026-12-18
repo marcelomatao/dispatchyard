@@ -43,7 +43,7 @@ func TestCheckLoopback(t *testing.T) {
 
 // Run checks its config before it opens any listener.
 func TestRunRefusesBadConfig(t *testing.T) {
-	allow := grpctransport.AllowAllUntilSignIn{}
+	allow := grpctransport.LocalOwner{}
 	tests := []struct {
 		name string
 		cfg  Config
@@ -83,7 +83,7 @@ func TestRunRefusesBadConfig(t *testing.T) {
 func TestRunRefusesPublicMetricsAddr(t *testing.T) {
 	err := Run(t.Context(), Config{
 		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", MetricsAddr: "0.0.0.0:0",
-		Authenticator: grpctransport.AllowAllUntilSignIn{},
+		Authenticator: grpctransport.LocalOwner{},
 		Ready:         func(Addrs) { t.Error("Run became ready with a public metrics address") },
 	})
 	if !errors.Is(err, ErrNotLoopback) {
@@ -101,7 +101,7 @@ func TestRunRefusesAnOpenSocketDir(t *testing.T) {
 	err := Run(t.Context(), Config{
 		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0",
 		SocketPath:    filepath.Join(dir, "dy.sock"),
-		Authenticator: grpctransport.AllowAllUntilSignIn{},
+		Authenticator: grpctransport.LocalOwner{},
 		Ready:         func(Addrs) { t.Error("Run became ready with an open socket directory") },
 	})
 	if !errors.Is(err, local.ErrUnsafeDir) {

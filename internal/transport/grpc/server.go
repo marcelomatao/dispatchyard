@@ -1,6 +1,7 @@
 // Package grpctransport serves Dispatchyard's admin API over gRPC. It is a
-// thin adapter: every call passes an Authenticator first, and the calls
-// themselves hold no domain logic.
+// thin adapter: every call is checked against the permission its method
+// needs, with an Authenticator naming the caller, and the calls themselves
+// hold no domain logic.
 package grpctransport
 
 import (
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 )
 
@@ -23,7 +25,8 @@ const maxRecvBytes = 1 << 20
 type Options struct {
 	// Version is the running binary's version, as Version reports it.
 	Version string
-	// Authenticator checks every call. It is required.
+	// Authenticator names the caller of every call that is not public. It
+	// is required.
 	Authenticator Authenticator
 	// Requests records every call, refused ones included. Nil records none.
 	Requests *observe.Requests
@@ -45,9 +48,9 @@ func New(opts Options) (*Server, error) {
 		grpc.MaxRecvMsgSize(maxRecvBytes),
 		// Observe runs first, outside sign-in, so refused calls are recorded.
 		grpc.ChainUnaryInterceptor(UnaryObserveInterceptor(opts.Requests),
-			UnaryAuthInterceptor(opts.Authenticator)),
+			UnaryAuthInterceptor(opts.Authenticator, adminPermissions())),
 		grpc.ChainStreamInterceptor(StreamObserveInterceptor(opts.Requests),
-			StreamAuthInterceptor(opts.Authenticator)),
+			StreamAuthInterceptor(opts.Authenticator, adminPermissions())),
 	)
 	adminv1.RegisterAdminServiceServer(srv, admin)
 	return &Server{grpc: srv, admin: admin}, nil
@@ -76,6 +79,17 @@ func (s *Server) Shutdown(ctx context.Context) {
 	case <-ctx.Done():
 		s.grpc.Stop()
 		<-done
+	}
+}
+
+// adminPermissions is the permission each admin API method needs. Every
+// method New registers has an entry (TestEveryMethodHasAPermission); one
+// without is refused to everyone. Health is public, as the liveness probe
+// that says only whether the broker serves; everything else needs a role.
+func adminPermissions() Permissions {
+	return Permissions{
+		adminv1.AdminService_Health_FullMethodName:  role.Public,
+		adminv1.AdminService_Version_FullMethodName: role.Read,
 	}
 }
 
