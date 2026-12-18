@@ -7,6 +7,7 @@ package grpctransport
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"runtime"
 	"sync/atomic"
@@ -30,6 +31,12 @@ type Options struct {
 	Authenticator Authenticator
 	// Requests records every call, refused ones included. Nil records none.
 	Requests *observe.Requests
+	// Backend is what the admin calls read and change. Its nil services
+	// answer their calls Unavailable.
+	Backend Backend
+	// Logger receives the causes of calls that failed inside the broker,
+	// which callers see only as Internal. Nil discards them.
+	Logger *slog.Logger
 }
 
 // Server is the admin API's gRPC server.
@@ -43,7 +50,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Authenticator == nil {
 		return nil, errors.New("grpc server: no authenticator")
 	}
-	admin := &adminService{version: opts.Version}
+	admin := &adminService{version: opts.Version, backend: opts.Backend, log: opts.Logger}
 	srv := grpc.NewServer(
 		grpc.MaxRecvMsgSize(maxRecvBytes),
 		// Observe runs first, outside sign-in, so refused calls are recorded.
@@ -98,6 +105,8 @@ type adminService struct {
 	adminv1.UnimplementedAdminServiceServer
 
 	version  string
+	backend  Backend
+	log      *slog.Logger // nil discards
 	stopping atomic.Bool
 }
 
