@@ -74,6 +74,9 @@ func TestMetadataServesTheDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	servers[0] = "https://changed.example.test" // NewMetadata keeps its own copy
+	if got := m.Resource(); got != "https://b.example.test/mcp" {
+		t.Errorf("Resource() = %q, want the resource it was made for", got)
+	}
 
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		t.Run(method, func(t *testing.T) {

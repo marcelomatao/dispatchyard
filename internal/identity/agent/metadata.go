@@ -90,6 +90,10 @@ func NewMetadata(resource string, servers, scopes []string) (*Metadata, error) {
 	}, nil
 }
 
+// Resource returns the resource identifier the document describes: the
+// broker's canonical MCP URL.
+func (m *Metadata) Resource() string { return m.resource }
+
 // Path returns the path the document is served at, to route it.
 func (m *Metadata) Path() string { return m.path }
 
