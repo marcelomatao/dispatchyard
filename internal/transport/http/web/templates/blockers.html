@@ -4,7 +4,11 @@
 {{if .Current}}<strong>{{.Name}}</strong>{{else}}<a href="{{.Href}}">{{.Name}}</a>{{end}}
 {{- end}}
 </nav>
-{{with .Page.Rows}}
+{{template "blocker-list" .Page}}
+{{end}}
+
+{{define "blocker-list"}}<section id="blocker-list">
+{{with .Rows}}
 <table class="blockers">
 <thead><tr><th>Level</th><th>Question</th><th>Agent</th><th>Deadline</th><th>Raised</th><th>State</th></tr></thead>
 <tbody>
@@ -24,7 +28,7 @@
 <p>No blockers here.</p>
 {{end}}
 <nav class="pages" aria-label="Pages">
-{{with .Page.Prev}}<a id="prev" href="{{.}}">Earlier page</a>{{end}}
-{{with .Page.Next}}<a id="next" href="{{.}}">Next page</a>{{end}}
+{{with .Prev}}<a id="prev" href="{{.}}">Earlier page</a>{{end}}
+{{with .Next}}<a id="next" href="{{.}}">Next page</a>{{end}}
 </nav>
-{{end}}
+</section>{{end}}

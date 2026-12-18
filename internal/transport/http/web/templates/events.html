@@ -1,5 +1,8 @@
 {{define "content"}}
-{{with .Page}}
+{{template "event-list" .Page}}
+{{end}}
+
+{{define "event-list"}}<section id="event-list">
 {{with .Rows}}
 <table id="events">
 <thead><tr><th>Seq</th><th>Time</th><th>Type</th><th>Subject</th><th>Actor</th></tr></thead>
@@ -22,5 +25,4 @@
 {{with .Newer}}<a id="newer" href="{{.}}">Newer events</a>{{end}}
 {{with .Older}}<a id="older" href="{{.}}">Older events</a>{{end}}
 </nav>
-{{end}}
-{{end}}
+</section>{{end}}

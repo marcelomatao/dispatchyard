@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -178,6 +179,16 @@ func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name 
 	w.WriteHeader(status)
 	// The status is sent; a failed write cannot be reported to anyone.
 	_, _ = buf.WriteTo(w)
+}
+
+// renderSection renders section, a template of the page name, with data:
+// the part of the page the live route sends again as it changes.
+func renderSection(name, section string, data any) (string, error) {
+	var buf bytes.Buffer
+	if err := pages[name].ExecuteTemplate(&buf, section, data); err != nil {
+		return "", fmt.Errorf("render %s of %s: %w", section, name, err)
+	}
+	return buf.String(), nil
 }
 
 // fail answers with status and msg on the board's error page.
