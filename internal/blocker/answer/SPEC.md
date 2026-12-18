@@ -47,3 +47,15 @@ the agent gave, whatever its time zone; a client parsing the RFC 3339 string
 must keep all nine digits of the fraction (Python's `datetime` keeps six, so
 read the fraction from the string). The blocker's agent, session, raise time
 and deadline are not part of it.
+
+## The broker's key
+
+The broker signs answers with Ed25519 (RFC 8032, the pure variant, no
+pre-hash). Its key's id is `ak_` followed by the first 12 bytes of the SHA-256
+hash of the 32-byte raw public key, in lower-case hex: 27 characters. A client
+trusts a set of public keys by id, and recomputes each id from its key before
+trusting it, so an id can never name another key.
+
+The broker keeps the key as its raw 32-byte seed in a file of its own, mode
+0600, and refuses to start on a file that group or others may use. Clients get
+the public key and its id from the broker; how is a later task's.
