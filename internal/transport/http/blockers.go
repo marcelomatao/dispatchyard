@@ -80,6 +80,15 @@ func (b *board) blockers(w http.ResponseWriter, r *http.Request) {
 		b.fail(w, r, http.StatusBadRequest, "That page is not one the list gave.")
 		return
 	}
+	liveQuery := url.Values{"view": {liveBlockers}, "state": {state}}
+	if from > 0 {
+		liveQuery.Set("from", strconv.Itoa(from))
+	}
+	live, err := b.liveURL(r.Context(), c, liveQuery)
+	if err != nil {
+		b.internal(w, r, "blockers not followed", err)
+		return
+	}
 	l, err := b.listBlockers(r.Context(), c, state, from)
 	switch {
 	case err != nil:
@@ -89,7 +98,7 @@ func (b *board) blockers(w http.ResponseWriter, r *http.Request) {
 		b.fail(w, r, http.StatusBadRequest, "That page is not one the list gave.")
 		return
 	}
-	b.render(w, r, http.StatusOK, "blockers", view{Title: "Blockers", Customer: c, Page: l.page})
+	b.render(w, r, http.StatusOK, "blockers", view{Title: "Blockers", Customer: c, Page: l.page, Live: live})
 }
 
 // blockerListing is a page of a customer's blockers in one state.

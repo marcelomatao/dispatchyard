@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
@@ -39,12 +40,17 @@ func (b *board) agents(w http.ResponseWriter, r *http.Request) {
 		b.fail(w, r, http.StatusServiceUnavailable, "Not available: this broker keeps no agent sessions.")
 		return
 	}
+	live, err := b.liveURL(r.Context(), c, url.Values{"view": {liveAgents}})
+	if err != nil {
+		b.internal(w, r, "agent sessions not followed", err)
+		return
+	}
 	out, err := b.listAgents(r.Context(), c)
 	if err != nil {
 		b.internal(w, r, "agent sessions not read", err)
 		return
 	}
-	b.render(w, r, http.StatusOK, "agents", view{Title: "Agents", Customer: c, Page: out})
+	b.render(w, r, http.StatusOK, "agents", view{Title: "Agents", Customer: c, Page: out, Live: live})
 }
 
 // listAgents returns customer c's agents, with how many of their sessions

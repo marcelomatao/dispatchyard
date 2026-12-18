@@ -91,7 +91,7 @@ func TestBoardShowsWhoIsSignedIn(t *testing.T) {
 				"Cache-Control":          "no-store",
 				"X-Content-Type-Options": "nosniff",
 				"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; " +
-					"frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+					"connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
 			} {
 				if got := rec.Header().Get(k); got != want {
 					t.Errorf("%s = %q, want %q", k, got, want)

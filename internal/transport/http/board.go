@@ -96,12 +96,14 @@ func parsePages(names ...string) map[string]*template.Template {
 }
 
 // view is what every page renders: its title, who is signed in, the
-// customer it is about, if one, and the page's own data.
+// customer it is about, if one, the page's own data, and the live route
+// that keeps it up to date, if any.
 type view struct {
 	Title    string
 	Who      string
 	Customer eventlog.CustomerID
 	Page     any
+	Live     string
 }
 
 // board serves the board's pages from Board's services.

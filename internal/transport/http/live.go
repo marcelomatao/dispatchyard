@@ -79,6 +79,23 @@ func (b *board) live(w http.ResponseWriter, r *http.Request) {
 	b.stream.run(w, r, b.liveSource(c, q, from))
 }
 
+// liveURL returns the address of the live route for the view q names of
+// customer c's page, or "" when the board is not live. It reads where c's
+// log is now, which the stream starts after: read it before the page's
+// data, so the browser misses nothing between the page and the stream.
+func (b *board) liveURL(ctx context.Context, c eventlog.CustomerID, q url.Values) (string, error) {
+	if b.stream == nil || b.stream.opts.Log == nil {
+		return "", nil
+	}
+	head, err := b.stream.opts.Log.Head(ctx, c)
+	if err != nil {
+		return "", fmt.Errorf("read the head of %s's log: %w", c, err)
+	}
+	q.Set("customer", string(c))
+	q.Set("after", cursor{c: head.Seq}.String())
+	return livePath + "?" + q.Encode(), nil
+}
+
 // parseLive checks a live request's parameters.
 func parseLive(v url.Values) (liveQuery, error) {
 	for k := range v {

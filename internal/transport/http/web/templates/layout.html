@@ -21,7 +21,7 @@
 <p class="who">signed in as {{.Who}}</p>
 <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
 </header>
-<main>
+<main{{with .Live}} data-live-url="{{.}}"{{end}}>
 <h1>{{.Title}}</h1>
 {{template "content" .}}
 </main>

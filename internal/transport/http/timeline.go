@@ -48,6 +48,15 @@ func (b *board) events(w http.ResponseWriter, r *http.Request) {
 		}
 		before = n
 	}
+	// Only the newest page follows the log: an older one stays as it is.
+	var live string
+	if before == 0 {
+		var err error
+		if live, err = b.liveURL(r.Context(), c, url.Values{"view": {liveEvents}}); err != nil {
+			b.internal(w, r, "log not followed", err)
+			return
+		}
+	}
 	out, err := b.listEvents(r.Context(), c, before)
 	switch {
 	case errors.Is(err, errNotAPage):
@@ -57,7 +66,7 @@ func (b *board) events(w http.ResponseWriter, r *http.Request) {
 		b.internal(w, r, "log not read", err)
 		return
 	}
-	b.render(w, r, http.StatusOK, "events", view{Title: "Events", Customer: c, Page: out})
+	b.render(w, r, http.StatusOK, "events", view{Title: "Events", Customer: c, Page: out, Live: live})
 }
 
 // errNotAPage is a page a list never gave.
