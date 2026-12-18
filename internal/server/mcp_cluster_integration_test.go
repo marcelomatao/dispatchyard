@@ -54,14 +54,16 @@ func newTestAS(t *testing.T) *testAS {
 	return as
 }
 
-// agentConfig is the guard's configuration for the resource, with one
-// registered agent, build-bot.
+// agentConfig is the guard's configuration for the resource, with two
+// registered agents of customer acme, build-bot and lead-bot.
 func (as *testAS) agentConfig(resource string) agent.Config {
 	return agent.Config{
 		Resource:             resource,
 		AuthorizationServers: []string{as.srv.URL},
-		Agents: []config.Agent{{Name: "build-bot", Issuer: as.srv.URL, ClientID: "build-bot",
-			Owner: "ops", Customer: "acme"}},
+		Agents: []config.Agent{
+			{Name: "build-bot", Issuer: as.srv.URL, ClientID: "build-bot", Owner: "ops", Customer: "acme"},
+			{Name: "lead-bot", Issuer: as.srv.URL, ClientID: "lead-bot", Owner: "ops", Customer: "acme"},
+		},
 		HTTPClient: as.srv.Client(),
 	}
 }

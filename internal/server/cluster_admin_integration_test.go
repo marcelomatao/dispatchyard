@@ -204,3 +204,33 @@ func TestIntegrationClusterAnswerNeedsARecentSignIn(t *testing.T) {
 		t.Errorf("GET the blocker = %d, want 200", got)
 	}
 }
+
+// TestIntegrationClusterDelegations lets an admin delegate to a manager
+// agent over JSON, then list and revoke the delegation over gRPC.
+func TestIntegrationClusterDelegations(t *testing.T) {
+	c := startClusterWith(t, AgentSessions{Store: memory.New(), Keys: testKeys(t)})
+	admin := c.idToken(t, []string{"dy-admins"}, nil)
+	expiry := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
+	body := `{"agent": "lead-bot", "max_level": "LEVEL_C", "agents": ["build-bot"], "expire_time": "` + expiry + `"}`
+	if got := c.call(t, "POST", "/v1/customers/acme/delegations", admin, body); got != http.StatusOK {
+		t.Fatalf("POST delegations = %d, want 200", got)
+	}
+	client := c.grpcAdmin(t)
+	list, err := client.ListDelegations(withBearer(t, admin), &adminv1.ListDelegationsRequest{CustomerId: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := list.GetDelegations()
+	if len(ds) != 1 || ds[0].GetAgent() != "lead-bot" || ds[0].GetGrantedBy() != "ana@example.test" || !ds[0].GetInForce() {
+		t.Fatalf("ListDelegations = %v", ds)
+	}
+	revoked, err := client.RevokeDelegation(withBearer(t, admin),
+		&adminv1.RevokeDelegationRequest{CustomerId: "acme", DelegationId: ds[0].GetId()})
+	if err != nil || revoked.GetInForce() {
+		t.Errorf("RevokeDelegation = %v, %v", revoked, err)
+	}
+	operator := c.idToken(t, []string{"dy-operators"}, nil)
+	if got := c.call(t, "POST", "/v1/customers/acme/delegations", operator, body); got != http.StatusForbidden {
+		t.Errorf("POST delegations as an operator = %d, want 403", got)
+	}
+}
