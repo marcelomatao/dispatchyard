@@ -1,0 +1,252 @@
+package httptransport
+
+import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+)
+
+// failsafe bounds every wait for the stream, so a broken test fails
+// instead of hanging; no test waits for it to run out.
+const failsafe = 10 * time.Second
+
+// knownCustomers is a Customers of fixed ids.
+type knownCustomers []eventlog.CustomerID
+
+func (k knownCustomers) List(context.Context) ([]customer.Customer, error) {
+	out := make([]customer.Customer, 0, len(k))
+	for _, id := range k {
+		out = append(out, customer.Customer{ID: id})
+	}
+	return out, nil
+}
+
+// appendEvents appends one event of each type to c's log, in order.
+func appendEvents(t *testing.T, store eventlog.Store, c eventlog.CustomerID, types ...string) {
+	t.Helper()
+	for _, typ := range types {
+		head, err := store.Head(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := eventlog.Event{
+			ID: typ + "-" + string(c), Source: "/test", Type: typ, Subject: "s1",
+			Time: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), DataContentType: "application/json",
+			Data: []byte(`{"session_id":"s1","question":"SEALED-MARK"}`), Customer: c, Actor: "agent:bot",
+			SchemaVersion: 1,
+		}
+		if err := store.Append(t.Context(), head, []eventlog.Event{e.Seal(head)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// twoCustomers is a log with acme's and globex's events of several kinds.
+func twoCustomers(t *testing.T) *memory.Store {
+	t.Helper()
+	store := memory.New()
+	appendEvents(t, store, "acme", agentsession.TypeRegistered, blocker.RaisedType, blocker.AnsweredType,
+		agentsession.TypeHeartbeat)
+	appendEvents(t, store, "globex", blocker.RaisedType, agentsession.TypeRegistered)
+	return store
+}
+
+// asCaller serves h to requests as id.
+func asCaller(id role.Identity, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(role.NewContext(r.Context(), id)))
+	})
+}
+
+var viewer = role.NewIdentity("viewer@example.test", 0, role.Viewer)
+
+// eventsServer serves an Events on a loopback listener as caller.
+type eventsServer struct {
+	h   *EventStream
+	srv *httptest.Server
+}
+
+func startEvents(t *testing.T, caller *role.Identity, opts EventsOptions) *eventsServer {
+	t.Helper()
+	s := &eventsServer{h: NewEventsHandler(opts)}
+	var h http.Handler = s.h
+	if caller != nil {
+		h = asCaller(*caller, h)
+	}
+	s.srv = httptest.NewServer(h)
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// message is one server-sent message: its id and data fields, or the
+// comment it is.
+type message struct {
+	id, data, comment string
+	hasID             bool
+}
+
+// openStream is a stream a test reads.
+type openStream struct {
+	resp *http.Response
+	msgs chan message
+}
+
+// open requests the stream with query, sending lastID as Last-Event-ID
+// when set, and returns the response; its body is read into msgs when it
+// is a stream.
+func (s *eventsServer) open(t *testing.T, query, lastID string) *openStream {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.srv.URL+EventsPath+query, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lastID != "" {
+		req.Header.Set("Last-Event-ID", lastID)
+	}
+	resp, err := s.srv.Client().Do(req) //nolint:bodyclose // closed in the cleanup, once the reader stops
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &openStream{resp: resp, msgs: make(chan message)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer close(st.msgs)
+		sc := bufio.NewScanner(resp.Body)
+		var m message
+		for sc.Scan() {
+			line := sc.Text()
+			switch {
+			case line == "":
+				select {
+				case st.msgs <- m:
+				case <-ctx.Done():
+					return
+				}
+				m = message{}
+			case strings.HasPrefix(line, ":"):
+				m.comment = strings.TrimSpace(line[1:])
+			case strings.HasPrefix(line, "id: "):
+				m.id, m.hasID = line[len("id: "):], true
+			case strings.HasPrefix(line, "data: "):
+				m.data = line[len("data: "):]
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = resp.Body.Close()
+		<-done
+	})
+	return st
+}
+
+// next returns the next message, failing the test when the stream ends.
+func (st *openStream) next(t *testing.T) message {
+	t.Helper()
+	select {
+	case m, ok := <-st.msgs:
+		if !ok {
+			t.Fatal("the stream ended")
+		}
+		return m
+	case <-time.After(failsafe):
+		t.Fatal("no message")
+	}
+	return message{}
+}
+
+func TestEventsRefuses(t *testing.T) {
+	store := twoCustomers(t)
+	noRole := role.NewIdentity("nobody", 0)
+	auditor := role.NewIdentity("auditor", 0, role.Auditor)
+	for name, c := range map[string]struct {
+		caller *role.Identity
+		opts   EventsOptions
+		query  string
+		lastID string
+		code   int
+		says   string
+	}{
+		"no caller": {nil, EventsOptions{Log: store, Customers: knownCustomers{"acme"}}, "", "",
+			http.StatusUnauthorized, "sign-in"},
+		"no role": {&noRole, EventsOptions{Log: store, Customers: knownCustomers{"acme"}}, "", "",
+			http.StatusForbidden, "permission"},
+		"no log": {&viewer, EventsOptions{Customers: knownCustomers{"acme"}}, "", "",
+			http.StatusServiceUnavailable, "not available"},
+		"a customer not visible": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
+			"?customer=acme&customer=globex", "", http.StatusForbidden, `customer "globex" is not one you may see`},
+		"no customer visible": {&auditor, EventsOptions{Log: store, Customers: knownCustomers{}}, "", "",
+			http.StatusForbidden, "no customer"},
+		"an unknown kind": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
+			"?kind=lease", "", http.StatusBadRequest, `unknown kind "lease"`},
+		"an unknown parameter": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
+			"?kinds=agent", "", http.StatusBadRequest, `unknown parameter "kinds"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := startEvents(t, c.caller, c.opts)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, s.srv.URL+EventsPath+c.query, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.lastID != "" {
+				req.Header.Set("Last-Event-ID", c.lastID)
+			}
+			resp, err := s.srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, _ := bufio.NewReader(resp.Body).ReadString(0)
+			if resp.StatusCode != c.code || !strings.Contains(body, c.says) {
+				t.Errorf("response %d %q, want %d saying %q", resp.StatusCode, body, c.code, c.says)
+			}
+		})
+	}
+}
+
+// A stream starts with its cursor: each customer it follows at its head.
+func TestEventsStartsAtEachHead(t *testing.T) {
+	s := startEvents(t, &viewer, EventsOptions{Log: twoCustomers(t), Customers: knownCustomers{"acme", "globex"}})
+	for query, want := range map[string]string{
+		"":                                       "acme:4,globex:2",
+		"?customer=globex":                       "globex:2",
+		"?customer=acme&customer=acme":           "acme:4",
+		"?kind=agent&kind=blocker&customer=acme": "acme:4",
+	} {
+		st := s.open(t, query, "")
+		if m := st.next(t); st.resp.StatusCode != http.StatusOK || m.id != want || m.data != "" ||
+			st.resp.Header.Get("Content-Type") != "text/event-stream" {
+			t.Errorf("%q: response %d %q, first message %+v; want the cursor %s alone", query,
+				st.resp.StatusCode, st.resp.Header.Get("Content-Type"), m, want)
+		}
+	}
+}
+
+// Every role may follow the stream; an auditor too.
+func TestEventsServesEveryRole(t *testing.T) {
+	for _, id := range []role.Identity{
+		viewer, role.NewIdentity("op", role.LevelB, role.Operator), role.NewIdentity("admin", 0, role.Admin),
+		role.NewIdentity("auditor", 0, role.Auditor), role.LocalOwner("uid=1000"),
+	} {
+		t.Run(id.Name, func(t *testing.T) {
+			s := startEvents(t, &id, EventsOptions{Log: twoCustomers(t), Customers: knownCustomers{"acme"}})
+			st := s.open(t, "", "")
+			if m := st.next(t); st.resp.StatusCode != http.StatusOK || m.id != "acme:4" {
+				t.Errorf("response %d, first message %+v", st.resp.StatusCode, m)
+			}
+		})
+	}
+}
