@@ -3,6 +3,7 @@ package mcptransport
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +19,7 @@ func newHTTPSHandler(t *testing.T, resource string) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { closeSessions(s) })
+	t.Cleanup(func() { CloseSessions(s) })
 	g, err := agent.New(agent.Config{
 		Resource:             resource,
 		AuthorizationServers: []string{"https://as.example.test"},
@@ -108,19 +109,30 @@ func TestHTTPSHandlerServesOnlyItsPaths(t *testing.T) {
 	}
 }
 
-func TestNewHTTPSHandlerRefusesAResourceAtTheRoot(t *testing.T) {
+func TestNewHTTPSHandlerRefusesAResourcePathItCannotRoute(t *testing.T) {
 	s, err := NewServer(ServerOptions{Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := agent.New(agent.Config{
-		Resource: "https://dy.example.test", AuthorizationServers: []string{"https://as.example.test"},
-		Agents: []config.Agent{{Name: "a", Issuer: "https://as.example.test", ClientID: "a", Owner: "o", Customer: "c"}},
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, resource := range []string{"https://dy.example.test", "https://dy.example.test/a%20b"} {
+		g, err := agent.New(agent.Config{
+			Resource: resource, AuthorizationServers: []string{"https://as.example.test"},
+			Agents: []config.Agent{{Name: "a", Issuer: "https://as.example.test", ClientID: "a", Owner: "o", Customer: "c"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewHTTPSHandler(s, g, HTTPSOptions{}); err == nil {
+			t.Errorf("NewHTTPSHandler served MCP at %s", resource)
+		}
 	}
-	if _, err := NewHTTPSHandler(s, g, HTTPSOptions{}); err == nil {
-		t.Error("NewHTTPSHandler served MCP at the root, where the board is")
+}
+
+func TestHTTPSHandlerPaths(t *testing.T) {
+	h := newHTTPSHandler(t, testResource)
+	got := h.(*HTTPSHandler).Paths()
+	want := []string{"/mcp", "/.well-known/oauth-protected-resource/mcp"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Paths() = %q, want %q", got, want)
 	}
 }

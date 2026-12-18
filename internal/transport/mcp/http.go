@@ -35,10 +35,10 @@ func newStreamableHandler(s *mcp.Server, log *slog.Logger) http.Handler {
 		})
 }
 
-// closeSessions closes every session of s, such as the long-lived streams
-// of agents waiting for an answer, so that a server shutting down does not
-// wait for them.
-func closeSessions(s *mcp.Server) {
+// CloseSessions closes every session of s, such as the long-lived streams
+// of agents waiting for an answer, so that an HTTP server shutting down
+// does not wait for them. Register it with the server's RegisterOnShutdown.
+func CloseSessions(s *mcp.Server) {
 	for ss := range s.Sessions() {
 		// The session is going either way; there is no one to tell.
 		_ = ss.Close()

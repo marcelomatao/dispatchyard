@@ -38,7 +38,7 @@ func newSocketHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { closeSessions(s) })
+	t.Cleanup(func() { CloseSessions(s) })
 	return NewSocketServer(s, SocketOptions{}).Handler
 }
 

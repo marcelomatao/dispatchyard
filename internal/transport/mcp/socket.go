@@ -73,6 +73,6 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 			return ctx
 		},
 	}
-	srv.RegisterOnShutdown(func() { closeSessions(s) })
+	srv.RegisterOnShutdown(func() { CloseSessions(s) })
 	return srv
 }

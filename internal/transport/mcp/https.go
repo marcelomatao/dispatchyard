@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +32,7 @@ type HTTPSOptions struct {
 // get 404, so it can sit beside the board's pages on one listener.
 //
 // The resource URL must have a path: the root is the board's.
-func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (http.Handler, error) {
+func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (*HTTPSHandler, error) {
 	meta := g.Metadata()
 	u, err := url.Parse(meta.Resource())
 	if err != nil {
@@ -41,6 +42,12 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (http.Han
 	if path == "" || path == "/" {
 		return nil, errors.New("mcptransport: the MCP resource URL has no path, " +
 			"such as /mcp: the root is the board's")
+	}
+	// The path becomes a route; only plain segments, so that it is not
+	// read as a pattern.
+	if strings.ContainsAny(path, "{}%") || strings.HasSuffix(path, "/") {
+		return nil, errors.New("mcptransport: the MCP resource URL's path must be plain " +
+			"segments, such as /mcp")
 	}
 	log := opts.Logger
 	if log == nil {
@@ -70,8 +77,22 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (http.Han
 		}
 		mcpHandler.ServeHTTP(w, r)
 	}))))
-	return mux, nil
+	return &HTTPSHandler{mux: mux, paths: []string{path, meta.Path()}}, nil
 }
+
+// HTTPSHandler is the MCP endpoint of cluster mode, made by
+// NewHTTPSHandler.
+type HTTPSHandler struct {
+	mux   *http.ServeMux
+	paths []string
+}
+
+// ServeHTTP serves the endpoint and its metadata.
+func (h *HTTPSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+
+// Paths returns the two paths the handler serves: the resource's and its
+// metadata's.
+func (h *HTTPSHandler) Paths() []string { return slices.Clone(h.paths) }
 
 // resourceHost returns u's host in lower case with the https port, 443,
 // dropped, so that a Host header with or without it compares equal.
