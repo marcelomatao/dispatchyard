@@ -159,3 +159,15 @@ the first that fails says why (the names are the Go errors):
 8. The answer was given no more than one minute after the client's clock
    (`ErrNotYetValid`), and the client's clock is before `expires_at`
    (`ErrExpired`).
+
+## The event in the log
+
+The broker records each answer it signs as an event of type
+`dev.dispatchyard.answer.recorded`, schema version 1, whose subject is the
+blocker's id, whose time is `answered_at` and whose actor is the answerer's
+kind and name (`person:ana@example.com`). Its data is JSON with
+`blocker_id`, `level`, `answered_by`, `answered_at`, `expires_at`,
+`signature` (the token, as above) and `sealed`: the option, the text and the
+reason given for the answer (masked), sealed with the customer's key and bound
+to this answer's blocker and signature. Reading the event back gives the wire
+answer again, which is checked as above.
