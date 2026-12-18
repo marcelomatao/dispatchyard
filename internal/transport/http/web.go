@@ -36,6 +36,7 @@ func webPermissions() map[string]role.Permission {
 		// roles and sign-in by answer.ForPerson.
 		"GET /board/blockers/{id}/answer":  role.Answer,
 		"POST /board/blockers/{id}/answer": role.Answer,
+		"GET /board/agents":                role.Read,
 	}
 }
 
@@ -64,6 +65,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board) (http.Handler, []string) {
 	r.HandleFunc("GET /board/blockers/{id}", bd.blocker)
 	r.HandleFunc("GET /board/blockers/{id}/answer", bd.answerForm)
 	r.HandleFunc("POST /board/blockers/{id}/answer", bd.answer)
+	r.HandleFunc("GET /board/agents", bd.agents)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	return r.mux, r.patterns
 }

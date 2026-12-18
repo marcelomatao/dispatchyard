@@ -70,6 +70,10 @@ var webRoutes = []webRoute{
 		pattern: "GET /board/blockers/{id}/answer", method: http.MethodGet, path: "/board/blockers/blk_1/answer",
 		status: http.StatusSeeOther, allowed: []string{"operator"},
 	},
+	{
+		pattern: "GET /board/agents", method: http.MethodGet, path: "/board/agents", status: http.StatusSeeOther,
+		allowed: readers,
+	},
 	// The post carries no form token, so even an operator is refused.
 	{
 		pattern: "POST /board/blockers/{id}/answer", method: http.MethodPost, path: "/board/blockers/blk_1/answer",

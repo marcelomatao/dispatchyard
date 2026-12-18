@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
@@ -27,6 +28,8 @@ type Board struct {
 	Customers Customers
 	// Blockers reads blockers and records people's answers.
 	Blockers Blockers
+	// Sessions are the agents' sessions.
+	Sessions Sessions
 	// FreshSignIn is how recent a person's sign-in must be to answer a
 	// blocker of level C or D; zero means answer.DefaultFreshSignIn.
 	FreshSignIn time.Duration
@@ -50,9 +53,15 @@ type Blockers interface {
 	Answer(ctx context.Context, g answer.Given) (answer.Answer, error)
 }
 
+// Sessions is what the pages use of *agentsession.Service.
+type Sessions interface {
+	Read(ctx context.Context, c eventlog.CustomerID, fn func(*agentsession.View)) error
+}
+
 var (
 	_ Customers = (*customer.Service)(nil)
 	_ Blockers  = (*answer.Service)(nil)
+	_ Sessions  = (*agentsession.Service)(nil)
 )
 
 // The board's templates and static files, built into the binary.
@@ -65,7 +74,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))

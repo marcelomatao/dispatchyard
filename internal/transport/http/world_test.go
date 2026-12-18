@@ -75,7 +75,7 @@ func newWorld(t *testing.T) *world {
 	w.sessions = agentsession.New(store, agentsession.Options{Clock: w.clock.Now})
 	w.blockers = blocker.NewService(store, keys, blocker.Options{Clock: w.clock.Now})
 	w.answers = answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: w.clock.Now})
-	w.board = Board{Customers: customers, Blockers: w.answers, Clock: w.clock.Now}
+	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Clock: w.clock.Now}
 	return w
 }
 

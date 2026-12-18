@@ -1,0 +1,36 @@
+{{define "content"}}
+{{with .Page}}
+{{with .Agents}}
+<table id="agents">
+<thead><tr><th>Agent</th><th>Owner</th><th>Live sessions</th><th>Stale sessions</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="agent-{{.Name}}"><td>{{.Name}}</td><td>{{.Owner}}</td><td>{{.Live}}</td><td>{{.Stale}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No agent has registered yet.</p>
+{{end}}
+{{with .Sessions}}
+<h2>Sessions</h2>
+<table id="sessions">
+<thead><tr><th>Agent</th><th>Label</th><th>Doing</th><th>Last seen</th><th>Registered</th><th>State</th><th>Session</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr>
+<td>{{.Agent}}</td>
+<td class="agent-text">{{.Label}}</td>
+<td class="agent-text">{{.Doing}}</td>
+<td>{{with .LastSeen}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{with .Registered}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{if .Stale}}stale{{else}}live{{end}}</td>
+<td><code>{{.ID}}</code></td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{end}}
+{{with .Older}}<p>{{.}} sessions seen longer ago are not shown.</p>{{end}}
+{{end}}
+{{end}}
