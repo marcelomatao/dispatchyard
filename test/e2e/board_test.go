@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -173,6 +174,38 @@ func startChrome(t *testing.T) context.Context {
 	if bin := os.Getenv(chromeBinEnv); bin != "" {
 		opts = append(opts, chromedp.ExecPath(bin))
 	}
+	// A busy CI runner can take more than chromedp's default 30s to bring
+	// Chrome up, and a start can hang there once in a while, so the test
+	// waits longer and tries a second time before it gives up.
+	opts = append(opts, chromedp.StartTimeout(chromeStartTimeout))
+	var ctx context.Context
+	var err error
+	for range chromeStarts {
+		if ctx, err = tryChrome(t, opts); err == nil || !errors.Is(err, chromedp.ErrStartTimeout) {
+			break
+		}
+		t.Logf("Chrome did not start in time, trying again: %v", err)
+	}
+	if err != nil {
+		if os.Getenv("CI") == "true" {
+			t.Fatalf("no browser to drive the board with: CI needs Google Chrome: %v", err)
+		}
+		t.Skipf("no browser to drive the board with: install Chrome, or set %s to one: %v", chromeBinEnv, err)
+	}
+	return ctx
+}
+
+// chromeStartTimeout is how long one start of Chrome may take, and
+// chromeStarts how many times startChrome tries.
+const (
+	chromeStartTimeout = 90 * time.Second
+	chromeStarts       = 2
+)
+
+// tryChrome starts Chrome once with opts. The test's cleanup closes it,
+// whether it started or not.
+func tryChrome(t *testing.T, opts []chromedp.ExecAllocatorOption) (context.Context, error) {
+	t.Helper()
 	// t.Context ends before the cleanup, which closes the browser.
 	actx, cancelAlloc := chromedp.NewExecAllocator(context.WithoutCancel(t.Context()), opts...)
 	ctx, cancel := chromedp.NewContext(actx)
@@ -180,13 +213,7 @@ func startChrome(t *testing.T) context.Context {
 		cancel()
 		cancelAlloc()
 	})
-	if err := chromedp.Do(ctx); err != nil {
-		if os.Getenv("CI") == "true" {
-			t.Fatalf("no browser to drive the board with: CI needs Google Chrome: %v", err)
-		}
-		t.Skipf("no browser to drive the board with: install Chrome, or set %s to one: %v", chromeBinEnv, err)
-	}
-	return ctx
+	return ctx, chromedp.Do(ctx)
 }
 
 // consoleOf collects the messages of the browser's console from now on;
