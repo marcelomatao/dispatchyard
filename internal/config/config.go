@@ -228,25 +228,35 @@ func (s Settings) checkCluster(p *problems) {
 // maxSchemaName is the longest name Postgres keeps whole.
 const maxSchemaName = 63
 
-// checkSchema checks the Postgres schema's name: a lower-case letter or an
-// underscore, then lower-case letters, digits and underscores, so it means
-// the same quoted or not.
+// checkSchema checks the setting postgres_schema.
 func checkSchema(p *problems, schema string) {
-	switch {
-	case schema == "":
+	if schema == "" {
 		p.invalidf("postgres_schema is not set: name the schema the log's tables are in")
 		return
-	case len(schema) > maxSchemaName:
-		p.invalidf("postgres_schema is over %d bytes, which Postgres would cut short", maxSchemaName)
-		return
 	}
-	for i, c := range []byte(schema) {
+	if err := CheckPostgresSchema(schema); err != nil {
+		*p = append(*p, fmt.Errorf("%w: postgres_schema: %w", ErrInvalid, err))
+	}
+}
+
+// CheckPostgresSchema returns nil when name may name the cluster's Postgres
+// schema: a lower-case letter or an underscore, then lower-case letters,
+// digits and underscores, so it means the same quoted or not, and at most
+// 63 bytes, which Postgres keeps whole.
+func CheckPostgresSchema(name string) error {
+	if len(name) > maxSchemaName {
+		return fmt.Errorf("%q is over %d bytes, which Postgres would cut short", name, maxSchemaName)
+	}
+	for i, c := range []byte(name) {
 		if c != '_' && (c < 'a' || c > 'z') && (i == 0 || c < '0' || c > '9') {
-			p.invalidf("postgres_schema %q is not a lower-case name of letters, digits and "+
-				"underscores that starts with a letter or underscore", schema)
-			return
+			return fmt.Errorf("%q is not a lower-case name of letters, digits and "+
+				"underscores that starts with a letter or underscore", name)
 		}
 	}
+	if name == "" {
+		return errors.New("the schema's name is empty")
+	}
+	return nil
 }
 
 // checkIssuer checks the issuer URL in the setting called name: an https URL

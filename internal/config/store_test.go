@@ -68,3 +68,16 @@ func TestLoadReadsTheClusterStoreSettings(t *testing.T) {
 		t.Errorf("Load() = schema %q, master key %q, keys %q", s.PostgresSchema, s.MasterKeyFile, s.KeysDir)
 	}
 }
+
+// The schema's name is checked the same way wherever it is given: in the
+// settings and to `dispatchyard migrate`.
+func TestCheckPostgresSchema(t *testing.T) {
+	for name, want := range map[string]bool{
+		"dispatchyard": true, "dy_2": true, "_x": true,
+		"": false, "Dy": false, "2dy": false, "dy-prod": false, `dy"x`: false, strings.Repeat("a", 64): false,
+	} {
+		if err := CheckPostgresSchema(name); (err == nil) != want {
+			t.Errorf("CheckPostgresSchema(%q) = %v, want ok %v", name, err, want)
+		}
+	}
+}
