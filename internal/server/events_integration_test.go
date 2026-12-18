@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -198,5 +199,34 @@ func agentsessionRegistered(t *testing.T, store eventlog.Store, c eventlog.Custo
 	}
 	if err := store.Append(t.Context(), head, []eventlog.Event{e.Seal(head)}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// In cluster mode the board's live route is a page route: it sends a
+// stranger to sign in, and a bearer token, which the event stream takes,
+// does not open it.
+func TestIntegrationClusterServesTheBoardsLiveRoute(t *testing.T) {
+	c := startClusterWith(t, AgentSessions{Store: memory.New(), Keys: testKeys(t)})
+	viewer := c.idToken(t, []string{"dy-viewers"}, nil)
+	t.Cleanup(c.client.CloseIdleConnections)
+	const live = "/board/live?customer=acme&view=blockers"
+	for _, authorization := range []string{"", "Bearer " + viewer} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, c.base+live, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if authorization != "" {
+			req.Header.Set("Authorization", authorization)
+		}
+		resp, err := c.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if want := "/auth/login?return=" + url.QueryEscape(live); resp.StatusCode != http.StatusSeeOther ||
+			resp.Header.Get("Location") != want {
+			t.Errorf("GET %s with a bearer %v = %d to %q, want 303 to sign in", live, authorization != "",
+				resp.StatusCode, resp.Header.Get("Location"))
+		}
 	}
 }

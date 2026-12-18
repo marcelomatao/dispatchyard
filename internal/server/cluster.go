@@ -53,7 +53,8 @@ type ClusterConfig struct {
 	Ready func(addr string)
 }
 
-// RunCluster serves the pages people use in cluster mode, the admin API,
+// RunCluster serves the pages people use in cluster mode, kept up to date
+// by the board's live route, the admin API,
 // over gRPC and as JSON under /v1/, the event stream at /events/v1, with
 // the admin API's sign-in, and the MCP tools to agents, over
 // HTTPS, TLS 1.3 only, on cfg.Listen until ctx is done, then stops, letting
@@ -119,14 +120,16 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	}
 
 	// The event stream signs its callers in as the admin API does, by
-	// their ID tokens.
+	// their ID tokens. The board's live route runs on it too, for people
+	// signed in to the pages, so its streams share the bound on each
+	// person's open streams and end at shutdown.
 	events := httptransport.NewEventsHandler(httptransport.EventsOptions{
 		Log: cfg.Sessions.Store, Customers: admin.customers, Logger: log,
 	})
 	bearer := httptransport.Caller{Auth: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles}}
 	mux := http.NewServeMux()
 	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, boardOf(backend, cfg.Sessions.Store, log),
-		httptransport.WithEvents(bearer, events)))
+		httptransport.WithEvents(bearer, events), httptransport.WithLive(events)))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}
