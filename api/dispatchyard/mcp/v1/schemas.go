@@ -43,6 +43,10 @@ var tools = []struct{ name, description string }{
 		"the level that may answer (A to D) and a deadline."},
 	{"wait_for_answer", "Wait for the signed answer to a blocker this agent " +
 		"raised. The answer is pushed when it comes, and survives a reconnect."},
+	{"answer", "Answer a blocker as a manager agent, only within the level " +
+		"and scope an admin delegated to this agent."},
+	{"subscribe", "Receive the broker's events of the given kinds, within " +
+		"this agent's own customer."},
 }
 
 // Tools returns the tools, each with its schemas, in the order the broker

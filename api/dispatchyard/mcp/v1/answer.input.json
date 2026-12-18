@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:answer:input:v1",
+  "type": "object",
+  "description": "Answer a blocker, as a manager agent, within the level and scope an admin delegated to it.",
+  "properties": {
+    "blocker_id": {
+      "type": "string",
+      "description": "The id of the blocker to answer.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "option": {
+      "type": "string",
+      "description": "The option chosen, when the blocker has options.",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "text": {
+      "type": "string",
+      "description": "The answer in words.",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why this is the answer, for the record.",
+      "minLength": 1,
+      "maxLength": 2000
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "blocker_id",
+    "reason"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "option"
+      ]
+    },
+    {
+      "required": [
+        "text"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:answer:output:v1",
+  "type": "object",
+  "description": "The broker's decision on the answer.",
+  "properties": {
+    "blocker_id": {
+      "type": "string",
+      "description": "The blocker's id.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "accepted": {
+      "type": "boolean",
+      "description": "Whether the broker recorded the answer."
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "blocker_id",
+    "accepted"
+  ]
+}

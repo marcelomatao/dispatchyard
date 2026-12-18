@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:subscribe:input:v1",
+  "type": "object",
+  "description": "Receive the broker's events of the given kinds, within the agent's own customer.",
+  "properties": {
+    "kinds": {
+      "type": "array",
+      "description": "The kinds of event to receive.",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "description": "agent: sessions; blocker: blockers raised and changed; answer: answers given.",
+        "enum": [
+          "agent",
+          "blocker",
+          "answer"
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kinds"
+  ]
+}
