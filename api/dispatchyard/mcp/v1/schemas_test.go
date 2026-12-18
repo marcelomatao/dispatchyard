@@ -10,7 +10,7 @@ import (
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
 )
 
-// The phase 1 tools, in the order the broker lists them.
+// The phase 1 tools.
 var wantTools = []string{"register", "heartbeat", "raise_blocker", "wait_for_answer", "answer", "subscribe"}
 
 func TestToolsAreThePhaseOneTools(t *testing.T) {

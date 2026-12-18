@@ -30,8 +30,7 @@ type Tool struct {
 	Input, Output json.RawMessage
 }
 
-// tools are the tools in the order the broker lists them, with their
-// descriptions. Their schemas are in <name>.input.json and
+// tools are the tools, with their descriptions. Their schemas are in <name>.input.json and
 // <name>.output.json.
 var tools = []struct{ name, description string }{
 	{"register", "Start a session for this agent. Call it once at start, " +
@@ -49,8 +48,7 @@ var tools = []struct{ name, description string }{
 		"this agent's own customer."},
 }
 
-// Tools returns the tools, each with its schemas, in the order the broker
-// lists them.
+// Tools returns the tools, each with its schemas.
 func Tools() ([]Tool, error) {
 	out := make([]Tool, 0, len(tools))
 	for _, t := range tools {
