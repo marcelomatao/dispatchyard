@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
@@ -57,6 +58,9 @@ type Config struct {
 	MCPSocketPath string
 	// Version is the running binary's version.
 	Version string
+	// Sessions configures agents' sessions on the MCP socket: the log they
+	// are recorded in, in the local customer, and their sweeper.
+	Sessions AgentSessions
 	// Authenticator checks every admin API call. It is required.
 	Authenticator grpctransport.Authenticator
 	// Logger receives the server's own log lines and one per request. Nil
@@ -155,10 +159,12 @@ func Run(ctx context.Context, cfg Config) error {
 	httpSrvs := []*http.Server{httptransport.NewServer(gateway)}
 	httpLis := []net.Listener{lis.http}
 	if lis.mcpSocket != nil {
-		mcpSrv, err := mcptransport.NewServer(mcptransport.ServerOptions{Version: cfg.Version, Logger: log})
+		mcpSrv, err := mcptransport.NewServer(cfg.Sessions.mcpOptions(cfg.Version, log))
 		if err != nil {
 			return errors.Join(err, conn.Close(), lis.close())
 		}
+		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{mcptransport.LocalCustomer}, log)
+		defer stopSweeper()
 		httpSrvs = append(httpSrvs, mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{Logger: log}))
 		httpLis = append(httpLis, lis.mcpSocket)
 	}

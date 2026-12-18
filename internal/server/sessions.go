@@ -1,0 +1,65 @@
+package server
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
+)
+
+// sweepEvery is how often a server looks for agent sessions whose
+// heartbeats stopped. It is well under a heartbeat interval, so a session
+// is marked soon after its deadline.
+const sweepEvery = 5 * time.Second
+
+// AgentSessions configures agents' sessions: the log the MCP tools record
+// them in, and the sweeper that marks them stale.
+type AgentSessions struct {
+	// Store is the event log the MCP tools record to and read from. Nil
+	// serves them without one: register and heartbeat answer that they are
+	// not available, and nothing is swept. The caller opens and closes it.
+	Store eventlog.Store
+	// Clock gives the time of every event. Nil means time.Now.
+	Clock func() time.Time
+	// Ticks, when set, says when to look for stale sessions, in place of a
+	// ticker every few seconds. Tests drive the sweeper with it.
+	Ticks <-chan time.Time
+}
+
+// mcpOptions are the MCP server's options for these sessions.
+func (a AgentSessions) mcpOptions(version string, log *slog.Logger) mcptransport.ServerOptions {
+	return mcptransport.ServerOptions{Version: version, Logger: log, Log: a.Store, Clock: a.Clock}
+}
+
+// startSweeper marks stale the sessions of customers whose heartbeats
+// stopped, until ctx ends or stop is called; stop waits for it to end. With
+// no Store it does nothing.
+func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
+	log *slog.Logger) (stop func()) {
+	if a.Store == nil || len(customers) == 0 {
+		return func() {}
+	}
+	sweeper := agentsession.NewSweeper(a.Store, agentsession.SweeperOptions{
+		Clock: a.Clock, Customers: customers, Logger: log,
+	})
+	ticks, stopTicker := a.Ticks, func() {}
+	if ticks == nil {
+		t := time.NewTicker(sweepEvery)
+		ticks, stopTicker = t.C, t.Stop
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// It ends only when ctx does; each failed sweep is logged.
+		_ = sweeper.Run(ctx, ticks)
+	}()
+	return func() {
+		cancel()
+		<-done
+		stopTicker()
+	}
+}
