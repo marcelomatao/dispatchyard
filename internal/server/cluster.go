@@ -101,7 +101,12 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return fmt.Errorf("server: set up sign-in: %w", err)
 	}
 
-	admin, err := newClusterAdmin(ctx, cfg, auth, agents.Agents, log)
+	// The admin API and the board read and change the same services.
+	backend, err := cfg.Sessions.adminBackend(agentCustomers(agents.Agents), registeredIn(agents.Agents))
+	if err != nil {
+		return fmt.Errorf("server: set up the admin API: %w", err)
+	}
+	admin, err := newClusterAdmin(ctx, cfg, auth, backend, log)
 	if err != nil {
 		return fmt.Errorf("server: set up the admin API: %w", err)
 	}
@@ -112,7 +117,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, httptransport.Board{}))
+	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, boardOf(backend, cfg.Sessions.Store, log)))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}
@@ -144,7 +149,6 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	} else {
 		log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", cfg.Sessions.Signer.KeyID())
 	}
-	log.WarnContext(ctx, "the board is a placeholder for now")
 	if cfg.Ready != nil {
 		cfg.Ready(addr)
 	}

@@ -1,12 +1,15 @@
 package server
 
 import (
+	"log/slog"
+
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
+	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
 )
 
 // adminBackend returns the services the admin calls read and change, on
@@ -43,4 +46,14 @@ func (a AgentSessions) adminBackend(configured []eventlog.CustomerID,
 		b.Blockers = blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock})
 	}
 	return b, nil
+}
+
+// boardOf returns what the board's pages read and change: the admin
+// calls' services in b, so both see and record the same, and store, the
+// log its timeline reads. log receives what goes wrong on a page.
+func boardOf(b grpctransport.Backend, store eventlog.Store, log *slog.Logger) httptransport.Board {
+	return httptransport.Board{
+		Customers: b.Customers, Blockers: b.Blockers, Sessions: b.Sessions, Events: store,
+		FreshSignIn: b.FreshSignIn, Clock: b.Clock, Logger: log,
+	}
 }

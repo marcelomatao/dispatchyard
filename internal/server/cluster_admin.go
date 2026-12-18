@@ -32,16 +32,12 @@ type clusterAdmin struct {
 	served  <-chan error
 }
 
-// newClusterAdmin sets up the admin API for the registered agents and
-// their customers, with people named by auth's ID tokens and given roles
-// by cfg.Roles. Stop it with stop.
-func newClusterAdmin(ctx context.Context, cfg ClusterConfig, auth *oidc.Auth, agents []config.Agent,
+// newClusterAdmin sets up the admin API on backend's services, with
+// people named by auth's ID tokens and given roles by cfg.Roles. Stop it
+// with stop.
+func newClusterAdmin(ctx context.Context, cfg ClusterConfig, auth *oidc.Auth, backend grpctransport.Backend,
 	log *slog.Logger,
 ) (*clusterAdmin, error) {
-	backend, err := cfg.Sessions.adminBackend(agentCustomers(agents), registeredIn(agents))
-	if err != nil {
-		return nil, err
-	}
 	srv, err := grpctransport.New(grpctransport.Options{
 		Version: cfg.Version, Authenticator: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles},
 		Backend: backend, Logger: log,
