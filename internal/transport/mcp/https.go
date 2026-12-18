@@ -2,6 +2,7 @@ package mcptransport
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 )
 
@@ -20,13 +22,18 @@ type HTTPSOptions struct {
 	// Logger receives the SDK's log lines and every refused request. Nil
 	// discards them.
 	Logger *slog.Logger
+	// AnswerKeys are the public keys the broker signs answers with, served
+	// to anyone at AnswerKeysPath on the resource's host. None serves
+	// nothing there.
+	AnswerKeys []answer.PublicKey
 }
 
 // NewHTTPSHandler returns the MCP endpoint of cluster mode: the MCP
 // server s over streamable HTTP at the path of the guard's resource URL,
 // behind the guard, which admits only a registered agent's valid bearer
 // token issued for that resource, and the guard's protected resource
-// metadata at its well-known path. Every request to either must name the
+// metadata at its well-known path, and the answer key set at
+// AnswerKeysPath when there are keys to publish. Every request to either must name the
 // resource's own host in its Host header, or it is refused with 403
 // before its token is looked at, which stops DNS rebinding. Other paths
 // get 404, so it can sit beside the board's pages on one listener.
@@ -77,7 +84,16 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (*HTTPSHa
 		}
 		mcpHandler.ServeHTTP(w, r)
 	}))))
-	return &HTTPSHandler{mux: mux, paths: []string{path, meta.Path()}}, nil
+	paths := []string{path, meta.Path()}
+	keys, err := answerKeysHandler(opts.AnswerKeys)
+	if err != nil {
+		return nil, fmt.Errorf("mcptransport: publish the answer keys: %w", err)
+	}
+	if keys != nil {
+		mux.Handle(AnswerKeysPath, onlyHost(keys))
+		paths = append(paths, AnswerKeysPath)
+	}
+	return &HTTPSHandler{mux: mux, paths: paths}, nil
 }
 
 // HTTPSHandler is the MCP endpoint of cluster mode, made by
@@ -90,8 +106,8 @@ type HTTPSHandler struct {
 // ServeHTTP serves the endpoint and its metadata.
 func (h *HTTPSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
-// Paths returns the two paths the handler serves: the resource's and its
-// metadata's.
+// Paths returns the paths the handler serves: the resource's, its
+// metadata's and, with answer keys, AnswerKeysPath.
 func (h *HTTPSHandler) Paths() []string { return slices.Clone(h.paths) }
 
 // resourceHost returns u's host in lower case with the https port, 443,

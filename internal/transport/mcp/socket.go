@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 )
 
@@ -20,6 +21,10 @@ type SocketOptions struct {
 	// Logger receives the SDK's log lines and every refused request. Nil
 	// discards them.
 	Logger *slog.Logger
+	// AnswerKeys are the public keys the broker signs answers with, served
+	// at AnswerKeysPath with the same checks as Path. None serves nothing
+	// there.
+	AnswerKeys []answer.PublicKey
 }
 
 type peerKey struct{}
@@ -29,7 +34,8 @@ type peerKey struct{}
 // listener already closes connections from other users; the server checks
 // again that each request came over a connection from a process of the
 // broker's own user, and that its Host names this machine, and refuses
-// any other with 403. Only Path is served. Shutting the server down closes
+// any other with 403. Only Path is served, and AnswerKeysPath with
+// answer keys. Shutting the server down closes
 // the MCP sessions.
 func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	log := opts.Logger
@@ -42,25 +48,35 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 		peer, ok := r.Context().Value(peerKey{}).(local.Peer)
 		return localCaller(peer.UID), nil, ok
 	})
+	ownerOnly := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
+			switch {
+			case !ok:
+				log.WarnContext(r.Context(), "mcp: refused a request with no local peer")
+				refuse(w, "not a connection over the broker's socket")
+				return
+			case peer.UID != uid:
+				log.WarnContext(r.Context(), "mcp: refused a request from another user", "uid", peer.UID)
+				refuse(w, "another user")
+				return
+			case !isLoopbackHost(r.Host):
+				log.WarnContext(r.Context(), "mcp: refused a request whose Host is not this machine")
+				refuse(w, "the Host header must name this machine, such as localhost")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 	mux := http.NewServeMux()
-	mux.Handle(Path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-		switch {
-		case !ok:
-			log.WarnContext(r.Context(), "mcp: refused a request with no local peer")
-			refuse(w, "not a connection over the broker's socket")
-			return
-		case peer.UID != uid:
-			log.WarnContext(r.Context(), "mcp: refused a request from another user", "uid", peer.UID)
-			refuse(w, "another user")
-			return
-		case !isLoopbackHost(r.Host):
-			log.WarnContext(r.Context(), "mcp: refused a request whose Host is not this machine")
-			refuse(w, "the Host header must name this machine, such as localhost")
-			return
-		}
-		mcpHandler.ServeHTTP(w, r)
-	}))
+	mux.Handle(Path, ownerOnly(mcpHandler))
+	switch keys, err := answerKeysHandler(opts.AnswerKeys); {
+	case err != nil:
+		// Keys from a Signer always publish; this is a broken build.
+		log.Error("mcp: the answer keys cannot be published", "err", err)
+	case keys != nil:
+		mux.Handle(AnswerKeysPath, ownerOnly(keys))
+	}
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: readHeaderTimeout,
