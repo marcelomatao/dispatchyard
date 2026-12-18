@@ -1,0 +1,50 @@
+{{define "content"}}
+{{with .Page}}
+<p id="question" class="agent-text">{{.Question}}</p>
+<dl class="fields">
+<dt>Level</dt><dd id="level" class="level level-{{.Level}}">{{.Level}}</dd>
+<dt>State</dt><dd id="state">{{.State}}</dd>
+<dt>Agent</dt><dd id="agent">{{.Agent}}</dd>
+<dt>Session</dt><dd><code>{{.SessionID}}</code></dd>
+<dt>Raised</dt><dd>{{with .Raised}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</dd>
+<dt>Deadline</dt><dd id="deadline">{{with .Deadline}}<time datetime="{{.ISO}}">{{.Text}}</time>{{else}}none{{end}}</dd>
+<dt>Holds up</dt><dd id="holds-up" class="agent-text">{{.HoldsUp}}</dd>
+</dl>
+{{with .Options}}
+<h2>Options</h2>
+<ul id="options">
+{{- range .}}
+<li class="agent-text">{{.}}</li>
+{{- end}}
+</ul>
+{{end}}
+{{with .Evidence}}
+<h2>Evidence</h2>
+<ol id="evidence">
+{{- range .}}
+<li>
+{{with .SeenAt}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}
+<p class="agent-text">{{.Text}}</p>
+{{with .Source}}<p class="source"><code class="agent-text">{{.}}</code></p>{{end}}
+</li>
+{{- end}}
+</ol>
+{{end}}
+{{with .Answer}}
+<section id="answer">
+<h2>Answer</h2>
+<dl class="fields">
+{{with .Option}}<dt>Option</dt><dd class="agent-text">{{.}}</dd>{{end}}
+{{with .Text}}<dt>Text</dt><dd class="agent-text">{{.}}</dd>{{end}}
+{{with .Reason}}<dt>Reason</dt><dd class="agent-text">{{.}}</dd>{{end}}
+<dt>Answered by</dt><dd>{{.By}} ({{.Kind}})</dd>
+<dt>Signed in</dt><dd>{{.Method}}{{with .SignedIn}}, <time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</dd>
+<dt>Answered</dt><dd>{{with .Answered}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</dd>
+<dt>Expires</dt><dd>{{with .Expires}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</dd>
+<dt>Signed with</dt><dd><code>{{.KeyID}}</code></dd>
+</dl>
+</section>
+{{end}}
+{{with .AnswerHref}}<p><a id="answer-link" href="{{.}}">Answer this blocker</a></p>{{end}}
+{{end}}
+{{end}}

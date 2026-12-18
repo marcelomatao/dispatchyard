@@ -46,6 +46,7 @@ func (c *testClock) Advance(d time.Duration) {
 type world struct {
 	clock    *testClock
 	store    *memory.Store
+	keys     *sealing.Keyring
 	board    Board
 	sessions *agentsession.Service
 	blockers *blocker.Service
@@ -64,7 +65,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{clock: &testClock{now: boardNow}, store: store}
+	w := &world{clock: &testClock{now: boardNow}, store: store, keys: keys}
 	customers, err := customer.NewService(store, customer.Options{
 		Clock: w.clock.Now, Configured: []eventlog.CustomerID{"local", "acme"},
 	})

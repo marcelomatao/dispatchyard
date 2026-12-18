@@ -46,6 +46,7 @@ type Customers interface {
 type Blockers interface {
 	Blockers(ctx context.Context, c eventlog.CustomerID) ([]blocker.Status, error)
 	Blocker(ctx context.Context, c eventlog.CustomerID, id string) (blocker.Blocker, blocker.Status, error)
+	Recorded(ctx context.Context, c eventlog.CustomerID, id string) (answer.Recorded, error)
 }
 
 var (
@@ -63,7 +64,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers")
+var pages = parsePages("home", "error", "blockers", "blocker")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))

@@ -62,6 +62,10 @@ var webRoutes = []webRoute{
 		pattern: "GET /board/blockers", method: http.MethodGet, path: "/board/blockers", status: http.StatusSeeOther,
 		allowed: readers,
 	},
+	{
+		pattern: "GET /board/blockers/{id}", method: http.MethodGet, path: "/board/blockers/blk_1",
+		status: http.StatusSeeOther, allowed: readers,
+	},
 }
 
 // TestIntegrationEveryWebRouteAgainstEveryRole opens every page over HTTP
