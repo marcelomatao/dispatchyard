@@ -33,17 +33,32 @@ func TestPersonAnswerer(t *testing.T) {
 	}
 }
 
-// mayAnswer is role.MayAnswer for an operator holding the answerer's level.
+// mayAnswer is role.MayAnswer for an operator holding the answerer's level,
+// within the levels the answerer's kind may answer (KindMayAnswer).
 func TestMayAnswer(t *testing.T) {
-	for upTo := blocker.Level(0); upTo <= blocker.LevelD; upTo++ {
-		a := Answerer{Kind: ManagerAgent, Name: "mgr", MaxLevel: upTo}
-		for l := blocker.LevelA; l <= blocker.LevelD; l++ {
-			if got, want := a.mayAnswer(l), upTo != 0 && l <= upTo; got != want {
-				t.Errorf("up to %s: mayAnswer(%s) = %v, want %v", upTo, l, got, want)
+	for _, k := range []Kind{Person, ManagerAgent} {
+		for upTo := blocker.Level(0); upTo <= blocker.LevelD; upTo++ {
+			a := Answerer{Kind: k, Name: "a", MaxLevel: upTo}
+			for l := blocker.LevelA; l <= blocker.LevelD; l++ {
+				want := upTo != 0 && l <= upTo && upTo <= ceiling(k) && KindMayAnswer(k, l)
+				if got := a.mayAnswer(l); got != want {
+					t.Errorf("%s up to %s: mayAnswer(%s) = %v, want %v", k, upTo, l, got, want)
+				}
+			}
+			if a.mayAnswer(0) || a.mayAnswer(blocker.LevelD+1) {
+				t.Errorf("%s up to %s: an invalid level may be answered", k, upTo)
 			}
 		}
-		if a.mayAnswer(0) || a.mayAnswer(blocker.LevelD+1) {
-			t.Errorf("up to %s: an invalid level may be answered", upTo)
+	}
+	if (Answerer{Name: "a", MaxLevel: blocker.LevelD}).mayAnswer(blocker.LevelA) {
+		t.Error("an answerer of no kind may answer")
+	}
+	agent := Answerer{Kind: ManagerAgent, Name: "a", MaxLevel: blocker.LevelC}
+	for l, want := range map[blocker.Level]bool{
+		blocker.LevelA: false, blocker.LevelB: false, blocker.LevelC: true, blocker.LevelD: false,
+	} {
+		if agent.mayAnswer(l) != want {
+			t.Errorf("a manager agent delegated C: mayAnswer(%s) = %v", l, !want)
 		}
 	}
 }

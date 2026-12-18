@@ -150,8 +150,12 @@ the first that fails says why (the names are the Go errors):
 5. The signature verifies over the signed bytes built from the client's own
    blocker id, customer and fingerprint and the answer's other fields
    (`ErrBadSignature`).
-6. The answer's level is the blocker's, and the answerer's highest level is at
-   least that level (`ErrNotAllowed`).
+6. The answer's level is the blocker's, the answerer's kind may answer that
+   level at all, and the answerer's highest level is at least that level and
+   no higher than its kind may answer (`ErrNotAllowed`). In version 1 a
+   `person` may answer every level, A to D, and an `agent` level C only: level
+   D is only a person's, and levels A and B go to a person until the broker's
+   rules and judgment model answer them.
 7. The answer keeps the rules the broker signs by (`ErrInvalid`): the kind and
    sign-in method are a valid pair, the sign-in is no later than the answer
    plus one minute, there is an option or a text, an option is one of the
@@ -177,10 +181,11 @@ answer again, which is checked as above.
 `testdata/vectors.json` holds cases every client must give the same result
 for: good answers, forged and altered ones, answers moved to another blocker
 or customer, blockers whose evidence changed, answers checked out of their
-time, at a level above the answerer's, and malformed ones. For each case the
-client builds the blocker from `blocker`, checks its fingerprint against
-`fingerprint`, parses `answer`, checks it at the time `now` trusting only
-`trusted_keys`, and must get `want`; `results` says what each `want` means.
+time, at a level above the answerer's or one its kind may not answer, and
+malformed ones. For each case the client builds the blocker from `blocker`,
+checks its fingerprint against `fingerprint`, parses `answer`, checks it at
+the time `now` trusting only `trusted_keys`, and must get `want`; `results`
+says what each `want` means.
 `debug` holds the fingerprint input, the signed bytes and the token payload of
 the first case in hex, for finding where an encoder differs.
 

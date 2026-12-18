@@ -31,8 +31,8 @@ var (
 // Verify checks that a is the broker's answer to b, the blocker as the
 // checker knows it, at the time now. It returns nil only when a was signed by
 // a key in keys over b's id, customer and content, every field of a is as
-// signed, the answerer could answer b's level (role.MayAnswer), and now is
-// before the expiry. It returns an error matching ErrUnknownKey,
+// signed, the answerer could answer b's level (KindMayAnswer and
+// role.MayAnswer), and now is before the expiry. It returns an error matching ErrUnknownKey,
 // ErrOtherBlocker, ErrChangedBlocker, ErrBadSignature, ErrNotAllowed,
 // ErrInvalid, ErrNotYetValid or ErrExpired otherwise.
 //

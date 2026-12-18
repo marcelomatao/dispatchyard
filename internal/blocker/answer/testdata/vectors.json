@@ -798,6 +798,80 @@
       "want": "not_allowed"
     },
     {
+      "name": "level: signed for a manager agent at level D, which only a person may answer",
+      "blocker": {
+        "blocker_id": "blk_VECTOR1",
+        "customer": "acme",
+        "level": "D",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "holds_up": "the 2.3 release",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ]
+      },
+      "fingerprint": "34881ea91663392c01d131efef8f01b7c0de9f52f4c175c43ede51bb49a3cba4",
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "D",
+        "answered_by": "release-manager",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDSIHqkWYzksAdEx7--PAbfA3p9S9MF1xD7eUbtJo8ukAAAABWFnZW50AAAAGGh0dHBzOi8vYXV0aC5leGFtcGxlLmNvbQAAABZjbGllbnQtcmVsZWFzZS1tYW5hZ2VyAAAAAUQAAAALYWdlbnQtdG9rZW4AAAAUMjAyNi0xMi0xOFQwOTo1MDowMFoAAABAvcMt97QkD34S2nchQajV0vGE-wHBJHsT_Jy0WYsoAATykKpuc7-jKjqyuVpCMUDMxgathL6oljHiGwsRvDZCAw"
+      },
+      "now": "2026-12-18T10:01:00Z",
+      "want": "not_allowed"
+    },
+    {
+      "name": "level: signed for a manager agent delegated C at level B, which only a person may answer in phase 1",
+      "blocker": {
+        "blocker_id": "blk_VECTOR1",
+        "customer": "acme",
+        "level": "B",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "holds_up": "the 2.3 release",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ]
+      },
+      "fingerprint": "36792747f3b500cbded2988dfb103d7f9fc19ac64142623bc407a8da2ca5635f",
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "B",
+        "answered_by": "release-manager",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDZ5J0fztQDL3tKYjfsQPX-fwZrGQUJiO8QHqNospWNfAAAABWFnZW50AAAAGGh0dHBzOi8vYXV0aC5leGFtcGxlLmNvbQAAABZjbGllbnQtcmVsZWFzZS1tYW5hZ2VyAAAAAUMAAAALYWdlbnQtdG9rZW4AAAAUMjAyNi0xMi0xOFQwOTo1MDowMFoAAABAZGTWap5DC7VnmmO8j5ap8W8Awj2KazZvDe_tOMNtifa1LfeXQkq2O2ulr7TdMwj7nSFqzqgAJ3pKQ5q8YFAMCQ"
+      },
+      "now": "2026-12-18T10:01:00Z",
+      "want": "not_allowed"
+    },
+    {
       "name": "invalid: signed for a manager agent that signed in with OpenID Connect",
       "blocker": {
         "blocker_id": "blk_VECTOR1",
@@ -829,7 +903,7 @@
         "answered_by": "ana@example.com",
         "answered_at": "2026-12-18T10:00:00Z",
         "expires_at": "2026-12-19T10:00:00Z",
-        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIFHOnTnD0Jp8Ql_TGWzes-d-MWfcCCr5iltEwtV2RMBxAAAABWFnZW50AAAAFmh0dHBzOi8vaWQuZXhhbXBsZS5jb20AAAAIdXNlci0xMjMAAAABRAAAAARvaWRjAAAAFDIwMjYtMTItMThUMDk6NTA6MDBaAAAAQF1Uj3jxXPFQ8RoPq1B-yF--qm2SjTLsBcq2Jy6crMjIb20OeKgzxkOBQAIWFkIceN8YP6o1pjMQe74ghmqZSQg"
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIFHOnTnD0Jp8Ql_TGWzes-d-MWfcCCr5iltEwtV2RMBxAAAABWFnZW50AAAAFmh0dHBzOi8vaWQuZXhhbXBsZS5jb20AAAAIdXNlci0xMjMAAAABQwAAAARvaWRjAAAAFDIwMjYtMTItMThUMDk6NTA6MDBaAAAAQDTJmkbTILbd8OtYNG3-Wo8hwms95Wxp-fppM0exMlFBBIoOmN5E_vMn7ph5pcAW8FgA6SFsicR7faFHw0VDKwM"
       },
       "now": "2026-12-18T10:01:00Z",
       "want": "invalid"
@@ -932,7 +1006,7 @@
     },
     {
       "want": "not_allowed",
-      "meaning": "the level is not the blocker's or above the answerer's (ErrNotAllowed)"
+      "meaning": "the level is not the blocker's, above the answerer's, or one the answerer's kind may not answer (ErrNotAllowed)"
     },
     {
       "want": "invalid",

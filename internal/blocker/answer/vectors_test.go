@@ -93,7 +93,7 @@ var results = []struct {
 	{"other_blocker", "the token names another blocker or customer (ErrOtherBlocker)", ErrOtherBlocker},
 	{"changed_blocker", "the blocker's fingerprint is not the token's (ErrChangedBlocker)", ErrChangedBlocker},
 	{"bad_signature", "the signature does not verify (ErrBadSignature)", ErrBadSignature},
-	{"not_allowed", "the level is not the blocker's or above the answerer's (ErrNotAllowed)", ErrNotAllowed},
+	{"not_allowed", "the level is not the blocker's, above the answerer's, or one the answerer's kind may not answer (ErrNotAllowed)", ErrNotAllowed},
 	{"invalid", "the answer breaks a rule the broker signs by (ErrInvalid)", ErrInvalid},
 	{"not_yet_valid", "answered more than a minute after now (ErrNotYetValid)", ErrNotYetValid},
 	{"expired", "now is at or after expires_at (ErrExpired)", ErrExpired},
@@ -233,8 +233,27 @@ func buildVectors(t *testing.T) vectors {
 		formatTime(testNow.Add(-MaxClockSkew-time.Second)), "not_yet_valid")
 	add("level: signed for an answerer who may answer only up to B", base,
 		resign(s, func() Answer { a := good; a.By.MaxLevel = blocker.LevelB; return a }()).Wire(), vnow, "not_allowed")
+	asAgent := func(level string, upTo blocker.Level) (vectorBlocker, Wire) {
+		vb := blockerEdit(func(vb *vectorBlocker) { vb.Level = level })
+		a := good
+		a.Level, a.Fingerprint = vb.blocker(t).Level, FingerprintOf(vb.blocker(t))
+		a.By = Answerer{Kind: ManagerAgent, Name: "release-manager", Issuer: "https://auth.example.com",
+			Subject: "client-release-manager", MaxLevel: upTo}
+		a.SignIn.Method = AgentToken
+		return vb, resign(s, a).Wire()
+	}
+	agentD, agentDWire := asAgent("D", blocker.LevelD)
+	add("level: signed for a manager agent at level D, which only a person may answer", agentD, agentDWire,
+		vnow, "not_allowed")
+	agentB, agentBWire := asAgent("B", blocker.LevelC)
+	add("level: signed for a manager agent delegated C at level B, which only a person may answer in phase 1",
+		agentB, agentBWire, vnow, "not_allowed")
 	add("invalid: signed for a manager agent that signed in with OpenID Connect", base,
-		resign(s, func() Answer { a := good; a.By.Kind = ManagerAgent; return a }()).Wire(), vnow, "invalid")
+		resign(s, func() Answer {
+			a := good
+			a.By.Kind, a.By.MaxLevel = ManagerAgent, blocker.LevelC
+			return a
+		}()).Wire(), vnow, "invalid")
 	add("malformed: the token padded", base, func() Wire { w := good.Wire(); w.Signature += "=="; return w }(),
 		vnow, "malformed")
 	add("malformed: a time with a fraction", base,

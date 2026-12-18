@@ -126,10 +126,13 @@ func PersonAnswerer(id role.Identity, issuer, subject string) Answerer {
 	return a
 }
 
-// mayAnswer reports whether a may answer level l: role.MayAnswer for an
-// operator holding a's highest level. Who may answer which level at all
-// (person or agent) is checked beside it, by the callers that grant levels.
+// mayAnswer reports whether a may answer level l: a's kind may answer l
+// (KindMayAnswer), a's highest level is one its kind may hold, and
+// role.MayAnswer allows it for an operator holding that highest level.
 func (a Answerer) mayAnswer(l blocker.Level) bool {
+	if !KindMayAnswer(a.Kind, l) || a.MaxLevel > ceiling(a.Kind) {
+		return false
+	}
 	id := role.NewIdentity(a.Name, roleLevel(a.MaxLevel), role.Operator)
 	return role.MayAnswer(id, roleLevel(l))
 }
