@@ -23,6 +23,8 @@ func goodCluster() Settings {
 		OIDCIssuer:   "https://id.example.test",
 		OIDCClientID: "dispatchyard",
 		PublicURL:    "https://dispatchyard.example.test",
+		// A placeholder, not a real secret.
+		OIDCClientSecret: "test-client-secret",
 	}
 }
 
@@ -339,6 +341,26 @@ func TestValidateRefusesUnsafeSettings(t *testing.T) {
 			wantMsg:     []string{"public_url", "no effect in local mode"},
 		},
 
+		// The client secret.
+		{
+			name:       "cluster without client secret",
+			s:          with(goodCluster(), func(s *Settings) { s.OIDCClientSecret = "" }),
+			wantUnsafe: true,
+			wantMsg:    []string{"client secret is not set", "oidc_client_secret_file", "DISPATCHYARD_OIDC_CLIENT_SECRET"},
+		},
+		{
+			name:        "local with a client secret",
+			s:           with(goodLocal(), func(s *Settings) { s.OIDCClientSecret = "x" }),
+			wantInvalid: true,
+			wantMsg:     []string{"oidc_client_secret", "no effect in local mode"},
+		},
+		{
+			name:        "local with a client secret file",
+			s:           with(goodLocal(), func(s *Settings) { s.OIDCClientSecretFile = "/etc/secret" }),
+			wantInvalid: true,
+			wantMsg:     []string{"oidc_client_secret_file", "no effect in local mode"},
+		},
+
 		// Everything at once: every problem is named, not just the first.
 		{
 			name:        "empty cluster",
@@ -347,7 +369,7 @@ func TestValidateRefusesUnsafeSettings(t *testing.T) {
 			wantInvalid: true,
 			wantMsg: []string{
 				"tls_cert_file", "tls_key_file", "oidc_issuer", "oidc_client_id",
-				"postgres_dsn", "listen", "public_url",
+				"postgres_dsn", "listen", "public_url", "client secret",
 			},
 		},
 	}
@@ -380,8 +402,8 @@ func TestValidateNamesEachProblemOnce(t *testing.T) {
 		t.Fatal("Validate() = nil, want an error")
 	}
 	lines := strings.Split(err.Error(), "\n")
-	if len(lines) != 7 {
-		t.Fatalf("got %d problems, want 7:\n%v", len(lines), err)
+	if len(lines) != 8 {
+		t.Fatalf("got %d problems, want 8:\n%v", len(lines), err)
 	}
 	for _, l := range lines {
 		if !strings.HasPrefix(l, "config: ") {

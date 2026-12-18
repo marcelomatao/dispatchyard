@@ -1,8 +1,12 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,8 +28,13 @@ const (
 	}`
 )
 
+// secretEnv sets the client secret, which the file may not hold. The value
+// is a placeholder, not a real secret.
+const secretEnv = "DISPATCHYARD_OIDC_CLIENT_SECRET=test-client-secret"
+
 // clusterEnv is a complete, safe cluster configuration in the environment.
 var clusterEnv = []string{
+	secretEnv,
 	"DISPATCHYARD_MODE=cluster",
 	"DISPATCHYARD_POSTGRES_DSN=postgres://broker:pw@db.example.test/dy",
 	"DISPATCHYARD_LISTEN=:8443",
@@ -45,6 +54,8 @@ var wantCluster = Settings{
 	OIDCIssuer:   "https://id.example.test",
 	OIDCClientID: "dispatchyard",
 	PublicURL:    "https://dispatchyard.example.test",
+
+	OIDCClientSecret: "test-client-secret",
 }
 
 func TestLoadAccepts(t *testing.T) {
@@ -62,6 +73,7 @@ func TestLoadAccepts(t *testing.T) {
 		{
 			name: "cluster from the file",
 			file: clusterJSON,
+			env:  []string{secretEnv},
 			want: wantCluster,
 		},
 		{
@@ -99,7 +111,7 @@ func TestLoadAccepts(t *testing.T) {
 		{
 			name: "a value may hold an equals sign",
 			file: clusterJSON,
-			env:  []string{"DISPATCHYARD_POSTGRES_DSN=host=db user=broker sslmode=verify-full"},
+			env:  []string{secretEnv, "DISPATCHYARD_POSTGRES_DSN=host=db user=broker sslmode=verify-full"},
 			want: with(wantCluster, func(s *Settings) {
 				s.PostgresDSN = "host=db user=broker sslmode=verify-full"
 			}),
@@ -318,6 +330,171 @@ func TestEveryFieldHasItsNames(t *testing.T) {
 	if n := len((&Settings{}).fields()); n != typ.NumField() {
 		t.Errorf("fields() has %d names, Settings has %d fields", n, typ.NumField())
 	}
+}
+
+func TestLoadReadsClientSecretFile(t *testing.T) {
+	for _, mode := range []os.FileMode{0o600, 0o400} {
+		path := writeSecret(t, "  test-client-secret\n", mode)
+		got, err := Load(writeFile(t, clusterJSON), []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + path})
+		if err != nil {
+			t.Fatalf("mode %#o: Load() error = %v", mode, err)
+		}
+		want := with(wantCluster, func(s *Settings) { s.OIDCClientSecretFile = path })
+		if got != want {
+			t.Errorf("mode %#o: Load() =\n %+v\nwant\n %+v", mode, got, want)
+		}
+		if got.OIDCClientSecret.Reveal() != "test-client-secret" {
+			t.Errorf("mode %#o: the secret was not read, trimmed, from the file", mode)
+		}
+	}
+}
+
+func TestLoadRefusesClientSecret(t *testing.T) {
+	const secret = "test-client-secret-xyzzy"
+	tests := []struct {
+		name    string
+		file    string
+		env     func(t *testing.T) []string
+		wantErr error
+		wantMsg []string
+	}{
+		{
+			name: "a secret file group or others can read",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + writeSecret(t, secret, 0o640)}
+			},
+			wantErr: ErrUnsafe,
+			wantMsg: []string{"oidc_client_secret_file", "0640", "chmod 600"},
+		},
+		{
+			name: "a secret file others can read",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + writeSecret(t, secret, 0o604)}
+			},
+			wantErr: ErrUnsafe,
+			wantMsg: []string{"chmod 600"},
+		},
+		{
+			name: "both a secret file and a secret variable",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{
+					"DISPATCHYARD_OIDC_CLIENT_SECRET=" + secret,
+					"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + writeSecret(t, secret, 0o600),
+				}
+			},
+			wantErr: ErrInvalid,
+			wantMsg: []string{"not both"},
+		},
+		{
+			name:    "the secret in the settings file",
+			file:    `{"mode": "cluster", "oidc_client_secret": "` + secret + `"}`,
+			env:     func(*testing.T) []string { return nil },
+			wantErr: ErrInvalid,
+			wantMsg: []string{"oidc_client_secret", "may not be in the settings file", "oidc_client_secret_file"},
+		},
+		{
+			name: "an empty secret file",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + writeSecret(t, " \n", 0o600)}
+			},
+			wantErr: ErrInvalid,
+			wantMsg: []string{"is empty"},
+		},
+		{
+			name: "a huge secret file",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" +
+					writeSecret(t, strings.Repeat(secret, 10000), 0o600)}
+			},
+			wantErr: ErrInvalid,
+			wantMsg: []string{"bytes"},
+		},
+		{
+			name: "a directory as the secret file",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + t.TempDir()}
+			},
+			wantErr: ErrInvalid,
+			wantMsg: []string{"not a regular file"},
+		},
+		{
+			name: "a missing secret file",
+			file: clusterJSON,
+			env: func(t *testing.T) []string {
+				return []string{"DISPATCHYARD_OIDC_CLIENT_SECRET_FILE=" + filepath.Join(t.TempDir(), "nope")}
+			},
+			wantErr: fs.ErrNotExist,
+			wantMsg: []string{"oidc_client_secret_file"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Load(writeFile(t, tc.file), tc.env(t))
+			if err == nil {
+				t.Fatalf("Load() = %+v, want an error", got)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("Load() error = %v, want one wrapping %v", err, tc.wantErr)
+			}
+			for _, w := range tc.wantMsg {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error does not mention %q:\n%v", w, err)
+				}
+			}
+			if strings.Contains(err.Error(), "xyzzy") {
+				t.Errorf("error repeats the secret:\n%v", err)
+			}
+		})
+	}
+}
+
+// TestSecretIsNeverShown checks that printing, encoding or logging settings
+// never shows the client secret, whatever the verb.
+func TestSecretIsNeverShown(t *testing.T) {
+	const secret = "test-client-secret-xyzzy"
+	s := with(wantCluster, func(s *Settings) { s.OIDCClientSecret = secret })
+	var shown []string
+	for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%T %v"} {
+		shown = append(shown, fmt.Sprintf(format, s), fmt.Sprintf(format, s.OIDCClientSecret))
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown = append(shown, string(b))
+	var logged bytes.Buffer
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("settings", "secret", s.OIDCClientSecret, "all", s)
+	shown = append(shown, logged.String())
+	for _, out := range shown {
+		if strings.Contains(out, "xyzzy") || strings.Contains(out, "78797a7a79") ||
+			strings.Contains(out, "78797A7A79") {
+			t.Errorf("the secret is shown: %s", out)
+		}
+	}
+	if s.OIDCClientSecret.Reveal() != secret {
+		t.Errorf("Reveal() does not give the secret back")
+	}
+}
+
+// writeSecret writes contents to a file with the given mode in a temp dir
+// and returns its path.
+func writeSecret(t *testing.T, contents string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "client-secret")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Chmod, since the umask may have taken bits off WriteFile's mode.
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // writeFile writes contents to a settings file in a temp dir and returns its

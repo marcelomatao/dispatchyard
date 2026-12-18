@@ -23,6 +23,10 @@ const (
 	// maxFileSize bounds the settings file. A real one is well under a
 	// kilobyte, so anything near this is a wrong path, not a config.
 	maxFileSize = 1 << 20
+	// maxSecretSize bounds the client secret file, for the same reason.
+	maxSecretSize = 64 << 10
+	// secretKey is the setting the settings file may not hold.
+	secretKey = "oidc_client_secret" //nolint:gosec // the name of a setting, not a credential
 )
 
 // Load reads the settings from the JSON file at path, if path is not empty,
@@ -42,6 +46,9 @@ func Load(path string, environ []string) (Settings, error) {
 		}
 	}
 	if err := s.applyEnv(environ); err != nil {
+		return Settings{}, err
+	}
+	if err := s.readSecret(); err != nil {
 		return Settings{}, err
 	}
 	if err := s.Validate(); err != nil {
@@ -65,7 +72,14 @@ func (s *Settings) readFile(path string) error {
 	}
 	known := s.fields()
 	var p problems
+	delete(known, secretKey)
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if k == secretKey {
+			p.invalidf("%s: %s may not be in the settings file: name a file that holds it, "+
+				"readable by its owner only, with oidc_client_secret_file, "+
+				"or set DISPATCHYARD_OIDC_CLIENT_SECRET", path, k)
+			continue
+		}
 		if _, ok := known[k]; !ok {
 			p.invalidf("%s: unknown key %q; the keys are %s", path, k, knownNames(known, ""))
 		}
@@ -125,6 +139,52 @@ func (s *Settings) applyEnv(environ []string) error {
 	return errors.Join(p...)
 }
 
+// readSecret reads the client secret from OIDCClientSecretFile in cluster
+// mode, refusing a file that group or others can read. Validate catches the
+// file named in local mode. No error shows the secret.
+func (s *Settings) readSecret() error {
+	if s.Mode != ModeCluster || s.OIDCClientSecretFile == "" {
+		return nil
+	}
+	if s.OIDCClientSecret != "" {
+		return fmt.Errorf("%w: oidc_client_secret_file and DISPATCHYARD_OIDC_CLIENT_SECRET "+
+			"are both set: set one, not both", ErrInvalid)
+	}
+	path := s.OIDCClientSecretFile
+	// The mode checked is that of the file opened, not of whatever was at
+	// path a moment earlier.
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return fmt.Errorf("config: oidc_client_secret_file: %w", err)
+	}
+	// The file is only read, so a failed close loses nothing.
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("config: oidc_client_secret_file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: oidc_client_secret_file %s is not a regular file", ErrInvalid, path)
+	}
+	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+		return fmt.Errorf("%w: oidc_client_secret_file %s has mode %04o, so group or others "+
+			"can read it; run chmod 600 on it", ErrUnsafe, path, uint32(perm))
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxSecretSize+1))
+	if err != nil {
+		return fmt.Errorf("config: oidc_client_secret_file: %w", err)
+	}
+	if len(b) > maxSecretSize {
+		return fmt.Errorf("%w: oidc_client_secret_file %s is over %d bytes", ErrInvalid, path, maxSecretSize)
+	}
+	secret := strings.TrimSpace(string(b))
+	if secret == "" {
+		return fmt.Errorf("%w: oidc_client_secret_file %s is empty", ErrInvalid, path)
+	}
+	s.OIDCClientSecret = Secret(secret)
+	return nil
+}
+
 // fields maps each setting's JSON name to the field it sets. Every field of
 // Settings is here; a test checks this against the struct tags.
 func (s *Settings) fields() map[string]*string {
@@ -141,6 +201,9 @@ func (s *Settings) fields() map[string]*string {
 		"agent_auth_servers": &s.AgentAuthServers,
 		"agents_file":        &s.AgentsFile,
 		"public_url":         &s.PublicURL,
+
+		"oidc_client_secret_file": &s.OIDCClientSecretFile,
+		secretKey:                 (*string)(&s.OIDCClientSecret),
 	}
 }
 

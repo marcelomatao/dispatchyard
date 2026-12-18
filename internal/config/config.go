@@ -73,6 +73,13 @@ type Settings struct {
 	// to its /auth/callback, so it is the redirect URL to register with the
 	// provider. It has no path: the session cookie is bound to the whole site.
 	PublicURL string `json:"public_url"`
+	// OIDCClientSecretFile is a file holding the broker's client secret at
+	// the provider, readable by its owner only. The secret may come from
+	// DISPATCHYARD_OIDC_CLIENT_SECRET instead, but never from the settings
+	// file, which is often less guarded. Load reads the file into
+	// OIDCClientSecret.
+	OIDCClientSecretFile string `json:"oidc_client_secret_file"`
+	OIDCClientSecret     Secret `json:"oidc_client_secret"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -113,6 +120,8 @@ func (s Settings) checkLocal(p *problems) {
 		{"mcp_resource", s.MCPResource}, {"agent_auth_servers", s.AgentAuthServers},
 		{"agents_file", s.AgentsFile},
 		{"public_url", s.PublicURL},
+		{"oidc_client_secret_file", s.OIDCClientSecretFile},
+		{"oidc_client_secret", string(s.OIDCClientSecret)},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -134,6 +143,11 @@ func (s Settings) checkCluster(p *problems) {
 	}
 	if s.OIDCClientID == "" {
 		p.unsafef("oidc_client_id is not set: cluster mode needs sign-in for people")
+	}
+	if s.OIDCClientSecret == "" {
+		p.unsafef("the OpenID Connect client secret is not set: cluster mode needs sign-in " +
+			"for people; put it in a file named by oidc_client_secret_file, " +
+			"or in DISPATCHYARD_OIDC_CLIENT_SECRET")
 	}
 	if s.PublicURL == "" {
 		p.invalidf("public_url is not set: sign-in sends people back to its /auth/callback, " +
