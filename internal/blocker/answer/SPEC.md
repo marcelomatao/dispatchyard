@@ -134,3 +134,28 @@ content). A client must not sign-check with them: it builds the signed bytes
 from the blocker id it raised, the customer and the fingerprint it computes
 itself from its own copy of the blocker, so an answer to anything else fails
 the signature even if the comparisons were skipped.
+
+## Checking an answer
+
+A client acts on an answer only when every step below passes, in this order;
+the first that fails says why (the names are the Go errors):
+
+1. The answer object and its token are in the exact form above (`ErrMalformed`).
+2. The token's key id is one the client trusts (`ErrUnknownKey`).
+3. The token's blocker id and customer are the blocker the agent is waiting
+   on (`ErrOtherBlocker`). An agent that does not know its customer id takes
+   the token's: the blocker id, made at random by the broker, is what binds.
+4. The fingerprint the client computes from its copy of the blocker equals the
+   token's (`ErrChangedBlocker`).
+5. The signature verifies over the signed bytes built from the client's own
+   blocker id, customer and fingerprint and the answer's other fields
+   (`ErrBadSignature`).
+6. The answer's level is the blocker's, and the answerer's highest level is at
+   least that level (`ErrNotAllowed`).
+7. The answer keeps the rules the broker signs by (`ErrInvalid`): the kind and
+   sign-in method are a valid pair, the sign-in is no later than the answer
+   plus one minute, there is an option or a text, an option is one of the
+   blocker's, and the answer holds for between one second and seven days.
+8. The answer was given no more than one minute after the client's clock
+   (`ErrNotYetValid`), and the client's clock is before `expires_at`
+   (`ErrExpired`).
