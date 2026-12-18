@@ -269,3 +269,37 @@ func TestConcurrentFirstEncryptionsShareOneKey(t *testing.T) {
 		}
 	}
 }
+
+// TestEnsureKeyMakesTheCustomerKeyOnce checks EnsureKey: it makes a key for
+// a customer that has none, keeps the one it has, and gives none to a
+// customer whose key was destroyed.
+func TestEnsureKeyMakesTheCustomerKeyOnce(t *testing.T) {
+	k, store := newTestKeyring(t)
+	if err := k.EnsureKey(t.Context(), alice); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.Get(t.Context(), alice)
+	if err != nil {
+		t.Fatalf("no key was stored: %v", err)
+	}
+	sealed := mustEncrypt(t, k, alice, "secret", "b")
+	if err := k.EnsureKey(t.Context(), alice); err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.Get(t.Context(), alice)
+	if err != nil || !bytes.Equal(first, again) {
+		t.Errorf("a second EnsureKey changed the key: %v", err)
+	}
+	if _, err := k.Decrypt(t.Context(), alice, sealed, []byte("b")); err != nil {
+		t.Errorf("a field sealed before the second EnsureKey does not open: %v", err)
+	}
+	if err := k.DestroyKey(t.Context(), bob); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.EnsureKey(t.Context(), bob); !errors.Is(err, ErrKeyDestroyed) {
+		t.Errorf("EnsureKey after DestroyKey = %v, want ErrKeyDestroyed", err)
+	}
+	if err := k.EnsureKey(t.Context(), ""); !errors.Is(err, ErrNoCustomer) {
+		t.Errorf("EnsureKey(\"\") = %v, want ErrNoCustomer", err)
+	}
+}

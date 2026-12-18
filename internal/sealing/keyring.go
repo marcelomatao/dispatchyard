@@ -88,6 +88,16 @@ func (k *Keyring) Decrypt(ctx context.Context, customer eventlog.CustomerID, sea
 	return plaintext, nil
 }
 
+// EnsureKey makes the customer's key when they have none yet, as their
+// first Encrypt would, and checks the key they have unwraps. It returns
+// ErrKeyDestroyed for a customer whose key was destroyed, who is never
+// given a new one.
+func (k *Keyring) EnsureKey(ctx context.Context, customer eventlog.CustomerID) error {
+	key, err := k.dataKey(ctx, customer, true /* create */)
+	clear(key)
+	return err
+}
+
 // DestroyKey deletes the customer's data key, so every field sealed for them
 // no longer opens, while the sealed bytes, and the log's hash chain over them,
 // stay as they were. Afterwards Encrypt and Decrypt for the customer fail with
