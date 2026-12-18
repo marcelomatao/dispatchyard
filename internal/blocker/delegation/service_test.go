@@ -87,7 +87,7 @@ func TestDelegateRecordsTheDelegation(t *testing.T) {
 	}
 }
 
-// Only an admin delegates.
+// Only an admin delegates and revokes.
 func TestOnlyAnAdminDelegates(t *testing.T) {
 	for _, id := range []role.Identity{
 		role.NewIdentity("op@example.com", role.LevelD, role.Operator),
@@ -102,8 +102,12 @@ func TestOnlyAnAdminDelegates(t *testing.T) {
 			if _, err := s.Delegate(t.Context(), id, stagingRequest()); !errors.Is(err, delegation.ErrForbidden) {
 				t.Errorf("Delegate: %v, want ErrForbidden", err)
 			}
-			if _, err := s.Delegate(t.Context(), admin, stagingRequest()); err != nil {
+			d, err := s.Delegate(t.Context(), admin, stagingRequest())
+			if err != nil {
 				t.Fatal(err)
+			}
+			if _, err := s.Revoke(t.Context(), id, "acme", d.ID); !errors.Is(err, delegation.ErrForbidden) {
+				t.Errorf("Revoke: %v, want ErrForbidden", err)
 			}
 			if events, _ := store.Read(t.Context(), "acme", 1, 10); len(events) != 1 {
 				t.Errorf("a refusal recorded something: %d events", len(events))
@@ -178,6 +182,42 @@ func TestDelegateCopiesTheScope(t *testing.T) {
 	builder.Agent = "builder"
 	if _, ok, _ := s.MayAnswer(t.Context(), manager, builder); ok {
 		t.Error("changing a slice after Delegate widened the scope")
+	}
+}
+
+func TestRevokeEndsTheDelegation(t *testing.T) {
+	s, clock, store := newService(t)
+	d, err := s.Delegate(t.Context(), admin, stagingRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.MayAnswer(t.Context(), manager, deployer); err != nil || !ok {
+		t.Fatalf("before the revocation: MayAnswer = %v, %v", ok, err)
+	}
+	clock.Advance(time.Minute)
+	other := role.NewIdentity("admin2@example.com", 0, role.Admin)
+	r, err := s.Revoke(t.Context(), other, "acme", d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.RevokedAt.Equal(clock.Now().Truncate(time.Second)) || r.RevokedBy != "admin2@example.com" {
+		t.Errorf("Revoke = %+v", r)
+	}
+	if _, ok, err := s.MayAnswer(t.Context(), manager, deployer); err != nil || ok {
+		t.Errorf("after the revocation: MayAnswer = %v, %v", ok, err)
+	}
+	// Revoking it again records nothing more.
+	if _, err := s.Revoke(t.Context(), admin, "acme", d.ID); err != nil {
+		t.Errorf("revoking again: %v", err)
+	}
+	if events, _ := store.Read(t.Context(), "acme", 1, 10); len(events) != 2 {
+		t.Errorf("the log holds %d events, want 2", len(events))
+	}
+	if _, err := s.Revoke(t.Context(), admin, "acme", "dlg_none"); !errors.Is(err, delegation.ErrNotFound) {
+		t.Errorf("revoking an unknown one: %v, want ErrNotFound", err)
+	}
+	if _, err := s.Revoke(t.Context(), admin, "globex", d.ID); !errors.Is(err, delegation.ErrNotFound) {
+		t.Errorf("revoking it in another customer: %v, want ErrNotFound", err)
 	}
 }
 

@@ -26,6 +26,8 @@ var (
 	ErrForbidden = errors.New("delegation: only an admin may delegate or revoke")
 	// ErrInvalid is returned for a request that breaks a rule.
 	ErrInvalid = errors.New("delegation: invalid request")
+	// ErrNotFound is returned for a delegation the customer does not have.
+	ErrNotFound = errors.New("delegation: no such delegation")
 )
 
 // Options configure NewService.
@@ -100,6 +102,38 @@ func (s *Service) Delegate(ctx context.Context, admin role.Identity, req Request
 		return Delegation{}, err
 	}
 	return d.clone(), nil
+}
+
+// Revoke ends customer c's delegation id, by admin, and returns it as it
+// now stands. Revoking a revoked delegation records nothing. It returns
+// ErrForbidden when admin is not an admin and ErrNotFound when c has no
+// such delegation.
+func (s *Service) Revoke(ctx context.Context, admin role.Identity, c eventlog.CustomerID, id string) (Delegation, error) {
+	if !mayManage(admin) {
+		return Delegation{}, ErrForbidden
+	}
+	at := s.clock().UTC().Truncate(time.Second)
+	var out Delegation
+	err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		d, ok := v.Delegation(id)
+		if !ok {
+			return nil, ErrNotFound
+		}
+		out = d
+		if !d.RevokedAt.IsZero() {
+			return nil, nil
+		}
+		e, err := revokedEvent(c, id, admin.Name, at)
+		if err != nil {
+			return nil, err
+		}
+		out.RevokedAt, out.RevokedBy = e.Time, admin.Name
+		return []eventlog.Event{e}, nil
+	})
+	if err != nil {
+		return Delegation{}, err
+	}
+	return out, nil
 }
 
 // List returns customer c's delegations, revoked and expired ones too, in
