@@ -138,8 +138,13 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	})
 	addr := lis.Addr().String()
 	log.InfoContext(ctx, "listening", "https_addr", addr, "mcp_resource", guard.Metadata().Resource())
-	log.WarnContext(ctx, "cluster mode has no key to sign answers with yet: "+
-		"the admin API refuses to answer blockers, and the board is a placeholder")
+	if cfg.Sessions.Signer == nil {
+		log.WarnContext(ctx, "cluster mode has no key to sign answers with: "+
+			"the admin API refuses to answer blockers")
+	} else {
+		log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", cfg.Sessions.Signer.KeyID())
+	}
+	log.WarnContext(ctx, "the board is a placeholder for now")
 	if cfg.Ready != nil {
 		cfg.Ready(addr)
 	}

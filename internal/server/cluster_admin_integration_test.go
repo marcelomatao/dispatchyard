@@ -22,6 +22,7 @@ import (
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -166,8 +167,9 @@ func TestIntegrationClusterAdminAPIRefusesBadTokens(t *testing.T) {
 // TestIntegrationClusterAnswerNeedsARecentSignIn answers a level D
 // blocker in cluster mode as operators: one whose token gives no sign-in
 // time, or one too old, must sign in again; a viewer may not answer. The
-// cluster has no key to sign answers with yet, so even a fresh sign-in
-// gets 503.
+// cluster here has no key to sign answers with, so even a fresh sign-in
+// gets 503; TestIntegrationClusterAnswersWithItsSigningKey covers one that
+// has.
 func TestIntegrationClusterAnswerNeedsARecentSignIn(t *testing.T) {
 	store, keys := memory.New(), testKeys(t)
 	sessions := agentsession.New(store, agentsession.Options{})
@@ -202,6 +204,40 @@ func TestIntegrationClusterAnswerNeedsARecentSignIn(t *testing.T) {
 	}
 	if got := c.call(t, "GET", "/v1/customers/acme/blockers/"+raised.ID, c.idToken(t, ops, nil), ""); got != http.StatusOK {
 		t.Errorf("GET the blocker = %d, want 200", got)
+	}
+}
+
+// TestIntegrationClusterAnswersWithItsSigningKey answers a level D blocker
+// in cluster mode as an operator with a fresh sign-in, on a broker that has
+// its answer signing key, and reads the answer back.
+func TestIntegrationClusterAnswersWithItsSigningKey(t *testing.T) {
+	store, keys := memory.New(), testKeys(t)
+	sessions := agentsession.New(store, agentsession.Options{})
+	s, err := sessions.Register(t.Context(), agentsession.Agent{Customer: "acme", Name: "build-bot", Owner: "ops"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raised, err := blocker.NewService(store, keys, blocker.Options{}).Raise(t.Context(),
+		blocker.Caller{Agent: "build-bot", Customer: "acme"},
+		blocker.Input{SessionID: s.ID, Question: "Ship it?", HoldsUp: "the release", Level: "D"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := blockeranswer.NewSigner(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := startClusterWith(t, AgentSessions{Store: store, Keys: keys, Signer: signer})
+	ops := c.idToken(t, []string{"dy-operators"}, nil)
+	path := "/v1/customers/acme/blockers/" + raised.ID + ":answer"
+	if got := c.call(t, "POST", path, ops, `{"text": "yes"}`); got != http.StatusOK {
+		t.Fatalf("POST %s = %d, want 200", path, got)
+	}
+	if got := c.call(t, "POST", path, ops, `{"text": "again"}`); got == http.StatusOK {
+		t.Errorf("a second answer to the same blocker = %d, want a refusal", got)
+	}
+	if got := c.call(t, "GET", "/v1/customers/acme/answers", ops, ""); got != http.StatusOK {
+		t.Errorf("GET the answers = %d, want 200", got)
 	}
 }
 
