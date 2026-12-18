@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
@@ -20,6 +21,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
@@ -200,6 +202,37 @@ var endpoints = []endpoint{
 		},
 		allowed: readers,
 	},
+	{
+		// No agent is registered in local mode, so an admin's delegation is
+		// refused as invalid.
+		method: adminv1.AdminService_CreateDelegation_FullMethodName, route: "POST /v1/customers/{customerId}/delegations",
+		body: `{"agent": "lead-bot", "max_level": "LEVEL_C", "agents": ["build-bot"], "expire_time": "2099-01-01T00:00:00Z"}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.CreateDelegation(ctx, &adminv1.CreateDelegationRequest{
+				CustomerId: "local", Agent: "lead-bot", MaxLevel: adminv1.Level_LEVEL_C, Agents: []string{"build-bot"},
+				ExpireTime: timestamppb.New(time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)),
+			})
+			return err
+		},
+		allowed: admins, okCode: codes.InvalidArgument,
+	},
+	{
+		method: adminv1.AdminService_ListDelegations_FullMethodName, route: "GET /v1/customers/{customerId}/delegations",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListDelegations(ctx, &adminv1.ListDelegationsRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: admins,
+	},
+	{
+		method: adminv1.AdminService_RevokeDelegation_FullMethodName, route: "POST /v1/customers/{customerId}/delegations/{delegationId}:revoke",
+		body: `{}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.RevokeDelegation(ctx, &adminv1.RevokeDelegationRequest{CustomerId: "local", DelegationId: noDelegation})
+			return err
+		},
+		allowed: admins, okCode: codes.NotFound,
+	},
 }
 
 // startServerWithLog runs a server like startServer, with an event log in
@@ -217,8 +250,11 @@ func startServerWithLog(t *testing.T, auth grpctransport.Authenticator) *running
 // let through is refused by the domain, as NotFound.
 const noBlocker = "blk_none"
 
+// noDelegation is the delegation the rows revoke; it does not exist either.
+const noDelegation = "dlg_none"
+
 // pathParams fills in a route's parameters as every row's call does.
-var pathParams = strings.NewReplacer("{customerId}", "local", "{blockerId}", noBlocker)
+var pathParams = strings.NewReplacer("{customerId}", "local", "{blockerId}", noBlocker, "{delegationId}", noDelegation)
 
 // The personas allowed each kind of call.
 var (

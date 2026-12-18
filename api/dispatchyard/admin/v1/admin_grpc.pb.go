@@ -25,16 +25,19 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AdminService_Health_FullMethodName         = "/dispatchyard.admin.v1.AdminService/Health"
-	AdminService_Version_FullMethodName        = "/dispatchyard.admin.v1.AdminService/Version"
-	AdminService_CreateCustomer_FullMethodName = "/dispatchyard.admin.v1.AdminService/CreateCustomer"
-	AdminService_ListCustomers_FullMethodName  = "/dispatchyard.admin.v1.AdminService/ListCustomers"
-	AdminService_ListAgents_FullMethodName     = "/dispatchyard.admin.v1.AdminService/ListAgents"
-	AdminService_ListSessions_FullMethodName   = "/dispatchyard.admin.v1.AdminService/ListSessions"
-	AdminService_ListBlockers_FullMethodName   = "/dispatchyard.admin.v1.AdminService/ListBlockers"
-	AdminService_GetBlocker_FullMethodName     = "/dispatchyard.admin.v1.AdminService/GetBlocker"
-	AdminService_AnswerBlocker_FullMethodName  = "/dispatchyard.admin.v1.AdminService/AnswerBlocker"
-	AdminService_ListAnswers_FullMethodName    = "/dispatchyard.admin.v1.AdminService/ListAnswers"
+	AdminService_Health_FullMethodName           = "/dispatchyard.admin.v1.AdminService/Health"
+	AdminService_Version_FullMethodName          = "/dispatchyard.admin.v1.AdminService/Version"
+	AdminService_CreateCustomer_FullMethodName   = "/dispatchyard.admin.v1.AdminService/CreateCustomer"
+	AdminService_ListCustomers_FullMethodName    = "/dispatchyard.admin.v1.AdminService/ListCustomers"
+	AdminService_ListAgents_FullMethodName       = "/dispatchyard.admin.v1.AdminService/ListAgents"
+	AdminService_ListSessions_FullMethodName     = "/dispatchyard.admin.v1.AdminService/ListSessions"
+	AdminService_ListBlockers_FullMethodName     = "/dispatchyard.admin.v1.AdminService/ListBlockers"
+	AdminService_GetBlocker_FullMethodName       = "/dispatchyard.admin.v1.AdminService/GetBlocker"
+	AdminService_AnswerBlocker_FullMethodName    = "/dispatchyard.admin.v1.AdminService/AnswerBlocker"
+	AdminService_ListAnswers_FullMethodName      = "/dispatchyard.admin.v1.AdminService/ListAnswers"
+	AdminService_CreateDelegation_FullMethodName = "/dispatchyard.admin.v1.AdminService/CreateDelegation"
+	AdminService_ListDelegations_FullMethodName  = "/dispatchyard.admin.v1.AdminService/ListDelegations"
+	AdminService_RevokeDelegation_FullMethodName = "/dispatchyard.admin.v1.AdminService/RevokeDelegation"
 )
 
 // AdminServiceClient is the client API for AdminService service.
@@ -81,6 +84,17 @@ type AdminServiceClient interface {
 	// ListAnswers lists the answers recorded for a customer's blockers, in
 	// the order they were given.
 	ListAnswers(ctx context.Context, in *ListAnswersRequest, opts ...grpc.CallOption) (*ListAnswersResponse, error)
+	// CreateDelegation lets a customer's registered manager agent answer the
+	// blockers of some of the customer's registered agents, up to a level a
+	// manager agent may answer, until a time at most 90 days away. Admins
+	// only.
+	CreateDelegation(ctx context.Context, in *CreateDelegationRequest, opts ...grpc.CallOption) (*Delegation, error)
+	// ListDelegations lists a customer's delegations, revoked and expired
+	// ones too, in the order they were granted. Admins only.
+	ListDelegations(ctx context.Context, in *ListDelegationsRequest, opts ...grpc.CallOption) (*ListDelegationsResponse, error)
+	// RevokeDelegation ends a delegation now; revoking it again changes
+	// nothing. Admins only.
+	RevokeDelegation(ctx context.Context, in *RevokeDelegationRequest, opts ...grpc.CallOption) (*Delegation, error)
 }
 
 type adminServiceClient struct {
@@ -191,6 +205,36 @@ func (c *adminServiceClient) ListAnswers(ctx context.Context, in *ListAnswersReq
 	return out, nil
 }
 
+func (c *adminServiceClient) CreateDelegation(ctx context.Context, in *CreateDelegationRequest, opts ...grpc.CallOption) (*Delegation, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Delegation)
+	err := c.cc.Invoke(ctx, AdminService_CreateDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListDelegations(ctx context.Context, in *ListDelegationsRequest, opts ...grpc.CallOption) (*ListDelegationsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDelegationsResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListDelegations_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) RevokeDelegation(ctx context.Context, in *RevokeDelegationRequest, opts ...grpc.CallOption) (*Delegation, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Delegation)
+	err := c.cc.Invoke(ctx, AdminService_RevokeDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AdminServiceServer is the server API for AdminService service.
 // All implementations must embed UnimplementedAdminServiceServer
 // for forward compatibility.
@@ -235,6 +279,17 @@ type AdminServiceServer interface {
 	// ListAnswers lists the answers recorded for a customer's blockers, in
 	// the order they were given.
 	ListAnswers(context.Context, *ListAnswersRequest) (*ListAnswersResponse, error)
+	// CreateDelegation lets a customer's registered manager agent answer the
+	// blockers of some of the customer's registered agents, up to a level a
+	// manager agent may answer, until a time at most 90 days away. Admins
+	// only.
+	CreateDelegation(context.Context, *CreateDelegationRequest) (*Delegation, error)
+	// ListDelegations lists a customer's delegations, revoked and expired
+	// ones too, in the order they were granted. Admins only.
+	ListDelegations(context.Context, *ListDelegationsRequest) (*ListDelegationsResponse, error)
+	// RevokeDelegation ends a delegation now; revoking it again changes
+	// nothing. Admins only.
+	RevokeDelegation(context.Context, *RevokeDelegationRequest) (*Delegation, error)
 	mustEmbedUnimplementedAdminServiceServer()
 }
 
@@ -274,6 +329,15 @@ func (UnimplementedAdminServiceServer) AnswerBlocker(context.Context, *AnswerBlo
 }
 func (UnimplementedAdminServiceServer) ListAnswers(context.Context, *ListAnswersRequest) (*ListAnswersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAnswers not implemented")
+}
+func (UnimplementedAdminServiceServer) CreateDelegation(context.Context, *CreateDelegationRequest) (*Delegation, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateDelegation not implemented")
+}
+func (UnimplementedAdminServiceServer) ListDelegations(context.Context, *ListDelegationsRequest) (*ListDelegationsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDelegations not implemented")
+}
+func (UnimplementedAdminServiceServer) RevokeDelegation(context.Context, *RevokeDelegationRequest) (*Delegation, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeDelegation not implemented")
 }
 func (UnimplementedAdminServiceServer) mustEmbedUnimplementedAdminServiceServer() {}
 func (UnimplementedAdminServiceServer) testEmbeddedByValue()                      {}
@@ -476,6 +540,60 @@ func _AdminService_ListAnswers_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_CreateDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateDelegationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).CreateDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_CreateDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).CreateDelegation(ctx, req.(*CreateDelegationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListDelegations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDelegationsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListDelegations(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListDelegations_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListDelegations(ctx, req.(*ListDelegationsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_RevokeDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeDelegationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).RevokeDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_RevokeDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).RevokeDelegation(ctx, req.(*RevokeDelegationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AdminService_ServiceDesc is the grpc.ServiceDesc for AdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -522,6 +640,18 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListAnswers",
 			Handler:    _AdminService_ListAnswers_Handler,
+		},
+		{
+			MethodName: "CreateDelegation",
+			Handler:    _AdminService_CreateDelegation_Handler,
+		},
+		{
+			MethodName: "ListDelegations",
+			Handler:    _AdminService_ListDelegations_Handler,
+		},
+		{
+			MethodName: "RevokeDelegation",
+			Handler:    _AdminService_RevokeDelegation_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

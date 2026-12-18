@@ -98,14 +98,17 @@ func adminPermissions() Permissions {
 		adminv1.AdminService_Health_FullMethodName:  role.Public,
 		adminv1.AdminService_Version_FullMethodName: role.Read,
 
-		adminv1.AdminService_CreateCustomer_FullMethodName: role.Manage,
-		adminv1.AdminService_ListCustomers_FullMethodName:  role.Manage,
-		adminv1.AdminService_ListAgents_FullMethodName:     role.Read,
-		adminv1.AdminService_ListSessions_FullMethodName:   role.Read,
-		adminv1.AdminService_ListBlockers_FullMethodName:   role.Read,
-		adminv1.AdminService_GetBlocker_FullMethodName:     role.Read,
-		adminv1.AdminService_AnswerBlocker_FullMethodName:  role.Answer,
-		adminv1.AdminService_ListAnswers_FullMethodName:    role.Read,
+		adminv1.AdminService_CreateCustomer_FullMethodName:   role.Manage,
+		adminv1.AdminService_ListCustomers_FullMethodName:    role.Manage,
+		adminv1.AdminService_ListAgents_FullMethodName:       role.Read,
+		adminv1.AdminService_ListSessions_FullMethodName:     role.Read,
+		adminv1.AdminService_ListBlockers_FullMethodName:     role.Read,
+		adminv1.AdminService_GetBlocker_FullMethodName:       role.Read,
+		adminv1.AdminService_AnswerBlocker_FullMethodName:    role.Answer,
+		adminv1.AdminService_ListAnswers_FullMethodName:      role.Read,
+		adminv1.AdminService_CreateDelegation_FullMethodName: role.Manage,
+		adminv1.AdminService_ListDelegations_FullMethodName:  role.Manage,
+		adminv1.AdminService_RevokeDelegation_FullMethodName: role.Manage,
 	}
 }
 

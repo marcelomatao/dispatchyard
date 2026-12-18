@@ -29,3 +29,11 @@ http:
       body: "*"
     - selector: dispatchyard.admin.v1.AdminService.ListAnswers
       get: /v1/customers/{customer_id}/answers
+    - selector: dispatchyard.admin.v1.AdminService.CreateDelegation
+      post: /v1/customers/{customer_id}/delegations
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.ListDelegations
+      get: /v1/customers/{customer_id}/delegations
+    - selector: dispatchyard.admin.v1.AdminService.RevokeDelegation
+      post: /v1/customers/{customer_id}/delegations/{delegation_id}:revoke
+      body: "*"

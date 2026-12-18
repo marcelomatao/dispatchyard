@@ -56,6 +56,18 @@ service AdminService {
   // ListAnswers lists the answers recorded for a customer's blockers, in
   // the order they were given.
   rpc ListAnswers(ListAnswersRequest) returns (ListAnswersResponse);
+
+  // CreateDelegation lets a customer's registered manager agent answer the
+  // blockers of some of the customer's registered agents, up to a level a
+  // manager agent may answer, until a time at most 90 days away. Admins
+  // only.
+  rpc CreateDelegation(CreateDelegationRequest) returns (Delegation);
+  // ListDelegations lists a customer's delegations, revoked and expired
+  // ones too, in the order they were granted. Admins only.
+  rpc ListDelegations(ListDelegationsRequest) returns (ListDelegationsResponse);
+  // RevokeDelegation ends a delegation now; revoking it again changes
+  // nothing. Admins only.
+  rpc RevokeDelegation(RevokeDelegationRequest) returns (Delegation);
 }
 
 // HealthRequest asks for the broker's health. It has no fields.
@@ -308,4 +320,57 @@ message ListAnswersResponse {
   repeated Answer answers = 1;
   // The token of the next page; empty after the last.
   string next_page_token = 2;
+}
+
+// Delegation lets a manager agent answer other agents' blockers.
+message Delegation {
+  string id = 1;
+  // The manager agent.
+  string agent = 2;
+  // The highest level it may answer.
+  Level max_level = 3;
+  // The agents whose blockers it may answer.
+  repeated string agents = 4;
+  // The admin who granted it, and when.
+  string granted_by = 5;
+  google.protobuf.Timestamp grant_time = 6;
+  google.protobuf.Timestamp expire_time = 7;
+  // Set when it was revoked, with the admin who revoked it.
+  google.protobuf.Timestamp revoke_time = 8;
+  string revoked_by = 9;
+  // Whether it holds at the time of the call: neither expired nor revoked.
+  bool in_force = 10;
+}
+
+message CreateDelegationRequest {
+  string customer_id = 1;
+  // The manager agent: a registered agent of the customer.
+  string agent = 2;
+  // The highest level it may answer: A, B or C.
+  Level max_level = 3;
+  // The registered agents of the customer whose blockers it may answer,
+  // 1 to 64 of them, never the manager agent itself.
+  repeated string agents = 4;
+  // When the delegation ends; required.
+  google.protobuf.Timestamp expire_time = 5;
+}
+
+message ListDelegationsRequest {
+  string customer_id = 1;
+  // The most delegations to return: 100 when not set, 1000 at most.
+  int32 page_size = 2;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 3;
+}
+
+// ListDelegationsResponse is a page of a customer's delegations.
+message ListDelegationsResponse {
+  repeated Delegation delegations = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
+}
+
+message RevokeDelegationRequest {
+  string customer_id = 1;
+  string delegation_id = 2;
 }

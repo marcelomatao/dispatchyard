@@ -352,6 +352,134 @@
         ]
       }
     },
+    "/v1/customers/{customerId}/delegations": {
+      "get": {
+        "summary": "ListDelegations lists a customer's delegations, revoked and expired\nones too, in the order they were granted. Admins only.",
+        "operationId": "AdminService_ListDelegations",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListDelegationsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "pageSize",
+            "description": "The most delegations to return: 100 when not set, 1000 at most.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "description": "The next_page_token of the page before, to get the next one.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      },
+      "post": {
+        "summary": "CreateDelegation lets a customer's registered manager agent answer the\nblockers of some of the customer's registered agents, up to a level a\nmanager agent may answer, until a time at most 90 days away. Admins\nonly.",
+        "operationId": "AdminService_CreateDelegation",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Delegation"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AdminServiceCreateDelegationBody"
+            }
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/v1/customers/{customerId}/delegations/{delegationId}:revoke": {
+      "post": {
+        "summary": "RevokeDelegation ends a delegation now; revoking it again changes\nnothing. Admins only.",
+        "operationId": "AdminService_RevokeDelegation",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Delegation"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "delegationId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AdminServiceRevokeDelegationBody"
+            }
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
     "/v1/customers/{customerId}/sessions": {
       "get": {
         "summary": "ListSessions lists a customer's agent sessions, stale ones included,\nby agent name, then by when they registered.",
@@ -472,6 +600,34 @@
           "description": "How long the answer holds: a day when not set, a week at most."
         }
       }
+    },
+    "AdminServiceCreateDelegationBody": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "description": "The manager agent: a registered agent of the customer."
+        },
+        "maxLevel": {
+          "$ref": "#/definitions/v1Level",
+          "description": "The highest level it may answer: A, B or C."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The registered agents of the customer whose blockers it may answer,\n1 to 64 of them, never the manager agent itself."
+        },
+        "expireTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the delegation ends; required."
+        }
+      }
+    },
+    "AdminServiceRevokeDelegationBody": {
+      "type": "object"
     },
     "googleRpcStatus": {
       "type": "object",
@@ -675,6 +831,54 @@
       },
       "description": "Customer is one customer of the broker. Every record belongs to one."
     },
+    "v1Delegation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string",
+          "description": "The manager agent."
+        },
+        "maxLevel": {
+          "$ref": "#/definitions/v1Level",
+          "description": "The highest level it may answer."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The agents whose blockers it may answer."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "The admin who granted it, and when."
+        },
+        "grantTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expireTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "revokeTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Set when it was revoked, with the admin who revoked it."
+        },
+        "revokedBy": {
+          "type": "string"
+        },
+        "inForce": {
+          "type": "boolean",
+          "description": "Whether it holds at the time of the call: neither expired nor revoked."
+        }
+      },
+      "description": "Delegation lets a manager agent answer other agents' blockers."
+    },
     "v1Evidence": {
       "type": "object",
       "properties": {
@@ -790,6 +994,23 @@
         }
       },
       "description": "ListCustomersResponse is a page of the customers."
+    },
+    "v1ListDelegationsResponse": {
+      "type": "object",
+      "properties": {
+        "delegations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Delegation"
+          }
+        },
+        "nextPageToken": {
+          "type": "string",
+          "description": "The token of the next page; empty after the last."
+        }
+      },
+      "description": "ListDelegationsResponse is a page of a customer's delegations."
     },
     "v1ListSessionsResponse": {
       "type": "object",
