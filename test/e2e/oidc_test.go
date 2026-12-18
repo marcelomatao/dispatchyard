@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -150,6 +151,9 @@ type brokerOptions struct {
 	// roles is the roles file's content; empty makes the group dy-viewers
 	// viewers.
 	roles string
+	// agentIssuer issues the registered agent's tokens; empty means the
+	// sign-in provider does.
+	agentIssuer string
 }
 
 // startClusterBrokerWith is startClusterBroker with opts.
@@ -170,10 +174,10 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 	if err := os.WriteFile(rolesFile, []byte(roles), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// One registered agent, whose tokens Dex would issue; no agent calls
-	// the MCP endpoint here, but cluster mode does not start without it.
+	// One registered agent of customer acme, whose tokens Dex would issue,
+	// or opts.agentIssuer; cluster mode does not start without one.
 	agentsFile := filepath.Join(dir, "agents.json")
-	agents := `{"agents": [{"name": "build-bot", "issuer": "` + issuer +
+	agents := `{"agents": [{"name": "build-bot", "issuer": "` + cmp.Or(opts.agentIssuer, issuer) +
 		`", "client_id": "build-bot", "owner": "ops", "customer": "acme"}]}`
 	if err := os.WriteFile(agentsFile, []byte(agents), 0o600); err != nil {
 		t.Fatal(err)
@@ -196,7 +200,7 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 		"public_url":              "https://" + addr,
 		"roles_file":              rolesFile,
 		"mcp_resource":            "https://" + addr + "/mcp",
-		"agent_auth_servers":      issuer,
+		"agent_auth_servers":      cmp.Or(opts.agentIssuer, issuer),
 		"agents_file":             agentsFile,
 		"postgres_schema":         schema,
 		"master_key_file":         filepath.Join(dir, "master.key"),
