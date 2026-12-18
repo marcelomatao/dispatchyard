@@ -3,9 +3,11 @@ package cli
 import (
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/marcelomatao/dispatchyard/internal/config"
@@ -13,6 +15,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	"github.com/marcelomatao/dispatchyard/internal/server"
+	"github.com/marcelomatao/dispatchyard/internal/store/sqlite"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
 
@@ -35,6 +38,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"HTTP at /mcp, to this user's own processes only, with the same checks as "+
 			"--socket; agents started as a command reach it through `dispatchyard mcp` "+
 			"(empty serves none)")
+	dataDir := fs.String("data-dir", "",
+		"`folder` of the local-mode event log, events.db, where agents' sessions are "+
+			"recorded; made with mode 0700 when missing (empty: register and heartbeat are "+
+			"not available). Settings with data_dir set it too")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
@@ -48,6 +55,9 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			}
 			if s.Mode == config.ModeCluster {
 				return runCluster(ctx, fs, s, version, stderr)
+			}
+			if *dataDir == "" {
+				*dataDir = s.DataDir
 			}
 		}
 		addrs := []string{*grpcAddr, *httpAddr}
@@ -72,13 +82,31 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			log.WarnContext(ctx, "no --socket: only Health can be called, since the loopback "+
 				"ports cannot tell who calls; the owner's calls go through the socket")
 		}
-		err := server.Run(ctx, server.Config{
+		store, err := openLocalLog(ctx, *dataDir)
+		if err != nil {
+			log.ErrorContext(ctx, "open the event log", "err", err)
+			return 1
+		}
+		var sessions server.AgentSessions
+		if store == nil {
+			log.WarnContext(ctx, "no --data-dir: the broker keeps no event log, so the MCP tools "+
+				"register and heartbeat are not available")
+		} else {
+			defer func() {
+				if err := store.Close(); err != nil {
+					log.ErrorContext(ctx, "close the event log", "err", err)
+				}
+			}()
+			sessions.Store = store
+		}
+		err = server.Run(ctx, server.Config{
 			GRPCAddr:      *grpcAddr,
 			HTTPAddr:      *httpAddr,
 			MetricsAddr:   *metricsAddr,
 			SocketPath:    *socket,
 			MCPSocketPath: *mcpSocket,
 			Version:       version,
+			Sessions:      sessions,
 			Authenticator: owner,
 			Logger:        log,
 		})
@@ -101,8 +129,24 @@ func localOwner() (grpctransport.LocalOwner, bool) {
 	return grpctransport.LocalOwner{UID: uint32(uid)}, true
 }
 
+// openLocalLog opens the local-mode event log in dir, making dir with mode
+// 0700 when it is missing. It returns nil for an empty dir.
+func openLocalLog(ctx context.Context, dir string) (*sqlite.Store, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("event log: %w", err)
+	}
+	store, err := sqlite.Open(ctx, filepath.Join(dir, "events.db"))
+	if err != nil {
+		return nil, fmt.Errorf("event log: %w", err)
+	}
+	return store, nil
+}
+
 // localFlags are the server flags of local mode only.
-var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket"}
+var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket", "data-dir"}
 
 // runCluster runs a cluster-mode server with settings s, which Load checked.
 func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, version string, stderr io.Writer) int {
