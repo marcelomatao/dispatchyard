@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -367,5 +368,46 @@ func TestSignInTimesOut(t *testing.T) {
 	})
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "no sign-in") {
 		t.Errorf("signIn() = %v, want a timeout", err)
+	}
+}
+
+// login needs an https provider and client id, and takes only an https
+// broker address with no path, before it starts any sign-in.
+func TestRunLoginUsage(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "no issuer", args: []string{"--client-id", "dy"}, want: "--issuer"},
+		{name: "no client id", args: []string{"--issuer", "https://id.example.test"}, want: "--client-id"},
+		{name: "plain http issuer", args: []string{"--issuer", "http://id.example.test", "--client-id", "dy"}, want: "https"},
+		{
+			name: "plain http broker",
+			args: []string{"--issuer", "https://id.example.test", "--client-id", "dy", "--broker", "http://dy.example.test"},
+			want: "https",
+		},
+		{
+			name: "broker with a path",
+			args: []string{"--issuer", "https://id.example.test", "--client-id", "dy", "--broker", "https://dy.example.test/x"},
+			want: "no path",
+		},
+		{
+			name: "an argument",
+			args: []string{"--issuer", "https://id.example.test", "--client-id", "dy", "extra"},
+			want: "unexpected argument",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			var stdout, stderr bytes.Buffer
+			if code := Run(t.Context(), append([]string{"login"}, tt.args...), "dev", &stdout, &stderr); code != 2 {
+				t.Errorf("exit %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), tt.want) {
+				t.Errorf("stderr %q, want it to name %q", stderr.String(), tt.want)
+			}
+		})
 	}
 }

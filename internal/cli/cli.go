@@ -18,6 +18,7 @@ Commands:
   migrate   set up the cluster's Postgres schema, as the role that owns it
   node      run the node agent on this machine
   ctl       talk to a running broker
+  login     sign in to a cluster's broker through its sign-in provider
   version   print the version
 
 Run "dispatchyard <command> --help" for a command's flags.
@@ -41,6 +42,7 @@ var commands = []command{
 	{name: "migrate", summary: "set up the cluster's Postgres schema, as the role that owns it", flags: migrateFlags},
 	{name: "node", summary: "run the node agent on this machine"},
 	{name: "ctl", summary: "talk to a running broker"},
+	{name: "login", summary: "sign in to a cluster's broker through its sign-in provider", flags: loginFlags},
 }
 
 // Run runs the command line args (without the program name) until it is done

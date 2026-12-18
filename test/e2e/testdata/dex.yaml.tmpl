@@ -1,7 +1,8 @@
 # Dex, the test sign-in provider of the e2e tests in oidc_test.go. Test only:
 # the password of ada@example.test is "test", the client secret is a
-# placeholder, and the test fills in the addresses and file paths, and
-# MockCallback to sign people in with Dex's test connector instead.
+# placeholder, and the test fills in the addresses and file paths,
+# MockCallback to sign people in with Dex's test connector instead, and
+# PublicClient for the command line's sign-in (login_test.go).
 issuer: https://{{.DexAddr}}/dex
 storage:
   type: memory
@@ -18,9 +19,16 @@ logger:
 staticClients:
   - id: dispatchyard
     name: Dispatchyard e2e
+{{- if .PublicClient}}
+    # A public client with no secret and no redirect URIs, which Dex lets
+    # redirect to any loopback port: what `dispatchyard login` signs in
+    # with.
+    public: true
+{{- else}}
     secret: {{.ClientSecret}}
     redirectURIs:
       - https://{{.BrokerAddr}}/auth/callback
+{{- end}}
 {{- if .MockCallback}}
 # Dex's test connector, which signs everyone in at once as
 # kilgore@kilgore.trout, in the group "authors", with no password.
@@ -36,4 +44,17 @@ staticPasswords:
     hash: "$2a$10$9w.q38JYiIA0hFqLVWjW.OlYgDVWGw0.jGrXzzhbzy7KZNHedZoIW"
     username: ada
     userID: 0b8e2a4c-5d8f-4b1e-9a51-7f1d3c2e6a10
+{{- if .PublicClient}}
+  # An operator and an admin, by their groups; the password is "test" too.
+  - email: opal@example.test
+    hash: "$2a$10$9w.q38JYiIA0hFqLVWjW.OlYgDVWGw0.jGrXzzhbzy7KZNHedZoIW"
+    username: opal
+    userID: 5d1c7e2a-3b4f-4c6d-8e9f-0a1b2c3d4e5f
+    groups: [dy-operators]
+  - email: adam@example.test
+    hash: "$2a$10$9w.q38JYiIA0hFqLVWjW.OlYgDVWGw0.jGrXzzhbzy7KZNHedZoIW"
+    username: adam
+    userID: 7e2f9a1b-6c4d-4e8f-9a0b-1c2d3e4f5a6b
+    groups: [dy-admins]
+{{- end}}
 {{- end}}
