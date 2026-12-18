@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -55,6 +57,9 @@ type fakeProvider struct {
 	noIDToken bool
 	// signKey, when set, signs ID tokens instead of the published key.
 	signKey *rsa.PrivateKey
+	// groupsScope, when set, is the scope without which the ID token has
+	// no groups claim, as Dex does with its scope "groups".
+	groupsScope string
 }
 
 func newFakeProvider(t *testing.T, now func() time.Time) *fakeProvider {
@@ -160,6 +165,9 @@ func (p *fakeProvider) token(w http.ResponseWriter, r *http.Request) {
 		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "nonce": req.Nonce,
 		"email": "ada@example.test", "email_verified": true,
 		"groups": []string{"operators"},
+	}
+	if p.groupsScope != "" && !slices.Contains(strings.Fields(req.Scope), p.groupsScope) {
+		delete(claims, "groups")
 	}
 	if p.claims != nil {
 		p.claims(claims)

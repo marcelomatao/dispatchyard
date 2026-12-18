@@ -73,6 +73,11 @@ type Config struct {
 	// Logger receives a line per sign-in, sign-out and refusal, never a
 	// token, code or claim. Nil discards them.
 	Logger *slog.Logger
+	// GroupsScope, when set, is one more scope a sign-in asks for, which
+	// the provider needs before it puts the groups claim in the ID token,
+	// such as Dex's "groups". Empty asks for none, since some providers
+	// refuse a scope they do not know.
+	GroupsScope string
 }
 
 // Auth signs people in with OpenID Connect and keeps their sessions. Its
@@ -127,6 +132,9 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 		RedirectURL:  strings.TrimSuffix(cfg.PublicURL, "/") + CallbackPath,
 		Scopes:       []string{gooidc.ScopeOpenID, "email", "profile"},
 	}
+	if cfg.GroupsScope != "" {
+		a.oauth.Scopes = append(a.oauth.Scopes, cfg.GroupsScope)
+	}
 	a.verifier = provider.Verifier(&gooidc.Config{ClientID: cfg.ClientID, Now: a.now})
 	return a, nil
 }
@@ -159,11 +167,29 @@ func checkConfig(cfg Config) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("%w: no %s", ErrConfig, strings.Join(missing, ", "))
 	}
+	if cfg.GroupsScope != "" && !isScopeToken(cfg.GroupsScope) {
+		return fmt.Errorf("%w: the groups scope must be one scope, other than openid, email "+
+			"and profile, of printable ASCII with no space, quote or backslash", ErrConfig)
+	}
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || (u.Path != "" && u.Path != "/") {
 		return fmt.Errorf("%w: the public URL must be https://host, with no path", ErrConfig)
 	}
 	return nil
+}
+
+// isScopeToken reports whether s is one scope token (RFC 6749, section
+// 3.3) that a sign-in does not ask for already.
+func isScopeToken(s string) bool {
+	if s == gooidc.ScopeOpenID || s == "email" || s == "profile" {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if c < 0x21 || c > 0x7e || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
 }
 
 // limitedClient returns a copy of c, or a new client when c is nil, whose
