@@ -48,7 +48,7 @@ func serveWeb(t *testing.T, s SignIn, method, target string, header http.Header)
 		req.Header[k] = v
 	}
 	rec := httptest.NewRecorder()
-	NewWebHandler(s, testRoles(t)).ServeHTTP(rec, req)
+	NewWebHandler(s, testRoles(t), Board{}).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -87,10 +87,11 @@ func TestBoardShowsWhoIsSignedIn(t *testing.T) {
 				t.Errorf("the page has no sign-out form:\n%s", rec.Body)
 			}
 			for k, want := range map[string]string{
-				"Content-Type":            "text/html; charset=utf-8",
-				"Cache-Control":           "no-store",
-				"X-Content-Type-Options":  "nosniff",
-				"Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+				"Content-Type":           "text/html; charset=utf-8",
+				"Cache-Control":          "no-store",
+				"X-Content-Type-Options": "nosniff",
+				"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; " +
+					"frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
 			} {
 				if got := rec.Header().Get(k); got != want {
 					t.Errorf("%s = %q, want %q", k, got, want)
@@ -177,7 +178,7 @@ func TestBoardRefusesAPersonWithoutTheRole(t *testing.T) {
 // names a route nothing registers, so a new page cannot be added without
 // deciding who may open it.
 func TestEveryWebRouteHasAPermission(t *testing.T) {
-	_, registered := newWebMux(fakeSignIn{}, role.Mapping{})
+	_, registered := newWebMux(fakeSignIn{}, role.Mapping{}, Board{})
 	perms := webPermissions()
 	for _, pattern := range registered {
 		if _, ok := perms[pattern]; !ok {

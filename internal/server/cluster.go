@@ -112,7 +112,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles))
+	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, httptransport.Board{}))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}

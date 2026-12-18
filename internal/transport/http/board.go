@@ -1,0 +1,130 @@
+package httptransport
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+)
+
+// Board is what the board's pages read and change: the domain's services,
+// which package server builds, the same the admin API calls. A page whose
+// service is nil answers 503, as on a broker that keeps no log.
+type Board struct {
+	// Customers are the broker's customers. Every page about one customer
+	// answers 404 for a customer it does not know.
+	Customers Customers
+	// FreshSignIn is how recent a person's sign-in must be to answer a
+	// blocker of level C or D; zero means answer.DefaultFreshSignIn.
+	FreshSignIn time.Duration
+	// Clock is the time the pages decide at. Nil means time.Now.
+	Clock func() time.Time
+	// Logger receives what goes wrong that a person is not shown. Nil
+	// discards it.
+	Logger *slog.Logger
+}
+
+// Customers is what the pages use of *customer.Service.
+type Customers interface {
+	Exists(ctx context.Context, id eventlog.CustomerID) (bool, error)
+}
+
+var _ Customers = (*customer.Service)(nil)
+
+// The board's templates and static files, built into the binary.
+var (
+	//go:embed web/templates
+	templateFiles embed.FS
+	//go:embed web/static
+	staticFiles embed.FS
+)
+
+// pages are the board's pages by name, each the layout with the page's
+// own content.
+var pages = parsePages("home", "error")
+
+func parsePages(names ...string) map[string]*template.Template {
+	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
+	out := make(map[string]*template.Template, len(names))
+	for _, name := range names {
+		out[name] = template.Must(template.Must(layout.Clone()).ParseFS(templateFiles, "web/templates/"+name+".html"))
+	}
+	return out
+}
+
+// view is what every page renders: its title, who is signed in, the
+// customer it is about, if one, and the page's own data.
+type view struct {
+	Title    string
+	Who      string
+	Customer eventlog.CustomerID
+	Page     any
+}
+
+// board serves the board's pages from Board's services.
+type board struct {
+	Board
+	log *slog.Logger
+}
+
+func newBoard(b Board) *board {
+	out := &board{Board: b, log: b.Logger}
+	if out.log == nil {
+		out.log = slog.New(slog.DiscardHandler)
+	}
+	return out
+}
+
+// home lets a person open a customer's board.
+func (b *board) home(w http.ResponseWriter, r *http.Request) {
+	b.render(w, r, http.StatusOK, "home", view{Title: "Board"})
+}
+
+// render renders the page name with v and the signed-in person, and sends
+// it with status. A page that does not render is logged and answered 500,
+// with nothing of it sent.
+func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
+	if id, ok := role.FromContext(r.Context()); ok {
+		v.Who = id.Name
+	}
+	var buf bytes.Buffer
+	if err := pages[name].ExecuteTemplate(&buf, "layout", v); err != nil {
+		b.log.ErrorContext(r.Context(), "board page not rendered", "page", name, "err", err)
+		pageHeaders(w)
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("internal error\n"))
+		return
+	}
+	pageHeaders(w)
+	w.WriteHeader(status)
+	// The status is sent; a failed write cannot be reported to anyone.
+	_, _ = buf.WriteTo(w)
+}
+
+// staticHandler serves the board's style sheet and script, and no
+// directory listing.
+func staticHandler() http.Handler {
+	sub, err := fs.Sub(staticFiles, "web")
+	if err != nil {
+		panic(err) // the embedded tree always has web/
+	}
+	files := http.FileServerFS(sub)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	})
+}

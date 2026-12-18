@@ -1,0 +1,30 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Dispatchyard</title>
+<link rel="stylesheet" href="/static/board.css">
+<script src="/static/board.js" defer></script>
+</head>
+<body>
+<header>
+<nav aria-label="Board">
+<a href="/board">Dispatchyard</a>
+{{- with .Customer}}
+<a href="/board/blockers?customer={{.}}">Blockers</a>
+<a href="/board/agents?customer={{.}}">Agents</a>
+<a href="/board/events?customer={{.}}">Events</a>
+<span class="customer">customer <code>{{.}}</code></span>
+{{- end}}
+</nav>
+<p class="who">signed in as {{.Who}}</p>
+<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+</header>
+<main>
+<h1>{{.Title}}</h1>
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}

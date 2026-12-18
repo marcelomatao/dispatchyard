@@ -28,28 +28,32 @@ func webPermissions() map[string]role.Permission {
 		"GET " + oidc.CallbackPath: role.Public,
 		"POST " + oidc.LogoutPath:  role.Public,
 		"GET /{$}":                 role.Public, // a redirect to the board
+		"GET /static/":             role.Public, // the board's style sheet and script
 		"GET /board":               role.Read,
 	}
 }
 
 // NewWebHandler returns the pages people use in cluster mode: the sign-in
-// routes and the board. Each route needs the permission webPermissions
-// gives it: any but a public one needs a signed-in person whose groups give,
-// through roles, a role that allows it. Requests that change something are
-// refused when a browser sends them from another site.
-func NewWebHandler(s SignIn, roles role.Mapping) http.Handler {
-	h, _ := newWebMux(s, roles)
+// routes and the board, which reads and changes b's services. Each route
+// needs the permission webPermissions gives it: any but a public one needs
+// a signed-in person whose groups give, through roles, a role that allows
+// it. Requests that change something are refused when a browser sends them
+// from another site.
+func NewWebHandler(s SignIn, roles role.Mapping, b Board) http.Handler {
+	h, _ := newWebMux(s, roles, b)
 	return http.NewCrossOriginProtection().Handler(h)
 }
 
 // newWebMux returns the pages' routes and the patterns registered, for the
 // test that each has a permission.
-func newWebMux(s SignIn, roles role.Mapping) (http.Handler, []string) {
+func newWebMux(s SignIn, roles role.Mapping, b Board) (http.Handler, []string) {
 	r := &guardedMux{
 		mux: http.NewServeMux(), perms: webPermissions(), signIn: s, roles: roles,
 	}
 	s.Register(r)
-	r.Handle("GET /board", http.HandlerFunc(boardPlaceholder))
+	bd := newBoard(b)
+	r.Handle("GET /static/", staticHandler())
+	r.HandleFunc("GET /board", bd.home)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	return r.mux, r.patterns
 }
@@ -89,7 +93,9 @@ func (g *guardedMux) HandleFunc(pattern string, f func(http.ResponseWriter, *htt
 
 // requireRole calls next, with the person's role.Identity in the request's
 // context, when the groups of the session RequireSignIn found give a role
-// that allows p, and otherwise answers 403.
+// that allows p, and otherwise answers 403. The identity carries the
+// session's sign-in: OpenID Connect, by its issuer and subject, at its
+// auth_time.
 func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, ok := oidc.SessionFrom(r.Context())
@@ -97,7 +103,9 @@ func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.
 			http.Error(w, "not signed in", http.StatusUnauthorized)
 			return
 		}
-		id := roles.Identity(displayName(s), s.Groups)
+		id := roles.Identity(displayName(s), s.Groups).WithSignIn(role.SignIn{
+			Method: role.SignInOIDC, Issuer: s.Issuer, Subject: s.Subject, At: s.AuthTime,
+		})
 		if !role.Allows(id, p) {
 			pageHeaders(w)
 			w.WriteHeader(http.StatusForbidden)
@@ -117,14 +125,21 @@ func displayName(s oidc.Session) string {
 	return s.Subject
 }
 
-// pageHeaders sets the headers of every page: HTML, never cached, and
-// allowed to load nothing.
+// pagePolicy is the content security policy of every page: the broker's
+// own script and style sheet and nothing else, no inline script or style,
+// forms posted only to the broker, no base element and no framing.
+const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; " +
+	"frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+
+// pageHeaders sets the headers of every page: HTML, never cached, sent to
+// no other site as a referrer, and under pagePolicy.
 func pageHeaders(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", pagePolicy)
 }
 
 // noRolePage tells a signed-in person their groups give no role that opens
@@ -136,26 +151,3 @@ Ask an admin to add you to a group that gives one.</p>
 <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
 </body></html>
 `))
-
-// boardPage is the placeholder board: who is signed in, and a way out. The
-// board's own pages replace it.
-var boardPage = template.Must(template.New("board").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Dispatchyard</title></head>
-<body><p>signed in as {{.}}</p>
-<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
-</body></html>
-`))
-
-// boardPlaceholder shows the signed-in person's verified email, or else
-// their subject, escaped.
-func boardPlaceholder(w http.ResponseWriter, r *http.Request) {
-	id, ok := role.FromContext(r.Context())
-	if !ok {
-		http.Error(w, "not signed in", http.StatusUnauthorized)
-		return
-	}
-	pageHeaders(w)
-	// The status is sent with the first write; a failed write cannot be
-	// reported to anyone.
-	_ = boardPage.Execute(w, id.Name)
-}

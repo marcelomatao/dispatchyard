@@ -49,6 +49,7 @@ var webRoutes = []webRoute{
 	{pattern: "GET " + oidc.CallbackPath, method: http.MethodGet, path: oidc.CallbackPath, status: http.StatusOK, allowed: allPersonas},
 	{pattern: "POST " + oidc.LogoutPath, method: http.MethodPost, path: oidc.LogoutPath, status: http.StatusOK, allowed: allPersonas},
 	{pattern: "GET /{$}", method: http.MethodGet, path: "/", status: http.StatusSeeOther, allowed: allPersonas},
+	{pattern: "GET /static/", method: http.MethodGet, path: "/static/board.css", status: http.StatusOK, allowed: allPersonas},
 	{
 		pattern: "GET /board", method: http.MethodGet, path: "/board", status: http.StatusOK,
 		allowed: []string{"viewer", "operator", "admin", "admin and operator"},
@@ -64,7 +65,7 @@ func TestIntegrationEveryWebRouteAgainstEveryRole(t *testing.T) {
 	}}
 	for _, p := range webPersonas {
 		s := fakeSignIn{signedIn: p.signedIn, session: oidc.Session{Subject: "person-1", Groups: p.groups}}
-		srv := httptest.NewServer(NewWebHandler(s, roles))
+		srv := httptest.NewServer(NewWebHandler(s, roles, Board{}))
 		for _, r := range webRoutes {
 			t.Run(r.pattern+" as "+p.name, func(t *testing.T) {
 				want := r.status
