@@ -10,13 +10,16 @@ import (
 
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
 )
 
 // tools holds the built tools' handlers and the domain they work on. Each
 // acts for its caller (see asCaller), within the caller's customer only.
 type tools struct {
-	// sessions is nil when the broker runs without an event log.
+	// sessions is nil when the broker runs without an event log, and
+	// blockers too, or when it has no keys.
 	sessions *agentsession.Service
+	blockers *blocker.Service
 	log      *slog.Logger
 }
 
@@ -29,6 +32,9 @@ func newToolSet(opts ServerOptions) *tools {
 		ts.sessions = agentsession.New(opts.Log, agentsession.Options{
 			Clock: opts.Clock, HeartbeatEvery: opts.HeartbeatEvery, MissedBeats: opts.MissedBeats,
 		})
+		if opts.Keys != nil {
+			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
+		}
 	}
 	return ts
 }
@@ -41,6 +47,8 @@ func (ts *tools) add(s *mcp.Server, tool *mcp.Tool) bool {
 		mcp.AddTool(s, tool, ts.register())
 	case "heartbeat":
 		mcp.AddTool(s, tool, ts.heartbeat())
+	case "raise_blocker":
+		mcp.AddTool(s, tool, ts.raiseBlocker())
 	default:
 		return false
 	}

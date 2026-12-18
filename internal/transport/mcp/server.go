@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
@@ -41,6 +42,9 @@ type ServerOptions struct {
 	// to be marked stale; zero means agentsession's defaults.
 	HeartbeatEvery time.Duration
 	MissedBeats    int
+	// Keys seal the blockers agents raise, with each customer's key. Nil
+	// runs without them: raise_blocker answers that it is not available.
+	Keys blocker.Keys
 }
 
 // NewServer returns the broker's MCP server with the phase 1 tools. Each
