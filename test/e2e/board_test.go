@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -301,12 +302,24 @@ func (as *agentAS) token(t *testing.T, resource string) string {
 // blocker in its session, in order, and returns their ids.
 func (as *agentAS) raise(t *testing.T, ca *testCA, resource string, blockers ...map[string]any) []string {
 	t.Helper()
+	return as.raiseVia(t, ca, resource, "", blockers...)
+}
+
+// raiseVia is raise over connections to the address via, when it is set,
+// whatever address resource names.
+func (as *agentAS) raiseVia(t *testing.T, ca *testCA, resource, via string, blockers ...map[string]any) []string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), stepTimeout)
 	defer cancel()
-	client := &http.Client{Transport: bearerToken{
-		token: as.token(t, resource),
-		next:  &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca.pool, MinVersion: tls.VersionTLS12}},
-	}}
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca.pool, MinVersion: tls.VersionTLS12}}
+	if via != "" {
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, via)
+		}
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: bearerToken{token: as.token(t, resource), next: transport}}
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "build-bot", Version: "test"}, nil).
 		Connect(ctx, &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: client}, nil)
 	if err != nil {
