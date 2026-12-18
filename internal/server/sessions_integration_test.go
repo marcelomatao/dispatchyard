@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -121,5 +122,35 @@ func TestIntegrationLocalServerRecordsSessionsAndMarksThemStale(t *testing.T) {
 	cancel()
 	if err := <-result; err != nil {
 		t.Errorf("Run: %v", err)
+	}
+}
+
+// In cluster mode a registered agent's session goes in its own customer's
+// log, under its name, and the sweeper of that customer marks it stale.
+func TestIntegrationClusterRecordsAnAgentsSessionInItsCustomer(t *testing.T) {
+	store := memory.New()
+	clock := &fakeClock{now: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)}
+	ticks := make(chan time.Time)
+	c := startClusterWith(t, AgentSessions{Store: store, Clock: clock.Now, Ticks: ticks})
+	resource := c.base + "/mcp"
+	client := &http.Client{Transport: bearer{c.as.token(t, "build-bot", resource), c.client.Transport}}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "build-bot", Version: "test"}, nil).
+		Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: client}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	id := registerOver(t, cs)
+	e := waitForEvent(t, store, "acme", 1)
+	if e.Type != agentsession.TypeRegistered || e.Subject != id || e.Actor != "agent:build-bot" {
+		t.Errorf("acme's event 1: %s of %s by %s, want build-bot's registration of %s", e.Type, e.Subject, e.Actor, id)
+	}
+	if head, err := store.Head(t.Context(), mcptransport.LocalCustomer); err != nil || head.Seq != 0 {
+		t.Errorf("the local customer's log is at seq %d (%v), want empty in cluster mode", head.Seq, err)
+	}
+	clock.Advance(time.Hour)
+	ticks <- clock.Now()
+	if e := waitForEvent(t, store, "acme", 2); e.Type != agentsession.TypeStale || e.Subject != id {
+		t.Errorf("acme's event 2: %s of %s, want %s marked stale", e.Type, e.Subject, id)
 	}
 }

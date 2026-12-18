@@ -8,8 +8,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 
+	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
@@ -35,6 +38,10 @@ type ClusterConfig struct {
 	// whose tokens it accepts and the registered agents. It is required.
 	// Its Logger is set to Logger.
 	Agents agent.Config
+	// Sessions configures agents' sessions: the log they are recorded in,
+	// each in its agent's customer, and their sweeper, which sweeps the
+	// customers of the registered agents.
+	Sessions AgentSessions
 	// Version is the running binary's version.
 	Version string
 	// Logger receives the server's log lines. Nil discards them. Build it
@@ -78,7 +85,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if err != nil {
 		return fmt.Errorf("server: set up agents' tokens for MCP: %w", err)
 	}
-	mcpSrv, err := mcptransport.NewServer(mcptransport.ServerOptions{Version: cfg.Version, Logger: log})
+	mcpSrv, err := mcptransport.NewServer(cfg.Sessions.mcpOptions(cfg.Version, log))
 	if err != nil {
 		return fmt.Errorf("server: %w", err)
 	}
@@ -109,6 +116,8 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return fmt.Errorf("server: listen for https: %w", err)
 	}
 
+	stopSweeper := cfg.Sessions.startSweeper(ctx, agentCustomers(agents.Agents), log)
+	defer stopSweeper()
 	var wg sync.WaitGroup
 	serveErr := make(chan error, 1)
 	wg.Go(func() {
@@ -143,4 +152,15 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	}
 	log.InfoContext(ctx, "stopped")
 	return nil
+}
+
+// agentCustomers returns the customers of the registered agents, once each.
+func agentCustomers(agents []config.Agent) []eventlog.CustomerID {
+	var out []eventlog.CustomerID
+	for _, a := range agents {
+		if c := eventlog.CustomerID(a.Customer); !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }

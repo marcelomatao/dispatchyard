@@ -32,6 +32,12 @@ type runningCluster struct {
 
 func startCluster(t *testing.T) *runningCluster {
 	t.Helper()
+	return startClusterWith(t, AgentSessions{})
+}
+
+// startClusterWith starts a cluster whose agents' sessions are as given.
+func startClusterWith(t *testing.T, sessions AgentSessions) *runningCluster {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +61,10 @@ func startCluster(t *testing.T) *runningCluster {
 				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
 				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
 			},
-			Roles:  viewersMapping(t),
-			Agents: as.agentConfig("https://" + listen + "/mcp"),
-			Ready:  func(addr string) { ready <- addr },
+			Roles:    viewersMapping(t),
+			Agents:   as.agentConfig("https://" + listen + "/mcp"),
+			Sessions: sessions,
+			Ready:    func(addr string) { ready <- addr },
 		})
 	}()
 	var addr string
