@@ -76,6 +76,23 @@ func NewCheckpointer(log eventlog.Store, store Store, signer *Signer, p Policy, 
 // checkpoint chain on from it, so a checkpoint never blesses a log that was
 // rewritten behind the previous one; the error then wraps eventlog.ErrBrokenChain.
 func (c *Checkpointer) Tick(ctx context.Context, customer eventlog.CustomerID) (Checkpoint, bool, error) {
+	return c.take(ctx, customer, c.policy.Due)
+}
+
+// Flush takes a checkpoint of customer's log head whenever the log has moved
+// on since its latest checkpoint, whatever the policy says, and returns it
+// with true; for a clean stop, so the last events are covered too. It checks
+// the chain as Tick does.
+func (c *Checkpointer) Flush(ctx context.Context, customer eventlog.CustomerID) (Checkpoint, bool, error) {
+	return c.take(ctx, customer, func(head eventlog.Anchor, latest Checkpoint, hasLatest bool, _ time.Time) bool {
+		return head.Seq > 0 && (!hasLatest || head.Seq > latest.Anchor.Seq)
+	})
+}
+
+// take takes a checkpoint of customer's log head when due says one is due.
+func (c *Checkpointer) take(ctx context.Context, customer eventlog.CustomerID,
+	due func(head eventlog.Anchor, latest Checkpoint, hasLatest bool, now time.Time) bool,
+) (Checkpoint, bool, error) {
 	head, err := c.log.Head(ctx, customer)
 	if err != nil {
 		return Checkpoint{}, false, fmt.Errorf("checkpoint: read log head: %w", err)
@@ -85,7 +102,7 @@ func (c *Checkpointer) Tick(ctx context.Context, customer eventlog.CustomerID) (
 		return Checkpoint{}, false, fmt.Errorf("checkpoint: read latest checkpoint: %w", err)
 	}
 	now := c.now()
-	if !c.policy.Due(head, latest, hasLatest, now) {
+	if !due(head, latest, hasLatest, now) {
 		return Checkpoint{}, false, nil
 	}
 	prev := latest.Anchor // the zero Anchor when there is no checkpoint yet
