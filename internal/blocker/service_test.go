@@ -104,7 +104,7 @@ func TestServiceRaiseRecordsTheBlockerInTheCallersLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID == "" {
+	if got.Duplicate || got.ID == "" {
 		t.Fatalf("Raise = %+v", got)
 	}
 	events := b.raised(t, alice)
@@ -207,4 +207,8 @@ func TestServiceRaiseOnTwoBrokersSharingALog(t *testing.T) {
 	if err := eventlog.VerifyChain(eventlog.Anchor{}, b.events(t, alice)); err != nil {
 		t.Errorf("the chain: %v", err)
 	}
+}
+
+func agentOf(c blocker.Caller) agentsession.Agent {
+	return agentsession.Agent{Customer: c.Customer, Name: c.Agent}
 }

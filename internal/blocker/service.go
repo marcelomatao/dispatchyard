@@ -31,12 +31,18 @@ type Keys interface {
 type Options struct {
 	// Clock gives the time a blocker is raised at. Nil means time.Now.
 	Clock func() time.Time
+	// Checks are the checks before a blocker is recorded; zero fields take
+	// their defaults.
+	Checks Checks
 }
 
 // Raised is what Service.Raise did.
 type Raised struct {
 	// ID is the recorded blocker's id.
 	ID string
+	// Duplicate is set when the blocker repeated an open one of the same
+	// agent: ID is then that one's, and nothing new was recorded.
+	Duplicate bool
 }
 
 // Service records the blockers agents raise, each in its caller's
@@ -45,8 +51,9 @@ type Raised struct {
 // a log agree. It is safe for concurrent use.
 type Service struct {
 	store  eventlog.Store
+	keys   Opener
 	intake *Intake
-	clock  func() time.Time
+	checks Checks
 
 	mu         sync.Mutex
 	byCustomer map[eventlog.CustomerID]*customerLog
@@ -65,30 +72,66 @@ func NewService(store eventlog.Store, keys Keys, opts Options) *Service {
 		clock = time.Now
 	}
 	return &Service{
-		store: store, intake: NewIntake(keys, clock), clock: clock,
+		store: store, keys: keys, intake: NewIntake(keys, clock), checks: opts.Checks.withDefaults(),
 		byCustomer: make(map[eventlog.CustomerID]*customerLog),
 	}
 }
 
 // Raise checks input (ErrInvalid), masks and seals it, and records the
-// blocker in the caller's customer's log when its session is a live one of
-// the caller's agent: ErrNoSession or ErrStaleSession otherwise, and then
-// nothing is recorded.
+// blocker in the caller's customer's log once it passes the checks before
+// anyone sees it, in this order: its evidence is fresh (ErrStaleEvidence,
+// which asks the agent to recheck its last step), its session is a live one
+// of the caller's agent (ErrNoSession, ErrStaleSession), and it does not
+// repeat an open blocker of the same agent. A repeat records nothing and
+// returns the open blocker's id, marked Duplicate; so does every refusal
+// record nothing.
 func (s *Service) Raise(ctx context.Context, caller Caller, input Input) (Raised, error) {
 	b, e, err := s.intake.Raise(ctx, caller, input)
 	if err != nil {
 		return Raised{}, err
 	}
+	now := b.RaisedAt
+	if err := s.checks.fresh(b, now); err != nil {
+		return Raised{}, err
+	}
+	var out Raised
 	err = s.append(ctx, caller.Customer, func(v *View) ([]eventlog.Event, error) {
-		if err := liveSession(v, caller.Agent, b.SessionID, b.RaisedAt); err != nil {
+		out = Raised{ID: b.ID}
+		if err := liveSession(v, caller.Agent, b.SessionID, now); err != nil {
 			return nil, err
+		}
+		for _, r := range v.candidates(caller.Agent, now, s.checks) {
+			earlier, err := s.read(ctx, caller.Customer, r.Seq)
+			if err != nil {
+				return nil, err
+			}
+			if s.checks.duplicate(b, earlier, now) {
+				out = Raised{ID: earlier.ID, Duplicate: true}
+				return nil, nil
+			}
 		}
 		return []eventlog.Event{e}, nil
 	})
 	if err != nil {
 		return Raised{}, err
 	}
-	return Raised{ID: b.ID}, nil
+	return out, nil
+}
+
+// read opens the blocker raised by customer c's event at seq.
+func (s *Service) read(ctx context.Context, c eventlog.CustomerID, seq uint64) (Blocker, error) {
+	events, err := s.store.Read(ctx, c, seq, 1)
+	if err != nil {
+		return Blocker{}, brokerError{fmt.Errorf("blocker: read event %d: %w", seq, err)}
+	}
+	if len(events) != 1 || events[0].Seq != seq {
+		return Blocker{}, brokerError{fmt.Errorf("blocker: event %d is not in the log", seq)}
+	}
+	b, err := Open(ctx, s.keys, c, events[0])
+	if err != nil {
+		return Blocker{}, brokerError{err}
+	}
+	return b, nil
 }
 
 // liveSession returns nil when session id is agent's and its heartbeat
@@ -110,6 +153,12 @@ type refusal struct{ error }
 
 func (r refusal) Unwrap() error { return r.error }
 
+// brokerError is an error of decide's that is the broker's, not the
+// caller's, such as a failed read of the log: the runner is dropped.
+type brokerError struct{ error }
+
+func (b brokerError) Unwrap() error { return b.error }
+
 // append decides c's next events from its view and appends them (see
 // views.Runner.Append), one call at a time per customer in this process.
 // A runner stays stopped after any error other than decide's own, so it is
@@ -130,10 +179,11 @@ func (s *Service) append(ctx context.Context, c eventlog.CustomerID, decide func
 	}
 	_, err := cl.r.Append(ctx, func(v *View) ([]eventlog.Event, error) {
 		events, err := decide(v)
-		if err != nil {
+		var be brokerError
+		if err != nil && !errors.As(err, &be) {
 			return nil, refusal{err}
 		}
-		return events, nil
+		return events, err
 	})
 	var ref refusal
 	if errors.As(err, &ref) {

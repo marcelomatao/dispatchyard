@@ -4,6 +4,16 @@
 // the sensitive fields with the customer's key and returns the event that
 // records the blocker. It knows no transport; the MCP handler calls it.
 //
+// # Checks before anyone sees a blocker
+//
+// Service records a raised blocker in its customer's log only after it
+// passes the checks of Checks, decided from the log's head so brokers on one
+// log agree: every piece of evidence was seen within MaxEvidenceAge, or the
+// agent is asked to recheck its last step and raise again; the session is a
+// live one of the calling agent; and the blocker does not repeat an open one
+// of the same agent, by the same masked question and options. A repeat
+// records nothing and returns the open blocker's id.
+//
 // # Masked, sealed and clear fields
 //
 // Every free-text field is masked with package mask before it is kept,
