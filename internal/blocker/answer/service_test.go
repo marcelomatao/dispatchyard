@@ -1,6 +1,7 @@
 package answer
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -223,5 +224,79 @@ func TestServiceWithoutASigner(t *testing.T) {
 	s := NewService(b.store, b.keys, nil, ServiceOptions{Clock: b.clock.Now})
 	if _, err := s.Answer(t.Context(), given(id)); !errors.Is(err, ErrNoSigner) {
 		t.Errorf("err = %v, want ErrNoSigner", err)
+	}
+}
+
+// managerAnswerer is the build manager agent, able to answer level C.
+var managerAnswerer = Answerer{Kind: ManagerAgent, Name: "manager", Issuer: "https://as.example.com",
+	Subject: "manager-client", MaxLevel: blocker.LevelC}
+
+// An answer with Authorize is decided with the blocker as recorded: the
+// answerer Authorize returns signs it, in place of By.
+func TestServiceAnswerAuthorizesWithTheBlocker(t *testing.T) {
+	b := newBroker(t)
+	id := b.raise(t, builder, "Ship it?")
+	var seen blocker.Blocker
+	g := given(id)
+	g.SignIn = SignIn{Method: AgentToken, At: testNow.Add(-time.Minute)}
+	g.Authorize = func(_ context.Context, bl blocker.Blocker) (Answerer, error) {
+		seen = bl
+		return managerAnswerer, nil
+	}
+	a, err := b.answers.Answer(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen.ID != id || seen.Agent != "builder" || seen.Customer != "acme" || seen.Level != blocker.LevelC {
+		t.Errorf("Authorize saw %+v", seen)
+	}
+	if a.By != managerAnswerer || a.SignIn.Method != AgentToken {
+		t.Errorf("signed by %+v, %v; want the manager agent by token", a.By, a.SignIn.Method)
+	}
+}
+
+// Authorize's refusal is returned as it is, and comes before anything
+// that would tell the caller where the blocker stands: an answered
+// blocker, or one past its deadline, is refused as unauthorized first.
+func TestServiceAnswerAuthorizeRefusesFirst(t *testing.T) {
+	b := newBroker(t)
+	answered := b.raise(t, builder, "Ship it?")
+	if _, err := b.answers.Answer(t.Context(), given(answered)); err != nil {
+		t.Fatal(err)
+	}
+	open := b.raise(t, builder, "Tag it?")
+	errNo := errors.New("no delegation covers it")
+	for name, id := range map[string]string{"open": open, "answered": answered} {
+		t.Run(name, func(t *testing.T) {
+			before := len(b.events(t, "acme"))
+			g := given(id)
+			g.Authorize = func(context.Context, blocker.Blocker) (Answerer, error) { return Answerer{}, errNo }
+			if _, err := b.answers.Answer(t.Context(), g); !errors.Is(err, errNo) {
+				t.Errorf("err = %v, want Authorize's", err)
+			}
+			if after := len(b.events(t, "acme")); after != before {
+				t.Errorf("the log grew from %d to %d events", before, after)
+			}
+		})
+	}
+	g := given("blk_nope")
+	g.Authorize = func(context.Context, blocker.Blocker) (Answerer, error) {
+		t.Error("Authorize was called for a blocker the log does not hold")
+		return Answerer{}, errNo
+	}
+	if _, err := b.answers.Answer(t.Context(), g); !errors.Is(err, ErrNoBlocker) {
+		t.Errorf("err = %v, want ErrNoBlocker", err)
+	}
+	// An answerer Authorize lets through is still held to the fixed
+	// limits: a manager agent signs nothing at level D.
+	g = given(open)
+	g.SignIn = SignIn{Method: AgentToken, At: testNow.Add(-time.Minute)}
+	g.Authorize = func(context.Context, blocker.Blocker) (Answerer, error) {
+		a := managerAnswerer
+		a.MaxLevel = blocker.LevelD
+		return a, nil
+	}
+	if _, err := b.answers.Answer(t.Context(), g); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("a manager agent at level D: err = %v, want ErrNotAllowed", err)
 	}
 }

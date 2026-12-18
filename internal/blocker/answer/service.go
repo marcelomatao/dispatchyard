@@ -70,13 +70,22 @@ type Given struct {
 	By        Answerer
 	SignIn    SignIn
 	TTL       time.Duration
+	// Authorize, when set, decides who answers from the blocker itself,
+	// as the broker recorded it, such as whether a manager agent's
+	// delegation covers it. It is called within the decision that records
+	// the answer, before the blocker's answer or deadline is looked at,
+	// and returns the answerer, which takes the place of By, or an error,
+	// which Answer returns as it is, recording nothing. The answerer is
+	// still held to the level limits.
+	Authorize func(ctx context.Context, b blocker.Blocker) (Answerer, error)
 }
 
 // Answer signs g and records it in the blocker's customer's log, and
 // returns the signed answer. It refuses, recording nothing, a blocker the
-// log does not hold (ErrNoBlocker), one already answered (ErrAnswered),
-// one whose deadline has come (ErrPastDeadline), and an answer Sign refuses
-// (ErrInvalid, ErrNotAllowed).
+// log does not hold (ErrNoBlocker), one g.Authorize refuses (its error),
+// one already answered (ErrAnswered), one whose deadline has come
+// (ErrPastDeadline), and an answer Sign refuses (ErrInvalid,
+// ErrNotAllowed).
 func (s *Service) Answer(ctx context.Context, g Given) (Answer, error) {
 	if s.signer == nil {
 		return Answer{}, ErrNoSigner
@@ -85,20 +94,27 @@ func (s *Service) Answer(ctx context.Context, g Given) (Answer, error) {
 	err := s.logs.append(ctx, g.Customer, func(v *blocker.View) ([]eventlog.Event, error) {
 		now := s.clock()
 		st, ok := v.Blocker(g.BlockerID)
-		switch {
-		case !ok:
+		if !ok {
 			return nil, refusal{ErrNoBlocker}
-		case st.AnswerSeq != 0:
-			return nil, refusal{ErrAnswered}
-		case !st.Deadline.IsZero() && !now.Before(st.Deadline):
-			return nil, refusal{fmt.Errorf("%w: at %s", ErrPastDeadline, formatTime(st.Deadline))}
 		}
 		b, err := s.openBlocker(ctx, g.Customer, st.Seq)
 		if err != nil {
 			return nil, err
 		}
+		by := g.By
+		if g.Authorize != nil {
+			if by, err = g.Authorize(ctx, b); err != nil {
+				return nil, refusal{err}
+			}
+		}
+		switch {
+		case st.AnswerSeq != 0:
+			return nil, refusal{ErrAnswered}
+		case !st.Deadline.IsZero() && !now.Before(st.Deadline):
+			return nil, refusal{fmt.Errorf("%w: at %s", ErrPastDeadline, formatTime(st.Deadline))}
+		}
 		a, err := s.signer.Sign(Request{
-			Blocker: b, Option: g.Option, Text: g.Text, By: g.By, SignIn: g.SignIn, TTL: g.TTL,
+			Blocker: b, Option: g.Option, Text: g.Text, By: by, SignIn: g.SignIn, TTL: g.TTL,
 		}, now)
 		if err != nil {
 			return nil, refusal{err}
