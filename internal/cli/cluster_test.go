@@ -1,0 +1,109 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// clusterSettings writes a cluster settings file whose provider is at
+// issuer, and a private client secret file, and returns the settings path.
+func clusterSettings(t *testing.T, issuer string) string {
+	t.Helper()
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "client-secret")
+	if err := os.WriteFile(secret, []byte("test-secret-xyzzy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(dir, "dispatchyard.json")
+	body := `{
+		"mode": "cluster",
+		"postgres_dsn": "postgres://dispatchyard@db.example.invalid/dispatchyard",
+		"listen": "127.0.0.1:0",
+		"tls_cert_file": "` + filepath.Join(dir, "tls.crt") + `",
+		"tls_key_file": "` + filepath.Join(dir, "tls.key") + `",
+		"oidc_issuer": "` + issuer + `",
+		"oidc_client_id": "dispatchyard",
+		"oidc_client_secret_file": "` + secret + `",
+		"public_url": "https://dy.example.test"
+	}`
+	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
+func TestRunServerHelpListsConfig(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--help"}, "dev", &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(stderr.String(), "-config") {
+		t.Errorf("server help does not list -config:\n%s", stderr.String())
+	}
+}
+
+// Settings that are not safe stop the server as a usage error, naming
+// every problem, before anything opens.
+func TestRunServerRefusesUnsafeSettings(t *testing.T) {
+	t.Run("from the environment", func(t *testing.T) {
+		t.Setenv("DISPATCHYARD_MODE", "cluster")
+		var stdout, stderr bytes.Buffer
+		if code := Run(t.Context(), []string{"server"}, "dev", &stdout, &stderr); code != 2 {
+			t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
+		}
+		for _, want := range []string{"tls_cert_file", "oidc_issuer", "public_url"} {
+			if !strings.Contains(stderr.String(), want) {
+				t.Errorf("stderr does not name %s:\n%s", want, stderr.String())
+			}
+		}
+	})
+	t.Run("from a file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "dispatchyard.json")
+		if err := os.WriteFile(path, []byte(`{"mode": "cluster", "listen": ":8443"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := Run(t.Context(), []string{"server", "--config", path}, "dev", &stdout, &stderr); code != 2 {
+			t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "tls_cert_file") {
+			t.Errorf("stderr does not name tls_cert_file:\n%s", stderr.String())
+		}
+	})
+}
+
+// In cluster mode the server listens where the settings say; the loopback
+// flags are for local mode, and setting one is a usage error.
+func TestRunServerClusterRefusesLocalFlags(t *testing.T) {
+	path := clusterSettings(t, "https://id.example.test")
+	for _, flag := range []string{"--grpc-addr", "--http-addr", "--metrics-addr", "--socket"} {
+		t.Run(flag, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args := []string{"server", "--config", path, flag, "127.0.0.1:0"}
+			if code := Run(t.Context(), args, "dev", &stdout, &stderr); code != 2 {
+				t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), "cluster mode") {
+				t.Errorf("stderr does not explain:\n%s", stderr.String())
+			}
+		})
+	}
+}
+
+// A cluster that cannot start fails without showing its client secret.
+func TestRunServerClusterFailsWithoutShowingTheSecret(t *testing.T) {
+	path := clusterSettings(t, "https://127.0.0.1:1")
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--config", path}, "dev", &stdout, &stderr); code != 1 {
+		t.Errorf("exit %d, want 1:\n%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "server failed") {
+		t.Errorf("stderr does not say the server failed:\n%s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "xyzzy") {
+		t.Errorf("stderr shows the client secret:\n%s", stderr.String())
+	}
+}

@@ -4,7 +4,11 @@ import (
 	"context"
 	"flag"
 	"io"
+	"os"
+	"strings"
 
+	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	"github.com/marcelomatao/dispatchyard/internal/server"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
@@ -23,7 +27,21 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 		"`path` of a Unix socket to serve the gRPC admin API on as well, to this "+
 			"user's own processes only; its directory is made with mode 0700 when "+
 			"missing, and refused when other users can reach it (empty serves none)")
+	configPath := fs.String("config", "",
+		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
+			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
+			"serves on its listen address, over TLS, with sign-in for people")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
+		if *configPath != "" || os.Getenv("DISPATCHYARD_MODE") != "" {
+			s, err := config.Load(*configPath, os.Environ())
+			if err != nil {
+				printf(stderr, "dispatchyard server: %v\n", err)
+				return 2
+			}
+			if s.Mode == config.ModeCluster {
+				return runCluster(ctx, fs, s, stderr)
+			}
+		}
 		addrs := []string{*grpcAddr, *httpAddr}
 		if *metricsAddr != "" {
 			addrs = append(addrs, *metricsAddr)
@@ -54,4 +72,42 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 		}
 		return 0
 	}
+}
+
+// localFlags are the server flags of local mode only.
+var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket"}
+
+// runCluster runs a cluster-mode server with settings s, which Load checked.
+func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr io.Writer) int {
+	var set []string
+	fs.Visit(func(f *flag.Flag) {
+		for _, name := range localFlags {
+			if f.Name == name {
+				set = append(set, "--"+name)
+			}
+		}
+	})
+	if len(set) > 0 {
+		printf(stderr, "dispatchyard server: %s: these flags are for local mode; "+
+			"cluster mode serves on the listen setting only\n", strings.Join(set, ", "))
+		return 2
+	}
+	log := observe.NewLogger(stderr, nil)
+	err := server.RunCluster(ctx, server.ClusterConfig{
+		Listen:      s.Listen,
+		TLSCertFile: s.TLSCertFile,
+		TLSKeyFile:  s.TLSKeyFile,
+		SignIn: oidc.Config{
+			Issuer:       s.OIDCIssuer,
+			ClientID:     s.OIDCClientID,
+			ClientSecret: s.OIDCClientSecret.Reveal(),
+			PublicURL:    s.PublicURL,
+		},
+		Logger: log,
+	})
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	return 0
 }
