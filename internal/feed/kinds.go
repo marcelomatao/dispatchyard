@@ -13,7 +13,8 @@ import (
 )
 
 // The kinds of events a follower may ask for, each with the prefix of its
-// events' types. No other event reaches a follower.
+// events' types. No other event reaches a follower but through FollowAll,
+// whose follower shows no event's data.
 var kindPrefixes = []struct{ kind, prefix string }{
 	{"agent", "dev.dispatchyard.agent."},
 	{"blocker", "dev.dispatchyard.blocker."},
