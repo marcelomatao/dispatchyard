@@ -51,6 +51,7 @@ type Client struct {
 	clock    func() time.Time
 	backoff  Backoff
 	mcp      *mcp.Client
+	progress *progressRouter
 	// sleep waits d, or until ctx ends or the client is closed; tests
 	// replace it.
 	sleep func(ctx context.Context, d time.Duration) error
@@ -76,7 +77,7 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{endpoint: opts.Endpoint, keys: keys, clock: opts.Clock, backoff: opts.Backoff,
-		done: make(chan struct{})}
+		progress: newProgressRouter(), done: make(chan struct{})}
 	c.sleep = c.sleepCtx
 	if c.clock == nil {
 		c.clock = time.Now
@@ -92,7 +93,8 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 	c.mcp = mcp.NewClient(&mcp.Implementation{Name: "dispatchyard-sdk-go", Version: opts.Version},
-		&mcp.ClientOptions{Logger: log, Capabilities: &mcp.ClientCapabilities{}})
+		&mcp.ClientOptions{Logger: log, Capabilities: &mcp.ClientCapabilities{},
+			ProgressNotificationHandler: c.progress.handle})
 	if c.cs, err = c.dial(ctx); err != nil {
 		return nil, err
 	}
