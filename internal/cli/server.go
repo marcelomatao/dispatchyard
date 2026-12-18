@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/server"
 	"github.com/marcelomatao/dispatchyard/internal/store/sqlite"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
@@ -39,9 +42,11 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"--socket; agents started as a command reach it through `dispatchyard mcp` "+
 			"(empty serves none)")
 	dataDir := fs.String("data-dir", "",
-		"`folder` of the local-mode event log, events.db, where agents' sessions are "+
-			"recorded; made with mode 0700 when missing (empty: register and heartbeat are "+
-			"not available). Settings with data_dir set it too")
+		"`folder` of the local-mode event log, events.db, where agents' sessions and "+
+			"blockers are recorded, and of the keys blockers are sealed with, master.key and "+
+			"keys/, made on the first start for this user only; made with mode 0700 when "+
+			"missing (empty: register, heartbeat and raise_blocker are not available). "+
+			"Settings with data_dir set it too")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
@@ -90,7 +95,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 		var sessions server.AgentSessions
 		if store == nil {
 			log.WarnContext(ctx, "no --data-dir: the broker keeps no event log, so the MCP tools "+
-				"register and heartbeat are not available")
+				"register, heartbeat and raise_blocker are not available")
 		} else {
 			defer func() {
 				if err := store.Close(); err != nil {
@@ -98,6 +103,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				}
 			}()
 			sessions.Store = store
+			if sessions.Keys, err = openLocalKeys(*dataDir); err != nil {
+				log.ErrorContext(ctx, "open the keys that seal blockers", "err", err)
+				return 1
+			}
 		}
 		err = server.Run(ctx, server.Config{
 			GRPCAddr:      *grpcAddr,
@@ -143,6 +152,30 @@ func openLocalLog(ctx context.Context, dir string) (*sqlite.Store, error) {
 		return nil, fmt.Errorf("event log: %w", err)
 	}
 	return store, nil
+}
+
+// openLocalKeys returns the keyring of local mode, in dir: the master key
+// in master.key and each customer's wrapped key under keys/, both made for
+// this user only on the first start. Keeping the master key beside the log
+// it protects suits one person's machine; the vault takes it in a later
+// phase. It returns nil for an empty dir.
+func openLocalKeys(dir string) (*sealing.Keyring, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	path := filepath.Join(dir, "master.key")
+	master, err := sealing.LoadMasterKey(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		master, err = sealing.GenerateMasterKey(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	store, err := sealing.OpenFileKeyStore(filepath.Join(dir, "keys"))
+	if err != nil {
+		return nil, err
+	}
+	return sealing.NewKeyring(master, store), nil
 }
 
 // localFlags are the server flags of local mode only.
