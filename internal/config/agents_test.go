@@ -226,3 +226,55 @@ func TestLoadAgentSettingsFromTheEnvironment(t *testing.T) {
 		t.Errorf("Load() =\n %+v\nwant\n %+v", got, want)
 	}
 }
+
+// The MCP endpoint is served at mcp_resource's path, beside the board's own
+// routes, so a path that would hide one of them, or that the server would
+// read as another path, is refused when the settings load.
+func TestValidateRefusesAResourcePathOfTheBoard(t *testing.T) {
+	for _, path := range []string{
+		"/board", "/board/", "/board/blockers",
+		"/auth", "/auth/", "/auth/login", "/auth/callback", "/auth/logout",
+		"/.well-known", "/.well-known/oauth-protected-resource", "/.well-known/openid-configuration",
+		"/%62oard", "/auth%2Flogin",
+	} {
+		t.Run(path, func(t *testing.T) {
+			err := with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test" + path }).Validate()
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "mcp_resource") ||
+				!strings.Contains(err.Error(), "board") {
+				t.Errorf("Validate() = %v, want mcp_resource refused as a path of the board's", err)
+			}
+		})
+	}
+	for _, path := range []string{"/mcp/../board", "/mcp/./x", "/mcp//x", "/.."} {
+		t.Run(path, func(t *testing.T) {
+			err := with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test" + path }).Validate()
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "mcp_resource") {
+				t.Errorf("Validate() = %v, want mcp_resource refused", err)
+			}
+		})
+	}
+	for _, path := range []string{"/mcp", "/mcp/", "/boards", "/authority/mcp", "/api/board", "/well-known"} {
+		t.Run(path, func(t *testing.T) {
+			if err := with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test" + path }).Validate(); err != nil {
+				t.Errorf("Validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+// Load refuses settings whose MCP resource would take the board's path.
+func TestLoadRefusesAResourcePathOfTheBoard(t *testing.T) {
+	env := []string{
+		"DISPATCHYARD_MODE=cluster", "DISPATCHYARD_POSTGRES_DSN=postgres://broker@db.example.test/dy",
+		"DISPATCHYARD_LISTEN=:8443", "DISPATCHYARD_TLS_CERT_FILE=/etc/dy/tls.crt",
+		"DISPATCHYARD_TLS_KEY_FILE=/etc/dy/tls.key", "DISPATCHYARD_OIDC_ISSUER=https://id.example.test",
+		"DISPATCHYARD_OIDC_CLIENT_ID=dispatchyard", "DISPATCHYARD_OIDC_CLIENT_SECRET=test-client-secret",
+		"DISPATCHYARD_PUBLIC_URL=https://b.example.test", "DISPATCHYARD_ROLES_FILE=/etc/dy/roles.json",
+		"DISPATCHYARD_MCP_RESOURCE=https://b.example.test/auth/callback",
+		"DISPATCHYARD_AGENT_AUTH_SERVERS=https://auth.example.test",
+		"DISPATCHYARD_AGENTS_FILE=/etc/dy/agents.json",
+	}
+	if _, err := Load("", env); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "/auth/callback") {
+		t.Fatalf("Load() = %v, want the resource path refused", err)
+	}
+}

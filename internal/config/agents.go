@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -106,5 +107,33 @@ func checkResource(p *problems, resource string) {
 	if path == "" {
 		p.invalidf("mcp_resource has no path: the MCP endpoint is served at its path, " +
 			"and the root is the board's; add one, such as /mcp")
+		return
+	}
+	checkResourcePath(p, u.Path)
+}
+
+// boardPaths are the paths of the broker's own routes in cluster mode,
+// each with everything under it: the board, people's sign-in and the
+// well-known metadata documents, the MCP endpoint's own included. The MCP
+// endpoint is served beside them at mcp_resource's path, and would hide
+// the one it took.
+var boardPaths = []string{"/board", "/auth", "/.well-known"}
+
+// checkResourcePath checks the unescaped path of the MCP resource: one the
+// server matches as written, with no empty, "." or ".." segment, and not
+// one of the board's routes nor under one.
+func checkResourcePath(p *problems, path string) {
+	segments := strings.Split(strings.TrimSuffix(path, "/"), "/")[1:]
+	if slices.ContainsFunc(segments, func(s string) bool { return s == "" || s == "." || s == ".." }) {
+		p.invalidf("mcp_resource's path %q has an empty, \".\" or \"..\" segment: "+
+			"write the path the endpoint is served at as it is, such as /mcp", path)
+		return
+	}
+	for _, b := range boardPaths {
+		if path == b || strings.HasPrefix(path, b+"/") {
+			p.invalidf("mcp_resource's path %q is the board's %s, or under it: the MCP endpoint "+
+				"would hide the board's own routes; use a path of its own, such as /mcp", path, b)
+			return
+		}
 	}
 }
