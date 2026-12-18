@@ -250,11 +250,11 @@ func runGroup(ctx context.Context, group string, calls []call, args []string, st
 			printf(stderr, "  %-8s %s\n", strings.TrimPrefix(c.name, group+" "), c.summary)
 		}
 	}
-	if len(args) == 0 {
+	name, rest, ok := cutCommand(args)
+	if !ok {
 		usage()
 		return 2
 	}
-	name, rest := args[0], args[1:]
 	switch {
 	case name == "help" || name == "--help" || name == "-help" || name == "-h":
 		usage()
@@ -321,4 +321,13 @@ func runCall(ctx context.Context, c call, args []string, stdout, stderr io.Write
 		return 1
 	}
 	return 0
+}
+
+// cutCommand splits args into the command's name and its own arguments,
+// and says whether there was a name.
+func cutCommand(args []string) (name string, rest []string, ok bool) {
+	if len(args) == 0 {
+		return "", nil, false
+	}
+	return args[0], args[1:], true
 }
