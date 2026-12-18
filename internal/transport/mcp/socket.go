@@ -37,7 +37,11 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 		log = slog.New(slog.DiscardHandler)
 	}
 	uid := uint32(os.Geteuid()) //nolint:gosec // a uid fits in 32 bits
-	mcpHandler := newStreamableHandler(s, log)
+	mcpHandler := newStreamableHandler(s, log, func(r *http.Request) (Caller, bool) {
+		// The handler below has checked the peer is the owner.
+		peer, ok := r.Context().Value(peerKey{}).(local.Peer)
+		return localCaller(peer.UID), ok
+	})
 	mux := http.NewServeMux()
 	mux.Handle(Path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		peer, ok := r.Context().Value(peerKey{}).(local.Peer)
