@@ -38,6 +38,7 @@ var (
 	errBadSignature  = errors.New("agent: token signature does not verify")
 	errExpired       = errors.New("agent: token is expired or not yet valid")
 	errWrongAudience = errors.New("agent: token was not issued for this broker")
+	errNoClient      = errors.New("agent: token does not say which client it was issued to")
 )
 
 // verifier checks access tokens as an OAuth 2.1 resource server must
@@ -52,14 +53,11 @@ type verifier struct {
 
 // verified is what a checked token says. It holds no part of the token.
 type verified struct {
-	issuer  string
-	subject string
-	expiry  time.Time
-}
-
-// tokenClaims are the claims the broker reads from an access token.
-type tokenClaims struct {
-	jwt.Claims
+	issuer   string
+	subject  string
+	clientID string
+	scopes   []string
+	expiry   time.Time
 }
 
 // newVerifier returns a verifier for tokens issued for resource by the
@@ -124,7 +122,21 @@ func (v *verifier) check(c tokenClaims, issuer string) (verified, error) {
 	if !v.forThisResource(c.Audience) {
 		return verified{}, errWrongAudience
 	}
-	return verified{issuer: issuer, subject: c.Subject, expiry: c.Expiry.Time()}, nil
+	client, err := clientOf(c)
+	if err != nil {
+		return verified{}, err
+	}
+	scopes, err := scopesOf(c)
+	if err != nil {
+		return verified{}, errMalformed
+	}
+	return verified{
+		issuer:   issuer,
+		subject:  c.Subject,
+		clientID: client,
+		scopes:   scopes,
+		expiry:   c.Expiry.Time(),
+	}, nil
 }
 
 // forThisResource reports whether the audience names the broker's resource

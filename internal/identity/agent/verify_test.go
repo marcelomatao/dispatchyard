@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,8 +145,11 @@ func TestVerifyAcceptsAGoodToken(t *testing.T) {
 			if err != nil {
 				t.Fatalf("verify() error = %v", err)
 			}
-			if got.issuer != testIssuer || got.subject != "build-bot" {
+			if got.issuer != testIssuer || got.clientID != "build-bot" || got.subject != "build-bot" {
 				t.Errorf("verify() = %+v", got)
+			}
+			if !slices.Equal(got.scopes, []string{ScopeAgent, "other"}) {
+				t.Errorf("scopes = %q", got.scopes)
 			}
 		})
 	}
@@ -256,6 +260,15 @@ func TestVerifyRefuses(t *testing.T) {
 		{"a DPoP proof typ", func(t *testing.T) string {
 			return signToken(t, f.k1, "dpop+jwt", goodClaims(now))
 		}, errMalformed},
+		{"two client ids", func(t *testing.T) string {
+			return signToken(t, f.k1, "at+jwt", change(goodClaims(now), func(c map[string]any) { c["azp"] = "someone-else" }))
+		}, errNoClient},
+		{"no client", func(t *testing.T) string {
+			return signToken(t, f.k1, "at+jwt", change(goodClaims(now), func(c map[string]any) {
+				delete(c, "client_id")
+				delete(c, "sub")
+			}))
+		}, errNoClient},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
