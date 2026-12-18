@@ -39,25 +39,41 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/agents":                role.Read,
 		// The timeline shows events' clear fields, never their data.
 		"GET /board/events": role.Read,
+		"GET " + EventsPath: role.Events, // an API route: a bearer token, not the cookie
 	}
 }
 
+// WebOption configures NewWebHandler.
+type WebOption func(*guardedMux)
+
+// WithEvents serves the event stream, events, at EventsPath beside the
+// pages, to the callers c names by their bearer tokens, as the admin API
+// names them. A nil events answers 503 to the callers let through.
+// Without this option the route refuses everyone with 401.
+func WithEvents(c Caller, events http.Handler) WebOption {
+	return func(g *guardedMux) { g.api, g.events = c, events }
+}
+
 // NewWebHandler returns the pages people use in cluster mode: the sign-in
-// routes and the board, which reads and changes b's services. Each route
-// needs the permission webPermissions gives it: any but a public one needs
-// a signed-in person whose groups give, through roles, a role that allows
-// it. Requests that change something are refused when a browser sends them
-// from another site.
-func NewWebHandler(s SignIn, roles role.Mapping, b Board) http.Handler {
-	h, _ := newWebMux(s, roles, b)
+// routes, the board, which reads and changes b's services, and the event
+// stream (see WithEvents). Each route needs the permission webPermissions
+// gives it: a page but a public one needs a signed-in person whose groups
+// give, through roles, a role that allows it, and the stream a caller named
+// by their bearer token with such a role. Requests that change something
+// are refused when a browser sends them from another site.
+func NewWebHandler(s SignIn, roles role.Mapping, b Board, opts ...WebOption) http.Handler {
+	h, _ := newWebMux(s, roles, b, opts...)
 	return http.NewCrossOriginProtection().Handler(h)
 }
 
 // newWebMux returns the pages' routes and the patterns registered, for the
 // test that each has a permission.
-func newWebMux(s SignIn, roles role.Mapping, b Board) (http.Handler, []string) {
+func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.Handler, []string) {
 	r := &guardedMux{
 		mux: http.NewServeMux(), perms: webPermissions(), signIn: s, roles: roles,
+	}
+	for _, o := range opts {
+		o(r)
 	}
 	s.Register(r)
 	bd := newBoard(b)
@@ -70,6 +86,13 @@ func newWebMux(s SignIn, roles role.Mapping, b Board) (http.Handler, []string) {
 	r.HandleFunc("GET /board/agents", bd.agents)
 	r.HandleFunc("GET /board/events", bd.events)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
+	events := r.events
+	if events == nil {
+		events = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			plainError(w, "not available: this broker serves no event stream", http.StatusServiceUnavailable)
+		})
+	}
+	r.handleAPI("GET "+EventsPath, events)
 	return r.mux, r.patterns
 }
 
@@ -79,6 +102,8 @@ type guardedMux struct {
 	perms    map[string]role.Permission
 	signIn   SignIn
 	roles    role.Mapping
+	api      Caller       // names the callers of API routes
+	events   http.Handler // the event stream, or nil
 	patterns []string
 }
 
@@ -88,6 +113,23 @@ var _ oidc.Router = (*guardedMux)(nil)
 // sign-in and the role check for any other, and in place of h a refusal for
 // a pattern with no permission.
 func (g *guardedMux) Handle(pattern string, h http.Handler) {
+	g.register(pattern, h, func(p role.Permission, h http.Handler) http.Handler {
+		return g.signIn.RequireSignIn(requireRole(g.roles, p, h))
+	})
+}
+
+// handleAPI registers h for pattern as an API route, as Handle does but
+// with the API's callers in place of people's sign-in.
+func (g *guardedMux) handleAPI(pattern string, h http.Handler) {
+	g.register(pattern, h, func(p role.Permission, h http.Handler) http.Handler {
+		return g.api.Require(pattern, p, h)
+	})
+}
+
+// register registers h for pattern: as it is for a public route, behind
+// guard for any other, and in place of h a refusal for a pattern with no
+// permission.
+func (g *guardedMux) register(pattern string, h http.Handler, guard func(role.Permission, http.Handler) http.Handler) {
 	g.patterns = append(g.patterns, pattern)
 	p, ok := g.perms[pattern]
 	switch {
@@ -96,7 +138,7 @@ func (g *guardedMux) Handle(pattern string, h http.Handler) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 		})
 	case p != role.Public:
-		h = g.signIn.RequireSignIn(requireRole(g.roles, p, h))
+		h = guard(p, h)
 	}
 	g.mux.Handle(pattern, h)
 }

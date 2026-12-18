@@ -31,13 +31,16 @@ var webPersonas = []webPersona{
 
 // webRoute is one route of the pages with what each persona gets: the
 // status for those in allowed, and for the others a redirect to sign in
-// when not signed in and 403 when signed in.
+// when not signed in and 403 when signed in. An API route takes a bearer
+// token and never the browser's sign-in, so every persona here gets 401;
+// TestIntegrationAPIRoutesAgainstEveryRole tries it with bearer tokens.
 type webRoute struct {
 	pattern string
 	method  string
 	path    string
 	status  int
 	allowed []string
+	api     bool
 }
 
 // readers are the personas whose roles allow reading the board.
@@ -83,6 +86,7 @@ var webRoutes = []webRoute{
 		pattern: "POST /board/blockers/{id}/answer", method: http.MethodPost, path: "/board/blockers/blk_1/answer",
 		status: http.StatusForbidden, allowed: []string{"operator"},
 	},
+	{pattern: "GET " + EventsPath, method: http.MethodGet, path: EventsPath, status: http.StatusOK, api: true},
 }
 
 // TestIntegrationEveryWebRouteAgainstEveryRole opens every page over HTTP
@@ -94,11 +98,13 @@ func TestIntegrationEveryWebRouteAgainstEveryRole(t *testing.T) {
 	}}
 	for _, p := range webPersonas {
 		s := fakeSignIn{signedIn: p.signedIn, session: oidc.Session{Subject: "person-1", Groups: p.groups}}
-		srv := httptest.NewServer(NewWebHandler(s, roles, Board{}))
+		srv := httptest.NewServer(NewWebHandler(s, roles, Board{}, WithEvents(Caller{Auth: headerAuth{}}, whoCalls)))
 		for _, r := range webRoutes {
 			t.Run(r.pattern+" as "+p.name, func(t *testing.T) {
 				want := r.status
 				switch {
+				case r.api:
+					want = http.StatusUnauthorized
 				case slices.Contains(r.allowed, p.name):
 				case !p.signedIn:
 					want = http.StatusSeeOther
@@ -133,6 +139,38 @@ func TestIntegrationEveryWebRouteHasARow(t *testing.T) {
 	for pattern := range webPermissions() {
 		if !slices.ContainsFunc(webRoutes, func(r webRoute) bool { return r.pattern == pattern }) {
 			t.Errorf("route %q has no row in webRoutes", pattern)
+		}
+	}
+}
+
+// TestIntegrationAPIRoutesAgainstEveryRole calls every API route of the
+// pages' listener over HTTP with a bearer for every role, and none.
+func TestIntegrationAPIRoutesAgainstEveryRole(t *testing.T) {
+	srv := httptest.NewServer(NewWebHandler(fakeSignIn{}, testRoles(t), Board{}, WithEvents(Caller{Auth: headerAuth{}}, whoCalls)))
+	t.Cleanup(srv.Close)
+	allowed := map[string]int{"": http.StatusUnauthorized, "Test nobody": http.StatusForbidden,
+		"Test viewer": http.StatusOK, "Test operator": http.StatusOK, "Test admin": http.StatusOK,
+		"Test auditor": http.StatusOK}
+	for _, r := range webRoutes {
+		if !r.api {
+			continue
+		}
+		for authorization, want := range allowed {
+			req, err := http.NewRequestWithContext(t.Context(), r.method, srv.URL+r.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if authorization != "" {
+				req.Header.Set("Authorization", authorization)
+			}
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != want {
+				t.Errorf("%s as %q = %d, want %d", r.pattern, authorization, resp.StatusCode, want)
+			}
 		}
 	}
 }
