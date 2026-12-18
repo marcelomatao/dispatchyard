@@ -11,7 +11,7 @@ import (
 )
 
 // The phase 1 tools, in the order the broker lists them.
-var wantTools = []string{"register", "heartbeat", "raise_blocker"}
+var wantTools = []string{"register", "heartbeat", "raise_blocker", "wait_for_answer"}
 
 func TestToolsAreThePhaseOneTools(t *testing.T) {
 	tools, err := mcpv1.Tools()

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:wait_for_answer:output:v1",
+  "type": "object",
+  "description": "Where the blocker stands, with its signed answer once there is one. Check the signature before acting on the answer.",
+  "properties": {
+    "blocker_id": {
+      "type": "string",
+      "description": "The blocker's id.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "state": {
+      "type": "string",
+      "description": "pending: no answer yet; answered: the answer is here; expired: the deadline passed with no answer.",
+      "enum": [
+        "pending",
+        "answered",
+        "expired"
+      ]
+    },
+    "answer": {
+      "type": "object",
+      "description": "The signed answer, when state is answered.",
+      "properties": {
+        "option": {
+          "type": "string",
+          "description": "The option chosen, when the blocker had options.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer in words.",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "level": {
+          "type": "string",
+          "description": "Who may answer: A for a rule, B for the judgment model, C for a manager agent or a person, D only for a person.",
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        "answered_by": {
+          "type": "string",
+          "description": "Who answered.",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "answered_at": {
+          "type": "string",
+          "description": "When they answered.",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "When the answer stops being valid.",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "signature": {
+          "type": "string",
+          "description": "The broker's signature over the answer and the blocker it answers.",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "answered_by",
+        "answered_at",
+        "expires_at",
+        "signature"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "blocker_id",
+    "state"
+  ]
+}

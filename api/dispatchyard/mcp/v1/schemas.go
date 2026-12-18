@@ -41,6 +41,8 @@ var tools = []struct{ name, description string }{
 	{"raise_blocker", "Raise a blocker: a question the agent cannot answer " +
 		"itself, with what it holds up, the evidence and when it was seen, " +
 		"the level that may answer (A to D) and a deadline."},
+	{"wait_for_answer", "Wait for the signed answer to a blocker this agent " +
+		"raised. The answer is pushed when it comes, and survives a reconnect."},
 }
 
 // Tools returns the tools, each with its schemas, in the order the broker

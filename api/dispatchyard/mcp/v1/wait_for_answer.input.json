@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:wait_for_answer:input:v1",
+  "type": "object",
+  "description": "Wait for the answer to a blocker the agent raised.",
+  "properties": {
+    "blocker_id": {
+      "type": "string",
+      "description": "The blocker's id, from raise_blocker.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "description": "How long to wait before returning without an answer.",
+      "minimum": 1,
+      "maximum": 3600
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "blocker_id"
+  ]
+}
