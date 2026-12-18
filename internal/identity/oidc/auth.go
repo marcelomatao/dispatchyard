@@ -15,11 +15,19 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// The routes Register serves.
+// The routes Register serves, and the page a person lands on by default.
 const (
 	LoginPath    = "/auth/login"
 	CallbackPath = "/auth/callback"
 	LogoutPath   = "/auth/logout"
+	defaultPage  = "/board"
+)
+
+// The cookies. Each holds only a random id. The __Host- prefix makes the
+// browser refuse them unless they are Secure, have Path=/ and no Domain, so
+// no other host or plain-http page can set or read them.
+const (
+	loginCookie = "__Host-dispatchyard_login"
 )
 
 // The lifetimes.
@@ -29,6 +37,9 @@ const (
 	// DefaultAbsoluteTimeout ends a session this long after its sign-in,
 	// however much it is used.
 	DefaultAbsoluteTimeout = 12 * time.Hour
+	// loginTimeout is how long a person has to finish signing in at the
+	// provider.
+	loginTimeout = 10 * time.Minute
 	// providerTimeout bounds each call to the provider, and
 	// maxProviderResponse each of its answers.
 	providerTimeout     = 10 * time.Second
@@ -117,6 +128,11 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 	}
 	a.verifier = provider.Verifier(&gooidc.Config{ClientID: cfg.ClientID, Now: a.now})
 	return a, nil
+}
+
+// Register puts the sign-in routes on mux.
+func (a *Auth) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+LoginPath, a.handleLogin)
 }
 
 func checkConfig(cfg Config) error {
