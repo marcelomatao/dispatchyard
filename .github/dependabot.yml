@@ -1,11 +1,17 @@
 # Automatic dependency updates (plan task P0-06). Each update arrives as a pull
 # request that must pass the harness checks like any other change.
+#
+# Every ecosystem waits 7 days after a release before proposing it: most
+# hijacked releases are found and pulled within days (phase 1 library review,
+# 2026-12-17). Security updates are not delayed by this.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       # One pull request for the OpenTelemetry modules, which move together.
       opentelemetry:
@@ -14,8 +20,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   # The release image's base, pinned by digest in deploy/container/Dockerfile.
   - package-ecosystem: docker
     directory: /deploy/container
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
