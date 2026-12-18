@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 )
 
 var now = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
@@ -44,6 +45,10 @@ func TestMayAgentAnswerScopeAndLevel(t *testing.T) {
 		{"level D", one(nil), manager, blockerOf("deployer", blocker.LevelD), false},
 		{"level D with a delegation claiming D", one(func(d *Delegation) { d.MaxLevel = blocker.LevelD }),
 			manager, blockerOf("deployer", blocker.LevelD), false},
+		{"level C with a delegation claiming D", one(func(d *Delegation) { d.MaxLevel = blocker.LevelD }),
+			manager, blockerOf("deployer", blocker.LevelC), false},
+		{"level C with a delegation past D", one(func(d *Delegation) { d.MaxLevel = blocker.LevelD + 1 }),
+			manager, blockerOf("deployer", blocker.LevelC), false},
 		{"level B", one(nil), manager, blockerOf("deployer", blocker.LevelB), false},
 		{"level A", one(nil), manager, blockerOf("deployer", blocker.LevelA), false},
 		{"no level", one(nil), manager, blockerOf("deployer", 0), false},
@@ -113,6 +118,24 @@ func one(change func(*Delegation)) func() []Delegation {
 			change(&d)
 		}
 		return []Delegation{d}
+	}
+}
+
+// TestLevelsFollowTheFixedLimits checks that the delegations take the
+// levels a manager agent may answer from answer.KindMayAnswer, the one place
+// that fixes them: a delegation reaches a level only where the manager
+// agent's kind may answer it, whatever level the delegation claims.
+func TestLevelsFollowTheFixedLimits(t *testing.T) {
+	for claimed := blocker.Level(0); claimed <= blocker.LevelD+1; claimed++ {
+		for l := blocker.Level(0); l <= blocker.LevelD+1; l++ {
+			_, got := MayAgentAnswer(one(func(d *Delegation) { d.MaxLevel = claimed })(), manager,
+				blockerOf("deployer", l), now)
+			want := l <= claimed && answer.KindMayAnswer(answer.ManagerAgent, l) &&
+				answer.KindMayAnswer(answer.ManagerAgent, claimed)
+			if got != want {
+				t.Errorf("a delegation claiming %d, a blocker at %d: %v, want %v", claimed, l, got, want)
+			}
+		}
 	}
 }
 

@@ -161,8 +161,8 @@ func (s *Service) check(req Request, now time.Time) error {
 	switch {
 	case c == "" || req.Agent == "" || !s.registered(c, req.Agent):
 		return invalidf("the manager is not a registered agent of the customer")
-	case req.MaxLevel != agentLevel:
-		return invalidf("a manager agent may be delegated level %s only", agentLevel)
+	case !agentMayAnswer(req.MaxLevel):
+		return invalidf("a manager agent may not answer level %s", req.MaxLevel)
 	case len(req.Scope.Agents) == 0 || len(req.Scope.Agents) > MaxScopeAgents:
 		return invalidf("the scope names no agent or more than %d", MaxScopeAgents)
 	case !req.ExpiresAt.After(now) || req.ExpiresAt.Sub(now) > MaxTTL:

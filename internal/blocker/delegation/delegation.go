@@ -18,11 +18,9 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
-
-// agentLevel is the one level a manager agent may answer in phase 1.
-const agentLevel = blocker.LevelC
 
 // Agent is a registered agent: its customer and its name in the registry.
 type Agent struct {
@@ -60,20 +58,28 @@ type Delegation struct {
 // decides from its arguments alone: a delegation counts only when it is
 // agent's, of agent's and b's customer, granted, not expired and never
 // revoked, covers b's agent, which is not agent itself, and reaches b's
-// level, which must be one a manager agent may answer at all.
+// level. Both b's level and the delegation's own must be levels a manager
+// agent may answer at all (answer.KindMayAnswer, the fixed limits of phase
+// 1), so a delegation that claims more than them, as a log written by
+// another build could, counts for nothing.
 func MayAgentAnswer(delegations []Delegation, agent Agent, b blocker.Blocker, now time.Time) (Delegation, bool) {
 	if agent.Customer == "" || agent.Name == "" || b.Customer != agent.Customer ||
-		b.Agent == "" || b.Agent == agent.Name || b.Level != agentLevel {
+		b.Agent == "" || b.Agent == agent.Name || !agentMayAnswer(b.Level) {
 		return Delegation{}, false
 	}
 	for _, d := range delegations {
 		if d.Customer == agent.Customer && d.Agent == agent.Name && d.inForce(now) &&
-			b.Level <= d.MaxLevel && d.covers(b.Agent) {
+			agentMayAnswer(d.MaxLevel) && b.Level <= d.MaxLevel && d.covers(b.Agent) {
 			return d.clone(), true
 		}
 	}
 	return Delegation{}, false
 }
+
+// agentMayAnswer reports whether a manager agent may answer level l at
+// all. The limits are answer.KindMayAnswer's; this package keeps none of
+// its own.
+func agentMayAnswer(l blocker.Level) bool { return answer.KindMayAnswer(answer.ManagerAgent, l) }
 
 // inForce reports whether d holds at now.
 func (d Delegation) inForce(now time.Time) bool {
