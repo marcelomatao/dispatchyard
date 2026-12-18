@@ -181,13 +181,7 @@ func TestIntegrationMCPSocketHelper(t *testing.T) {
 // everyone, the peer check closes the connection before any HTTP is
 // served.
 func TestIntegrationMCPSocketRefusesAnotherUser(t *testing.T) {
-	if os.Geteuid() != 0 {
-		const why = "needs a second user: run as root"
-		if os.Getenv("CI") == "true" {
-			t.Fatal(why)
-		}
-		t.Skip(why)
-	}
+	asSecondUser := secondUserCommand(t)
 	// The second user must reach the binary and the socket's directory.
 	base, err := os.MkdirTemp("/tmp", "dy-mcp-")
 	if err != nil {
@@ -203,11 +197,9 @@ func TestIntegrationMCPSocketRefusesAnotherUser(t *testing.T) {
 
 	asNobody := func(t *testing.T) mcpHelperResult {
 		t.Helper()
-		const nobody = 65534
-		cmd := exec.CommandContext(t.Context(), bin, "-test.run=^TestIntegrationMCPSocketHelper$", "-test.count=1")
-		cmd.Env = []string{mcpHelperEnv + "=" + sock}
+		cmd := asSecondUser(t, bin, mcpHelperEnv+"="+sock,
+			"-test.run=^TestIntegrationMCPSocketHelper$", "-test.count=1")
 		cmd.Dir = base
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobody, Gid: nobody}}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("the helper process failed: %v\n%s", err, out)
@@ -268,4 +260,36 @@ func copyTestBinary(t *testing.T, dst string) string {
 		t.Fatal(err)
 	}
 	return dst
+}
+
+// secondUserCommand returns a function that builds the command running bin
+// with args and the one environment variable env as another user, nobody:
+// as root through the process credentials, otherwise through passwordless
+// sudo, as GitHub's runners allow. It skips the test when neither works,
+// and fails it in CI, where the second user is required.
+func secondUserCommand(t *testing.T) func(t *testing.T, bin, env string, args ...string) *exec.Cmd {
+	t.Helper()
+	const nobody = 65534
+	switch {
+	case os.Geteuid() == 0:
+		return func(t *testing.T, bin, env string, args ...string) *exec.Cmd {
+			t.Helper()
+			cmd := exec.CommandContext(t.Context(), bin, args...)
+			cmd.Env = []string{env}
+			cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobody, Gid: nobody}}
+			return cmd
+		}
+	case exec.CommandContext(t.Context(), "sudo", "-n", "true").Run() == nil:
+		return func(t *testing.T, bin, env string, args ...string) *exec.Cmd {
+			t.Helper()
+			return exec.CommandContext(t.Context(), "sudo",
+				append([]string{"-n", "-u", "nobody", "--", "/usr/bin/env", env, bin}, args...)...)
+		}
+	}
+	const why = "needs a second user: run as root, or with passwordless sudo"
+	if os.Getenv("CI") == "true" {
+		t.Fatal(why)
+	}
+	t.Skip(why)
+	return nil
 }
