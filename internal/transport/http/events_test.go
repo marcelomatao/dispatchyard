@@ -3,8 +3,10 @@ package httptransport
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,21 +73,28 @@ func asCaller(id role.Identity, h http.Handler) http.Handler {
 
 var viewer = role.NewIdentity("viewer@example.test", 0, role.Viewer)
 
-// eventsServer serves an Events on a loopback listener as caller.
+// eventsServer serves an Events on a loopback listener as caller, with
+// heartbeats from ticks.
 type eventsServer struct {
-	h   *EventStream
-	srv *httptest.Server
+	h     *EventStream
+	srv   *httptest.Server
+	ticks chan time.Time
 }
 
 func startEvents(t *testing.T, caller *role.Identity, opts EventsOptions) *eventsServer {
 	t.Helper()
-	s := &eventsServer{h: NewEventsHandler(opts)}
+	s := &eventsServer{ticks: make(chan time.Time)}
+	opts.ticker = func(time.Duration) (<-chan time.Time, func()) { return s.ticks, func() {} }
+	s.h = NewEventsHandler(opts)
 	var h http.Handler = s.h
 	if caller != nil {
 		h = asCaller(*caller, h)
 	}
 	s.srv = httptest.NewServer(h)
-	t.Cleanup(s.srv.Close)
+	t.Cleanup(func() {
+		s.h.Close()
+		s.srv.Close()
+	})
 	return s
 }
 
@@ -168,6 +177,108 @@ func (st *openStream) next(t *testing.T) message {
 	return message{}
 }
 
+// event returns the next message's CloudEvent, decoded.
+func (st *openStream) event(t *testing.T) (map[string]any, string) {
+	t.Helper()
+	m := st.next(t)
+	var ce map[string]any
+	if err := json.Unmarshal([]byte(m.data), &ce); err != nil {
+		t.Fatalf("message %+v: %v", m, err)
+	}
+	return ce, m.id
+}
+
+// placeOf returns a CloudEvent's customer and position, as "acme:3".
+func placeOf(ce map[string]any) string {
+	return ce["dycustomer"].(string) + ":" + ce["dyseq"].(string)
+}
+
+func TestEventsStreamsOnlyWhatWasAskedFor(t *testing.T) {
+	store := twoCustomers(t)
+	s := startEvents(t, &viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme", "globex"}})
+	st := s.open(t, "?kind=blocker&kind=answer&customer=acme", "")
+	if m := st.next(t); m.id != "acme:4" {
+		t.Fatalf("first message %+v, want acme's head", m)
+	}
+	appendEvents(t, store, "globex", blocker.RaisedType)
+	appendEvents(t, store, "acme", agentsession.TypeStale, blocker.RaisedType, blocker.AnsweredType)
+	var got []string
+	for range 2 {
+		ce, id := st.event(t)
+		got = append(got, placeOf(ce)+" "+id+" "+ce["type"].(string))
+	}
+	want := []string{"acme:6 acme:6 " + blocker.RaisedType, "acme:7 acme:7 " + blocker.AnsweredType}
+	if !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
+	}
+}
+
+func TestEventsFollowsEveryVisibleCustomerAndKindByDefault(t *testing.T) {
+	store := twoCustomers(t)
+	s := startEvents(t, &viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme", "globex"}})
+	st := s.open(t, "", "")
+	if m := st.next(t); m.id != "acme:4,globex:2" {
+		t.Errorf("first message %+v, want both heads", m)
+	}
+	appendEvents(t, store, "globex", agentsession.TypeHeartbeat)
+	ce, id := st.event(t)
+	if placeOf(ce) != "globex:3" || id != "acme:4,globex:3" {
+		t.Errorf("event %v id %q, want globex's at 3", ce, id)
+	}
+	appendEvents(t, store, "acme", blocker.AnsweredType)
+	if ce, id := st.event(t); placeOf(ce) != "acme:5" || id != "acme:5,globex:3" {
+		t.Errorf("event %v id %q, want acme's at 5", ce, id)
+	}
+}
+
+func TestEventsSendsHeartbeats(t *testing.T) {
+	s := startEvents(t, &viewer, EventsOptions{Log: twoCustomers(t), Customers: knownCustomers{"acme"}})
+	st := s.open(t, "", "")
+	st.next(t)
+	s.ticks <- time.Now()
+	if m := st.next(t); m.comment != "heartbeat" || m.hasID {
+		t.Errorf("message %+v, want a heartbeat comment", m)
+	}
+}
+
+func TestEventsCloseEndsTheStreams(t *testing.T) {
+	s := startEvents(t, &viewer, EventsOptions{Log: twoCustomers(t), Customers: knownCustomers{"acme"}})
+	st := s.open(t, "", "")
+	st.next(t)
+	s.h.Close()
+	select {
+	case _, ok := <-st.msgs:
+		if ok {
+			t.Error("a message after Close")
+		}
+	case <-time.After(failsafe):
+		t.Error("the stream goes on after Close")
+	}
+	if late := s.open(t, "", ""); late.resp.StatusCode != http.StatusOK {
+		t.Errorf("a stream opened after Close: %d", late.resp.StatusCode)
+	} else if _, ok := <-late.msgs; ok {
+		// The cursor may come before the end.
+		if _, ok := <-late.msgs; ok {
+			t.Error("a stream opened after Close goes on")
+		}
+	}
+}
+
+// The data is the allowlist's: never sealed content, nor the actor.
+func TestEventsSendsNoSealedContent(t *testing.T) {
+	store := twoCustomers(t)
+	s := startEvents(t, &viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}})
+	st := s.open(t, "", "")
+	st.next(t)
+	appendEvents(t, store, "acme", agentsession.TypeRegistered, blocker.RaisedType, blocker.AnsweredType)
+	for range 3 {
+		m := st.next(t)
+		if m.data == "" || strings.Contains(m.data, "SEALED-MARK") || strings.Contains(m.data, "agent:bot") {
+			t.Errorf("event %q holds what the allowlist leaves out", m.data)
+		}
+	}
+}
+
 func TestEventsRefuses(t *testing.T) {
 	store := twoCustomers(t)
 	noRole := role.NewIdentity("nobody", 0)
@@ -248,5 +359,26 @@ func TestEventsServesEveryRole(t *testing.T) {
 				t.Errorf("response %d, first message %+v", st.resp.StatusCode, m)
 			}
 		})
+	}
+}
+
+// A stream outlives the server's write timeout, which is for ordinary
+// requests: here it runs out before the stream's first write. (The read
+// timeout is cleared the same way, but no test can wait for it without a
+// clock to move.)
+func TestEventsOutlivesTheServerTimeouts(t *testing.T) {
+	store := twoCustomers(t)
+	s := startEvents(t, &viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}})
+	s.srv.Close()
+	srv := httptest.NewUnstartedServer(asCaller(viewer, s.h))
+	srv.Config.WriteTimeout = time.Nanosecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+	s.srv = srv
+	st := s.open(t, "", "")
+	st.next(t)
+	appendEvents(t, store, "acme", blocker.RaisedType)
+	if ce, _ := st.event(t); placeOf(ce) != "acme:5" {
+		t.Errorf("event %v, want acme's blocker at 5", ce)
 	}
 }

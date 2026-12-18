@@ -2,11 +2,15 @@ package httptransport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -16,6 +20,15 @@ import (
 
 // EventsPath is where the event stream is served.
 const EventsPath = "/events/v1"
+
+// DefaultHeartbeat is how often a quiet event stream sends a comment, so
+// proxies and clients see the connection is alive.
+const DefaultHeartbeat = 15 * time.Second
+
+// streamLimits are how one follower of a stream reads its customer's log:
+// the same pages and bounds as the MCP subscribe tool. The wait only says
+// how often a quiet follower reads again; the stream goes on regardless.
+var streamLimits = feed.Limits{Page: 100, MaxEvents: 100, MaxScan: 1000, Wait: 25 * time.Second}
 
 // StreamCustomers says which customers' events a caller may read: as on the
 // admin API, the customers the broker knows. *customer.Service is one.
@@ -29,28 +42,51 @@ type EventsOptions struct {
 	Log eventlog.Store
 	// Customers are the customers a caller may follow. Nil answers 503.
 	Customers StreamCustomers
+	// Heartbeat is how often a stream sends a comment; zero means
+	// DefaultHeartbeat.
+	Heartbeat time.Duration
 	// Logger receives why streams failed in the broker. Nil discards it.
 	Logger *slog.Logger
+
+	// ticker, when set, makes the heartbeat ticks, for tests.
+	ticker func(time.Duration) (<-chan time.Time, func())
 }
 
 // EventStream serves the event stream: the events of the kinds and customers a
 // caller asks for, as server-sent events whose data is one CloudEvent
-// each (see feed.CloudEventOf) and whose id is the stream's cursor.
+// each (see feed.CloudEventOf) and whose id is the stream's cursor. Close
+// ends the streams it serves.
 type EventStream struct {
 	opts EventsOptions
 	log  *slog.Logger
+
+	closeOnce sync.Once
+	closed    chan struct{}
 }
 
 // NewEventsHandler returns the event stream's handler. It serves a caller
 // the request's context names (see role.NewContext) whose roles allow
 // role.Events; whoever serves it checks who that is first.
 func NewEventsHandler(opts EventsOptions) *EventStream {
+	if opts.Heartbeat <= 0 {
+		opts.Heartbeat = DefaultHeartbeat
+	}
+	if opts.ticker == nil {
+		opts.ticker = func(d time.Duration) (<-chan time.Time, func()) {
+			t := time.NewTicker(d)
+			return t.C, t.Stop
+		}
+	}
 	log := opts.Logger
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &EventStream{opts: opts, log: log}
+	return &EventStream{opts: opts, log: log, closed: make(chan struct{})}
 }
+
+// Close ends every stream, now and later: call it as the server shuts
+// down, since a stream never goes idle by itself.
+func (h *EventStream) Close() { h.closeOnce.Do(func() { close(h.closed) }) }
 
 // streamRequest is what a request asks of the stream, checked.
 type streamRequest struct {
@@ -168,9 +204,16 @@ func (h *EventStream) start(ctx context.Context, customers []eventlog.CustomerID
 	return from, nil
 }
 
-// stream starts the stream req asks for on w.
-func (h *EventStream) stream(w http.ResponseWriter, _ *http.Request, req streamRequest) {
+// stream sends req's events to w until the client goes, the store fails or
+// h closes.
+func (h *EventStream) stream(w http.ResponseWriter, r *http.Request, req streamRequest) {
 	rc := http.NewResponseController(w)
+	// A stream outlives the server's read and write timeouts, which are
+	// for ordinary requests; a write that fails ends it.
+	if err := errors.Join(rc.SetReadDeadline(time.Time{}), rc.SetWriteDeadline(time.Time{})); err != nil &&
+		!errors.Is(err, http.ErrNotSupported) {
+		h.log.WarnContext(r.Context(), "event stream: clear the deadlines", "err", err)
+	}
 	hdr := w.Header()
 	hdr.Set("Content-Type", "text/event-stream")
 	hdr.Set("Cache-Control", "no-store")
@@ -178,10 +221,72 @@ func (h *EventStream) stream(w http.ResponseWriter, _ *http.Request, req streamR
 	hdr.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	ctx, cancel := context.WithCancel(r.Context())
+	events := make(chan eventlog.Event)
+	failed := make(chan error, len(req.from)) // one slot per follower, so none blocks
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel() // runs before wg.Wait
+	for c, pos := range req.from {
+		wg.Go(func() { failed <- follow(ctx, h.opts.Log, c, pos, req.kinds, events) })
+	}
+
+	ticks, stop := h.opts.ticker(h.opts.Heartbeat)
+	defer stop()
+	at := maps.Clone(req.from)
 	// The first message is the cursor alone, so a client that loses the
 	// connection before any event resumes where the stream started.
-	// The status is sent; a failed write has no one to be reported to.
-	_ = write(rc, w, "id: "+req.from.String()+"\n\n")
+	if err := write(rc, w, "id: "+at.String()+"\n\n"); err != nil {
+		return
+	}
+	for {
+		select {
+		case e := <-events:
+			at[e.Customer] = e.Seq
+			b, err := json.Marshal(feed.CloudEventOf(e))
+			if err != nil {
+				h.log.ErrorContext(ctx, "event stream: encode an event", "err", err)
+				return
+			}
+			if err := write(rc, w, "id: "+at.String()+"\ndata: "+string(b)+"\n\n"); err != nil {
+				return
+			}
+		case <-ticks:
+			if err := write(rc, w, ": heartbeat\n\n"); err != nil {
+				return
+			}
+		case err := <-failed:
+			if ctx.Err() == nil {
+				h.log.ErrorContext(ctx, "event stream failed", "err", err)
+			}
+			return
+		case <-ctx.Done():
+			return
+		case <-h.closed:
+			return
+		}
+	}
+}
+
+// follow hands events, in order, the events of kinds in c's log after pos,
+// until ctx ends or the store fails, and returns why it stopped.
+func follow(ctx context.Context, log eventlog.Store, c eventlog.CustomerID, pos uint64, kinds []string,
+	events chan<- eventlog.Event,
+) error {
+	send := func(ctx context.Context, _ string, e eventlog.Event) error {
+		select {
+		case events <- e:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for {
+		var err error
+		if pos, err = feed.Follow(ctx, log, c, pos, kinds, streamLimits, send); err != nil {
+			return err
+		}
+	}
 }
 
 // write writes s and flushes it to the client.
