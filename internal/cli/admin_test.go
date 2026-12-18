@@ -40,8 +40,11 @@ type fakeAdmin struct {
 	// blockers are listed in their order, by their clear fields only, and
 	// returned whole by GetBlocker.
 	blockers []*adminv1.Blocker
-	// listed are the ListBlockers requests.
-	listed []*adminv1.ListBlockersRequest
+	// listed are the ListBlockers requests, and answered the
+	// AnswerBlocker requests, which answerErr, when set, refuses.
+	listed    []*adminv1.ListBlockersRequest
+	answered  []*adminv1.AnswerBlockerRequest
+	answerErr error
 	// err, when set, is every call's answer.
 	err error
 }
@@ -63,6 +66,23 @@ func (f *fakeAdmin) ListBlockers(ctx context.Context, req *adminv1.ListBlockersR
 	return onePage(bare, req.GetPageToken(), func(page []*adminv1.Blocker, next string) *adminv1.ListBlockersResponse {
 		return &adminv1.ListBlockersResponse{Blockers: page, NextPageToken: next}
 	})
+}
+
+func (f *fakeAdmin) AnswerBlocker(ctx context.Context, req *adminv1.AnswerBlockerRequest) (*adminv1.Answer, error) {
+	if err := f.record(ctx, req.GetCustomerId()); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answered = append(f.answered, req)
+	if f.answerErr != nil {
+		return nil, f.answerErr
+	}
+	return &adminv1.Answer{
+		BlockerId: req.GetBlockerId(), Level: adminv1.Level_LEVEL_D, Option: req.GetOption(), Text: req.GetText(),
+		Reason: req.GetReason(), AnsweredBy: "uid=1000", AnswererKind: "person", SignInMethod: "local-socket",
+		KeyId: "key-1", Signature: "sig",
+	}, nil
 }
 
 func (f *fakeAdmin) GetBlocker(ctx context.Context, req *adminv1.GetBlockerRequest) (*adminv1.Blocker, error) {

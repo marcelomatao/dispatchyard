@@ -19,7 +19,7 @@ Commands:
   node      run the node agent on this machine
   ctl       talk to a running broker
   login     sign in to a cluster's broker through its sign-in provider
-  blockers  list and show agents' blockers
+  blockers  list, show and answer agents' blockers
   agents    list a customer's agents
   version   print the version
 

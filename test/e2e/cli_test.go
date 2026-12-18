@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // localBroker is a local-mode broker with an admin socket, an MCP socket
@@ -131,5 +134,103 @@ func TestE2ECLIBlockers(t *testing.T) {
 	}
 	if strings.ContainsAny(out, "\x1b\x07") {
 		t.Errorf("blockers show printed the agent's escapes:\n%q", out)
+	}
+}
+
+// TestE2ECLIAnswer answers a level D blocker from the command line over
+// the local broker's admin socket, by the number of its option, and checks
+// that the waiting agent gets the same signed answer through
+// wait_for_answer, and that blockers show and list see it answered.
+func TestE2ECLIAnswer(t *testing.T) {
+	b := startLocalBroker(t)
+	env := append(localEnv(t), "DISPATCHYARD_SOCKET="+b.admin)
+	id := raiseOnce(t.Context(), t, b.mcp, map[string]any{
+		"question": "Tag release 1.2 now?", "options": []string{"tag it", "wait"},
+		"holds_up": "the release", "level": "D",
+	})
+
+	if code, _, errOut := dy(t, env, "blockers", "answer", id, "--option", "3"); code != 2 ||
+		!strings.Contains(errOut, "options 1 to 2") {
+		t.Errorf("answer with option 3 of 2: exit %d, %q; want a usage error", code, errOut)
+	}
+	code, out, errOut := dy(t, env, "blockers", "answer", id, "--option", "2", "--note", "after the freeze", "--json")
+	if code != 0 {
+		t.Fatalf("blockers answer: exit %d\n%s%s", code, out, errOut)
+	}
+	var given struct {
+		Option, AnsweredBy, SignInMethod, Signature, Reason string
+	}
+	if err := json.Unmarshal([]byte(out), &given); err != nil {
+		t.Fatalf("blockers answer --json printed %q: %v", out, err)
+	}
+	if given.Option != "wait" || given.SignInMethod != "local-socket" || given.Reason != "after the freeze" ||
+		given.Signature == "" {
+		t.Errorf("blockers answer gave %+v", given)
+	}
+
+	var got struct {
+		State  string `json:"state"`
+		Answer struct {
+			Option     string `json:"option"`
+			Level      string `json:"level"`
+			AnsweredBy string `json:"answered_by"`
+			Signature  string `json:"signature"`
+		} `json:"answer"`
+	}
+	callTool(t.Context(), t, b.mcp, "wait_for_answer", map[string]any{"blocker_id": id, "timeout_seconds": 5}, &got)
+	if got.State != "answered" || got.Answer.Option != "wait" || got.Answer.Level != "D" ||
+		got.Answer.AnsweredBy != given.AnsweredBy || got.Answer.Signature != given.Signature {
+		t.Errorf("the agent got %+v, want the answer the command line gave: %+v", got, given)
+	}
+
+	code, out, _ = dy(t, env, "blockers", "show", id)
+	if code != 0 || !strings.Contains(out, "State     answered\n") || !strings.Contains(out, "Option    wait\n") {
+		t.Errorf("blockers show after the answer: exit %d\n%s", code, out)
+	}
+	if code, out, _ := dy(t, env, "blockers", "list"); code != 0 || strings.Contains(out, id) {
+		t.Errorf("blockers list, the open ones: exit %d, lists the answered blocker:\n%s", code, out)
+	}
+	if code, out, _ := dy(t, env, "blockers", "list", "--state", "answered"); code != 0 || !strings.Contains(out, id) {
+		t.Errorf("blockers list --state answered: exit %d, does not list it:\n%s", code, out)
+	}
+}
+
+// callTool calls one MCP tool through a new `dispatchyard mcp` on sock
+// and decodes its structured result into out.
+func callTool(ctx context.Context, t *testing.T, sock, name string, args map[string]any, out any) {
+	t.Helper()
+	agent := exec.CommandContext(ctx, binary, "mcp", "--socket", sock)
+	stdin, err := agent.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := agent.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "e2e-agent", Version: "test"}, nil).
+		Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
+	if err != nil {
+		t.Fatalf("connect over stdio: %v", err)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil || res.IsError {
+		t.Fatalf("%s = (%+v, %v)", name, res, err)
+	}
+	data, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		t.Fatalf("%s's result %s: %v", name, data, err)
+	}
+	if err := cs.Close(); err != nil {
+		t.Errorf("close the session: %v", err)
+	}
+	if err := agent.Wait(); err != nil {
+		t.Errorf("dispatchyard mcp: %v", err)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
@@ -139,5 +141,109 @@ func TestBlockersShow(t *testing.T) {
 	if code, _, errOut := runCLI(t, "blockers", "show", "--socket", sock); code != 2 ||
 		!strings.Contains(errOut, "name the ID") {
 		t.Errorf("blockers show with no id: exit %d, %q", code, errOut)
+	}
+}
+
+// An answer picks an option by its number as blockers show prints it, and
+// the note goes with it as its reason.
+func TestBlockersAnswer(t *testing.T) {
+	f := &fakeAdmin{blockers: testBlockers()}
+	sock := serveSocket(t, f)
+	code, out, errOut := runCLI(t, "blockers", "answer", "blk-1", "--option", "2", "--note", "after the freeze",
+		"--socket", sock)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if len(f.answered) != 1 {
+		t.Fatalf("AnswerBlocker was called %d times, want once", len(f.answered))
+	}
+	req := f.answered[0]
+	if req.GetCustomerId() != "local" || req.GetBlockerId() != "blk-1" || req.GetOption() != "wait" ||
+		req.GetText() != "" || req.GetReason() != "after the freeze" || req.GetTtl() != nil {
+		t.Errorf("AnswerBlocker was asked %v", req)
+	}
+	for _, want := range []string{"Answered blocker blk-1.\n", "Option    wait\n", "Key       key-1\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("blockers answer does not print %q:\n%s", want, out)
+		}
+	}
+
+	// A blocker with no options takes text, and --ttl sets how long the
+	// answer holds.
+	code, out, errOut = runCLI(t, "blockers", "answer", "blk-2", "--text", "go ahead", "--ttl", "2h",
+		"--socket", sock, "--json")
+	if code != 0 || !strings.Contains(out, `"text": "go ahead"`) {
+		t.Fatalf("exit %d: %s%s", code, out, errOut)
+	}
+	req = f.answered[1]
+	if req.GetText() != "go ahead" || req.GetOption() != "" || req.GetTtl().AsDuration() != 2*time.Hour {
+		t.Errorf("AnswerBlocker was asked %v", req)
+	}
+}
+
+func TestBlockersAnswerUsage(t *testing.T) {
+	f := &fakeAdmin{blockers: testBlockers()}
+	sock := serveSocket(t, f)
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "nothing to answer with", args: []string{"blk-1"}, want: "--option"},
+		{name: "option zero", args: []string{"blk-1", "--option", "0"}, want: "1 to 2"},
+		{name: "option past the last", args: []string{"blk-1", "--option", "3"}, want: "1 to 2"},
+		{name: "option not a number", args: []string{"blk-1", "--option", "wait"}, want: "invalid value"},
+		{name: "option and text", args: []string{"blk-1", "--option", "1", "--text", "x"}, want: "not both"},
+		{name: "option with no options", args: []string{"blk-2", "--option", "1"}, want: "offers no options"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"blockers", "answer", "--socket", sock}, tt.args...)
+			if code, _, errOut := runCLI(t, args...); code != 2 || !strings.Contains(errOut, tt.want) {
+				t.Errorf("exit %d, %q; want a usage error naming %q", code, errOut, tt.want)
+			}
+		})
+	}
+	if len(f.answered) != 0 {
+		t.Errorf("AnswerBlocker was called %d times, want never", len(f.answered))
+	}
+}
+
+// A sign-in too old to answer a blocker of level C or D sends the person
+// to sign in again with --fresh; over the local socket there is no
+// sign-in to renew.
+func TestAnswerRefusedForAnOldSignIn(t *testing.T) {
+	stale := status.Error(codes.Unauthenticated,
+		"answering a blocker of level D needs a sign-in within the last 10m0s; sign in again")
+	tests := []struct {
+		name  string
+		local bool
+		level adminv1.Level
+		err   error
+		want  string
+	}{
+		{name: "level D over https", level: adminv1.Level_LEVEL_D, err: stale, want: "run dispatchyard login --fresh"},
+		{name: "level C over https", level: adminv1.Level_LEVEL_C, err: stale, want: "run dispatchyard login --fresh"},
+		{
+			name: "level B over https", level: adminv1.Level_LEVEL_B,
+			err: status.Error(codes.Unauthenticated, "no token"), want: "; run dispatchyard login",
+		},
+		{name: "over the socket", local: true, level: adminv1.Level_LEVEL_D, err: stale, want: "did not take the call"},
+		{
+			name: "refused", level: adminv1.Level_LEVEL_D,
+			err: status.Error(codes.PermissionDenied, "you may not answer"), want: "the broker refused: you may not answer",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn := &adminConn{local: tt.local}
+			got := conn.answerError(tt.level, tt.err).Error()
+			if !strings.Contains(got, tt.want) {
+				t.Errorf("answerError() = %q, want it to say %q", got, tt.want)
+			}
+			if tt.local && strings.Contains(got, "--fresh") {
+				t.Errorf("answerError() over the socket = %q, which names --fresh", got)
+			}
+		})
 	}
 }
