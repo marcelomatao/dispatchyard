@@ -312,11 +312,12 @@ func runCall(ctx context.Context, c call, args []string, stdout, stderr io.Write
 	var usage usageError
 	switch {
 	case errors.As(err, &usage):
-		printf(stderr, "dispatchyard %s: %v\n\n", c.name, err)
+		printf(stderr, "dispatchyard %s: %s\n\n", c.name, cleanLine(err.Error()))
 		fs.Usage()
 		return 2
 	case err != nil:
-		printf(stderr, "dispatchyard %s: %v\n", c.name, err)
+		// What failed may quote the broker, the provider or an agent.
+		printf(stderr, "dispatchyard %s: %s\n", c.name, cleanLine(err.Error()))
 		return 1
 	}
 	return 0

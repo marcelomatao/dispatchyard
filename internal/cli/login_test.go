@@ -51,6 +51,9 @@ type loginProvider struct {
 	claims func(c map[string]any)
 	// redirect, when set, changes the query of the redirect back.
 	redirect func(q url.Values)
+	// authPath is the authorization endpoint's path as discovery gives
+	// it; empty means /auth.
+	authPath string
 }
 
 func newLoginProvider(t *testing.T) *loginProvider {
@@ -73,9 +76,13 @@ func newLoginProvider(t *testing.T) *loginProvider {
 func (p *loginProvider) issuer() string { return p.srv.URL }
 
 func (p *loginProvider) discovery(w http.ResponseWriter, _ *http.Request) {
+	authPath := p.authPath
+	if authPath == "" {
+		authPath = "/auth"
+	}
 	respondJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                p.issuer(),
-		"authorization_endpoint":                p.issuer() + "/auth",
+		"authorization_endpoint":                p.issuer() + authPath,
 		"token_endpoint":                        p.issuer() + "/token",
 		"jwks_uri":                              p.issuer() + "/keys",
 		"response_types_supported":              []string{"code"},
@@ -409,5 +416,31 @@ func TestRunLoginUsage(t *testing.T) {
 				t.Errorf("stderr %q, want it to name %q", stderr.String(), tt.want)
 			}
 		})
+	}
+}
+
+// The address to sign in at comes from the provider's discovery document;
+// it is cleaned before it is shown, like any text from outside.
+func TestSignInShowsACleanAddress(t *testing.T) {
+	p := newLoginProvider(t)
+	p.authPath = "/auth\x1b]0;owned\x07"
+	var shownURL string
+	_, err := signIn(t.Context(), loginConfig{
+		Issuer: p.issuer(), ClientID: loginClientID, HTTPClient: p.srv.Client(),
+		Timeout: 50 * time.Millisecond, Show: func(u string) { shownURL = u },
+	})
+	if err == nil {
+		t.Fatal("signIn() succeeded with no one signing in")
+	}
+	if !strings.HasPrefix(shownURL, p.issuer()+"/auth?") || strings.ContainsAny(shownURL, "\x1b\x07") {
+		t.Errorf("signIn showed %q, want the address with the escape removed", shownURL)
+	}
+}
+
+// Every error the command line prints is cleaned too, whatever it quotes.
+func TestErrorsArePrintedClean(t *testing.T) {
+	code, _, errOut := runCLI(t, "agents", "list", "--socket", "/nonexistent/\x1b[2Jdy.sock")
+	if code != 1 || strings.Contains(errOut, "\x1b") || !strings.Contains(errOut, "dy.sock") {
+		t.Errorf("exit %d, stderr %q; want the error with the escape removed", code, errOut)
 	}
 }

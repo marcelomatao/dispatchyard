@@ -32,7 +32,7 @@ func loginFlags(fs *flag.FlagSet) runFunc {
 		}
 		path, err := tokenPath()
 		if err != nil {
-			printf(stderr, "dispatchyard login: %v\n", err)
+			printf(stderr, "dispatchyard login: %s\n", cleanLine(err.Error()))
 			return 1
 		}
 		tok, err := signIn(ctx, loginConfig{
@@ -42,12 +42,12 @@ func loginFlags(fs *flag.FlagSet) runFunc {
 			},
 		})
 		if err != nil {
-			printf(stderr, "dispatchyard login: %v\n", err)
+			printf(stderr, "dispatchyard login: %s\n", cleanLine(err.Error()))
 			return 1
 		}
 		tok.Broker = *broker
 		if err := saveToken(path, tok); err != nil {
-			printf(stderr, "dispatchyard login: %v\n", err)
+			printf(stderr, "dispatchyard login: %s\n", cleanLine(err.Error()))
 			return 1
 		}
 		printf(stdout, "Signed in as %s until %s.\n", cleanLine(tok.Name), tok.Expiry.Local().Format(time.DateTime))

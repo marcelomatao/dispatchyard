@@ -91,8 +91,9 @@ func signIn(ctx context.Context, cfg loginConfig) (storedToken, error) {
 	state, nonce, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
 	cb := newCallback(state)
 	stopServing := serveCallback(ln, cb)
-	cfg.Show(conf.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), gooidc.Nonce(nonce),
-		oauth2.SetAuthURLParam("max_age", strconv.FormatInt(int64(maxAge/time.Second), 10))))
+	// The endpoint is the provider's text: shown cleaned, like any other.
+	cfg.Show(cleanLine(conf.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), gooidc.Nonce(nonce),
+		oauth2.SetAuthURLParam("max_age", strconv.FormatInt(int64(maxAge/time.Second), 10)))))
 	code, err := cb.wait(ctx)
 	stopServing(ctx)
 	if err != nil {
