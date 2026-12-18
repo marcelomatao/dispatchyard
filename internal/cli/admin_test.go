@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 )
@@ -45,8 +46,37 @@ type fakeAdmin struct {
 	listed    []*adminv1.ListBlockersRequest
 	answered  []*adminv1.AnswerBlockerRequest
 	answerErr error
+	// customerList are the customers, CreateCustomer adds to.
+	customerList []*adminv1.Customer
 	// err, when set, is every call's answer.
 	err error
+}
+
+func (f *fakeAdmin) CreateCustomer(ctx context.Context, req *adminv1.CreateCustomerRequest) (*adminv1.Customer, error) {
+	if err := f.record(ctx, req.GetCustomerId()); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.customerList {
+		if c.GetId() == req.GetCustomerId() {
+			return nil, status.Error(codes.AlreadyExists, "the customer exists already")
+		}
+	}
+	c := &adminv1.Customer{Id: req.GetCustomerId(), CreateTime: timestamppb.New(raisedAt), CreatedBy: "adam@example.test"}
+	f.customerList = append(f.customerList, c)
+	return c, nil
+}
+
+func (f *fakeAdmin) ListCustomers(ctx context.Context, req *adminv1.ListCustomersRequest) (*adminv1.ListCustomersResponse, error) {
+	if err := f.record(ctx, ""); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return onePage(f.customerList, req.GetPageToken(), func(page []*adminv1.Customer, next string) *adminv1.ListCustomersResponse {
+		return &adminv1.ListCustomersResponse{Customers: page, NextPageToken: next}
+	})
 }
 
 func (f *fakeAdmin) ListBlockers(ctx context.Context, req *adminv1.ListBlockersRequest) (*adminv1.ListBlockersResponse, error) {

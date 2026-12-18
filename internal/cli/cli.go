@@ -13,15 +13,16 @@ import (
 const usage = `usage: dispatchyard <command> [flags]
 
 Commands:
-  server    run a broker server
-  mcp       serve the broker's MCP tools to an agent on stdin and stdout
-  migrate   set up the cluster's Postgres schema, as the role that owns it
-  node      run the node agent on this machine
-  ctl       talk to a running broker
-  login     sign in to a cluster's broker through its sign-in provider
-  blockers  list, show and answer agents' blockers
-  agents    list a customer's agents
-  version   print the version
+  server     run a broker server
+  mcp        serve the broker's MCP tools to an agent on stdin and stdout
+  migrate    set up the cluster's Postgres schema, as the role that owns it
+  node       run the node agent on this machine
+  ctl        talk to a running broker
+  login      sign in to a cluster's broker through its sign-in provider
+  blockers   list, show and answer agents' blockers
+  agents     list a customer's agents
+  customers  create and list customers
+  version    print the version
 
 Run "dispatchyard <command> --help" for a command's flags.
 `
@@ -49,8 +50,9 @@ var commands = []command{
 
 // callGroups are the commands that call a broker's admin API, by group.
 var callGroups = map[string][]call{
-	"agents":   agentCalls,
-	"blockers": blockerCalls,
+	"agents":    agentCalls,
+	"blockers":  blockerCalls,
+	"customers": customerCalls,
 }
 
 // Run runs the command line args (without the program name) until it is done

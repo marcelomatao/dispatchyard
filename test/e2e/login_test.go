@@ -209,3 +209,59 @@ func (u *cliUser) signInAtDex(ctx context.Context, t *testing.T, authURL, email 
 		url.Values{"login": {email}, "password": {"test"}})
 	return page
 }
+
+// TestE2ECLIOverHTTPS signs an admin and an operator in to a cluster-mode
+// broker with `dispatchyard login` through Dex, and has each call the
+// admin API over https with their ID token: the admin creates and lists
+// customers, the operator lists blockers and agents and may not create a
+// customer.
+func TestE2ECLIOverHTTPS(t *testing.T) {
+	dir := t.TempDir()
+	ca := newTestCA(t, dir)
+	brokerAddr := freeAddr(t)
+	d := startDexWith(t, dir, ca, freeAddr(t), brokerAddr, map[string]string{"PublicClient": "yes"})
+	broker := startClusterBrokerWith(t, dir, ca, brokerAddr, d.issuer, brokerOptions{
+		settings: map[string]string{"oidc_groups_scope": "groups"},
+		roles: `{"groups": [{"group": "dy-operators", "roles": ["operator"], "max_level": "D"},
+			{"group": "dy-admins", "roles": ["admin"]}]}`,
+	})
+
+	admin := newCLIUser(t, ca)
+	admin.login(t, d.issuer, "adam@example.test", "--broker", broker)
+	if code, out, errOut := dy(t, admin.env, "customers", "create", "globex"); code != 0 || out != "Created customer globex.\n" {
+		t.Fatalf("customers create as the admin: exit %d, %q, %s", code, out, errOut)
+	}
+	code, out, errOut := dy(t, admin.env, "customers", "list")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if code != 0 || len(lines) != 3 || !strings.HasPrefix(lines[1], "acme ") || !strings.Contains(lines[1], "settings") ||
+		!strings.HasPrefix(lines[2], "globex ") || !strings.HasSuffix(lines[2], "adam@example.test") {
+		t.Errorf("customers list as the admin: exit %d\n%s%s", code, out, errOut)
+	}
+
+	operator := newCLIUser(t, ca)
+	operator.login(t, d.issuer, "opal@example.test", "--broker", broker)
+	for _, args := range [][]string{
+		{"blockers", "list", "--customer", "acme"},
+		{"blockers", "list", "--customer", "globex", "--state", "all"},
+		{"agents", "list", "--customer", "acme"},
+	} {
+		code, out, errOut := dy(t, operator.env, args...)
+		if code != 0 || len(strings.Split(strings.TrimSpace(out), "\n")) != 1 {
+			t.Errorf("%v as the operator: exit %d\n%s%s; want an empty table", args, code, out, errOut)
+		}
+	}
+	if code, _, errOut := dy(t, operator.env, "customers", "create", "initech"); code != 1 ||
+		!strings.Contains(errOut, "the broker refused") {
+		t.Errorf("customers create as the operator: exit %d, %q; want a refusal", code, errOut)
+	}
+	if code, _, errOut := dy(t, operator.env, "blockers", "list"); code != 2 || !strings.Contains(errOut, "--customer") {
+		t.Errorf("blockers list over https with no customer: exit %d, %q; want a usage error", code, errOut)
+	}
+
+	// With no sign-in kept, the command line says to sign in.
+	nobody := newCLIUser(t, ca)
+	if code, _, errOut := dy(t, nobody.env, "agents", "list", "--broker", broker, "--customer", "acme"); code != 1 ||
+		!strings.Contains(errOut, "dispatchyard login") {
+		t.Errorf("agents list with no sign-in: exit %d, %q", code, errOut)
+	}
+}
