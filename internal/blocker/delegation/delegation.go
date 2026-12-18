@@ -76,6 +76,16 @@ func MayAgentAnswer(delegations []Delegation, agent Agent, b blocker.Blocker, no
 	return Delegation{}, false
 }
 
+// Answerer returns d's manager agent as the answerer of an answer it gives
+// under d, for answer.Signer: its highest level is d's, never one the agent
+// claims, and issuer and subject are its agent token's issuer and client id.
+// The signer still checks the level against the blocker and the fixed
+// limits, so a delegation that claims more than them signs nothing.
+func (d Delegation) Answerer(issuer, subject string) answer.Answerer {
+	return answer.Answerer{Kind: answer.ManagerAgent, Name: d.Agent, Issuer: issuer, Subject: subject,
+		MaxLevel: d.MaxLevel}
+}
+
 // agentMayAnswer reports whether a manager agent may answer level l at
 // all. The limits are answer.KindMayAnswer's; this package keeps none of
 // its own.
