@@ -178,11 +178,13 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 	if err := os.WriteFile(agentsFile, []byte(agents), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The broker keeps its log in a schema of its own, which migrate set
+	// up, and seals blockers with a master key the operator made.
+	appDSN, schema := clusterLog(t)
+	writeMasterKey(t, filepath.Join(dir, "master.key"))
 	values := map[string]string{
-		"mode": "cluster",
-		// The broker does not open Postgres yet; this placeholder only
-		// satisfies the settings check.
-		"postgres_dsn":            "postgres://dispatchyard@db.example.invalid/dispatchyard",
+		"mode":                    "cluster",
+		"postgres_dsn":            appDSN,
 		"listen":                  addr,
 		"tls_cert_file":           certFile,
 		"tls_key_file":            keyFile,
@@ -194,10 +196,9 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 		"mcp_resource":            "https://" + addr + "/mcp",
 		"agent_auth_servers":      issuer,
 		"agents_file":             agentsFile,
-		// Placeholders too, for the same reason.
-		"postgres_schema": "dispatchyard",
-		"master_key_file": filepath.Join(dir, "master.key"),
-		"keys_dir":        filepath.Join(dir, "keys"),
+		"postgres_schema":         schema,
+		"master_key_file":         filepath.Join(dir, "master.key"),
+		"keys_dir":                filepath.Join(dir, "keys"),
 	}
 	maps.Copy(values, opts.settings)
 	settings, err := json.Marshal(values)

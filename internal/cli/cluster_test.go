@@ -157,3 +157,48 @@ func TestRunServerClusterRefusesAMissingAgentsFile(t *testing.T) {
 		t.Errorf("stderr does not name the agents file:\n%s", stderr.String())
 	}
 }
+
+// A cluster stops before it serves when it cannot open its keys or its
+// log: it never makes a master key in place of a missing one, refuses one
+// others may read, and does not show the log's DSN, password and all.
+func TestRunServerClusterNeedsItsKeysAndLog(t *testing.T) {
+	for name, tc := range map[string]struct {
+		key  func(path string) error
+		dsn  string
+		want string
+	}{
+		"no master key": {func(string) error { return nil }, "", "master.key"},
+		"a master key others read": {func(path string) error {
+			return os.WriteFile(path, bytes.Repeat([]byte{7}, 32), 0o644) //nolint:gosec // the test's point
+		}, "", "chmod 600"},
+		"a DSN that does not parse": {writeKey, "postgres://dy:hunter2@db.example.invalid:port/dy", "postgres_dsn"},
+		"a log that cannot be reached": {writeKey, "postgres://dy:hunter2@db.example.invalid/dy?connect_timeout=5",
+			"dispatchyard migrate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := clusterSettings(t, "https://127.0.0.1:1")
+			key := filepath.Join(filepath.Dir(path), "master.key")
+			if err := tc.key(key); err != nil {
+				t.Fatal(err)
+			}
+			if tc.dsn != "" {
+				t.Setenv("DISPATCHYARD_POSTGRES_DSN", tc.dsn)
+			}
+			var stdout, stderr bytes.Buffer
+			if code := Run(t.Context(), []string{"server", "--config", path}, "dev", &stdout, &stderr); code != 1 {
+				t.Errorf("exit %d, want 1:\n%s", code, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tc.want) || strings.Contains(stderr.String(), "hunter2") {
+				t.Errorf("stderr does not name %s, or shows the DSN's password:\n%s", tc.want, stderr.String())
+			}
+			if _, err := os.Stat(key); name == "no master key" && !os.IsNotExist(err) {
+				t.Errorf("the server made a master key: %v", err)
+			}
+		})
+	}
+}
+
+// writeKey writes a master key, readable by its owner only, at path.
+func writeKey(path string) error {
+	return os.WriteFile(path, bytes.Repeat([]byte{7}, 32), 0o600)
+}

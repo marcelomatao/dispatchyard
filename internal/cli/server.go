@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
@@ -19,6 +21,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/server"
+	"github.com/marcelomatao/dispatchyard/internal/store/postgres"
 	"github.com/marcelomatao/dispatchyard/internal/store/sqlite"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
@@ -231,6 +234,12 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 2
 	}
 	log := observe.NewLogger(stderr, nil)
+	sessions, closeSessions, err := openClusterSessions(ctx, s)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer closeSessions()
 	err = server.RunCluster(ctx, server.ClusterConfig{
 		Listen:      s.Listen,
 		TLSCertFile: s.TLSCertFile,
@@ -242,8 +251,9 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 			AuthorizationServers: s.AuthServers(),
 			Agents:               agents,
 		},
-		Version: version,
-		Logger:  log,
+		Sessions: sessions,
+		Version:  version,
+		Logger:   log,
 	})
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
@@ -261,4 +271,52 @@ func signInConfig(s config.Settings) oidc.Config {
 		PublicURL:    s.PublicURL,
 		GroupsScope:  s.OIDCGroupsScope,
 	}
+}
+
+// openClusterSessions opens what agents' sessions need in cluster mode, as
+// the settings s name them: the keyring that seals blockers, and the event
+// log in Postgres, connected as the app role, in a schema that
+// `dispatchyard migrate` set up. closeSessions closes the log.
+func openClusterSessions(ctx context.Context, s config.Settings) (_ server.AgentSessions, closeSessions func(), _ error) {
+	keys, err := openClusterKeys(s)
+	if err != nil {
+		return server.AgentSessions{}, nil, fmt.Errorf("open the keys that seal blockers: %w", err)
+	}
+	cfg, err := pgxpool.ParseConfig(s.PostgresDSN)
+	if err != nil {
+		// pgx's parse errors may quote the DSN, password and all.
+		return server.AgentSessions{}, nil, errors.New("open the event log: postgres_dsn is not a Postgres connection string")
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return server.AgentSessions{}, nil, fmt.Errorf("open the event log: %w", err)
+	}
+	store, err := postgres.New(ctx, pool, s.PostgresSchema)
+	if err != nil {
+		pool.Close()
+		return server.AgentSessions{}, nil, fmt.Errorf("open the event log: %w; run dispatchyard migrate "+
+			"as the owner role to set up the schema, and connect as the app role", err)
+	}
+	return server.AgentSessions{Store: store, Keys: keys}, func() {
+		store.Close()
+		pool.Close()
+	}, nil
+}
+
+// openClusterKeys returns the keyring of cluster mode: the master key from
+// master_key_file, which must exist, readable by its owner only, since a
+// new one would leave every sealed field unreadable; and the customers'
+// wrapped keys in keys_dir, made for its owner only when missing. The keys
+// are files, so phase 1 runs one broker on them, with keys_dir on a volume
+// that persists; the vault takes them in a later phase.
+func openClusterKeys(s config.Settings) (*sealing.Keyring, error) {
+	master, err := sealing.LoadMasterKey(s.MasterKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	store, err := sealing.OpenFileKeyStore(s.KeysDir)
+	if err != nil {
+		return nil, err
+	}
+	return sealing.NewKeyring(master, store), nil
 }
