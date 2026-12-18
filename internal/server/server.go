@@ -165,7 +165,9 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{mcptransport.LocalCustomer}, log)
 		defer stopSweeper()
-		httpSrvs = append(httpSrvs, mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{Logger: log}))
+		httpSrvs = append(httpSrvs, mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
+			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(),
+		}))
 		httpLis = append(httpLis, lis.mcpSocket)
 	}
 	if lis.metrics != nil {

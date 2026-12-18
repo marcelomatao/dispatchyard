@@ -44,6 +44,15 @@ func (a AgentSessions) mcpOptions(version string, log *slog.Logger) mcptransport
 		Signer: a.Signer}
 }
 
+// answerKeys are the public keys to publish for agents to check answers
+// with: the Signer's, or none without one.
+func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
+	if a.Signer == nil {
+		return nil
+	}
+	return []blockeranswer.PublicKey{a.Signer.PublicKey()}
+}
+
 // startSweeper marks stale the sessions of customers whose heartbeats
 // stopped, until ctx ends or stop is called; stop waits for it to end. With
 // no Store it does nothing.
