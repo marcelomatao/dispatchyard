@@ -84,7 +84,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "events")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "events", "measures")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))

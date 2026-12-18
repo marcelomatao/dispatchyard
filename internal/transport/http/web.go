@@ -37,6 +37,7 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/blockers/{id}/answer":  role.Answer,
 		"POST /board/blockers/{id}/answer": role.Answer,
 		"GET /board/agents":                role.Read,
+		"GET /board/measures":              role.Read, // from the log's clear fields
 		// The timeline shows events' clear fields, never their data.
 		"GET /board/events": role.Read,
 		// The live route sends again the sections of the pages above.
@@ -98,6 +99,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("GET /board/agents", bd.agents)
 	r.HandleFunc("GET /board/events", bd.events)
 	r.HandleFunc("GET "+livePath, bd.live)
+	r.HandleFunc("GET /board/measures", bd.measuresOf)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	r.registerAPI()
 	return r.mux, r.patterns
