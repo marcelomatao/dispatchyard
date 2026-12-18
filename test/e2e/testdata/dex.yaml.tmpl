@@ -1,0 +1,29 @@
+# Dex, the test sign-in provider of the e2e test in oidc_test.go. Test only:
+# the password of ada@example.test is "test", the client secret is a
+# placeholder, and the test fills in the addresses and file paths.
+issuer: https://{{.DexAddr}}/dex
+storage:
+  type: memory
+web:
+  https: {{.DexAddr}}
+  tlsCert: {{.Dir}}/dex.crt
+  tlsKey: {{.Dir}}/dex.key
+oauth2:
+  skipApprovalScreen: true
+  responseTypes: [code]
+logger:
+  level: info
+  format: json
+staticClients:
+  - id: dispatchyard
+    name: Dispatchyard e2e
+    secret: {{.ClientSecret}}
+    redirectURIs:
+      - https://{{.BrokerAddr}}/auth/callback
+enablePasswordDB: true
+staticPasswords:
+  - email: ada@example.test
+    # bcrypt of "test"
+    hash: "$2a$10$9w.q38JYiIA0hFqLVWjW.OlYgDVWGw0.jGrXzzhbzy7KZNHedZoIW"
+    username: ada
+    userID: 0b8e2a4c-5d8f-4b1e-9a51-7f1d3c2e6a10
