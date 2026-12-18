@@ -103,6 +103,9 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	case subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(l.Nonce)) != 1:
 		a.refuse(w, r, http.StatusForbidden, msgRefused, "the nonce does not match")
 		return
+	case idt.Subject == "":
+		a.refuse(w, r, http.StatusForbidden, msgRefused, "the ID token names no subject")
+		return
 	case idt.Claims(&cl) != nil:
 		a.refuse(w, r, http.StatusForbidden, msgRefused, "the ID token's claims do not parse")
 		return

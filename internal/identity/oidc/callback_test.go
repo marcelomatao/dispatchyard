@@ -250,6 +250,11 @@ func TestCallbackRefuses(t *testing.T) {
 			wantStatus: http.StatusForbidden,
 		},
 		{
+			name:       "no subject",
+			setup:      func(ta *testAuth) { ta.provider.claims = func(c map[string]any) { delete(c, "sub") } },
+			wantStatus: http.StatusForbidden,
+		},
+		{
 			name:       "another audience",
 			setup:      claim("aud", "another-client"),
 			wantStatus: http.StatusForbidden,
