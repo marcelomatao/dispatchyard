@@ -1,0 +1,166 @@
+//go:build integration
+
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/coreos/go-oidc/v3/oidc/oidctest"
+
+	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+)
+
+// runningCluster is a cluster-mode server started by startCluster, and a
+// client that trusts its certificate and does not follow redirects.
+type runningCluster struct {
+	base   string
+	client *http.Client
+	issuer string
+}
+
+func startCluster(t *testing.T) *runningCluster {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idp := &oidctest.Server{PublicKeys: []oidctest.PublicKey{{PublicKey: key.Public(), KeyID: "k1", Algorithm: "RS256"}}}
+	provider := httptest.NewTLSServer(idp)
+	t.Cleanup(provider.Close)
+	idp.SetIssuer(provider.URL)
+
+	certFile, keyFile, cert := writeTestCert(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	ready := make(chan string, 1)
+	result := make(chan error, 1)
+	go func() {
+		result <- RunCluster(ctx, ClusterConfig{
+			Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile,
+			SignIn: oidc.Config{
+				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
+				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
+			},
+			Ready: func(addr string) { ready <- addr },
+		})
+	}()
+	var addr string
+	select {
+	case addr = <-ready:
+	case err := <-result:
+		t.Fatalf("RunCluster returned before ready: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := <-result; err != nil {
+			t.Errorf("RunCluster: %v", err)
+		}
+	})
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	client := &http.Client{
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	t.Cleanup(client.CloseIdleConnections)
+	return &runningCluster{base: "https://" + addr, client: client, issuer: provider.URL}
+}
+
+// answer is what the server answered, its body read and closed.
+type answer struct {
+	StatusCode int
+	Header     http.Header
+	TLS        *tls.ConnectionState
+}
+
+func (c *runningCluster) get(t *testing.T, path string) answer {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, c.base+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return answer{StatusCode: resp.StatusCode, Header: resp.Header, TLS: resp.TLS}
+}
+
+// TestIntegrationClusterSendsPeopleToSignIn checks the cluster listener:
+// HTTPS only, and the board sends a stranger to the provider by way of
+// /auth/login, with a __Host- cookie.
+func TestIntegrationClusterSendsPeopleToSignIn(t *testing.T) {
+	c := startCluster(t)
+
+	resp := c.get(t, "/board")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/auth/login?return=%2Fboard" {
+		t.Fatalf("GET /board = %d to %q, want 303 to /auth/login", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 {
+		t.Errorf("the connection is not TLS 1.3: %+v", resp.TLS)
+	}
+
+	resp = c.get(t, "/auth/login?return=%2Fboard")
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound || err != nil || !strings.HasPrefix(loc.String(), c.issuer+"/auth?") {
+		t.Fatalf("GET /auth/login = %d to %q, want 302 to the provider", resp.StatusCode, loc)
+	}
+	if got := loc.Query().Get("redirect_uri"); got != "https://dy.example.test/auth/callback" {
+		t.Errorf("redirect_uri = %q, want the public URL's /auth/callback", got)
+	}
+	set := resp.Header.Get("Set-Cookie")
+	for _, attr := range []string{"__Host-dispatchyard_login=", "Path=/", "HttpOnly", "Secure", "SameSite=Lax"} {
+		if !strings.Contains(set, attr) {
+			t.Errorf("Set-Cookie %q lacks %s", set, attr)
+		}
+	}
+	if strings.Contains(set, "Domain") {
+		t.Errorf("Set-Cookie %q has a Domain", set)
+	}
+}
+
+func TestIntegrationClusterRefusesOldTLS(t *testing.T) {
+	c := startCluster(t)
+	old := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		RootCAs:    c.client.Transport.(*http.Transport).TLSClientConfig.RootCAs,
+		MaxVersion: tls.VersionTLS12,
+	}}}
+	defer old.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, c.base+"/board", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := old.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("a TLS 1.2 client was served")
+	}
+}
+
+func TestIntegrationClusterHasNoPlainHTTP(t *testing.T) {
+	c := startCluster(t)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		"http://"+strings.TrimPrefix(c.base, "https://")+"/board", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return // refused outright
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("plain-http GET /board = %d, want it refused", resp.StatusCode)
+	}
+}
