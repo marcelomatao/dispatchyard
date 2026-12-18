@@ -16,6 +16,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
@@ -53,7 +54,8 @@ type ClusterConfig struct {
 }
 
 // RunCluster serves the pages people use in cluster mode, the admin API,
-// over gRPC and as JSON under /v1/, and the MCP tools to agents, over
+// over gRPC and as JSON under /v1/, the event stream at /events/v1, with
+// the admin API's sign-in, and the MCP tools to agents, over
 // HTTPS, TLS 1.3 only, on cfg.Listen until ctx is done, then stops, letting
 // running requests finish for up to ten seconds. Every page but sign-in
 // needs a signed-in person with a role that opens it; every admin call but
@@ -116,13 +118,21 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return admin.stop(stopCtx)
 	}
 
+	// The event stream signs its callers in as the admin API does, by
+	// their ID tokens.
+	events := httptransport.NewEventsHandler(httptransport.EventsOptions{
+		Log: cfg.Sessions.Store, Customers: admin.customers, Logger: log,
+	})
+	bearer := httptransport.Caller{Auth: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles}}
 	mux := http.NewServeMux()
-	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, boardOf(backend, cfg.Sessions.Store, log)))
+	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, boardOf(backend, cfg.Sessions.Store, log),
+		httptransport.WithEvents(bearer, events)))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}
 	srv := httptransport.NewServer(admin.route(mux))
 	srv.RegisterOnShutdown(func() { mcptransport.CloseSessions(mcpSrv) })
+	srv.RegisterOnShutdown(events.Close)
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 	// TLS handshake errors and the like go to the JSON log, not stderr.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)

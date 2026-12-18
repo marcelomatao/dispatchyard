@@ -110,3 +110,25 @@ func TestCallerPassesThePeer(t *testing.T) {
 		t.Errorf("%d %q, want the viewer from the peer", rec.Code, rec.Body.String())
 	}
 }
+
+// The API routes alone, for the local socket: the same checks, and no
+// pages.
+func TestAPIHandlerServesOnlyTheAPI(t *testing.T) {
+	h := NewAPIHandler(Caller{Auth: headerAuth{}}, whoCalls)
+	for authorization, want := range map[string]int{
+		"Test viewer": http.StatusOK, "Test nobody": http.StatusForbidden, "": http.StatusUnauthorized,
+	} {
+		if rec := serveAPI(t, h, authorization, false); rec.Code != want {
+			t.Errorf("%q: %d, want %d", authorization, rec.Code, want)
+		}
+	}
+	for _, path := range []string{"/board", "/", oidc.LoginPath} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost"+path, nil)
+		req.Header.Set("Authorization", "Test viewer")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: %d, want 404", path, rec.Code)
+		}
+	}
+}

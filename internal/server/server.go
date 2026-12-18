@@ -54,7 +54,9 @@ type Config struct {
 	// MCPSocketPath, when set, is a Unix socket the MCP tools are served on,
 	// over streamable HTTP at /mcp, to processes of the server's own user
 	// only, with the same checks as SocketPath. It is a socket of its own
-	// because the admin socket speaks gRPC. Empty serves none.
+	// because the admin socket speaks gRPC. The event stream, /events/v1,
+	// is served there too, to callers Authenticator names. Empty serves
+	// neither.
 	MCPSocketPath string
 	// Version is the running binary's version.
 	Version string
@@ -170,9 +172,21 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{mcptransport.LocalCustomer}, log)
 		defer stopSweeper()
-		httpSrvs = append(httpSrvs, mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
+		// The event stream is served on the MCP socket, the one HTTP
+		// listener that knows who is calling: the admin API's
+		// authenticator names its callers by the socket's peer.
+		events := httptransport.NewEventsHandler(httptransport.EventsOptions{
+			Log: cfg.Sessions.Store, Customers: backend.Customers, Logger: log,
+		})
+		api := httptransport.NewAPIHandler(httptransport.Caller{
+			Auth: cfg.Authenticator, Peer: mcptransport.SocketPeer,
+		}, events)
+		sock := mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
 			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(),
-		}))
+			Routes: map[string]http.Handler{"GET " + httptransport.EventsPath: api},
+		})
+		sock.RegisterOnShutdown(events.Close)
+		httpSrvs = append(httpSrvs, sock)
 		httpLis = append(httpLis, lis.mcpSocket)
 	}
 	if lis.metrics != nil {

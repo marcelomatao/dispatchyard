@@ -25,18 +25,28 @@ type SocketOptions struct {
 	// at AnswerKeysPath with the same checks as Path. None serves nothing
 	// there.
 	AnswerKeys []answer.PublicKey
+	// Routes are more handlers to serve on the socket, by their ServeMux
+	// patterns, with the same checks as Path; they find the connection's
+	// peer with SocketPeer.
+	Routes map[string]http.Handler
 }
 
 type peerKey struct{}
+
+// SocketPeer returns the peer of the socket connection r came over, a
+// local.Peer, and false for a request that did not come over one.
+func SocketPeer(r *http.Request) (net.Addr, bool) {
+	p, ok := r.Context().Value(peerKey{}).(local.Peer)
+	return p, ok
+}
 
 // NewSocketServer returns the HTTP server that serves the MCP server s,
 // over streamable HTTP, on a Unix socket made with local.Listen. The
 // listener already closes connections from other users; the server checks
 // again that each request came over a connection from a process of the
 // broker's own user, and that its Host names this machine, and refuses
-// any other with 403. Only Path is served, and AnswerKeysPath with
-// answer keys. Shutting the server down closes
-// the MCP sessions.
+// any other with 403. Only Path is served, AnswerKeysPath with answer
+// keys, and opts.Routes. Shutting the server down closes the MCP sessions.
 func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	log := opts.Logger
 	if log == nil {
@@ -76,6 +86,9 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 		log.Error("mcp: the answer keys cannot be published", "err", err)
 	case keys != nil:
 		mux.Handle(AnswerKeysPath, ownerOnly(keys))
+	}
+	for pattern, h := range opts.Routes {
+		mux.Handle(pattern, ownerOnly(h))
 	}
 	srv := &http.Server{
 		Handler:           mux,

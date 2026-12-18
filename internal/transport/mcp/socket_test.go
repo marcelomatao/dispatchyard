@@ -75,3 +75,45 @@ func TestSocketHandlerRefuses(t *testing.T) {
 		})
 	}
 }
+
+// More routes are served on the socket behind the same checks, and see
+// the connection's peer through SocketPeer.
+func TestSocketServesMoreRoutesToTheOwner(t *testing.T) {
+	s, err := NewServer(ServerOptions{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseSessions(s) })
+	extra := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addr, ok := SocketPeer(r)
+		if !ok {
+			http.Error(w, "no peer", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(addr.String()))
+	})
+	h := NewSocketServer(s, SocketOptions{Routes: map[string]http.Handler{"GET /extra": extra}}).Handler
+	me := local.Peer{UID: uint32(os.Geteuid()), PID: 7}        //nolint:gosec // a uid fits in 32 bits
+	other := local.Peer{UID: uint32(os.Geteuid()) + 1, PID: 2} //nolint:gosec // a uid fits in 32 bits
+	get := func(host string, peer *local.Peer) *httptest.ResponseRecorder {
+		ctx := t.Context()
+		if peer != nil {
+			ctx = context.WithValue(ctx, peerKey{}, *peer)
+		}
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+"/extra", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := get("localhost", &me); rec.Code != http.StatusOK || rec.Body.String() != me.String() {
+		t.Errorf("the owner: %d %q, want 200 and the peer", rec.Code, rec.Body)
+	}
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"no peer": get("localhost", nil), "another user": get("localhost", &other),
+		"a foreign Host": get("evil.example", &me),
+	} {
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s: %d, want 403", name, rec.Code)
+		}
+	}
+}

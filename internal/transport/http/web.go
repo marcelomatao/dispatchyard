@@ -86,14 +86,29 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("GET /board/agents", bd.agents)
 	r.HandleFunc("GET /board/events", bd.events)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
-	events := r.events
+	r.registerAPI()
+	return r.mux, r.patterns
+}
+
+// NewAPIHandler returns the API routes alone, the event stream, for a
+// listener without the pages: the local socket. Each route needs the
+// permission webPermissions gives it, of a caller c names; events nil
+// answers 503 to the callers let through.
+func NewAPIHandler(c Caller, events http.Handler) http.Handler {
+	r := &guardedMux{mux: http.NewServeMux(), perms: webPermissions(), api: c, events: events}
+	r.registerAPI()
+	return r.mux
+}
+
+// registerAPI registers the API routes.
+func (g *guardedMux) registerAPI() {
+	events := g.events
 	if events == nil {
 		events = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			plainError(w, "not available: this broker serves no event stream", http.StatusServiceUnavailable)
 		})
 	}
-	r.handleAPI("GET "+EventsPath, events)
-	return r.mux, r.patterns
+	g.handleAPI("GET "+EventsPath, events)
 }
 
 // guardedMux registers each route behind the check its permission needs.

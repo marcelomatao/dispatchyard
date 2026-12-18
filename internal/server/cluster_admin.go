@@ -30,6 +30,9 @@ type clusterAdmin struct {
 	gateway http.Handler
 	conn    *grpc.ClientConn
 	served  <-chan error
+	// customers are the customers the admin API knows, which the event
+	// stream's callers may follow; nil without a log.
+	customers httptransport.StreamCustomers
 }
 
 // newClusterAdmin sets up the admin API on backend's services, with
@@ -49,7 +52,7 @@ func newClusterAdmin(ctx context.Context, cfg ClusterConfig, auth *oidc.Auth, ba
 	if err != nil {
 		return nil, err
 	}
-	a := &clusterAdmin{grpc: srv, conn: conn, served: served}
+	a := &clusterAdmin{grpc: srv, conn: conn, served: served, customers: backend.Customers}
 	if a.gateway, err = httptransport.NewHandler(ctx, conn, nil); err != nil {
 		return nil, errors.Join(err, a.stop(ctx))
 	}
