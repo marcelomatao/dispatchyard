@@ -97,8 +97,8 @@ func args[T any](t *testing.T, req *mcp.CallToolRequest) T {
 }
 
 // connectFake connects a client to f, trusting the fixtures' test key, with
-// a clock at now.
-func connectFake(t *testing.T, f *fakeBroker, now time.Time) *Client {
+// a clock at now and backoff waits recorded instead of slept.
+func connectFake(t *testing.T, f *fakeBroker, now time.Time) (*Client, *[]time.Duration) {
 	t.Helper()
 	c, err := Connect(t.Context(), Options{
 		Endpoint: f.endpoint(), TrustedKeys: []verify.Key{testKey(t)}, Clock: func() time.Time { return now },
@@ -106,6 +106,14 @@ func connectFake(t *testing.T, f *fakeBroker, now time.Time) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex
+	waits := &[]time.Duration{}
+	c.sleep = func(ctx context.Context, d time.Duration) error {
+		mu.Lock()
+		*waits = append(*waits, d)
+		mu.Unlock()
+		return ctx.Err()
+	}
 	t.Cleanup(func() { _ = c.Close() })
-	return c
+	return c, waits
 }

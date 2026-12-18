@@ -4,9 +4,10 @@ import "errors"
 
 // Errors of the client. A refused answer is a *verify.Error instead.
 var (
-	// ErrConnectionLost is returned by a call whose connection dropped
-	// before its result came: the broker may or may not have acted on it.
-	// The client reconnects for the next call.
+	// ErrConnectionLost is returned by a call that is not safe to make twice
+	// (register, raise_blocker, answer) when the connection dropped before
+	// its result came: the broker may or may not have acted on it. The
+	// client reconnects for the next call.
 	ErrConnectionLost = errors.New("dispatchyard: the connection dropped before the result came; " +
 		"the broker may or may not have acted on the call")
 	// ErrClosed is returned by calls on a closed client.
