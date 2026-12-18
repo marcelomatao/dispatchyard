@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
@@ -155,4 +156,19 @@ func testKeys(t *testing.T) *sealing.Keyring {
 		t.Fatal(err)
 	}
 	return sealing.NewKeyring(m, sealing.NewMemoryKeyStore())
+}
+
+func TestRegisteredIn(t *testing.T) {
+	registered := registeredIn([]config.Agent{{Name: "build-bot", Customer: "acme"}, {Name: "lead-bot", Customer: "globex"}})
+	for _, tc := range []struct {
+		c    eventlog.CustomerID
+		name string
+		want bool
+	}{
+		{"acme", "build-bot", true}, {"globex", "lead-bot", true}, {"acme", "lead-bot", false}, {"acme", "stray", false},
+	} {
+		if got := registered(tc.c, tc.name); got != tc.want {
+			t.Errorf("registered(%s, %s) = %v, want %v", tc.c, tc.name, got, tc.want)
+		}
+	}
 }

@@ -45,6 +45,18 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // AdminService is the admin API.
+//
+// Who calls. In local mode the caller is the account that runs the broker,
+// calling through its admin socket: an operator up to level D, signed in
+// at the time of each call. In cluster mode the API is served on the
+// broker's HTTPS listener, TLS 1.3 only, over gRPC and as JSON under /v1/;
+// every call but Health carries "authorization: Bearer <ID token>", an ID
+// token from the people's sign-in provider, issued for the broker's client
+// id and not expired. Its groups give the caller roles through the roles
+// file, and its auth_time is when they signed in. A call without a good
+// token is UNAUTHENTICATED (401), and one the caller's roles do not allow
+// PERMISSION_DENIED (403). Roles are the same for every customer: anyone
+// who may read may read any customer.
 type AdminServiceClient interface {
 	// Health reports whether this broker is serving calls.
 	Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
@@ -240,6 +252,18 @@ func (c *adminServiceClient) RevokeDelegation(ctx context.Context, in *RevokeDel
 // for forward compatibility.
 //
 // AdminService is the admin API.
+//
+// Who calls. In local mode the caller is the account that runs the broker,
+// calling through its admin socket: an operator up to level D, signed in
+// at the time of each call. In cluster mode the API is served on the
+// broker's HTTPS listener, TLS 1.3 only, over gRPC and as JSON under /v1/;
+// every call but Health carries "authorization: Bearer <ID token>", an ID
+// token from the people's sign-in provider, issued for the broker's client
+// id and not expired. Its groups give the caller roles through the roles
+// file, and its auth_time is when they signed in. A call without a good
+// token is UNAUTHENTICATED (401), and one the caller's roles do not allow
+// PERMISSION_DENIED (403). Roles are the same for every customer: anyone
+// who may read may read any customer.
 type AdminServiceServer interface {
 	// Health reports whether this broker is serving calls.
 	Health(context.Context, *HealthRequest) (*HealthResponse, error)

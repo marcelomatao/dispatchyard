@@ -52,16 +52,15 @@ type ClusterConfig struct {
 	Ready func(addr string)
 }
 
-// RunCluster serves the pages people use in cluster mode, and the MCP
-// tools to agents, over HTTPS, TLS 1.3 only, on cfg.Listen until ctx is
-// done, then stops, letting running requests finish for up to ten seconds.
-// Every page but sign-in needs a signed-in person with a role that opens
-// it, and every MCP request a registered agent's access token for the
-// broker's resource. It returns nil after a clean stop.
-//
-// The admin API is not served in cluster mode yet: its calls are checked by
-// role already, but it waits for a way to name the person behind a JSON
-// call before anyone can be let through.
+// RunCluster serves the pages people use in cluster mode, the admin API,
+// over gRPC and as JSON under /v1/, and the MCP tools to agents, over
+// HTTPS, TLS 1.3 only, on cfg.Listen until ctx is done, then stops, letting
+// running requests finish for up to ten seconds. Every page but sign-in
+// needs a signed-in person with a role that opens it; every admin call but
+// Health a person's ID token from the sign-in provider, issued to the
+// broker's client id and not expired, as its bearer token, with a role
+// that allows the call; and every MCP request a registered agent's access
+// token for the broker's resource. It returns nil after a clean stop.
 func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if cfg.Listen == "" {
 		return errors.New("server: no listen address")
@@ -102,12 +101,22 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return fmt.Errorf("server: set up sign-in: %w", err)
 	}
 
+	admin, err := newClusterAdmin(ctx, cfg, auth, agents.Agents, log)
+	if err != nil {
+		return fmt.Errorf("server: set up the admin API: %w", err)
+	}
+	stopAdmin := func() error {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		return admin.stop(stopCtx)
+	}
+
 	mux := http.NewServeMux()
 	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}
-	srv := httptransport.NewServer(mux)
+	srv := httptransport.NewServer(admin.route(mux))
 	srv.RegisterOnShutdown(func() { mcptransport.CloseSessions(mcpSrv) })
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 	// TLS handshake errors and the like go to the JSON log, not stderr.
@@ -115,7 +124,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp", cfg.Listen)
 	if err != nil {
-		return fmt.Errorf("server: listen for https: %w", err)
+		return errors.Join(fmt.Errorf("server: listen for https: %w", err), stopAdmin())
 	}
 
 	stopSweeper := cfg.Sessions.startSweeper(ctx, agentCustomers(agents.Agents), log)
@@ -129,8 +138,8 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	})
 	addr := lis.Addr().String()
 	log.InfoContext(ctx, "listening", "https_addr", addr, "mcp_resource", guard.Metadata().Resource())
-	log.WarnContext(ctx, "cluster mode serves only people's sign-in, a placeholder board "+
-		"and the MCP tools for now: the admin API waits for people's calls to carry their sign-in")
+	log.WarnContext(ctx, "cluster mode has no key to sign answers with yet: "+
+		"the admin API refuses to answer blockers, and the board is a placeholder")
 	if cfg.Ready != nil {
 		cfg.Ready(addr)
 	}
@@ -145,6 +154,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	defer cancel()
 	err = errors.Join(failed, srv.Shutdown(stopCtx))
 	wg.Wait()
+	err = errors.Join(err, stopAdmin())
 	close(serveErr)
 	for e := range serveErr {
 		err = errors.Join(err, e)

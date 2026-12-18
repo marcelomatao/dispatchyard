@@ -28,6 +28,10 @@ type runningCluster struct {
 	issuer string
 	// as issues the agents' tokens for the MCP endpoint at base/mcp.
 	as *testAS
+	// idpKey signs the provider's ID tokens, as key id "k1".
+	idpKey *rsa.PrivateKey
+	// roots trusts the server's certificate.
+	roots *x509.CertPool
 }
 
 func startCluster(t *testing.T) *runningCluster {
@@ -88,7 +92,9 @@ func startClusterWith(t *testing.T, sessions AgentSessions) *runningCluster {
 		},
 	}
 	t.Cleanup(client.CloseIdleConnections)
-	return &runningCluster{base: "https://" + addr, client: client, issuer: provider.URL, as: as}
+	return &runningCluster{
+		base: "https://" + addr, client: client, issuer: provider.URL, as: as, idpKey: key, roots: roots,
+	}
 }
 
 // answer is what the server answered, its body read and closed.
@@ -180,10 +186,15 @@ func TestIntegrationClusterHasNoPlainHTTP(t *testing.T) {
 	}
 }
 
-// viewersMapping makes the group dy-viewers viewers.
+// viewersMapping makes the group dy-viewers viewers, dy-operators operators
+// up to level D and dy-admins admins.
 func viewersMapping(t *testing.T) role.Mapping {
 	t.Helper()
-	m, err := role.NewMapping([]role.Grant{{Group: "dy-viewers", Roles: []role.Role{role.Viewer}}})
+	m, err := role.NewMapping([]role.Grant{
+		{Group: "dy-viewers", Roles: []role.Role{role.Viewer}},
+		{Group: "dy-operators", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelD},
+		{Group: "dy-admins", Roles: []role.Role{role.Admin}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
