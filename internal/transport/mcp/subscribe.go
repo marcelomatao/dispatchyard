@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -217,71 +216,40 @@ func (s *subscriber) run(ctx context.Context, sub subscription, send func(contex
 		return 0, err
 	}
 	defer release()
-	// The customer is the checked caller's, and every read below names it,
-	// so the store itself keeps the call to its log (on Postgres, under
+	// The customer is the checked caller's, and every read names it, so
+	// the store itself keeps the call to its log (on Postgres, under
 	// row-level security too).
 	customer := sub.caller.Customer
-	head, err := s.log.Head(ctx, customer)
+	pos, err := feed.Start(ctx, s.log, customer, sub.after)
 	if err != nil {
-		return 0, fmt.Errorf("subscribe: head of %s: %w", customer, err)
+		return 0, subscribeErr(err)
 	}
-	pos := head.Seq
-	if sub.after != nil {
-		if *sub.after > head.Seq {
-			return 0, refusef("position %d is past the end of this customer's log, at %d", *sub.after, head.Seq)
-		}
-		pos = *sub.after
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, s.limits.wait)
-	defer cancel()
-	sent, read := 0, 0
-	for {
-		events, err := s.log.Read(ctx, customer, pos+1, s.limits.page)
-		if err != nil {
-			return pos, fmt.Errorf("subscribe: read %s after %d: %w", customer, pos, err)
-		}
-		for _, e := range events {
-			if e.Customer != customer || e.Seq != pos+1 {
-				return pos, fmt.Errorf("subscribe: the store answered a read of %s after %d with seq %d of %s",
-					customer, pos, e.Seq, e.Customer)
-			}
-			pos, read = e.Seq, read+1
-			if kind := kindOf(e.Type); slices.Contains(kinds, kind) {
-				if err := send(ctx, deliveredOf(sub.id, kind, e)); err != nil {
-					return pos, err
-				}
-				sent++
-			}
-			if sent >= s.limits.maxEvents || read >= s.limits.maxScan {
-				return pos, nil
-			}
-		}
-		if len(events) == s.limits.page {
-			continue
-		}
-		if sent > 0 {
-			return pos, nil
-		}
-		switch err := s.log.Wait(waitCtx, customer, pos); {
-		case ctx.Err() != nil:
-			return pos, ctx.Err()
-		case errors.Is(err, context.DeadlineExceeded):
-			return pos, nil
-		case err != nil:
-			return pos, fmt.Errorf("subscribe: wait on %s after %d: %w", customer, pos, err)
-		}
-	}
+	lim := feed.Limits{Page: s.limits.page, MaxEvents: s.limits.maxEvents, MaxScan: s.limits.maxScan,
+		Wait: s.limits.wait}
+	return feed.Follow(ctx, s.log, customer, pos, kinds, lim, func(ctx context.Context, kind string, e eventlog.Event) error {
+		return send(ctx, deliveredOf(sub.id, kind, e))
+	})
 }
 
 // checkKinds returns kinds checked to be one to three of the kinds the
 // schema allows, without repeats.
 func checkKinds(kinds []string) ([]string, error) {
+	// Checked against the schema already, so a kind is safe to echo.
 	out, err := feed.CheckKinds(kinds)
-	if r := (*feed.Refusal)(nil); errors.As(err, &r) {
-		// Checked against the schema already, so it is safe to echo.
-		return nil, refusef("%s", r)
+	if err != nil {
+		return nil, subscribeErr(err)
 	}
-	return out, err
+	return out, nil
+}
+
+// subscribeErr returns err from package feed as the subscribe tool
+// answers it: a refusal as one, with the feed's message for the agent, and
+// any other error as the broker's.
+func subscribeErr(err error) error {
+	if r := (*feed.Refusal)(nil); errors.As(err, &r) {
+		return refusef("%s", r)
+	}
+	return fmt.Errorf("subscribe: %w", err)
 }
 
 // enter counts a call of c's as open, and returns the function that ends
