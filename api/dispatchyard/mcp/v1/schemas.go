@@ -38,6 +38,9 @@ var tools = []struct{ name, description string }{
 		"then call heartbeat as often as the result says."},
 	{"heartbeat", "Keep this agent's session alive. A session without " +
 		"heartbeats is marked stale and shown so on the board."},
+	{"raise_blocker", "Raise a blocker: a question the agent cannot answer " +
+		"itself, with what it holds up, the evidence and when it was seen, " +
+		"the level that may answer (A to D) and a deadline."},
 }
 
 // Tools returns the tools, each with its schemas, in the order the broker
