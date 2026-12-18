@@ -1,0 +1,26 @@
+{{define "content"}}
+{{with .Page}}
+{{with .Rows}}
+<table id="events">
+<thead><tr><th>Seq</th><th>Time</th><th>Type</th><th>Subject</th><th>Actor</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="event-{{.Seq}}">
+<td>{{.Seq}}</td>
+<td>{{with .Time}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td><code>{{.Type}}</code></td>
+<td><code class="agent-text">{{.Subject}}</code></td>
+<td class="agent-text">{{.Actor}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No events here.</p>
+{{end}}
+<nav class="pages" aria-label="Pages">
+{{with .Newer}}<a id="newer" href="{{.}}">Newer events</a>{{end}}
+{{with .Older}}<a id="older" href="{{.}}">Older events</a>{{end}}
+</nav>
+{{end}}
+{{end}}

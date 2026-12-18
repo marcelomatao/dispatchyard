@@ -75,7 +75,9 @@ func newWorld(t *testing.T) *world {
 	w.sessions = agentsession.New(store, agentsession.Options{Clock: w.clock.Now})
 	w.blockers = blocker.NewService(store, keys, blocker.Options{Clock: w.clock.Now})
 	w.answers = answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: w.clock.Now})
-	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Clock: w.clock.Now}
+	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Events: store,
+		Clock: w.clock.Now,
+	}
 	return w
 }
 
@@ -108,6 +110,11 @@ func (w *world) raise(t *testing.T, c eventlog.CustomerID, in blocker.Input) str
 		t.Fatal(err)
 	}
 	return r.ID
+}
+
+// blockerInput is a level C blocker in session s asking question.
+func blockerInput(s, question string) blocker.Input {
+	return blocker.Input{SessionID: s, Question: question, Options: []string{"yes", "no"}, Level: "C"}
 }
 
 // raiseSimple raises a blocker of customer "local" at level, with options
