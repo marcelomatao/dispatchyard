@@ -167,6 +167,22 @@ var endpoints = []endpoint{
 		},
 		allowed: readers,
 	},
+	{
+		method: adminv1.AdminService_ListBlockers_FullMethodName, route: "GET /v1/customers/{customerId}/blockers",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListBlockers(ctx, &adminv1.ListBlockersRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: readers,
+	},
+	{
+		method: adminv1.AdminService_GetBlocker_FullMethodName, route: "GET /v1/customers/{customerId}/blockers/{blockerId}",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.GetBlocker(ctx, &adminv1.GetBlockerRequest{CustomerId: "local", BlockerId: noBlocker})
+			return err
+		},
+		allowed: readers, okCode: codes.NotFound,
+	},
 }
 
 // startServerWithLog runs a server like startServer, with an event log in
@@ -180,8 +196,12 @@ func startServerWithLog(t *testing.T, auth grpctransport.Authenticator) *running
 	return startServerWith(t, auth, AgentSessions{Store: memory.New(), Keys: testKeys(t), Signer: signer})
 }
 
+// noBlocker is the blocker the rows ask about; it does not exist, so a call
+// let through is refused by the domain, as NotFound.
+const noBlocker = "blk_none"
+
 // pathParams fills in a route's parameters as every row's call does.
-var pathParams = strings.NewReplacer("{customerId}", "local")
+var pathParams = strings.NewReplacer("{customerId}", "local", "{blockerId}", noBlocker)
 
 // The personas allowed each kind of call.
 var (

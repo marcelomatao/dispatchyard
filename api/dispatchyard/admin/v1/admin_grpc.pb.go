@@ -31,6 +31,8 @@ const (
 	AdminService_ListCustomers_FullMethodName  = "/dispatchyard.admin.v1.AdminService/ListCustomers"
 	AdminService_ListAgents_FullMethodName     = "/dispatchyard.admin.v1.AdminService/ListAgents"
 	AdminService_ListSessions_FullMethodName   = "/dispatchyard.admin.v1.AdminService/ListSessions"
+	AdminService_ListBlockers_FullMethodName   = "/dispatchyard.admin.v1.AdminService/ListBlockers"
+	AdminService_GetBlocker_FullMethodName     = "/dispatchyard.admin.v1.AdminService/GetBlocker"
 )
 
 // AdminServiceClient is the client API for AdminService service.
@@ -57,6 +59,14 @@ type AdminServiceClient interface {
 	// ListSessions lists a customer's agent sessions, stale ones included,
 	// by agent name, then by when they registered.
 	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*ListSessionsResponse, error)
+	// ListBlockers lists a customer's blockers by their clear fields, the
+	// soonest deadline first, those without one after, then in the order
+	// they were raised. Their sealed content is not opened: GetBlocker opens
+	// it.
+	ListBlockers(ctx context.Context, in *ListBlockersRequest, opts ...grpc.CallOption) (*ListBlockersResponse, error)
+	// GetBlocker returns one blocker with its sealed content opened, as the
+	// agent's mask left it, and its answer when it has one.
+	GetBlocker(ctx context.Context, in *GetBlockerRequest, opts ...grpc.CallOption) (*Blocker, error)
 }
 
 type adminServiceClient struct {
@@ -127,6 +137,26 @@ func (c *adminServiceClient) ListSessions(ctx context.Context, in *ListSessionsR
 	return out, nil
 }
 
+func (c *adminServiceClient) ListBlockers(ctx context.Context, in *ListBlockersRequest, opts ...grpc.CallOption) (*ListBlockersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListBlockersResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListBlockers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) GetBlocker(ctx context.Context, in *GetBlockerRequest, opts ...grpc.CallOption) (*Blocker, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Blocker)
+	err := c.cc.Invoke(ctx, AdminService_GetBlocker_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AdminServiceServer is the server API for AdminService service.
 // All implementations must embed UnimplementedAdminServiceServer
 // for forward compatibility.
@@ -151,6 +181,14 @@ type AdminServiceServer interface {
 	// ListSessions lists a customer's agent sessions, stale ones included,
 	// by agent name, then by when they registered.
 	ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error)
+	// ListBlockers lists a customer's blockers by their clear fields, the
+	// soonest deadline first, those without one after, then in the order
+	// they were raised. Their sealed content is not opened: GetBlocker opens
+	// it.
+	ListBlockers(context.Context, *ListBlockersRequest) (*ListBlockersResponse, error)
+	// GetBlocker returns one blocker with its sealed content opened, as the
+	// agent's mask left it, and its answer when it has one.
+	GetBlocker(context.Context, *GetBlockerRequest) (*Blocker, error)
 	mustEmbedUnimplementedAdminServiceServer()
 }
 
@@ -178,6 +216,12 @@ func (UnimplementedAdminServiceServer) ListAgents(context.Context, *ListAgentsRe
 }
 func (UnimplementedAdminServiceServer) ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSessions not implemented")
+}
+func (UnimplementedAdminServiceServer) ListBlockers(context.Context, *ListBlockersRequest) (*ListBlockersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListBlockers not implemented")
+}
+func (UnimplementedAdminServiceServer) GetBlocker(context.Context, *GetBlockerRequest) (*Blocker, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetBlocker not implemented")
 }
 func (UnimplementedAdminServiceServer) mustEmbedUnimplementedAdminServiceServer() {}
 func (UnimplementedAdminServiceServer) testEmbeddedByValue()                      {}
@@ -308,6 +352,42 @@ func _AdminService_ListSessions_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_ListBlockers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListBlockersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListBlockers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListBlockers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListBlockers(ctx, req.(*ListBlockersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_GetBlocker_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetBlockerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetBlocker(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetBlocker_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetBlocker(ctx, req.(*GetBlockerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AdminService_ServiceDesc is the grpc.ServiceDesc for AdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -338,6 +418,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListSessions",
 			Handler:    _AdminService_ListSessions_Handler,
+		},
+		{
+			MethodName: "ListBlockers",
+			Handler:    _AdminService_ListBlockers_Handler,
+		},
+		{
+			MethodName: "GetBlocker",
+			Handler:    _AdminService_GetBlocker_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

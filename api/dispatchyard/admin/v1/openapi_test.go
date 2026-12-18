@@ -13,12 +13,14 @@ import (
 // "VERB /path" with the path parameters named as the OpenAPI file names
 // them (in JSON form), and its OpenAPI operation id.
 var routes = map[string]string{
-	"GET /v1/health":                          "AdminService_Health",
-	"GET /v1/version":                         "AdminService_Version",
-	"POST /v1/customers":                      "AdminService_CreateCustomer",
-	"GET /v1/customers":                       "AdminService_ListCustomers",
-	"GET /v1/customers/{customerId}/agents":   "AdminService_ListAgents",
-	"GET /v1/customers/{customerId}/sessions": "AdminService_ListSessions",
+	"GET /v1/health":                                      "AdminService_Health",
+	"GET /v1/version":                                     "AdminService_Version",
+	"POST /v1/customers":                                  "AdminService_CreateCustomer",
+	"GET /v1/customers":                                   "AdminService_ListCustomers",
+	"GET /v1/customers/{customerId}/agents":               "AdminService_ListAgents",
+	"GET /v1/customers/{customerId}/sessions":             "AdminService_ListSessions",
+	"GET /v1/customers/{customerId}/blockers":             "AdminService_ListBlockers",
+	"GET /v1/customers/{customerId}/blockers/{blockerId}": "AdminService_GetBlocker",
 }
 
 // TestOpenAPIListsEveryRoute reads the committed OpenAPI file and checks it

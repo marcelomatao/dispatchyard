@@ -34,6 +34,15 @@ service AdminService {
   // ListSessions lists a customer's agent sessions, stale ones included,
   // by agent name, then by when they registered.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+
+  // ListBlockers lists a customer's blockers by their clear fields, the
+  // soonest deadline first, those without one after, then in the order
+  // they were raised. Their sealed content is not opened: GetBlocker opens
+  // it.
+  rpc ListBlockers(ListBlockersRequest) returns (ListBlockersResponse);
+  // GetBlocker returns one blocker with its sealed content opened, as the
+  // agent's mask left it, and its answer when it has one.
+  rpc GetBlocker(GetBlockerRequest) returns (Blocker);
 }
 
 // HealthRequest asks for the broker's health. It has no fields.
@@ -160,4 +169,102 @@ message ListSessionsResponse {
   repeated Session sessions = 1;
   // The token of the next page; empty after the last.
   string next_page_token = 2;
+}
+
+// Level is a blocker's level: who may answer it.
+enum Level {
+  LEVEL_UNSPECIFIED = 0;
+  LEVEL_A = 1; // a rule
+  LEVEL_B = 2; // the judgment model
+  LEVEL_C = 3; // a manager agent or a person
+  LEVEL_D = 4; // only a person
+}
+
+// BlockerState is where a blocker stands.
+enum BlockerState {
+  BLOCKER_STATE_UNSPECIFIED = 0;
+  // Not answered, and its deadline, if any, has not come.
+  BLOCKER_STATE_OPEN = 1;
+  BLOCKER_STATE_ANSWERED = 2;
+  // Not answered, and its deadline has come: it can no longer be answered.
+  BLOCKER_STATE_PAST_DEADLINE = 3;
+}
+
+// Blocker is a question an agent raised. ListBlockers fills the fields up
+// to deadline_time only; GetBlocker fills them all.
+message Blocker {
+  string id = 1;
+  string agent = 2;
+  string session_id = 3;
+  Level level = 4;
+  BlockerState state = 5;
+  google.protobuf.Timestamp raise_time = 6;
+  // Not set when the agent gave no deadline.
+  google.protobuf.Timestamp deadline_time = 7;
+  string question = 8;
+  // Empty when the agent gave none: the answer is then free text.
+  repeated string options = 9;
+  // What the blocker holds up.
+  string holds_up = 10;
+  repeated Evidence evidence = 11;
+  // Set when the blocker is answered.
+  Answer answer = 12;
+}
+
+// Evidence is one piece of what an agent saw that led to a blocker.
+message Evidence {
+  google.protobuf.Timestamp seen_time = 1;
+  string text = 2;
+  // Empty when the agent gave none.
+  string source = 3;
+}
+
+// Answer is a signed answer to a blocker.
+message Answer {
+  string blocker_id = 1;
+  Level level = 2;
+  // The option chosen, or empty; text is set when no option is.
+  string option = 3;
+  string text = 4;
+  // Why, as the answerer wrote it; it is not signed.
+  string reason = 5;
+  // Who answered, as they are shown: answerer_kind "person" or "agent".
+  string answered_by = 6;
+  string answerer_kind = 7;
+  // How they signed in: "oidc", "local-socket" or "agent-token", and when.
+  string sign_in_method = 8;
+  google.protobuf.Timestamp sign_in_time = 9;
+  google.protobuf.Timestamp answer_time = 10;
+  // When the answer stops holding.
+  google.protobuf.Timestamp expire_time = 11;
+  // The id of the broker's key that signed it, and the signature as the
+  // wait_for_answer tool returns it.
+  string key_id = 12;
+  string signature = 13;
+}
+
+message ListBlockersRequest {
+  string customer_id = 1;
+  // Only blockers at these levels, when any are given.
+  repeated Level levels = 2;
+  // Only blockers in these states, when any are given.
+  repeated BlockerState states = 3;
+  // Only blockers whose deadline is before this time, when set.
+  google.protobuf.Timestamp deadline_before = 4;
+  // The most blockers to return: 100 when not set, 1000 at most.
+  int32 page_size = 5;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 6;
+}
+
+// ListBlockersResponse is a page of a customer's blockers.
+message ListBlockersResponse {
+  repeated Blocker blockers = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
+}
+
+message GetBlockerRequest {
+  string customer_id = 1;
+  string blocker_id = 2;
 }

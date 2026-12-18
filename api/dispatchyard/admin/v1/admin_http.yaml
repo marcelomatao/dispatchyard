@@ -20,3 +20,7 @@ http:
       get: /v1/customers/{customer_id}/agents
     - selector: dispatchyard.admin.v1.AdminService.ListSessions
       get: /v1/customers/{customer_id}/sessions
+    - selector: dispatchyard.admin.v1.AdminService.ListBlockers
+      get: /v1/customers/{customer_id}/blockers
+    - selector: dispatchyard.admin.v1.AdminService.GetBlocker
+      get: /v1/customers/{customer_id}/blockers/{blocker_id}

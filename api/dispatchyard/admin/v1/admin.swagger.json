@@ -135,6 +135,132 @@
         ]
       }
     },
+    "/v1/customers/{customerId}/blockers": {
+      "get": {
+        "summary": "ListBlockers lists a customer's blockers by their clear fields, the\nsoonest deadline first, those without one after, then in the order\nthey were raised. Their sealed content is not opened: GetBlocker opens\nit.",
+        "operationId": "AdminService_ListBlockers",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListBlockersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "levels",
+            "description": "Only blockers at these levels, when any are given.\n\n - LEVEL_A: a rule\n - LEVEL_B: the judgment model\n - LEVEL_C: a manager agent or a person\n - LEVEL_D: only a person",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "LEVEL_UNSPECIFIED",
+                "LEVEL_A",
+                "LEVEL_B",
+                "LEVEL_C",
+                "LEVEL_D"
+              ]
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "states",
+            "description": "Only blockers in these states, when any are given.\n\n - BLOCKER_STATE_OPEN: Not answered, and its deadline, if any, has not come.\n - BLOCKER_STATE_PAST_DEADLINE: Not answered, and its deadline has come: it can no longer be answered.",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BLOCKER_STATE_UNSPECIFIED",
+                "BLOCKER_STATE_OPEN",
+                "BLOCKER_STATE_ANSWERED",
+                "BLOCKER_STATE_PAST_DEADLINE"
+              ]
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "deadlineBefore",
+            "description": "Only blockers whose deadline is before this time, when set.",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "pageSize",
+            "description": "The most blockers to return: 100 when not set, 1000 at most.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "description": "The next_page_token of the page before, to get the next one.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/v1/customers/{customerId}/blockers/{blockerId}": {
+      "get": {
+        "summary": "GetBlocker returns one blocker with its sealed content opened, as the\nagent's mask left it, and its answer when it has one.",
+        "operationId": "AdminService_GetBlocker",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Blocker"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "blockerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
     "/v1/customers/{customerId}/sessions": {
       "get": {
         "summary": "ListSessions lists a customer's agent sessions, stale ones included,\nby agent name, then by when they registered.",
@@ -285,6 +411,126 @@
       },
       "description": "Agent is one of a customer's agents."
     },
+    "v1Answer": {
+      "type": "object",
+      "properties": {
+        "blockerId": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/definitions/v1Level"
+        },
+        "option": {
+          "type": "string",
+          "description": "The option chosen, or empty; text is set when no option is."
+        },
+        "text": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why, as the answerer wrote it; it is not signed."
+        },
+        "answeredBy": {
+          "type": "string",
+          "description": "Who answered, as they are shown: answerer_kind \"person\" or \"agent\"."
+        },
+        "answererKind": {
+          "type": "string"
+        },
+        "signInMethod": {
+          "type": "string",
+          "description": "How they signed in: \"oidc\", \"local-socket\" or \"agent-token\", and when."
+        },
+        "signInTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "answerTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expireTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the answer stops holding."
+        },
+        "keyId": {
+          "type": "string",
+          "description": "The id of the broker's key that signed it, and the signature as the\nwait_for_answer tool returns it."
+        },
+        "signature": {
+          "type": "string"
+        }
+      },
+      "description": "Answer is a signed answer to a blocker."
+    },
+    "v1Blocker": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/definitions/v1Level"
+        },
+        "state": {
+          "$ref": "#/definitions/v1BlockerState"
+        },
+        "raiseTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deadlineTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Not set when the agent gave no deadline."
+        },
+        "question": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Empty when the agent gave none: the answer is then free text."
+        },
+        "holdsUp": {
+          "type": "string",
+          "description": "What the blocker holds up."
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Evidence"
+          }
+        },
+        "answer": {
+          "$ref": "#/definitions/v1Answer",
+          "description": "Set when the blocker is answered."
+        }
+      },
+      "description": "Blocker is a question an agent raised. ListBlockers fills the fields up\nto deadline_time only; GetBlocker fills them all."
+    },
+    "v1BlockerState": {
+      "type": "string",
+      "enum": [
+        "BLOCKER_STATE_UNSPECIFIED",
+        "BLOCKER_STATE_OPEN",
+        "BLOCKER_STATE_ANSWERED",
+        "BLOCKER_STATE_PAST_DEADLINE"
+      ],
+      "default": "BLOCKER_STATE_UNSPECIFIED",
+      "description": "BlockerState is where a blocker stands.\n\n - BLOCKER_STATE_OPEN: Not answered, and its deadline, if any, has not come.\n - BLOCKER_STATE_PAST_DEADLINE: Not answered, and its deadline has come: it can no longer be answered."
+    },
     "v1CreateCustomerRequest": {
       "type": "object",
       "properties": {
@@ -318,6 +564,23 @@
       },
       "description": "Customer is one customer of the broker. Every record belongs to one."
     },
+    "v1Evidence": {
+      "type": "object",
+      "properties": {
+        "seenTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "description": "Empty when the agent gave none."
+        }
+      },
+      "description": "Evidence is one piece of what an agent saw that led to a blocker."
+    },
     "v1HealthResponse": {
       "type": "object",
       "properties": {
@@ -337,6 +600,18 @@
       "default": "STATUS_UNSPECIFIED",
       "description": "Status is whether the broker serves calls.\n\n - STATUS_UNSPECIFIED: Not set; never sent.\n - STATUS_SERVING: The broker is serving calls.\n - STATUS_NOT_SERVING: The broker is running but stopping, and takes no new work."
     },
+    "v1Level": {
+      "type": "string",
+      "enum": [
+        "LEVEL_UNSPECIFIED",
+        "LEVEL_A",
+        "LEVEL_B",
+        "LEVEL_C",
+        "LEVEL_D"
+      ],
+      "default": "LEVEL_UNSPECIFIED",
+      "description": "Level is a blocker's level: who may answer it.\n\n - LEVEL_A: a rule\n - LEVEL_B: the judgment model\n - LEVEL_C: a manager agent or a person\n - LEVEL_D: only a person"
+    },
     "v1ListAgentsResponse": {
       "type": "object",
       "properties": {
@@ -353,6 +628,23 @@
         }
       },
       "description": "ListAgentsResponse is a page of a customer's agents."
+    },
+    "v1ListBlockersResponse": {
+      "type": "object",
+      "properties": {
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Blocker"
+          }
+        },
+        "nextPageToken": {
+          "type": "string",
+          "description": "The token of the next page; empty after the last."
+        }
+      },
+      "description": "ListBlockersResponse is a page of a customer's blockers."
     },
     "v1ListCustomersResponse": {
       "type": "object",
