@@ -79,15 +79,18 @@ const (
 	Manage
 	// Audit is reading the event log and the audit views: auditors.
 	Audit
+	// Events is following the stream of the log's events, which is reading
+	// both the broker's state and its log: anyone Read or Audit allows.
+	Events
 )
 
 var permissionNames = [...]string{
-	Public: "public", Read: "read", Answer: "answer", Manage: "manage", Audit: "audit",
+	Public: "public", Read: "read", Answer: "answer", Manage: "manage", Audit: "audit", Events: "events",
 }
 
 // String returns the permission's name.
 func (p Permission) String() string {
-	if p < Public || p > Audit {
+	if p < Public || p > Events {
 		return fmt.Sprintf("Permission(%d)", int(p))
 	}
 	return permissionNames[p]
@@ -107,6 +110,8 @@ func Allows(id Identity, p Permission) bool {
 		return id.Has(Admin)
 	case Audit:
 		return id.Has(Auditor)
+	case Events:
+		return Allows(id, Read) || Allows(id, Audit)
 	}
 	return false
 }

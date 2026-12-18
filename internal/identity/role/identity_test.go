@@ -128,3 +128,28 @@ func TestRolesAreCopied(t *testing.T) {
 		t.Error("changing Roles() gave the identity a role")
 	}
 }
+
+// TestAllowsEvents: the event stream is reading, of the broker's state or
+// of its log, so every role but none opens it.
+func TestAllowsEvents(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		id   Identity
+		want bool
+	}{
+		{"no role", NewIdentity("x", 0), false},
+		{"viewer", NewIdentity("x", 0, Viewer), true},
+		{"operator", NewIdentity("x", LevelB, Operator), true},
+		{"operator with no level", NewIdentity("x", 0, Operator), true},
+		{"admin", NewIdentity("x", 0, Admin), true},
+		{"auditor", NewIdentity("x", 0, Auditor), true},
+		{"local owner", LocalOwner("uid=1000"), true},
+	} {
+		if got := Allows(tc.id, Events); got != tc.want {
+			t.Errorf("%s: Allows(events) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if Events.String() != "events" {
+		t.Errorf("Events.String() = %q", Events.String())
+	}
+}

@@ -11,6 +11,8 @@
 //   - An admin reads and manages settings, agents, delegations and customers,
 //     and never answers a blocker, whatever other role they also hold.
 //   - An auditor reads the event log and the audit views, and nothing else.
+//   - Every role may follow the stream of the log's events, since each
+//     reads either the broker's state or its log.
 //
 // A person may hold several roles; they may do what any of them allows,
 // except that holding admin takes answering away.
