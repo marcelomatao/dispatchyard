@@ -162,6 +162,9 @@ func (s *eventsServer) open(t *testing.T, query, lastID string) *openStream {
 	return st
 }
 
+// close ends the client's side of the stream.
+func (st *openStream) close() { _ = st.resp.Body.Close() }
+
 // next returns the next message, failing the test when the stream ends.
 func (st *openStream) next(t *testing.T) message {
 	t.Helper()
@@ -279,6 +282,64 @@ func TestEventsSendsNoSealedContent(t *testing.T) {
 	}
 }
 
+// A client that resumes with the last id it received gets every event it
+// missed, once, and none it had.
+func TestEventsResumesFromLastEventID(t *testing.T) {
+	store := twoCustomers(t)
+	s := startEvents(t, &viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme", "globex"}})
+	st := s.open(t, "?kind=blocker&after=acme:0,globex:0", "")
+	st.next(t) // the cursor
+	ce, last := st.event(t)
+	if placeOf(ce) != "acme:2" && placeOf(ce) != "globex:1" {
+		t.Fatalf("first event %v", ce)
+	}
+	st.close()
+	appendEvents(t, store, "acme", blocker.RaisedType)
+	appendEvents(t, store, "globex", blocker.RaisedType)
+
+	st = s.open(t, "?kind=blocker&after=acme:0,globex:0", last)
+	st.next(t)
+	got := []string{placeOf(ce)}
+	for range 3 {
+		ce, _ := st.event(t)
+		got = append(got, placeOf(ce))
+	}
+	slices.Sort(got)
+	if want := []string{"acme:2", "acme:5", "globex:1", "globex:3"}; !slices.Equal(got, want) {
+		t.Errorf("events across the two streams %v, want %v once each", got, want)
+	}
+}
+
+// A stream given a cursor starts after it, and a customer the cursor does
+// not name from the start of its log; Last-Event-ID wins over after=.
+func TestEventsStartsAfterTheCursorGiven(t *testing.T) {
+	s := startEvents(t, &viewer, EventsOptions{Log: twoCustomers(t), Customers: knownCustomers{"acme", "globex"}})
+	for name, c := range map[string]struct {
+		query, lastID, first string
+		want                 []string
+	}{
+		"after=":             {"?kind=blocker&after=acme:1", "", "acme:1,globex:0", []string{"acme:2", "globex:1"}},
+		"Last-Event-ID":      {"?kind=answer&customer=acme", "acme:1", "acme:1", []string{"acme:3"}},
+		"Last-Event-ID wins": {"?kind=agent&customer=acme&after=acme:0", "acme:3", "acme:3", []string{"acme:4"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := s.open(t, c.query, c.lastID)
+			if m := st.next(t); m.id != c.first {
+				t.Errorf("first message %+v, want the cursor %s", m, c.first)
+			}
+			var got []string
+			for range c.want {
+				ce, _ := st.event(t)
+				got = append(got, placeOf(ce))
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, c.want) {
+				t.Errorf("events %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestEventsRefuses(t *testing.T) {
 	store := twoCustomers(t)
 	noRole := role.NewIdentity("nobody", 0)
@@ -305,6 +366,17 @@ func TestEventsRefuses(t *testing.T) {
 			"?kind=lease", "", http.StatusBadRequest, `unknown kind "lease"`},
 		"an unknown parameter": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
 			"?kinds=agent", "", http.StatusBadRequest, `unknown parameter "kinds"`},
+		"a bad cursor": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
+			"?after=acme", "", http.StatusBadRequest, "cursor"},
+		"a bad Last-Event-ID": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
+			"?after=acme:1", "acme:x", http.StatusBadRequest, "cursor"},
+		"a cursor for another customer": {&viewer, EventsOptions{Log: store,
+			Customers: knownCustomers{"acme", "globex"}}, "?customer=acme&after=globex:1", "",
+			http.StatusBadRequest, "does not follow"},
+		"a cursor for a customer not visible": {&viewer, EventsOptions{Log: store,
+			Customers: knownCustomers{"acme"}}, "?after=globex:1", "", http.StatusBadRequest, "does not follow"},
+		"a position past the log": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
+			"?after=acme:9", "", http.StatusBadRequest, "past the end"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := startEvents(t, c.caller, c.opts)

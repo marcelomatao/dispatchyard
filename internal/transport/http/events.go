@@ -130,9 +130,9 @@ func (h *EventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *EventStream) parse(r *http.Request) (streamRequest, int, error) {
 	q := r.URL.Query()
 	for k := range q {
-		if k != "kind" && k != "customer" {
+		if k != "kind" && k != "customer" && k != "after" {
 			return streamRequest{}, http.StatusBadRequest, fmt.Errorf("unknown parameter %q: "+
-				"the stream takes kind and customer", k)
+				"the stream takes kind, customer and after", k)
 		}
 	}
 	kinds := q["kind"]
@@ -147,9 +147,9 @@ func (h *EventStream) parse(r *http.Request) (streamRequest, int, error) {
 	if err != nil {
 		return streamRequest{}, code, err
 	}
-	from, err := h.start(r.Context(), customers)
+	from, code, err := h.start(r, customers)
 	if err != nil {
-		return streamRequest{}, http.StatusInternalServerError, err
+		return streamRequest{}, code, err
 	}
 	return streamRequest{kinds: kinds, from: from}, 0, nil
 }
@@ -191,17 +191,46 @@ func (h *EventStream) customers(ctx context.Context, named []string) ([]eventlog
 	return out, 0, nil
 }
 
-// start returns the position to follow each customer after: its head.
-func (h *EventStream) start(ctx context.Context, customers []eventlog.CustomerID) (cursor, error) {
+// start returns the position to follow each customer after: those of the
+// cursor in Last-Event-ID, or else in after=, with a customer the cursor
+// does not name from the start of its log; with neither, each customer's
+// head.
+func (h *EventStream) start(r *http.Request, customers []eventlog.CustomerID) (cursor, int, error) {
+	raw := r.Header.Get("Last-Event-ID")
+	if raw == "" {
+		raw = r.URL.Query().Get("after")
+	}
+	var given cursor
+	if raw != "" {
+		var err error
+		if given, err = parseCursor(raw); err != nil {
+			return nil, http.StatusBadRequest, err
+		}
+		for c := range given {
+			if !slices.Contains(customers, c) {
+				return nil, http.StatusBadRequest, fmt.Errorf("%w: it names a customer the stream does "+
+					"not follow", errCursor)
+			}
+		}
+	}
 	from := make(cursor, len(customers))
 	for _, c := range customers {
-		pos, err := feed.Start(ctx, h.opts.Log, c, nil)
-		if err != nil {
-			return nil, err
+		var after *uint64
+		if given != nil {
+			pos := given[c]
+			after = &pos
+		}
+		pos, err := feed.Start(r.Context(), h.opts.Log, c, after)
+		var refused *feed.Refusal
+		switch {
+		case errors.As(err, &refused):
+			return nil, http.StatusBadRequest, fmt.Errorf("customer %q: %w", c, err)
+		case err != nil:
+			return nil, http.StatusInternalServerError, err
 		}
 		from[c] = pos
 	}
-	return from, nil
+	return from, 0, nil
 }
 
 // stream sends req's events to w until the client goes, the store fails or
