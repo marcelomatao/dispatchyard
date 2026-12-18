@@ -201,6 +201,7 @@ func (s *Settings) fields() map[string]*string {
 		"agent_auth_servers": &s.AgentAuthServers,
 		"agents_file":        &s.AgentsFile,
 		"public_url":         &s.PublicURL,
+		"roles_file":         &s.RolesFile,
 
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,
 		secretKey:                 (*string)(&s.OIDCClientSecret),

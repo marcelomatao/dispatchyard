@@ -121,6 +121,13 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 	if err := os.WriteFile(secretFile, []byte(dexClientSecret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Cluster mode needs a roles file. Dex's password database sends no
+	// groups claim, so no one who signs in here is in this group.
+	rolesFile := filepath.Join(dir, "roles.json")
+	if err := os.WriteFile(rolesFile,
+		[]byte(`{"groups": [{"group": "dy-viewers", "roles": ["viewer"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settings, err := json.Marshal(map[string]string{
 		"mode": "cluster",
 		// The broker does not open Postgres yet; this placeholder only
@@ -133,6 +140,7 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 		"oidc_client_id":          dexClientID,
 		"oidc_client_secret_file": secretFile,
 		"public_url":              "https://" + addr,
+		"roles_file":              rolesFile,
 	})
 	if err != nil {
 		t.Fatal(err)

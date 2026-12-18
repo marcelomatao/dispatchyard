@@ -17,6 +17,10 @@ func clusterSettings(t *testing.T, issuer string) string {
 	if err := os.WriteFile(secret, []byte("test-secret-xyzzy\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	roles := filepath.Join(dir, "roles.json")
+	if err := os.WriteFile(roles, []byte(`{"groups": [{"group": "dy-viewers", "roles": ["viewer"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settings := filepath.Join(dir, "dispatchyard.json")
 	body := `{
 		"mode": "cluster",
@@ -27,7 +31,8 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"oidc_issuer": "` + issuer + `",
 		"oidc_client_id": "dispatchyard",
 		"oidc_client_secret_file": "` + secret + `",
-		"public_url": "https://dy.example.test"
+		"public_url": "https://dy.example.test",
+		"roles_file": "` + roles + `"
 	}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

@@ -23,6 +23,7 @@ func goodCluster() Settings {
 		OIDCIssuer:   "https://id.example.test",
 		OIDCClientID: "dispatchyard",
 		PublicURL:    "https://dispatchyard.example.test",
+		RolesFile:    "/etc/dispatchyard/roles.json",
 		// A placeholder, not a real secret.
 		OIDCClientSecret: "test-client-secret",
 	}
@@ -402,8 +403,8 @@ func TestValidateNamesEachProblemOnce(t *testing.T) {
 		t.Fatal("Validate() = nil, want an error")
 	}
 	lines := strings.Split(err.Error(), "\n")
-	if len(lines) != 8 {
-		t.Fatalf("got %d problems, want 8:\n%v", len(lines), err)
+	if len(lines) != 9 {
+		t.Fatalf("got %d problems, want 9:\n%v", len(lines), err)
 	}
 	for _, l := range lines {
 		if !strings.HasPrefix(l, "config: ") {

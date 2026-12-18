@@ -24,7 +24,8 @@ const (
 		"tls_key_file": "/etc/dy/tls.key",
 		"oidc_issuer": "https://id.example.test",
 		"oidc_client_id": "dispatchyard",
-		"public_url": "https://dispatchyard.example.test"
+		"public_url": "https://dispatchyard.example.test",
+		"roles_file": "/etc/dy/roles.json"
 	}`
 )
 
@@ -43,6 +44,7 @@ var clusterEnv = []string{
 	"DISPATCHYARD_OIDC_ISSUER=https://id.example.test",
 	"DISPATCHYARD_OIDC_CLIENT_ID=dispatchyard",
 	"DISPATCHYARD_PUBLIC_URL=https://dispatchyard.example.test",
+	"DISPATCHYARD_ROLES_FILE=/etc/dy/roles.json",
 }
 
 var wantCluster = Settings{
@@ -54,6 +56,7 @@ var wantCluster = Settings{
 	OIDCIssuer:   "https://id.example.test",
 	OIDCClientID: "dispatchyard",
 	PublicURL:    "https://dispatchyard.example.test",
+	RolesFile:    "/etc/dy/roles.json",
 
 	OIDCClientSecret: "test-client-secret",
 }

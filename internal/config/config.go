@@ -80,6 +80,10 @@ type Settings struct {
 	// OIDCClientSecret.
 	OIDCClientSecretFile string `json:"oidc_client_secret_file"`
 	OIDCClientSecret     Secret `json:"oidc_client_secret"`
+	// RolesFile is the JSON file that maps the sign-in provider's groups to
+	// roles in cluster mode (see LoadRoles). It is required there: without
+	// it no one signed in could do anything.
+	RolesFile string `json:"roles_file"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -122,6 +126,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"public_url", s.PublicURL},
 		{"oidc_client_secret_file", s.OIDCClientSecretFile},
 		{"oidc_client_secret", string(s.OIDCClientSecret)},
+		{"roles_file", s.RolesFile},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -154,6 +159,10 @@ func (s Settings) checkCluster(p *problems) {
 			"so set it to the https address people reach the broker at")
 	} else {
 		checkPublicURL(p, s.PublicURL)
+	}
+	if s.RolesFile == "" {
+		p.invalidf("roles_file is not set: name the file that maps the sign-in groups " +
+			"to roles, or no one signed in can do anything")
 	}
 	if s.PostgresDSN == "" {
 		p.invalidf("postgres_dsn is not set: cluster mode keeps its log in Postgres")
