@@ -20,9 +20,10 @@ const (
 	DefaultMissedBeats = 3
 )
 
-// The longest label, in characters, as the MCP schemas allow.
+// The longest label and doing, in characters, as the MCP schemas allow.
 const (
 	MaxLabel = 128
+	MaxDoing = 200
 )
 
 var (
@@ -89,6 +90,31 @@ func (s *Service) Register(ctx context.Context, a Agent, label string) (Session,
 	}, func(v *View) { out, _ = v.Session(id) })
 	if err != nil {
 		return Session{}, fmt.Errorf("agentsession: register: %w", err)
+	}
+	return out, nil
+}
+
+// Heartbeat records that a's session id is alive, doing what doing says
+// (empty keeps what it last said), and returns the session with its new
+// deadline. A stale session comes back alive. A session that does not exist
+// or is not a's gives ErrNoSession, and nothing is recorded.
+func (s *Service) Heartbeat(ctx context.Context, a Agent, id, doing string) (Session, error) {
+	if err := checkAgent(a); err != nil {
+		return Session{}, err
+	}
+	if err := checkText("doing", doing, MaxDoing); err != nil {
+		return Session{}, err
+	}
+	var out Session
+	err := s.logs.append(ctx, a.Customer, func(v *View) ([]eventlog.Event, error) {
+		if got, ok := v.Session(id); !ok || got.Agent != a.Name {
+			return nil, ErrNoSession
+		}
+		now := s.clock()
+		return []eventlog.Event{heartbeat(a, id, doing, now, s.staleAt(now))}, nil
+	}, func(v *View) { out, _ = v.Session(id) })
+	if err != nil {
+		return Session{}, fmt.Errorf("agentsession: heartbeat: %w", err)
 	}
 	return out, nil
 }

@@ -89,6 +89,60 @@ func TestRegisterStartsASessionInTheLog(t *testing.T) {
 	}
 }
 
+// Each heartbeat is an event and moves the deadline on from its own time.
+func TestHeartbeatKeepsTheSessionAlive(t *testing.T) {
+	store, clock := memory.New(), newFakeClock()
+	s := newService(t, store, clock)
+	reg, err := s.Register(t.Context(), buildBot(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(25 * time.Second)
+	got, err := s.Heartbeat(t.Context(), buildBot(), reg.ID, "running tests")
+	if err != nil {
+		t.Fatalf("Heartbeat: %v", err)
+	}
+	if got.StaleAt != t0.Add(55*time.Second) || got.LastSeen != t0.Add(25*time.Second) || got.Doing != "running tests" {
+		t.Errorf("after the heartbeat %+v", got)
+	}
+	if types := logTypes(t, store, acme); len(types) != 2 || types[1] != "heartbeat" {
+		t.Errorf("log %v, want a registration and a heartbeat", types)
+	}
+}
+
+// A heartbeat for a session that is not the caller's own is refused the
+// same way as one for a session that does not exist, so it tells nothing
+// about other agents' sessions; nothing is written.
+func TestHeartbeatRefusesSessionsThatAreNotTheCallers(t *testing.T) {
+	store, clock := memory.New(), newFakeClock()
+	s := newService(t, store, clock)
+	reg, err := s.Register(t.Context(), buildBot(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]struct {
+		who Agent
+		id  string
+	}{
+		"no such session":            {buildBot(), "nope"},
+		"another agent's session":    {Agent{Customer: acme, Name: "docs-bot", Owner: "ops"}, reg.ID},
+		"another customer's session": {Agent{Customer: "globex", Name: "build-bot", Owner: "ops"}, reg.ID},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := s.Heartbeat(t.Context(), tc.who, tc.id, ""); !errors.Is(err, ErrNoSession) {
+				t.Errorf("Heartbeat: %v, want ErrNoSession", err)
+			}
+		})
+	}
+	if types := logTypes(t, store, acme); len(types) != 1 {
+		t.Errorf("log %v, want the registration alone", types)
+	}
+	if types := logTypes(t, store, "globex"); len(types) != 0 {
+		t.Errorf("globex's log %v, want none", types)
+	}
+}
+
 // What the caller is and says is checked before anything is written.
 func TestServiceRefusesBadInput(t *testing.T) {
 	s := newService(t, memory.New(), newFakeClock())
@@ -103,6 +157,10 @@ func TestServiceRefusesBadInput(t *testing.T) {
 		},
 		"a label too long": func() error {
 			_, err := s.Register(t.Context(), buildBot(), strings.Repeat("é", MaxLabel+1))
+			return err
+		},
+		"doing too long": func() error {
+			_, err := s.Heartbeat(t.Context(), buildBot(), "s1", strings.Repeat("x", MaxDoing+1))
 			return err
 		},
 	}
@@ -157,5 +215,45 @@ func TestServiceDefaults(t *testing.T) {
 	}
 	if DefaultHeartbeatEvery != 30*time.Second {
 		t.Errorf("DefaultHeartbeatEvery %v", DefaultHeartbeatEvery)
+	}
+}
+
+// readsStore counts the reads that start at the log's first event: a
+// rebuild of the view.
+type readsStore struct {
+	eventlog.Store
+	mu       sync.Mutex
+	rebuilds int
+}
+
+func (s *readsStore) Read(ctx context.Context, c eventlog.CustomerID, from uint64, limit int) ([]eventlog.Event, error) {
+	if from == 1 {
+		s.mu.Lock()
+		s.rebuilds++
+		s.mu.Unlock()
+	}
+	return s.Store.Read(ctx, c, from, limit)
+}
+
+// A refused heartbeat keeps the customer's view: refusals cost no rebuild
+// of the view from the whole log.
+func TestARefusalKeepsTheView(t *testing.T) {
+	store := &readsStore{Store: memory.New()}
+	s := newService(t, store, newFakeClock())
+	reg, err := s.Register(t.Context(), buildBot(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.rebuilds = 0
+	for range 3 {
+		if _, err := s.Heartbeat(t.Context(), buildBot(), "nope", ""); !errors.Is(err, ErrNoSession) {
+			t.Fatalf("Heartbeat: %v", err)
+		}
+	}
+	if _, err := s.Heartbeat(t.Context(), buildBot(), reg.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if store.rebuilds != 0 {
+		t.Errorf("the view was rebuilt from the log's start %d times, want none", store.rebuilds)
 	}
 }

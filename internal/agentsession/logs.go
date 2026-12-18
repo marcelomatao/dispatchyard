@@ -2,6 +2,7 @@ package agentsession
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -28,10 +29,16 @@ func newLogs(store eventlog.Store) *logs {
 	return &logs{store: store, byCustomer: make(map[eventlog.CustomerID]*customerLog)}
 }
 
-// with calls fn with c's runner, under its lock. When fn fails, the runner
-// may have stopped (a runner stays stopped after any error, a cancelled
-// context included), so it is dropped and the next call starts a new one
-// from the log.
+// refusal is a decision's own error, such as ErrNoSession: the view is
+// sound, so the runner is kept.
+type refusal struct{ error }
+
+func (r refusal) Unwrap() error { return r.error }
+
+// with calls fn with c's runner, under its lock. When fn fails other than
+// by a refusal, the runner may have stopped (a runner stays stopped after
+// any error, a cancelled context included), so it is dropped and the next
+// call starts a new one from the log.
 func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error) error {
 	l.mu.Lock()
 	cl, ok := l.byCustomer[c]
@@ -47,6 +54,10 @@ func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error
 		cl.r = views.New(l.store, c, NewView)
 	}
 	err := fn(cl.r)
+	var ref refusal
+	if errors.As(err, &ref) {
+		return ref.error
+	}
 	if err != nil {
 		cl.r = nil
 	}
@@ -58,7 +69,14 @@ func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error
 func (l *logs) append(ctx context.Context, c eventlog.CustomerID, decide func(*View) ([]eventlog.Event, error),
 	after func(*View)) error {
 	return l.with(c, func(r *views.Runner[*View]) error {
-		if _, err := r.Append(ctx, decide); err != nil {
+		_, err := r.Append(ctx, func(v *View) ([]eventlog.Event, error) {
+			events, err := decide(v)
+			if err != nil {
+				return nil, refusal{err}
+			}
+			return events, nil
+		})
+		if err != nil {
 			return err
 		}
 		r.Read(func(v *View, _ eventlog.Anchor) { after(v) })
