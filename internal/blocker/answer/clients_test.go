@@ -158,6 +158,9 @@ func buildClientFixtures(t *testing.T) clientFixtures {
 			TrustedKeys: trusted, Now: c.Now, Verdict: verdict,
 		})
 	}
+	f.Cases = append(f.Cases, moreClientCases(t, v)...)
+	f.RaisedCases = raisedCases(t)
+	f.KeyCases = keyCases(t, v)
 	return f
 }
 

@@ -289,6 +289,9 @@ malformed ones. For each case the client builds the blocker from `blocker`,
 checks its fingerprint against `fingerprint`, parses `answer`, checks it at
 the time `now` trusting only `trusted_keys`, and must get `want`; `results`
 says what each `want` means.
+`testdata/clients/answers.json`, at the repository's root, holds these cases in
+the form a client gets them over the wire, with more for the level limits, the
+blocker's copy and the trusted keys; every client runs it (see its README).
 `debug` holds the fingerprint input, the signed bytes and the token payload of
 the first case in hex, for finding where an encoder differs.
 
