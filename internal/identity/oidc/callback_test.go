@@ -404,3 +404,21 @@ func TestCallbackWhenTheStoreIsFull(t *testing.T) {
 		t.Errorf("callback with the store full = %d, want 503", resp.StatusCode)
 	}
 }
+
+// Each session gets its own random form token, which is not the session
+// id, so a page's forms can carry it without the cookie's value.
+func TestCallbackGivesEachSessionAFormToken(t *testing.T) {
+	ta := newTestAuth(t)
+	var tokens []string
+	for range 2 {
+		sc := ta.signIn()
+		s, err := ta.store.Session(t.Context(), storeKey(sc.Value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(s.FormToken) < 43 || s.FormToken == sc.Value || slices.Contains(tokens, s.FormToken) {
+			t.Errorf("FormToken = %q, want a new random value of 32 bytes, not the session id", s.FormToken)
+		}
+		tokens = append(tokens, s.FormToken)
+	}
+}

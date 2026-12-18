@@ -38,6 +38,11 @@ type Session struct {
 	// ExpiresAt is when the session ends unless it is used again: the
 	// earlier of its idle and absolute ends.
 	ExpiresAt time.Time
+	// FormToken is a random value made with the session, which its pages'
+	// forms carry and a post must send back, so a form posted from another
+	// site is refused. It is not the session id, which only the cookie
+	// holds.
+	FormToken string
 }
 
 // Login is a sign-in under way: what the callback needs to finish it.

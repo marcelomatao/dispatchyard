@@ -146,6 +146,7 @@ func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, s Session) b
 	}
 	now := a.now()
 	s.Created, s.LastSeen = now, now
+	s.FormToken = newID()
 	s.ExpiresAt = a.expiry(s)
 	id := newID()
 	if err := a.store.PutSession(ctx, storeKey(id), s); err != nil {
