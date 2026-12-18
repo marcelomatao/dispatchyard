@@ -1,0 +1,121 @@
+package agentsession
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"time"
+	"unicode/utf8"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+)
+
+// Defaults for Options.
+const (
+	// DefaultHeartbeatEvery is how often agents are asked to heartbeat.
+	DefaultHeartbeatEvery = 30 * time.Second
+	// DefaultMissedBeats is how many heartbeats a session may miss before
+	// it is due to be marked stale.
+	DefaultMissedBeats = 3
+)
+
+// The longest label, in characters, as the MCP schemas allow.
+const (
+	MaxLabel = 128
+)
+
+var (
+	// ErrNoSession is returned for a session that does not exist or is not
+	// the caller's own; the two are not told apart.
+	ErrNoSession = errors.New("agentsession: no such session")
+	// ErrInvalid is returned for a caller or an input that cannot be taken.
+	ErrInvalid = errors.New("agentsession: invalid input")
+)
+
+// Options configure New.
+type Options struct {
+	// Clock gives the time of every event. Nil means time.Now.
+	Clock func() time.Time
+	// HeartbeatEvery is how often agents are asked to heartbeat; under one
+	// second, DefaultHeartbeatEvery. MissedBeats is how many they may
+	// miss before their session is due to be marked stale; under one,
+	// DefaultMissedBeats.
+	HeartbeatEvery time.Duration
+	MissedBeats    int
+}
+
+// Service registers agents' sessions and records their heartbeats, as
+// events in each customer's log. It is safe for concurrent use.
+type Service struct {
+	logs   *logs
+	clock  func() time.Time
+	every  time.Duration
+	missed int
+}
+
+// New returns a Service on store.
+func New(store eventlog.Store, opts Options) *Service {
+	s := &Service{logs: newLogs(store), clock: opts.Clock, every: opts.HeartbeatEvery, missed: opts.MissedBeats}
+	if s.clock == nil {
+		s.clock = time.Now
+	}
+	if s.every < time.Second {
+		s.every = DefaultHeartbeatEvery
+	}
+	s.every = s.every.Truncate(time.Second)
+	if s.missed < 1 {
+		s.missed = DefaultMissedBeats
+	}
+	return s
+}
+
+// Register starts a new session for a, with an optional label, and returns
+// it. Each call starts another session: there is no way to name one to
+// resume, and an earlier session whose agent stopped heartbeating goes stale
+// by itself.
+func (s *Service) Register(ctx context.Context, a Agent, label string) (Session, error) {
+	if err := checkAgent(a); err != nil {
+		return Session{}, err
+	}
+	if err := checkText("label", label, MaxLabel); err != nil {
+		return Session{}, err
+	}
+	id := rand.Text()
+	var out Session
+	err := s.logs.append(ctx, a.Customer, func(*View) ([]eventlog.Event, error) {
+		now := s.clock()
+		return []eventlog.Event{registered(a, id, label, s.every, now, s.staleAt(now))}, nil
+	}, func(v *View) { out, _ = v.Session(id) })
+	if err != nil {
+		return Session{}, fmt.Errorf("agentsession: register: %w", err)
+	}
+	return out, nil
+}
+
+// Read catches customer c's sessions up with the log and calls fn with
+// them. fn must not keep the view or change it.
+func (s *Service) Read(ctx context.Context, c eventlog.CustomerID, fn func(*View)) error {
+	return s.logs.read(ctx, c, fn)
+}
+
+func (s *Service) staleAt(now time.Time) time.Time {
+	return now.Add(time.Duration(s.missed) * s.every)
+}
+
+func checkAgent(a Agent) error {
+	if a.Customer == "" || a.Name == "" {
+		return fmt.Errorf("%w: the caller has no customer or no agent name", ErrInvalid)
+	}
+	return nil
+}
+
+func checkText(name, v string, maxChars int) error {
+	if !utf8.ValidString(v) {
+		return fmt.Errorf("%w: %s is not UTF-8", ErrInvalid, name)
+	}
+	if n := utf8.RuneCountInString(v); n > maxChars {
+		return fmt.Errorf("%w: %s is %d characters, over %d", ErrInvalid, name, n, maxChars)
+	}
+	return nil
+}
