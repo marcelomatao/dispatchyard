@@ -133,3 +133,36 @@ func TestMemoryStoreIsBounded(t *testing.T) {
 		t.Fatalf("PutSession() over an existing key: %v", err)
 	}
 }
+
+func TestMemoryStoreTouchNeverBringsASessionBack(t *testing.T) {
+	clock := newFakeClock()
+	st := NewMemoryStore(clock.Now)
+	ctx := t.Context()
+	if err := st.PutSession(ctx, "k", Session{ExpiresAt: clock.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	later := clock.Now().Add(time.Minute)
+	if err := st.TouchSession(ctx, "k", later, later.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Session(ctx, "k")
+	if err != nil || !got.LastSeen.Equal(later) || !got.ExpiresAt.Equal(later.Add(time.Hour)) {
+		t.Errorf("after a touch: %+v, %v", got, err)
+	}
+	if err := st.DeleteSession(ctx, "k"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.TouchSession(ctx, "k", later, later.Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("TouchSession(deleted) error = %v, want ErrNotFound", err)
+	}
+	if _, err := st.Session(ctx, "k"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the touch brought the deleted session back: %v", err)
+	}
+	if err := st.PutSession(ctx, "old", Session{ExpiresAt: clock.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Minute)
+	if err := st.TouchSession(ctx, "old", clock.Now(), clock.Now().Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("TouchSession(expired) error = %v, want ErrNotFound", err)
+	}
+}

@@ -65,6 +65,10 @@ type Store interface {
 	PutSession(ctx context.Context, key string, s Session) error
 	// Session returns the session at key, or ErrNotFound.
 	Session(ctx context.Context, key string) (Session, error)
+	// TouchSession sets the LastSeen and ExpiresAt of the session at key,
+	// or returns ErrNotFound when there is none, so a request that ends
+	// after a sign-out cannot bring the session back.
+	TouchSession(ctx context.Context, key string, lastSeen, expiresAt time.Time) error
 	// DeleteSession removes the session at key, if there is one.
 	DeleteSession(ctx context.Context, key string) error
 	// PutLogin adds a sign-in under way.
@@ -129,6 +133,21 @@ func (m *MemoryStore) Session(_ context.Context, key string) (Session, error) {
 	}
 	s.Groups = slices.Clone(s.Groups)
 	return s, nil
+}
+
+// TouchSession sets the LastSeen and ExpiresAt of the session at key, or
+// returns ErrNotFound.
+func (m *MemoryStore) TouchSession(_ context.Context, key string, lastSeen, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[key]
+	if !ok || !m.now().Before(s.ExpiresAt) {
+		delete(m.sessions, key)
+		return ErrNotFound
+	}
+	s.LastSeen, s.ExpiresAt = lastSeen, expiresAt
+	m.sessions[key] = s
+	return nil
 }
 
 // DeleteSession removes the session at key, if there is one.

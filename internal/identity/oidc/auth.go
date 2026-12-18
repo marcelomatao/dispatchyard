@@ -135,6 +135,7 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 func (a *Auth) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+LoginPath, a.handleLogin)
 	mux.HandleFunc("GET "+CallbackPath, a.handleCallback)
+	mux.HandleFunc("POST "+LogoutPath, a.handleLogout)
 }
 
 func checkConfig(cfg Config) error {
