@@ -104,6 +104,8 @@ func adminPermissions() Permissions {
 		adminv1.AdminService_ListSessions_FullMethodName:   role.Read,
 		adminv1.AdminService_ListBlockers_FullMethodName:   role.Read,
 		adminv1.AdminService_GetBlocker_FullMethodName:     role.Read,
+		adminv1.AdminService_AnswerBlocker_FullMethodName:  role.Answer,
+		adminv1.AdminService_ListAnswers_FullMethodName:    role.Read,
 	}
 }
 

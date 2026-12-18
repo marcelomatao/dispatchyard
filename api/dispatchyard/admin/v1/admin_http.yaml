@@ -24,3 +24,8 @@ http:
       get: /v1/customers/{customer_id}/blockers
     - selector: dispatchyard.admin.v1.AdminService.GetBlocker
       get: /v1/customers/{customer_id}/blockers/{blocker_id}
+    - selector: dispatchyard.admin.v1.AdminService.AnswerBlocker
+      post: /v1/customers/{customer_id}/blockers/{blocker_id}:answer
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.ListAnswers
+      get: /v1/customers/{customer_id}/answers

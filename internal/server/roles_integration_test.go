@@ -183,6 +183,23 @@ var endpoints = []endpoint{
 		},
 		allowed: readers, okCode: codes.NotFound,
 	},
+	{
+		method: adminv1.AdminService_AnswerBlocker_FullMethodName, route: "POST /v1/customers/{customerId}/blockers/{blockerId}:answer",
+		body: `{"option": "yes"}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.AnswerBlocker(ctx, &adminv1.AnswerBlockerRequest{CustomerId: "local", BlockerId: noBlocker, Option: "yes"})
+			return err
+		},
+		allowed: operators, okCode: codes.NotFound,
+	},
+	{
+		method: adminv1.AdminService_ListAnswers_FullMethodName, route: "GET /v1/customers/{customerId}/answers",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListAnswers(ctx, &adminv1.ListAnswersRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: readers,
+	},
 }
 
 // startServerWithLog runs a server like startServer, with an event log in
@@ -205,8 +222,9 @@ var pathParams = strings.NewReplacer("{customerId}", "local", "{blockerId}", noB
 
 // The personas allowed each kind of call.
 var (
-	readers = []string{"viewer", "operator", "admin", "admin and operator"}
-	admins  = []string{"admin", "admin and operator"}
+	readers   = []string{"viewer", "operator", "admin", "admin and operator"}
+	admins    = []string{"admin", "admin and operator"}
+	operators = []string{"operator"}
 )
 
 // TestIntegrationEveryEndpointAgainstEveryRole calls every admin API method,

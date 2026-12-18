@@ -1576,6 +1576,210 @@ func (x *GetBlockerRequest) GetBlockerId() string {
 	return ""
 }
 
+type AnswerBlockerRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	BlockerId  string                 `protobuf:"bytes,2,opt,name=blocker_id,json=blockerId,proto3" json:"blocker_id,omitempty"`
+	// One of the blocker's options, or empty; text is required when no
+	// option is chosen and the blocker offers none.
+	Option string `protobuf:"bytes,3,opt,name=option,proto3" json:"option,omitempty"`
+	Text   string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	// Why, kept sealed with the answer; it is not signed.
+	Reason string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	// How long the answer holds: a day when not set, a week at most.
+	Ttl           *durationpb.Duration `protobuf:"bytes,6,opt,name=ttl,proto3" json:"ttl,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AnswerBlockerRequest) Reset() {
+	*x = AnswerBlockerRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AnswerBlockerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AnswerBlockerRequest) ProtoMessage() {}
+
+func (x *AnswerBlockerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AnswerBlockerRequest.ProtoReflect.Descriptor instead.
+func (*AnswerBlockerRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *AnswerBlockerRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *AnswerBlockerRequest) GetBlockerId() string {
+	if x != nil {
+		return x.BlockerId
+	}
+	return ""
+}
+
+func (x *AnswerBlockerRequest) GetOption() string {
+	if x != nil {
+		return x.Option
+	}
+	return ""
+}
+
+func (x *AnswerBlockerRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *AnswerBlockerRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AnswerBlockerRequest) GetTtl() *durationpb.Duration {
+	if x != nil {
+		return x.Ttl
+	}
+	return nil
+}
+
+type ListAnswersRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// The most answers to return: 100 when not set, 1000 at most.
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of the page before, to get the next one.
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAnswersRequest) Reset() {
+	*x = ListAnswersRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAnswersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAnswersRequest) ProtoMessage() {}
+
+func (x *ListAnswersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAnswersRequest.ProtoReflect.Descriptor instead.
+func (*ListAnswersRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListAnswersRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ListAnswersRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListAnswersRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListAnswersResponse is a page of the answers to a customer's blockers.
+type ListAnswersResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Answers []*Answer              `protobuf:"bytes,1,rep,name=answers,proto3" json:"answers,omitempty"`
+	// The token of the next page; empty after the last.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAnswersResponse) Reset() {
+	*x = ListAnswersResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAnswersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAnswersResponse) ProtoMessage() {}
+
+func (x *ListAnswersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAnswersResponse.ProtoReflect.Descriptor instead.
+func (*ListAnswersResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListAnswersResponse) GetAnswers() []*Answer {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
+func (x *ListAnswersResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_dispatchyard_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
@@ -1705,7 +1909,25 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\vcustomer_id\x18\x01 \x01(\tR\n" +
 	"customerId\x12\x1d\n" +
 	"\n" +
-	"blocker_id\x18\x02 \x01(\tR\tblockerId*R\n" +
+	"blocker_id\x18\x02 \x01(\tR\tblockerId\"\xc7\x01\n" +
+	"\x14AnswerBlockerRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x1d\n" +
+	"\n" +
+	"blocker_id\x18\x02 \x01(\tR\tblockerId\x12\x16\n" +
+	"\x06option\x18\x03 \x01(\tR\x06option\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12+\n" +
+	"\x03ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x03ttl\"q\n" +
+	"\x12ListAnswersRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"v\n" +
+	"\x13ListAnswersResponse\x127\n" +
+	"\aanswers\x18\x01 \x03(\v2\x1d.dispatchyard.admin.v1.AnswerR\aanswers\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken*R\n" +
 	"\x05Level\x12\x15\n" +
 	"\x11LEVEL_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aLEVEL_A\x10\x01\x12\v\n" +
@@ -1716,7 +1938,7 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\x19BLOCKER_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12BLOCKER_STATE_OPEN\x10\x01\x12\x1a\n" +
 	"\x16BLOCKER_STATE_ANSWERED\x10\x02\x12\x1f\n" +
-	"\x1bBLOCKER_STATE_PAST_DEADLINE\x10\x032\x99\x06\n" +
+	"\x1bBLOCKER_STATE_PAST_DEADLINE\x10\x032\xdc\a\n" +
 	"\fAdminService\x12U\n" +
 	"\x06Health\x12$.dispatchyard.admin.v1.HealthRequest\x1a%.dispatchyard.admin.v1.HealthResponse\x12X\n" +
 	"\aVersion\x12%.dispatchyard.admin.v1.VersionRequest\x1a&.dispatchyard.admin.v1.VersionResponse\x12_\n" +
@@ -1727,7 +1949,9 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\fListSessions\x12*.dispatchyard.admin.v1.ListSessionsRequest\x1a+.dispatchyard.admin.v1.ListSessionsResponse\x12g\n" +
 	"\fListBlockers\x12*.dispatchyard.admin.v1.ListBlockersRequest\x1a+.dispatchyard.admin.v1.ListBlockersResponse\x12V\n" +
 	"\n" +
-	"GetBlocker\x12(.dispatchyard.admin.v1.GetBlockerRequest\x1a\x1e.dispatchyard.admin.v1.BlockerBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
+	"GetBlocker\x12(.dispatchyard.admin.v1.GetBlockerRequest\x1a\x1e.dispatchyard.admin.v1.Blocker\x12[\n" +
+	"\rAnswerBlocker\x12+.dispatchyard.admin.v1.AnswerBlockerRequest\x1a\x1d.dispatchyard.admin.v1.Answer\x12d\n" +
+	"\vListAnswers\x12).dispatchyard.admin.v1.ListAnswersRequest\x1a*.dispatchyard.admin.v1.ListAnswersResponseBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
 
 var (
 	file_dispatchyard_admin_v1_admin_proto_rawDescOnce sync.Once
@@ -1742,7 +1966,7 @@ func file_dispatchyard_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_dispatchyard_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
 	(Level)(0),                    // 0: dispatchyard.admin.v1.Level
 	(BlockerState)(0),             // 1: dispatchyard.admin.v1.BlockerState
@@ -1767,55 +1991,64 @@ var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
 	(*ListBlockersRequest)(nil),   // 20: dispatchyard.admin.v1.ListBlockersRequest
 	(*ListBlockersResponse)(nil),  // 21: dispatchyard.admin.v1.ListBlockersResponse
 	(*GetBlockerRequest)(nil),     // 22: dispatchyard.admin.v1.GetBlockerRequest
-	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 24: google.protobuf.Duration
+	(*AnswerBlockerRequest)(nil),  // 23: dispatchyard.admin.v1.AnswerBlockerRequest
+	(*ListAnswersRequest)(nil),    // 24: dispatchyard.admin.v1.ListAnswersRequest
+	(*ListAnswersResponse)(nil),   // 25: dispatchyard.admin.v1.ListAnswersResponse
+	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 27: google.protobuf.Duration
 }
 var file_dispatchyard_admin_v1_admin_proto_depIdxs = []int32{
 	2,  // 0: dispatchyard.admin.v1.HealthResponse.status:type_name -> dispatchyard.admin.v1.HealthResponse.Status
-	23, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
+	26, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
 	7,  // 2: dispatchyard.admin.v1.ListCustomersResponse.customers:type_name -> dispatchyard.admin.v1.Customer
 	11, // 3: dispatchyard.admin.v1.ListAgentsResponse.agents:type_name -> dispatchyard.admin.v1.Agent
-	24, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
-	23, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
-	23, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
-	23, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
+	27, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
+	26, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
+	26, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
+	26, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
 	14, // 8: dispatchyard.admin.v1.ListSessionsResponse.sessions:type_name -> dispatchyard.admin.v1.Session
 	0,  // 9: dispatchyard.admin.v1.Blocker.level:type_name -> dispatchyard.admin.v1.Level
 	1,  // 10: dispatchyard.admin.v1.Blocker.state:type_name -> dispatchyard.admin.v1.BlockerState
-	23, // 11: dispatchyard.admin.v1.Blocker.raise_time:type_name -> google.protobuf.Timestamp
-	23, // 12: dispatchyard.admin.v1.Blocker.deadline_time:type_name -> google.protobuf.Timestamp
+	26, // 11: dispatchyard.admin.v1.Blocker.raise_time:type_name -> google.protobuf.Timestamp
+	26, // 12: dispatchyard.admin.v1.Blocker.deadline_time:type_name -> google.protobuf.Timestamp
 	18, // 13: dispatchyard.admin.v1.Blocker.evidence:type_name -> dispatchyard.admin.v1.Evidence
 	19, // 14: dispatchyard.admin.v1.Blocker.answer:type_name -> dispatchyard.admin.v1.Answer
-	23, // 15: dispatchyard.admin.v1.Evidence.seen_time:type_name -> google.protobuf.Timestamp
+	26, // 15: dispatchyard.admin.v1.Evidence.seen_time:type_name -> google.protobuf.Timestamp
 	0,  // 16: dispatchyard.admin.v1.Answer.level:type_name -> dispatchyard.admin.v1.Level
-	23, // 17: dispatchyard.admin.v1.Answer.sign_in_time:type_name -> google.protobuf.Timestamp
-	23, // 18: dispatchyard.admin.v1.Answer.answer_time:type_name -> google.protobuf.Timestamp
-	23, // 19: dispatchyard.admin.v1.Answer.expire_time:type_name -> google.protobuf.Timestamp
+	26, // 17: dispatchyard.admin.v1.Answer.sign_in_time:type_name -> google.protobuf.Timestamp
+	26, // 18: dispatchyard.admin.v1.Answer.answer_time:type_name -> google.protobuf.Timestamp
+	26, // 19: dispatchyard.admin.v1.Answer.expire_time:type_name -> google.protobuf.Timestamp
 	0,  // 20: dispatchyard.admin.v1.ListBlockersRequest.levels:type_name -> dispatchyard.admin.v1.Level
 	1,  // 21: dispatchyard.admin.v1.ListBlockersRequest.states:type_name -> dispatchyard.admin.v1.BlockerState
-	23, // 22: dispatchyard.admin.v1.ListBlockersRequest.deadline_before:type_name -> google.protobuf.Timestamp
+	26, // 22: dispatchyard.admin.v1.ListBlockersRequest.deadline_before:type_name -> google.protobuf.Timestamp
 	17, // 23: dispatchyard.admin.v1.ListBlockersResponse.blockers:type_name -> dispatchyard.admin.v1.Blocker
-	3,  // 24: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
-	5,  // 25: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
-	8,  // 26: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
-	9,  // 27: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
-	12, // 28: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
-	15, // 29: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
-	20, // 30: dispatchyard.admin.v1.AdminService.ListBlockers:input_type -> dispatchyard.admin.v1.ListBlockersRequest
-	22, // 31: dispatchyard.admin.v1.AdminService.GetBlocker:input_type -> dispatchyard.admin.v1.GetBlockerRequest
-	4,  // 32: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
-	6,  // 33: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
-	7,  // 34: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
-	10, // 35: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
-	13, // 36: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
-	16, // 37: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
-	21, // 38: dispatchyard.admin.v1.AdminService.ListBlockers:output_type -> dispatchyard.admin.v1.ListBlockersResponse
-	17, // 39: dispatchyard.admin.v1.AdminService.GetBlocker:output_type -> dispatchyard.admin.v1.Blocker
-	32, // [32:40] is the sub-list for method output_type
-	24, // [24:32] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	27, // 24: dispatchyard.admin.v1.AnswerBlockerRequest.ttl:type_name -> google.protobuf.Duration
+	19, // 25: dispatchyard.admin.v1.ListAnswersResponse.answers:type_name -> dispatchyard.admin.v1.Answer
+	3,  // 26: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
+	5,  // 27: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
+	8,  // 28: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
+	9,  // 29: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
+	12, // 30: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
+	15, // 31: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
+	20, // 32: dispatchyard.admin.v1.AdminService.ListBlockers:input_type -> dispatchyard.admin.v1.ListBlockersRequest
+	22, // 33: dispatchyard.admin.v1.AdminService.GetBlocker:input_type -> dispatchyard.admin.v1.GetBlockerRequest
+	23, // 34: dispatchyard.admin.v1.AdminService.AnswerBlocker:input_type -> dispatchyard.admin.v1.AnswerBlockerRequest
+	24, // 35: dispatchyard.admin.v1.AdminService.ListAnswers:input_type -> dispatchyard.admin.v1.ListAnswersRequest
+	4,  // 36: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
+	6,  // 37: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
+	7,  // 38: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
+	10, // 39: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
+	13, // 40: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
+	16, // 41: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
+	21, // 42: dispatchyard.admin.v1.AdminService.ListBlockers:output_type -> dispatchyard.admin.v1.ListBlockersResponse
+	17, // 43: dispatchyard.admin.v1.AdminService.GetBlocker:output_type -> dispatchyard.admin.v1.Blocker
+	19, // 44: dispatchyard.admin.v1.AdminService.AnswerBlocker:output_type -> dispatchyard.admin.v1.Answer
+	25, // 45: dispatchyard.admin.v1.AdminService.ListAnswers:output_type -> dispatchyard.admin.v1.ListAnswersResponse
+	36, // [36:46] is the sub-list for method output_type
+	26, // [26:36] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_dispatchyard_admin_v1_admin_proto_init() }
@@ -1829,7 +2062,7 @@ func file_dispatchyard_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dispatchyard_admin_v1_admin_proto_rawDesc), len(file_dispatchyard_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

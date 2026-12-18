@@ -43,6 +43,19 @@ service AdminService {
   // GetBlocker returns one blocker with its sealed content opened, as the
   // agent's mask left it, and its answer when it has one.
   rpc GetBlocker(GetBlockerRequest) returns (Blocker);
+
+  // AnswerBlocker answers a blocker as the calling person, and returns the
+  // signed answer, which the waiting agent then receives. Only an operator
+  // who is not an admin may answer, up to the highest level they were
+  // given. The caller's sign-in time must be known (an ID token without
+  // auth_time is not enough: ask the provider for it with max_age), and
+  // for levels C and D it must be recent: within ten minutes unless the
+  // broker is set otherwise. A sign-in too old is refused as
+  // UNAUTHENTICATED: sign in again.
+  rpc AnswerBlocker(AnswerBlockerRequest) returns (Answer);
+  // ListAnswers lists the answers recorded for a customer's blockers, in
+  // the order they were given.
+  rpc ListAnswers(ListAnswersRequest) returns (ListAnswersResponse);
 }
 
 // HealthRequest asks for the broker's health. It has no fields.
@@ -267,4 +280,32 @@ message ListBlockersResponse {
 message GetBlockerRequest {
   string customer_id = 1;
   string blocker_id = 2;
+}
+
+message AnswerBlockerRequest {
+  string customer_id = 1;
+  string blocker_id = 2;
+  // One of the blocker's options, or empty; text is required when no
+  // option is chosen and the blocker offers none.
+  string option = 3;
+  string text = 4;
+  // Why, kept sealed with the answer; it is not signed.
+  string reason = 5;
+  // How long the answer holds: a day when not set, a week at most.
+  google.protobuf.Duration ttl = 6;
+}
+
+message ListAnswersRequest {
+  string customer_id = 1;
+  // The most answers to return: 100 when not set, 1000 at most.
+  int32 page_size = 2;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 3;
+}
+
+// ListAnswersResponse is a page of the answers to a customer's blockers.
+message ListAnswersResponse {
+  repeated Answer answers = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
 }

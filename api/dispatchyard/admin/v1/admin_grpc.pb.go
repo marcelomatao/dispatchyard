@@ -33,6 +33,8 @@ const (
 	AdminService_ListSessions_FullMethodName   = "/dispatchyard.admin.v1.AdminService/ListSessions"
 	AdminService_ListBlockers_FullMethodName   = "/dispatchyard.admin.v1.AdminService/ListBlockers"
 	AdminService_GetBlocker_FullMethodName     = "/dispatchyard.admin.v1.AdminService/GetBlocker"
+	AdminService_AnswerBlocker_FullMethodName  = "/dispatchyard.admin.v1.AdminService/AnswerBlocker"
+	AdminService_ListAnswers_FullMethodName    = "/dispatchyard.admin.v1.AdminService/ListAnswers"
 )
 
 // AdminServiceClient is the client API for AdminService service.
@@ -67,6 +69,18 @@ type AdminServiceClient interface {
 	// GetBlocker returns one blocker with its sealed content opened, as the
 	// agent's mask left it, and its answer when it has one.
 	GetBlocker(ctx context.Context, in *GetBlockerRequest, opts ...grpc.CallOption) (*Blocker, error)
+	// AnswerBlocker answers a blocker as the calling person, and returns the
+	// signed answer, which the waiting agent then receives. Only an operator
+	// who is not an admin may answer, up to the highest level they were
+	// given. The caller's sign-in time must be known (an ID token without
+	// auth_time is not enough: ask the provider for it with max_age), and
+	// for levels C and D it must be recent: within ten minutes unless the
+	// broker is set otherwise. A sign-in too old is refused as
+	// UNAUTHENTICATED: sign in again.
+	AnswerBlocker(ctx context.Context, in *AnswerBlockerRequest, opts ...grpc.CallOption) (*Answer, error)
+	// ListAnswers lists the answers recorded for a customer's blockers, in
+	// the order they were given.
+	ListAnswers(ctx context.Context, in *ListAnswersRequest, opts ...grpc.CallOption) (*ListAnswersResponse, error)
 }
 
 type adminServiceClient struct {
@@ -157,6 +171,26 @@ func (c *adminServiceClient) GetBlocker(ctx context.Context, in *GetBlockerReque
 	return out, nil
 }
 
+func (c *adminServiceClient) AnswerBlocker(ctx context.Context, in *AnswerBlockerRequest, opts ...grpc.CallOption) (*Answer, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Answer)
+	err := c.cc.Invoke(ctx, AdminService_AnswerBlocker_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListAnswers(ctx context.Context, in *ListAnswersRequest, opts ...grpc.CallOption) (*ListAnswersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAnswersResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListAnswers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AdminServiceServer is the server API for AdminService service.
 // All implementations must embed UnimplementedAdminServiceServer
 // for forward compatibility.
@@ -189,6 +223,18 @@ type AdminServiceServer interface {
 	// GetBlocker returns one blocker with its sealed content opened, as the
 	// agent's mask left it, and its answer when it has one.
 	GetBlocker(context.Context, *GetBlockerRequest) (*Blocker, error)
+	// AnswerBlocker answers a blocker as the calling person, and returns the
+	// signed answer, which the waiting agent then receives. Only an operator
+	// who is not an admin may answer, up to the highest level they were
+	// given. The caller's sign-in time must be known (an ID token without
+	// auth_time is not enough: ask the provider for it with max_age), and
+	// for levels C and D it must be recent: within ten minutes unless the
+	// broker is set otherwise. A sign-in too old is refused as
+	// UNAUTHENTICATED: sign in again.
+	AnswerBlocker(context.Context, *AnswerBlockerRequest) (*Answer, error)
+	// ListAnswers lists the answers recorded for a customer's blockers, in
+	// the order they were given.
+	ListAnswers(context.Context, *ListAnswersRequest) (*ListAnswersResponse, error)
 	mustEmbedUnimplementedAdminServiceServer()
 }
 
@@ -222,6 +268,12 @@ func (UnimplementedAdminServiceServer) ListBlockers(context.Context, *ListBlocke
 }
 func (UnimplementedAdminServiceServer) GetBlocker(context.Context, *GetBlockerRequest) (*Blocker, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBlocker not implemented")
+}
+func (UnimplementedAdminServiceServer) AnswerBlocker(context.Context, *AnswerBlockerRequest) (*Answer, error) {
+	return nil, status.Error(codes.Unimplemented, "method AnswerBlocker not implemented")
+}
+func (UnimplementedAdminServiceServer) ListAnswers(context.Context, *ListAnswersRequest) (*ListAnswersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAnswers not implemented")
 }
 func (UnimplementedAdminServiceServer) mustEmbedUnimplementedAdminServiceServer() {}
 func (UnimplementedAdminServiceServer) testEmbeddedByValue()                      {}
@@ -388,6 +440,42 @@ func _AdminService_GetBlocker_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_AnswerBlocker_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AnswerBlockerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).AnswerBlocker(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_AnswerBlocker_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).AnswerBlocker(ctx, req.(*AnswerBlockerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListAnswers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAnswersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListAnswers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListAnswers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListAnswers(ctx, req.(*ListAnswersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AdminService_ServiceDesc is the grpc.ServiceDesc for AdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -426,6 +514,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetBlocker",
 			Handler:    _AdminService_GetBlocker_Handler,
+		},
+		{
+			MethodName: "AnswerBlocker",
+			Handler:    _AdminService_AnswerBlocker_Handler,
+		},
+		{
+			MethodName: "ListAnswers",
+			Handler:    _AdminService_ListAnswers_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
