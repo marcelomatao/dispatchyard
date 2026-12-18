@@ -39,6 +39,12 @@ type running struct {
 // startServer runs a server on ephemeral loopback ports until the test ends.
 func startServer(t *testing.T, auth grpctransport.Authenticator) *running {
 	t.Helper()
+	return startServerWith(t, auth, AgentSessions{})
+}
+
+// startServerWith is startServer with sessions, such as an event log.
+func startServerWith(t *testing.T, auth grpctransport.Authenticator, sessions AgentSessions) *running {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan Addrs, 1)
 	r := &running{stop: cancel, result: make(chan error, 1)}
@@ -48,6 +54,7 @@ func startServer(t *testing.T, auth grpctransport.Authenticator) *running {
 			HTTPAddr:      "127.0.0.1:0",
 			Version:       "v9.8.7",
 			Authenticator: auth,
+			Sessions:      sessions,
 			Ready:         func(a Addrs) { ready <- a },
 		})
 	}()

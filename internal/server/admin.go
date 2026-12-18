@@ -1,0 +1,46 @@
+package server
+
+import (
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
+)
+
+// adminBackend returns the services the admin calls read and change, on
+// the sessions' log: the customers, with configured those the settings
+// name; the agents' sessions; the blockers and people's answers to them,
+// with the sessions' keys and signer; and the delegations, with registered
+// saying which agents are registered, nil meaning none. With no Store the
+// calls answer Unavailable, and with no Keys the blockers' calls do.
+func (a AgentSessions) adminBackend(configured []eventlog.CustomerID,
+	registered func(eventlog.CustomerID, string) bool,
+) (grpctransport.Backend, error) {
+	if a.Store == nil {
+		return grpctransport.Backend{}, nil
+	}
+	var keys customer.Keys
+	if k, ok := a.Keys.(customer.Keys); ok {
+		keys = k
+	}
+	customers, err := customer.NewService(a.Store, customer.Options{
+		Clock: a.Clock, Configured: configured, Keys: keys,
+	})
+	if err != nil {
+		return grpctransport.Backend{}, err
+	}
+	b := grpctransport.Backend{
+		Customers: customers,
+		Sessions:  agentsession.New(a.Store, agentsession.Options{Clock: a.Clock}),
+		Delegations: delegation.NewService(a.Store, delegation.Options{
+			Clock: a.Clock, Registered: registered,
+		}),
+		Clock: a.Clock,
+	}
+	if a.Keys != nil {
+		b.Blockers = blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock})
+	}
+	return b, nil
+}

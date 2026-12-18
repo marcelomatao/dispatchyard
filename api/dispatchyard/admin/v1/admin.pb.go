@@ -15,6 +15,7 @@ package adminv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -254,11 +255,241 @@ func (x *VersionResponse) GetGoVersion() string {
 	return ""
 }
 
+// Customer is one customer of the broker. Every record belongs to one.
+type Customer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The customer's id.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// When an admin created it; not set for a customer the settings name.
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// The admin who created it; empty for a customer the settings name.
+	CreatedBy string `protobuf:"bytes,3,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	// Set for a customer the broker's settings name, rather than one an
+	// admin created.
+	Configured    bool `protobuf:"varint,4,opt,name=configured,proto3" json:"configured,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Customer) Reset() {
+	*x = Customer{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Customer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Customer) ProtoMessage() {}
+
+func (x *Customer) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Customer.ProtoReflect.Descriptor instead.
+func (*Customer) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Customer) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Customer) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *Customer) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *Customer) GetConfigured() bool {
+	if x != nil {
+		return x.Configured
+	}
+	return false
+}
+
+// CreateCustomerRequest asks for a new customer.
+type CreateCustomerRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The new customer's id: 1 to 63 lower-case letters, digits and hyphens,
+	// starting with a letter and not ending with a hyphen.
+	CustomerId    string `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateCustomerRequest) Reset() {
+	*x = CreateCustomerRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateCustomerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateCustomerRequest) ProtoMessage() {}
+
+func (x *CreateCustomerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateCustomerRequest.ProtoReflect.Descriptor instead.
+func (*CreateCustomerRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CreateCustomerRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+// ListCustomersRequest asks for a page of the customers.
+type ListCustomersRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The most customers to return: 100 when not set, 1000 at most.
+	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of the page before, to get the next one.
+	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCustomersRequest) Reset() {
+	*x = ListCustomersRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCustomersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCustomersRequest) ProtoMessage() {}
+
+func (x *ListCustomersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCustomersRequest.ProtoReflect.Descriptor instead.
+func (*ListCustomersRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListCustomersRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListCustomersRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListCustomersResponse is a page of the customers.
+type ListCustomersResponse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Customers []*Customer            `protobuf:"bytes,1,rep,name=customers,proto3" json:"customers,omitempty"`
+	// The token of the next page; empty after the last.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCustomersResponse) Reset() {
+	*x = ListCustomersResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCustomersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCustomersResponse) ProtoMessage() {}
+
+func (x *ListCustomersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCustomersResponse.ProtoReflect.Descriptor instead.
+func (*ListCustomersResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListCustomersResponse) GetCustomers() []*Customer {
+	if x != nil {
+		return x.Customers
+	}
+	return nil
+}
+
+func (x *ListCustomersResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_dispatchyard_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	"!dispatchyard/admin/v1/admin.proto\x12\x15dispatchyard.admin.v1\"\x0f\n" +
+	"!dispatchyard/admin/v1/admin.proto\x12\x15dispatchyard.admin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0f\n" +
 	"\rHealthRequest\"\xa4\x01\n" +
 	"\x0eHealthResponse\x12D\n" +
 	"\x06status\x18\x01 \x01(\x0e2,.dispatchyard.admin.v1.HealthResponse.StatusR\x06status\"L\n" +
@@ -270,10 +501,31 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\x0fVersionResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1d\n" +
 	"\n" +
-	"go_version\x18\x02 \x01(\tR\tgoVersion2\xbf\x01\n" +
+	"go_version\x18\x02 \x01(\tR\tgoVersion\"\x96\x01\n" +
+	"\bCustomer\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
+	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\x03 \x01(\tR\tcreatedBy\x12\x1e\n" +
+	"\n" +
+	"configured\x18\x04 \x01(\bR\n" +
+	"configured\"8\n" +
+	"\x15CreateCustomerRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\"R\n" +
+	"\x14ListCustomersRequest\x12\x1b\n" +
+	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"~\n" +
+	"\x15ListCustomersResponse\x12=\n" +
+	"\tcustomers\x18\x01 \x03(\v2\x1f.dispatchyard.admin.v1.CustomerR\tcustomers\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\x8c\x03\n" +
 	"\fAdminService\x12U\n" +
 	"\x06Health\x12$.dispatchyard.admin.v1.HealthRequest\x1a%.dispatchyard.admin.v1.HealthResponse\x12X\n" +
-	"\aVersion\x12%.dispatchyard.admin.v1.VersionRequest\x1a&.dispatchyard.admin.v1.VersionResponseBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
+	"\aVersion\x12%.dispatchyard.admin.v1.VersionRequest\x1a&.dispatchyard.admin.v1.VersionResponse\x12_\n" +
+	"\x0eCreateCustomer\x12,.dispatchyard.admin.v1.CreateCustomerRequest\x1a\x1f.dispatchyard.admin.v1.Customer\x12j\n" +
+	"\rListCustomers\x12+.dispatchyard.admin.v1.ListCustomersRequest\x1a,.dispatchyard.admin.v1.ListCustomersResponseBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
 
 var (
 	file_dispatchyard_admin_v1_admin_proto_rawDescOnce sync.Once
@@ -288,25 +540,36 @@ func file_dispatchyard_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_dispatchyard_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
-	(HealthResponse_Status)(0), // 0: dispatchyard.admin.v1.HealthResponse.Status
-	(*HealthRequest)(nil),      // 1: dispatchyard.admin.v1.HealthRequest
-	(*HealthResponse)(nil),     // 2: dispatchyard.admin.v1.HealthResponse
-	(*VersionRequest)(nil),     // 3: dispatchyard.admin.v1.VersionRequest
-	(*VersionResponse)(nil),    // 4: dispatchyard.admin.v1.VersionResponse
+	(HealthResponse_Status)(0),    // 0: dispatchyard.admin.v1.HealthResponse.Status
+	(*HealthRequest)(nil),         // 1: dispatchyard.admin.v1.HealthRequest
+	(*HealthResponse)(nil),        // 2: dispatchyard.admin.v1.HealthResponse
+	(*VersionRequest)(nil),        // 3: dispatchyard.admin.v1.VersionRequest
+	(*VersionResponse)(nil),       // 4: dispatchyard.admin.v1.VersionResponse
+	(*Customer)(nil),              // 5: dispatchyard.admin.v1.Customer
+	(*CreateCustomerRequest)(nil), // 6: dispatchyard.admin.v1.CreateCustomerRequest
+	(*ListCustomersRequest)(nil),  // 7: dispatchyard.admin.v1.ListCustomersRequest
+	(*ListCustomersResponse)(nil), // 8: dispatchyard.admin.v1.ListCustomersResponse
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_dispatchyard_admin_v1_admin_proto_depIdxs = []int32{
 	0, // 0: dispatchyard.admin.v1.HealthResponse.status:type_name -> dispatchyard.admin.v1.HealthResponse.Status
-	1, // 1: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
-	3, // 2: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
-	2, // 3: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
-	4, // 4: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	9, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
+	5, // 2: dispatchyard.admin.v1.ListCustomersResponse.customers:type_name -> dispatchyard.admin.v1.Customer
+	1, // 3: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
+	3, // 4: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
+	6, // 5: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
+	7, // 6: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
+	2, // 7: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
+	4, // 8: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
+	5, // 9: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
+	8, // 10: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
+	7, // [7:11] is the sub-list for method output_type
+	3, // [3:7] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_dispatchyard_admin_v1_admin_proto_init() }
@@ -320,7 +583,7 @@ func file_dispatchyard_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dispatchyard_admin_v1_admin_proto_rawDesc), len(file_dispatchyard_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

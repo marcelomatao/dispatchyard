@@ -9,12 +9,21 @@ package dispatchyard.admin.v1;
 
 option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1";
 
+import "google/protobuf/timestamp.proto";
+
 // AdminService is the admin API.
 service AdminService {
   // Health reports whether this broker is serving calls.
   rpc Health(HealthRequest) returns (HealthResponse);
   // Version reports the version of the running binary.
   rpc Version(VersionRequest) returns (VersionResponse);
+
+  // CreateCustomer creates a customer, with its own key and its own log.
+  // Admins only. A customer the broker's settings name exists already.
+  rpc CreateCustomer(CreateCustomerRequest) returns (Customer);
+  // ListCustomers lists the customers the settings name, then those
+  // created, in the order they were created. Admins only.
+  rpc ListCustomers(ListCustomersRequest) returns (ListCustomersResponse);
 }
 
 // HealthRequest asks for the broker's health. It has no fields.
@@ -43,4 +52,39 @@ message VersionResponse {
   string version = 1;
   // The Go version the binary was built with, such as go1.27.5.
   string go_version = 2;
+}
+
+// Customer is one customer of the broker. Every record belongs to one.
+message Customer {
+  // The customer's id.
+  string id = 1;
+  // When an admin created it; not set for a customer the settings name.
+  google.protobuf.Timestamp create_time = 2;
+  // The admin who created it; empty for a customer the settings name.
+  string created_by = 3;
+  // Set for a customer the broker's settings name, rather than one an
+  // admin created.
+  bool configured = 4;
+}
+
+// CreateCustomerRequest asks for a new customer.
+message CreateCustomerRequest {
+  // The new customer's id: 1 to 63 lower-case letters, digits and hyphens,
+  // starting with a letter and not ending with a hyphen.
+  string customer_id = 1;
+}
+
+// ListCustomersRequest asks for a page of the customers.
+message ListCustomersRequest {
+  // The most customers to return: 100 when not set, 1000 at most.
+  int32 page_size = 1;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 2;
+}
+
+// ListCustomersResponse is a page of the customers.
+message ListCustomersResponse {
+  repeated Customer customers = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
 }

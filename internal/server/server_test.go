@@ -7,7 +7,11 @@ import (
 	"testing"
 
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
 
@@ -120,4 +124,35 @@ func TestAgentSessionsGiveTheToolsTheSigningKey(t *testing.T) {
 	if got := (AgentSessions{Signer: signer}).mcpOptions("test", nil).Signer; got != signer {
 		t.Errorf("mcpOptions().Signer = %v, want %v", got, signer)
 	}
+}
+
+// TestAdminBackend checks which admin services a broker has: none without
+// a log, all but the blockers' without keys, and all with both.
+func TestAdminBackend(t *testing.T) {
+	none, err := AgentSessions{}.adminBackend(nil, nil)
+	if err != nil || none.Customers != nil || none.Sessions != nil || none.Blockers != nil || none.Delegations != nil {
+		t.Errorf("with no log: %+v, %v, want no services", none, err)
+	}
+	store := memory.New()
+	noKeys, err := AgentSessions{Store: store}.adminBackend([]eventlog.CustomerID{"local"}, nil)
+	if err != nil || noKeys.Customers == nil || noKeys.Sessions == nil || noKeys.Delegations == nil ||
+		noKeys.Blockers != nil {
+		t.Errorf("with no keys: %+v, %v, want every service but the blockers'", noKeys, err)
+	}
+	all, err := AgentSessions{Store: store, Keys: testKeys(t)}.adminBackend([]eventlog.CustomerID{"local"}, nil)
+	if err != nil || all.Blockers == nil {
+		t.Errorf("with keys: %+v, %v, want the blockers' service too", all, err)
+	}
+	if _, err := (AgentSessions{Store: store}).adminBackend([]eventlog.CustomerID{customer.Registry}, nil); err == nil {
+		t.Error("the registry's log was taken as a configured customer")
+	}
+}
+
+func testKeys(t *testing.T) *sealing.Keyring {
+	t.Helper()
+	m, err := sealing.GenerateMasterKey(filepath.Join(t.TempDir(), "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealing.NewKeyring(m, sealing.NewMemoryKeyStore())
 }

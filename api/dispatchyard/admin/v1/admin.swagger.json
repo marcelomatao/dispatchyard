@@ -17,6 +17,78 @@
     "application/json"
   ],
   "paths": {
+    "/v1/customers": {
+      "get": {
+        "summary": "ListCustomers lists the customers the settings name, then those\ncreated, in the order they were created. Admins only.",
+        "operationId": "AdminService_ListCustomers",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListCustomersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "pageSize",
+            "description": "The most customers to return: 100 when not set, 1000 at most.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "description": "The next_page_token of the page before, to get the next one.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      },
+      "post": {
+        "summary": "CreateCustomer creates a customer, with its own key and its own log.\nAdmins only. A customer the broker's settings name exists already.",
+        "operationId": "AdminService_CreateCustomer",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Customer"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "description": "CreateCustomerRequest asks for a new customer.",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1CreateCustomerRequest"
+            }
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "summary": "Health reports whether this broker is serving calls.",
@@ -93,6 +165,39 @@
       },
       "additionalProperties": true
     },
+    "v1CreateCustomerRequest": {
+      "type": "object",
+      "properties": {
+        "customerId": {
+          "type": "string",
+          "description": "The new customer's id: 1 to 63 lower-case letters, digits and hyphens,\nstarting with a letter and not ending with a hyphen."
+        }
+      },
+      "description": "CreateCustomerRequest asks for a new customer."
+    },
+    "v1Customer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The customer's id."
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When an admin created it; not set for a customer the settings name."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "The admin who created it; empty for a customer the settings name."
+        },
+        "configured": {
+          "type": "boolean",
+          "description": "Set for a customer the broker's settings name, rather than one an\nadmin created."
+        }
+      },
+      "description": "Customer is one customer of the broker. Every record belongs to one."
+    },
     "v1HealthResponse": {
       "type": "object",
       "properties": {
@@ -111,6 +216,23 @@
       ],
       "default": "STATUS_UNSPECIFIED",
       "description": "Status is whether the broker serves calls.\n\n - STATUS_UNSPECIFIED: Not set; never sent.\n - STATUS_SERVING: The broker is serving calls.\n - STATUS_NOT_SERVING: The broker is running but stopping, and takes no new work."
+    },
+    "v1ListCustomersResponse": {
+      "type": "object",
+      "properties": {
+        "customers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Customer"
+          }
+        },
+        "nextPageToken": {
+          "type": "string",
+          "description": "The token of the next page; empty after the last."
+        }
+      },
+      "description": "ListCustomersResponse is a page of the customers."
     },
     "v1VersionResponse": {
       "type": "object",

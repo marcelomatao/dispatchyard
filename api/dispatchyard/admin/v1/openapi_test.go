@@ -3,11 +3,24 @@ package adminv1_test
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
+
+	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 )
 
+// routes is every admin call by the route admin_http.yaml gives it, as
+// "VERB /path", and its OpenAPI operation id.
+var routes = map[string]string{
+	"GET /v1/health":     "AdminService_Health",
+	"GET /v1/version":    "AdminService_Version",
+	"POST /v1/customers": "AdminService_CreateCustomer",
+	"GET /v1/customers":  "AdminService_ListCustomers",
+}
+
 // TestOpenAPIListsEveryRoute reads the committed OpenAPI file and checks it
-// documents each admin call at the route admin_http.yaml gives it.
+// documents each admin call at the route admin_http.yaml gives it, and
+// nothing else.
 func TestOpenAPIListsEveryRoute(t *testing.T) {
 	raw, err := os.ReadFile("admin.swagger.json")
 	if err != nil {
@@ -25,16 +38,41 @@ func TestOpenAPIListsEveryRoute(t *testing.T) {
 	if doc.Swagger != "2.0" {
 		t.Errorf("swagger %q, want 2.0", doc.Swagger)
 	}
-	want := map[string]string{
-		"/v1/health":  "AdminService_Health",
-		"/v1/version": "AdminService_Version",
-	}
-	for path, op := range want {
-		if got := doc.Paths[path]["get"].OperationID; got != op {
-			t.Errorf("GET %s has operation %q, want %q", path, got, op)
+	got := make(map[string]string)
+	for path, verbs := range doc.Paths {
+		for verb, op := range verbs {
+			got[strings.ToUpper(verb)+" "+path] = op.OperationID
 		}
 	}
-	if len(doc.Paths) != len(want) {
-		t.Errorf("the file lists %d paths, want %d: %v", len(doc.Paths), len(want), doc.Paths)
+	for route, op := range routes {
+		if got[route] != op {
+			t.Errorf("%s has operation %q, want %q", route, got[route], op)
+		}
+	}
+	for route := range got {
+		if _, ok := routes[route]; !ok {
+			t.Errorf("the file lists %s, which is no admin call's route", route)
+		}
+	}
+}
+
+// TestEveryCallHasARoute checks every method of the service has a route
+// in the OpenAPI file, so the file covers every call.
+func TestEveryCallHasARoute(t *testing.T) {
+	ops := make(map[string]bool)
+	for _, op := range routes {
+		ops[op] = true
+	}
+	desc := adminv1.AdminService_ServiceDesc
+	for _, m := range desc.Methods {
+		if !ops["AdminService_"+m.MethodName] {
+			t.Errorf("method %s has no route", m.MethodName)
+		}
+	}
+	if len(desc.Streams) != 0 {
+		t.Errorf("the service has %d streams, which the JSON gateway does not serve", len(desc.Streams))
+	}
+	if len(ops) != len(desc.Methods) {
+		t.Errorf("%d operations for %d methods", len(ops), len(desc.Methods))
 	}
 }

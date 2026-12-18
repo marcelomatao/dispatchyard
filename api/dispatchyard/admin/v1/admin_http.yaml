@@ -11,3 +11,8 @@ http:
       get: /v1/health
     - selector: dispatchyard.admin.v1.AdminService.Version
       get: /v1/version
+    - selector: dispatchyard.admin.v1.AdminService.CreateCustomer
+      post: /v1/customers
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.ListCustomers
+      get: /v1/customers

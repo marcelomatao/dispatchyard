@@ -132,8 +132,13 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	backend, err := cfg.Sessions.adminBackend([]eventlog.CustomerID{mcptransport.LocalCustomer}, nil)
+	if err != nil {
+		return err
+	}
 	grpcSrv, err := grpctransport.New(grpctransport.Options{
 		Version: cfg.Version, Authenticator: cfg.Authenticator, Requests: requests,
+		Backend: backend, Logger: log,
 	})
 	if err != nil {
 		return err

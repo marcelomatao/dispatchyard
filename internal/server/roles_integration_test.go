@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -20,7 +22,9 @@ import (
 	"google.golang.org/grpc/status"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
+	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
 
@@ -98,12 +102,17 @@ var personas = []persona{
 }
 
 // endpoint is one admin API method, by gRPC and by its JSON route, with the
-// personas allowed to call it.
+// personas allowed to call it. An allowed persona gets okCode, OK when not
+// set, which for a call that changes something is a refusal by the domain
+// (such as a customer that exists already), so every persona's call can
+// be repeated and the table shows only who is let through.
 type endpoint struct {
 	method  string
 	route   string // "GET /v1/health"
+	body    string // the JSON request body; none when empty
 	call    func(context.Context, adminv1.AdminServiceClient) error
 	allowed []string
+	okCode  codes.Code
 }
 
 // endpoints is every admin API method. TestIntegrationEveryEndpointHasARow
@@ -123,20 +132,55 @@ var endpoints = []endpoint{
 			_, err := c.Version(ctx, &adminv1.VersionRequest{})
 			return err
 		},
-		allowed: []string{"viewer", "operator", "admin", "admin and operator"},
+		allowed: readers,
+	},
+	{
+		method: adminv1.AdminService_CreateCustomer_FullMethodName, route: "POST /v1/customers",
+		body: `{"customer_id": "local"}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.CreateCustomer(ctx, &adminv1.CreateCustomerRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: admins, okCode: codes.AlreadyExists,
+	},
+	{
+		method: adminv1.AdminService_ListCustomers_FullMethodName, route: "GET /v1/customers",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListCustomers(ctx, &adminv1.ListCustomersRequest{})
+			return err
+		},
+		allowed: admins,
 	},
 }
+
+// startServerWithLog runs a server like startServer, with an event log in
+// memory, keys and an answer signer, so every admin call has its service.
+func startServerWithLog(t *testing.T, auth grpctransport.Authenticator) *running {
+	t.Helper()
+	signer, err := blockeranswer.NewSigner(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startServerWith(t, auth, AgentSessions{Store: memory.New(), Keys: testKeys(t), Signer: signer})
+}
+
+// The personas allowed each kind of call.
+var (
+	readers = []string{"viewer", "operator", "admin", "admin and operator"}
+	admins  = []string{"admin", "admin and operator"}
+)
 
 // TestIntegrationEveryEndpointAgainstEveryRole calls every admin API method,
 // over gRPC and over the JSON gateway, as every persona, and checks who is
 // let through: a caller not signed in gets Unauthenticated (401), one
 // signed in without the role PermissionDenied (403).
 func TestIntegrationEveryEndpointAgainstEveryRole(t *testing.T) {
-	r := startServer(t, saysWhoItIs{})
+	r := startServerWithLog(t, saysWhoItIs{})
 	for _, e := range endpoints {
 		for _, p := range personas {
 			t.Run(e.route+" as "+p.name, func(t *testing.T) {
-				wantCode, wantHTTP := codes.OK, http.StatusOK
+				wantCode := e.okCode
+				wantHTTP := runtime.HTTPStatusFromCode(wantCode)
 				switch {
 				case slices.Contains(e.allowed, p.name):
 				case p.roles == "":
@@ -154,7 +198,11 @@ func TestIntegrationEveryEndpointAgainstEveryRole(t *testing.T) {
 				}
 
 				verb, path, _ := strings.Cut(e.route, " ")
-				req, err := http.NewRequestWithContext(t.Context(), verb, "http://"+r.addrs.HTTP+path, nil)
+				var body io.Reader
+				if e.body != "" {
+					body = strings.NewReader(e.body)
+				}
+				req, err := http.NewRequestWithContext(t.Context(), verb, "http://"+r.addrs.HTTP+path, body)
 				if err != nil {
 					t.Fatal(err)
 				}

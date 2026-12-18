@@ -97,6 +97,9 @@ func adminPermissions() Permissions {
 	return Permissions{
 		adminv1.AdminService_Health_FullMethodName:  role.Public,
 		adminv1.AdminService_Version_FullMethodName: role.Read,
+
+		adminv1.AdminService_CreateCustomer_FullMethodName: role.Manage,
+		adminv1.AdminService_ListCustomers_FullMethodName:  role.Manage,
 	}
 }
 
