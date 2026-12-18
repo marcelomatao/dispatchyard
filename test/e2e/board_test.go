@@ -164,6 +164,10 @@ func startChrome(t *testing.T) context.Context {
 		// certificates a CA made for the test signs.
 		chromedp.IgnoreCertErrors,
 		chromedp.Flag("no-proxy-server", true),
+		// Ubuntu 24.04, as on the CI runners, stops unprivileged user
+		// namespaces, so Chrome's sandbox cannot start there. The browser
+		// only loads this test's own pages, which hold the test's own text.
+		chromedp.NoSandbox,
 	)
 	if bin := os.Getenv(chromeBinEnv); bin != "" {
 		opts = append(opts, chromedp.ExecPath(bin))
