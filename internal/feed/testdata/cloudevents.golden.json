@@ -1,0 +1,80 @@
+[
+  {
+    "specversion": "1.0",
+    "id": "evt_golden_a",
+    "source": "/agent-sessions",
+    "type": "dev.dispatchyard.agent.session.registered",
+    "subject": "ses_1",
+    "time": "2026-12-18T09:00:01.123456789Z",
+    "datacontenttype": "application/json",
+    "data": {
+      "session_id": "ses_1",
+      "agent": "build-bot",
+      "label": "nightly build",
+      "heartbeat_seconds": 30,
+      "stale_at": "2026-12-18T09:01:31Z"
+    },
+    "dycustomer": "acme",
+    "dyseq": "1"
+  },
+  {
+    "specversion": "1.0",
+    "id": "evt_golden_b",
+    "source": "/agent-sessions",
+    "type": "dev.dispatchyard.agent.session.heartbeat",
+    "subject": "ses_1",
+    "time": "2026-12-18T09:00:02.123456789Z",
+    "datacontenttype": "application/json",
+    "data": {
+      "session_id": "ses_1",
+      "doing": "running the tests",
+      "stale_at": "2026-12-18T09:02:02Z"
+    },
+    "dycustomer": "acme",
+    "dyseq": "2"
+  },
+  {
+    "specversion": "1.0",
+    "id": "evt_golden_c",
+    "source": "/blocker",
+    "type": "dev.dispatchyard.blocker.raised",
+    "subject": "blk_1",
+    "time": "2026-12-18T09:00:03.123456789Z",
+    "datacontenttype": "application/json",
+    "data": {
+      "blocker_id": "blk_1",
+      "session_id": "ses_1",
+      "agent": "build-bot",
+      "level": "C",
+      "deadline": "2026-12-18T10:00:00Z"
+    },
+    "dycustomer": "acme",
+    "dyseq": "3"
+  },
+  {
+    "specversion": "1.0",
+    "id": "evt_golden_d",
+    "source": "/blocker",
+    "type": "dev.dispatchyard.answer.recorded",
+    "subject": "blk_1",
+    "time": "2026-12-18T09:00:04.123456789Z",
+    "datacontenttype": "application/json",
+    "dycustomer": "acme",
+    "dyseq": "4"
+  },
+  {
+    "specversion": "1.0",
+    "id": "evt_golden_e",
+    "source": "/agent-sessions",
+    "type": "dev.dispatchyard.agent.session.stale",
+    "subject": "ses_1",
+    "time": "2026-12-18T09:00:05.123456789Z",
+    "datacontenttype": "application/json",
+    "data": {
+      "session_id": "ses_1",
+      "stale_at": "2026-12-18T09:02:32Z"
+    },
+    "dycustomer": "acme",
+    "dyseq": "5"
+  }
+]
