@@ -59,3 +59,38 @@ trusting it, so an id can never name another key.
 The broker keeps the key as its raw 32-byte seed in a file of its own, mode
 0600, and refuses to start on a file that group or others may use. Clients get
 the public key and its id from the broker; how is a later task's.
+
+## What the broker signs
+
+The broker signs these bytes with its key, and nothing else:
+
+```
+str("dispatchyard answer signature v1")
+str(key_id)
+str(blocker_id)
+str(customer)
+str(fingerprint)            the 32 raw bytes of the SHA-256 hash above
+str(level)                  the blocker's level, "A" to "D"
+str(option)                 str("") when no option was chosen
+str(text)                   str("") when no text was written
+str(answered_by)            how the answerer is shown
+str(answerer_kind)          "person" or "agent"
+str(answerer_issuer)        an OpenID Connect issuer, "local", or an agent token's issuer
+str(answerer_subject)       their subject there: the OIDC sub, the local user id, the agent's client id
+str(answerer_max_level)     the highest level they could answer, "A" to "D"
+str(sign_in_method)         "oidc", "local-socket" or "agent-token"
+str(sign_in_at)             when they signed in
+str(answered_at)
+str(expires_at)
+```
+
+Every time here is a string in exactly one form, RFC 3339 in UTC with whole
+seconds and a `Z`, such as `2026-12-18T10:00:00Z` (20 characters). A client
+puts the strings it received into the bytes as they are, without parsing and
+reformatting them, and parses them only to compare them with its clock.
+
+A person signs in with `oidc` (the time is the provider's `auth_time`) or, on
+a local broker, `local-socket` (the time the socket's owner was checked). A
+manager agent signs in with `agent-token` (the time its token was issued). No
+other pairing is valid. The broker masks the answer's text before it signs it,
+as it masks a blocker's.
