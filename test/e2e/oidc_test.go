@@ -199,6 +199,12 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 	appDSN, schema := clusterLog(t)
 	writeMasterKey(t, filepath.Join(dir, "master.key"))
 	writeMasterKey(t, filepath.Join(dir, "answer.key"))
+	// It signs checkpoints of the log with a key the operator made with
+	// the binary, which a broker never makes.
+	if out, err := exec.CommandContext(t.Context(), binary, "keys", "checkpoint",
+		"--out", filepath.Join(dir, "checkpoint.key")).CombinedOutput(); err != nil {
+		t.Fatalf("keys checkpoint: %v\n%s", err, out)
+	}
 	values := map[string]string{
 		"mode":                    "cluster",
 		"postgres_dsn":            appDSN,

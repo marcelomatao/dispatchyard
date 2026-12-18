@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -196,6 +197,13 @@ type testCluster struct {
 
 func startTestCluster(t *testing.T, sessions server.AgentSessions) *testCluster {
 	t.Helper()
+	return startTestClusterWith(t, sessions, server.Checkpoints{})
+}
+
+// startTestClusterWith starts a cluster with these sessions and checkpoints.
+// Its stop may be called more than once.
+func startTestClusterWith(t *testing.T, sessions server.AgentSessions, checkpoints server.Checkpoints) *testCluster {
+	t.Helper()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +247,7 @@ func startTestCluster(t *testing.T, sessions server.AgentSessions) *testCluster 
 					{Name: "globex-bot", Issuer: as.URL, ClientID: "globex-bot", Owner: "ops", Customer: "globex"},
 				},
 			},
-			Sessions: sessions, Version: "test",
+			Sessions: sessions, Checkpoints: checkpoints, Version: "test",
 			Ready: func(addr string) { ready <- addr },
 		})
 	}()
@@ -252,13 +260,13 @@ func startTestCluster(t *testing.T, sessions server.AgentSessions) *testCluster 
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}}
-	return &testCluster{resource: resource, client: client, as: jwk, issuer: as.URL, stop: func() {
+	return &testCluster{resource: resource, client: client, as: jwk, issuer: as.URL, stop: sync.OnceFunc(func() {
 		cancel()
 		if err := <-result; err != nil {
 			t.Errorf("RunCluster: %v", err)
 		}
 		client.CloseIdleConnections()
-	}}
+	})}
 }
 
 // closeAfter stops the cluster, then runs closeSessions, when the test
