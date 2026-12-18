@@ -12,6 +12,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 )
 
 // tools holds the built tools' handlers and the domain they work on. Each
@@ -29,10 +30,13 @@ type tools struct {
 	// answers is nil when blockers is; waits bounds each agent's open
 	// wait_for_answer calls, each waiting up to answerWait, and latest
 	// keeps one per agent and blocker.
-	answers    *answer.Service
-	waits      *openCalls
-	latest     *latestWaits
-	answerWait time.Duration
+	answers *answer.Service
+	// delegations, set with answers, decides which blockers a manager
+	// agent may answer.
+	delegations *delegation.Service
+	waits       *openCalls
+	latest      *latestWaits
+	answerWait  time.Duration
 }
 
 func newToolSet(opts ServerOptions) *tools {
@@ -48,6 +52,7 @@ func newToolSet(opts ServerOptions) *tools {
 		if opts.Keys != nil {
 			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
 			ts.answers = answer.NewService(opts.Log, opts.Keys, opts.Signer, answer.ServiceOptions{Clock: opts.Clock})
+			ts.delegations = delegation.NewService(opts.Log, delegation.Options{Clock: opts.Clock})
 		}
 	}
 	if opts.Log != nil {
@@ -70,6 +75,8 @@ func (ts *tools) add(s *mcp.Server, tool *mcp.Tool) bool {
 		mcp.AddTool(s, tool, ts.subscribe())
 	case "wait_for_answer":
 		mcp.AddTool(s, tool, ts.waitForAnswer())
+	case "answer":
+		mcp.AddTool(s, tool, ts.answer())
 	default:
 		return false
 	}
