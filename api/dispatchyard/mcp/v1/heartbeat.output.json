@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:heartbeat:output:v1",
+  "type": "object",
+  "description": "The session after the heartbeat.",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "The session's id.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "stale_at": {
+      "type": "string",
+      "description": "When the session is marked stale unless another heartbeat comes first.",
+      "format": "date-time",
+      "maxLength": 64
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "session_id",
+    "stale_at"
+  ]
+}

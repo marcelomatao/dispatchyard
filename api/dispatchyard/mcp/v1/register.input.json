@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:register:input:v1",
+  "type": "object",
+  "description": "Start an agent session with the broker.",
+  "properties": {
+    "label": {
+      "type": "string",
+      "description": "A short name for this session that people see on the board, such as the task the agent works on.",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "additionalProperties": false
+}

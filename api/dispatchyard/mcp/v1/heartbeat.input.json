@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:heartbeat:input:v1",
+  "type": "object",
+  "description": "Tell the broker that the agent's session is alive.",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "The session's id, from register.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "doing": {
+      "type": "string",
+      "description": "What the agent is doing now, in a few words, shown on the board.",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "session_id"
+  ]
+}
