@@ -1,0 +1,25 @@
+{{define "content"}}
+{{with .Page}}
+<p><a href="{{.Href}}">Back to the blocker</a></p>
+<p>Level <span class="level level-{{.Level}}">{{.Level}}</span></p>
+<p id="question" class="agent-text">{{.Question}}</p>
+{{with .Error}}<p id="form-error" class="error">{{.}}</p>{{end}}
+<form method="post" action="{{.Action}}" class="once">
+<input type="hidden" name="token" value="{{.Token}}">
+{{with $.Page.Options}}
+<fieldset>
+<legend>Option</legend>
+{{- range $i, $o := .}}
+<p><input type="radio" name="option" id="option-{{$i}}" value="{{$o}}"{{if eq $o $.Page.Option}} checked{{end}}>
+<label for="option-{{$i}}" class="agent-text">{{$o}}</label></p>
+{{- end}}
+</fieldset>
+{{end}}
+<p><label for="text">Text</label><br>
+<textarea name="text" id="text" maxlength="4000">{{.Text}}</textarea></p>
+<p><label for="reason">Reason</label><br>
+<textarea name="reason" id="reason" maxlength="2000">{{.Reason}}</textarea></p>
+<p><button type="submit">Answer</button></p>
+</form>
+{{end}}
+{{end}}

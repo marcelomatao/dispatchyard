@@ -135,12 +135,13 @@ func TestWebRefusesCrossSiteWrites(t *testing.T) {
 // viewers are the groups of a person the test roles make a viewer.
 var viewers = []string{"dy-viewers"}
 
-// testRoles maps a group to each role, and two operator groups.
+// testRoles maps a group to each role, and operators up to C and up to D.
 func testRoles(t *testing.T) role.Mapping {
 	t.Helper()
 	m, err := role.NewMapping([]role.Grant{
 		{Group: "dy-viewers", Roles: []role.Role{role.Viewer}},
 		{Group: "dy-operators", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelC},
+		{Group: "dy-leads", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelD},
 		{Group: "dy-admins", Roles: []role.Role{role.Admin}},
 		{Group: "dy-auditors", Roles: []role.Role{role.Auditor}},
 	})
