@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:wait_for_answer:input:v2",
+  "type": "object",
+  "description": "Wait for the answer to a blocker the agent raised. Version 2 adds output_version, so an agent can ask for the blocker the answer covers.",
+  "properties": {
+    "blocker_id": {
+      "type": "string",
+      "description": "The blocker's id, from raise_blocker.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "description": "How long to wait before returning without an answer.",
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "output_version": {
+      "type": "string",
+      "description": "Which version of the output to return: v1, the default, is the output of version 1 exactly; v2 adds the blocker as the broker recorded it, which an agent needs to check the answer.",
+      "enum": [
+        "v1",
+        "v2"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "blocker_id"
+  ]
+}

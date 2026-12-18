@@ -135,6 +135,22 @@ from the blocker id it raised, the customer and the fingerprint it computes
 itself from its own copy of the blocker, so an answer to anything else fails
 the signature even if the comparisons were skipped.
 
+## The blocker an answer covers
+
+A client checks an answer against its own copy of the blocker, as the broker
+recorded it: masked, with the customer the broker put it under. Version 2 of
+`wait_for_answer` sends that copy. A call with `"output_version": "v2"` gets,
+in every state, a `blocker` object with `customer`, `level`, `question`,
+`holds_up`, `options` and `evidence` (each left out when there were none,
+evidence items with `seen_at`, `text` and `source`), and `fingerprint`, the
+fingerprint above in lower-case hex. Without `output_version`, or with `v1`,
+the output is version 1's exactly.
+
+A client keeps the copy from its first call, before any answer exists,
+recomputes the fingerprint from it and compares it with `fingerprint`, and
+checks that its text is what the agent raised apart from masked secrets
+(`[masked:<kind>]`). It then checks every answer against that copy.
+
 ## Checking an answer
 
 A client acts on an answer only when every step below passes, in this order;
