@@ -35,22 +35,22 @@ type fixtureKey struct {
 }
 
 type fixtureCase struct {
-	Name        string          `json:"name"`
-	From        string          `json:"from"`
-	BlockerID   string          `json:"blocker_id"`
-	Blocker     json.RawMessage `json:"blocker"`
-	Answer      json.RawMessage `json:"answer"`
-	TrustedKeys []fixtureKey    `json:"trusted_keys"`
-	Now         string          `json:"now"`
-	Verdict     string          `json:"verdict"`
+	Name        string       `json:"name"`
+	From        string       `json:"from"`
+	BlockerID   string       `json:"blocker_id"`
+	Blocker     Blocker      `json:"blocker"`
+	Answer      Answer       `json:"answer"`
+	TrustedKeys []fixtureKey `json:"trusted_keys"`
+	Now         string       `json:"now"`
+	Verdict     string       `json:"verdict"`
 }
 
 type raisedCase struct {
-	Name      string          `json:"name"`
-	Raised    json.RawMessage `json:"raised"`
-	BlockerID string          `json:"blocker_id"`
-	Blocker   json.RawMessage `json:"blocker"`
-	Verdict   string          `json:"verdict"`
+	Name      string  `json:"name"`
+	Raised    Raised  `json:"raised"`
+	BlockerID string  `json:"blocker_id"`
+	Blocker   Blocker `json:"blocker"`
+	Verdict   string  `json:"verdict"`
 }
 
 type keyCase struct {
