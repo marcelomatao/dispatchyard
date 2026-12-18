@@ -22,6 +22,7 @@ func goodCluster() Settings {
 		TLSKeyFile:   "/etc/dispatchyard/tls.key",
 		OIDCIssuer:   "https://id.example.test",
 		OIDCClientID: "dispatchyard",
+		PublicURL:    "https://dispatchyard.example.test",
 	}
 }
 
@@ -41,6 +42,9 @@ func TestValidateAcceptsSafeSettings(t *testing.T) {
 		})},
 		{name: "cluster listen on IPv6", s: with(goodCluster(), func(s *Settings) {
 			s.Listen = "[::1]:8443"
+		})},
+		{name: "cluster public URL with a port and a slash", s: with(goodCluster(), func(s *Settings) {
+			s.PublicURL = "https://dispatchyard.example.test:8443/"
 		})},
 	}
 	for _, tc := range tests {
@@ -273,6 +277,68 @@ func TestValidateRefusesUnsafeSettings(t *testing.T) {
 			wantMsg:     []string{"listen", "postgres_dsn"},
 		},
 
+		// The public address people reach the broker at.
+		{
+			name:        "cluster without public URL",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url is not set", "/auth/callback"},
+		},
+		{
+			name:       "cluster http public URL",
+			s:          with(goodCluster(), func(s *Settings) { s.PublicURL = "http://dy.example.test" }),
+			wantUnsafe: true,
+			wantMsg:    []string{"public_url", "https"},
+		},
+		{
+			name:        "cluster public URL with another scheme",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "ftp://dy.example.test" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url is not an https URL"},
+		},
+		{
+			name:        "cluster public URL that does not parse",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "https://dy.example.test/%zz" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url is not a URL"},
+		},
+		{
+			name:        "cluster public URL without a host",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "https:///board" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url has no host"},
+		},
+		{
+			name:        "cluster public URL with a path",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "https://dy.example.test/dispatchyard" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url has a path", "__Host-"},
+		},
+		{
+			name:        "cluster public URL with a query",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "https://dy.example.test/?a=b" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url has a query"},
+		},
+		{
+			name:        "cluster public URL with a fragment",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "https://dy.example.test/#x" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url has a fragment"},
+		},
+		{
+			name:        "cluster public URL with a user in it",
+			s:           with(goodCluster(), func(s *Settings) { s.PublicURL = "https://u:hunter2@dy.example.test" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url has a user in it"},
+		},
+		{
+			name:        "local with a public URL",
+			s:           with(goodLocal(), func(s *Settings) { s.PublicURL = "https://dy.example.test" }),
+			wantInvalid: true,
+			wantMsg:     []string{"public_url", "no effect in local mode"},
+		},
+
 		// Everything at once: every problem is named, not just the first.
 		{
 			name:        "empty cluster",
@@ -281,7 +347,7 @@ func TestValidateRefusesUnsafeSettings(t *testing.T) {
 			wantInvalid: true,
 			wantMsg: []string{
 				"tls_cert_file", "tls_key_file", "oidc_issuer", "oidc_client_id",
-				"postgres_dsn", "listen",
+				"postgres_dsn", "listen", "public_url",
 			},
 		},
 	}
@@ -314,8 +380,8 @@ func TestValidateNamesEachProblemOnce(t *testing.T) {
 		t.Fatal("Validate() = nil, want an error")
 	}
 	lines := strings.Split(err.Error(), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("got %d problems, want 6:\n%v", len(lines), err)
+	if len(lines) != 7 {
+		t.Fatalf("got %d problems, want 7:\n%v", len(lines), err)
 	}
 	for _, l := range lines {
 		if !strings.HasPrefix(l, "config: ") {
@@ -328,6 +394,19 @@ func TestValidateNamesEachProblemOnce(t *testing.T) {
 // password in it is not echoed back into logs.
 func TestValidateDoesNotLeakSecrets(t *testing.T) {
 	s := with(goodCluster(), func(s *Settings) { s.OIDCIssuer = "https://admin:hunter2@id.example.test" })
+	err := s.Validate()
+	if err == nil {
+		t.Fatal("Validate() = nil, want an error")
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error repeats the password:\n%v", err)
+	}
+}
+
+// TestValidatePublicURLDoesNotLeakSecrets checks the same for the public
+// address.
+func TestValidatePublicURLDoesNotLeakSecrets(t *testing.T) {
+	s := with(goodCluster(), func(s *Settings) { s.PublicURL = "https://admin:hunter2@dy.example.test" })
 	err := s.Validate()
 	if err == nil {
 		t.Fatal("Validate() = nil, want an error")

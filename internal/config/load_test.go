@@ -19,7 +19,8 @@ const (
 		"tls_cert_file": "/etc/dy/tls.crt",
 		"tls_key_file": "/etc/dy/tls.key",
 		"oidc_issuer": "https://id.example.test",
-		"oidc_client_id": "dispatchyard"
+		"oidc_client_id": "dispatchyard",
+		"public_url": "https://dispatchyard.example.test"
 	}`
 )
 
@@ -32,6 +33,7 @@ var clusterEnv = []string{
 	"DISPATCHYARD_TLS_KEY_FILE=/etc/dy/tls.key",
 	"DISPATCHYARD_OIDC_ISSUER=https://id.example.test",
 	"DISPATCHYARD_OIDC_CLIENT_ID=dispatchyard",
+	"DISPATCHYARD_PUBLIC_URL=https://dispatchyard.example.test",
 }
 
 var wantCluster = Settings{
@@ -42,6 +44,7 @@ var wantCluster = Settings{
 	TLSKeyFile:   "/etc/dy/tls.key",
 	OIDCIssuer:   "https://id.example.test",
 	OIDCClientID: "dispatchyard",
+	PublicURL:    "https://dispatchyard.example.test",
 }
 
 func TestLoadAccepts(t *testing.T) {

@@ -4,7 +4,8 @@
 // Local mode keeps its log in SQLite under DataDir and opens no network port.
 // Cluster mode keeps its log in Postgres, listens on Listen, and refuses to
 // start without TLS (a certificate and key) and sign-in (an OpenID Connect
-// issuer and client id).
+// issuer and client id, and the public https address people reach the broker
+// at, which the provider sends them back to).
 //
 // A setting can only make security stricter. There is deliberately no setting
 // that turns TLS or sign-in off, allows plain HTTP, opens a port in local mode
@@ -67,6 +68,11 @@ type Settings struct {
 	MCPResource      string `json:"mcp_resource"`
 	AgentAuthServers string `json:"agent_auth_servers"`
 	AgentsFile       string `json:"agents_file"`
+	// PublicURL is the https address people reach the broker at in cluster
+	// mode, such as https://dispatchyard.example.com. Sign-in sends them back
+	// to its /auth/callback, so it is the redirect URL to register with the
+	// provider. It has no path: the session cookie is bound to the whole site.
+	PublicURL string `json:"public_url"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -106,6 +112,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"oidc_issuer", s.OIDCIssuer}, {"oidc_client_id", s.OIDCClientID},
 		{"mcp_resource", s.MCPResource}, {"agent_auth_servers", s.AgentAuthServers},
 		{"agents_file", s.AgentsFile},
+		{"public_url", s.PublicURL},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -127,6 +134,12 @@ func (s Settings) checkCluster(p *problems) {
 	}
 	if s.OIDCClientID == "" {
 		p.unsafef("oidc_client_id is not set: cluster mode needs sign-in for people")
+	}
+	if s.PublicURL == "" {
+		p.invalidf("public_url is not set: sign-in sends people back to its /auth/callback, " +
+			"so set it to the https address people reach the broker at")
+	} else {
+		checkPublicURL(p, s.PublicURL)
 	}
 	if s.PostgresDSN == "" {
 		p.invalidf("postgres_dsn is not set: cluster mode keeps its log in Postgres")
@@ -170,6 +183,39 @@ func checkIssuer(p *problems, name, issuer string) {
 	}
 	if u.Fragment != "" {
 		p.invalidf("%s has a fragment: an issuer URL has none", name)
+	}
+}
+
+// checkPublicURL checks the broker's public address: an https URL with a
+// host and nothing after it. The session cookie has the __Host- prefix, which
+// binds it to the whole site, so the broker cannot live under a path.
+func checkPublicURL(p *problems, public string) {
+	u, err := url.Parse(public)
+	if err != nil {
+		p.invalidf("public_url is not a URL: it must be an https URL")
+		return
+	}
+	switch {
+	case strings.EqualFold(u.Scheme, "http"):
+		p.unsafef("public_url uses http: people sign in at it, so it must use https")
+	case !strings.EqualFold(u.Scheme, "https"):
+		p.invalidf("public_url is not an https URL")
+	}
+	if u.Host == "" {
+		p.invalidf("public_url has no host")
+	}
+	if u.User != nil {
+		p.invalidf("public_url has a user in it: it is the address people open")
+	}
+	if u.Path != "" && u.Path != "/" {
+		p.invalidf("public_url has a path: the broker is served at the root of its " +
+			"address, since its __Host- session cookie covers the whole site")
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		p.invalidf("public_url has a query: it has none")
+	}
+	if u.Fragment != "" {
+		p.invalidf("public_url has a fragment: it has none")
 	}
 }
 

@@ -140,6 +140,7 @@ func (s *Settings) fields() map[string]*string {
 		"mcp_resource":       &s.MCPResource,
 		"agent_auth_servers": &s.AgentAuthServers,
 		"agents_file":        &s.AgentsFile,
+		"public_url":         &s.PublicURL,
 	}
 }
 
