@@ -98,3 +98,38 @@ func TestE2ECLIAgentsList(t *testing.T) {
 		t.Errorf("agents list --json: exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+// TestE2ECLIBlockers raises a blocker through `dispatchyard mcp` with text
+// that tries to take over the terminal, then lists and shows it over the
+// local broker's admin socket: the operator sees its question and options,
+// and none of the escapes.
+func TestE2ECLIBlockers(t *testing.T) {
+	b := startLocalBroker(t)
+	env := append(localEnv(t), "DISPATCHYARD_SOCKET="+b.admin)
+	id := raiseOnce(t.Context(), t, b.mcp, map[string]any{
+		"question": "Tag release 1.2 now?\x1b]0;owned\x07\x1b[2J", "options": []string{"tag it", "wait"},
+		"holds_up": "the release", "level": "D",
+	})
+
+	code, out, errOut := dy(t, env, "blockers", "list", "--level", "D")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if code != 0 || len(lines) != 2 || !strings.HasPrefix(lines[1], id+"  D      open") {
+		t.Fatalf("blockers list: exit %d\n%s%s\nwant the open blocker %s", code, out, errOut, id)
+	}
+	if code, out, _ := dy(t, env, "blockers", "list", "--level", "A,B"); code != 0 || strings.Contains(out, id) {
+		t.Errorf("blockers list --level A,B: exit %d, lists the level D blocker:\n%s", code, out)
+	}
+
+	code, out, errOut = dy(t, env, "blockers", "show", id)
+	if code != 0 {
+		t.Fatalf("blockers show: exit %d\n%s", code, errOut)
+	}
+	for _, want := range []string{"Question:\n  Tag release 1.2 now?\n", "Options:\n  1  tag it\n  2  wait\n", "Holds up  the release\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("blockers show does not print %q:\n%s", want, out)
+		}
+	}
+	if strings.ContainsAny(out, "\x1b\x07") {
+		t.Errorf("blockers show printed the agent's escapes:\n%q", out)
+	}
+}

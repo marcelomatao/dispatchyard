@@ -37,8 +37,46 @@ type fakeAdmin struct {
 	// customers are the customer ids of the calls that name one.
 	customers []string
 	agents    []*adminv1.Agent
+	// blockers are listed in their order, by their clear fields only, and
+	// returned whole by GetBlocker.
+	blockers []*adminv1.Blocker
+	// listed are the ListBlockers requests.
+	listed []*adminv1.ListBlockersRequest
 	// err, when set, is every call's answer.
 	err error
+}
+
+func (f *fakeAdmin) ListBlockers(ctx context.Context, req *adminv1.ListBlockersRequest) (*adminv1.ListBlockersResponse, error) {
+	if err := f.record(ctx, req.GetCustomerId()); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listed = append(f.listed, req)
+	var bare []*adminv1.Blocker
+	for _, b := range f.blockers {
+		bare = append(bare, &adminv1.Blocker{
+			Id: b.GetId(), Agent: b.GetAgent(), SessionId: b.GetSessionId(), Level: b.GetLevel(),
+			State: b.GetState(), RaiseTime: b.GetRaiseTime(), DeadlineTime: b.GetDeadlineTime(),
+		})
+	}
+	return onePage(bare, req.GetPageToken(), func(page []*adminv1.Blocker, next string) *adminv1.ListBlockersResponse {
+		return &adminv1.ListBlockersResponse{Blockers: page, NextPageToken: next}
+	})
+}
+
+func (f *fakeAdmin) GetBlocker(ctx context.Context, req *adminv1.GetBlockerRequest) (*adminv1.Blocker, error) {
+	if err := f.record(ctx, req.GetCustomerId()); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, b := range f.blockers {
+		if b.GetId() == req.GetBlockerId() {
+			return b, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "no such blocker")
 }
 
 func (f *fakeAdmin) record(ctx context.Context, customer string) error {

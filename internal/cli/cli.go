@@ -19,6 +19,7 @@ Commands:
   node      run the node agent on this machine
   ctl       talk to a running broker
   login     sign in to a cluster's broker through its sign-in provider
+  blockers  list and show agents' blockers
   agents    list a customer's agents
   version   print the version
 
@@ -48,7 +49,8 @@ var commands = []command{
 
 // callGroups are the commands that call a broker's admin API, by group.
 var callGroups = map[string][]call{
-	"agents": agentCalls,
+	"agents":   agentCalls,
+	"blockers": blockerCalls,
 }
 
 // Run runs the command line args (without the program name) until it is done
