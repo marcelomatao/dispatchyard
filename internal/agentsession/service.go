@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/mask"
 )
 
 // Defaults for Options.
@@ -72,7 +73,8 @@ func New(store eventlog.Store, opts Options) *Service {
 }
 
 // Register starts a new session for a, with an optional label, and returns
-// it. Each call starts another session: there is no way to name one to
+// it. The label is text from the agent: known secret shapes in it are
+// masked before it is stored. Each call starts another session: there is no way to name one to
 // resume, and an earlier session whose agent stopped heartbeating goes stale
 // by itself.
 func (s *Service) Register(ctx context.Context, a Agent, label string) (Session, error) {
@@ -82,6 +84,7 @@ func (s *Service) Register(ctx context.Context, a Agent, label string) (Session,
 	if err := checkText("label", label, MaxLabel); err != nil {
 		return Session{}, err
 	}
+	label = mask.Mask(label)
 	id := rand.Text()
 	var out Session
 	_, err := s.logs.append(ctx, a.Customer, func(*View) ([]eventlog.Event, error) {
@@ -95,7 +98,8 @@ func (s *Service) Register(ctx context.Context, a Agent, label string) (Session,
 }
 
 // Heartbeat records that a's session id is alive, doing what doing says
-// (empty keeps what it last said), and returns the session with its new
+// (empty keeps what it last said; known secret shapes in it are masked
+// before it is stored), and returns the session with its new
 // deadline. A stale session comes back alive. A session that does not exist
 // or is not a's gives ErrNoSession, and nothing is recorded.
 func (s *Service) Heartbeat(ctx context.Context, a Agent, id, doing string) (Session, error) {
@@ -105,6 +109,7 @@ func (s *Service) Heartbeat(ctx context.Context, a Agent, id, doing string) (Ses
 	if err := checkText("doing", doing, MaxDoing); err != nil {
 		return Session{}, err
 	}
+	doing = mask.Mask(doing)
 	var out Session
 	_, err := s.logs.append(ctx, a.Customer, func(v *View) ([]eventlog.Event, error) {
 		if got, ok := v.Session(id); !ok || got.Agent != a.Name {
