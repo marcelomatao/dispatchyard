@@ -117,6 +117,13 @@ type openStream struct {
 // is a stream.
 func (s *eventsServer) open(t *testing.T, query, lastID string) *openStream {
 	t.Helper()
+	return s.openAs(t, "", query, lastID)
+}
+
+// openAs opens the stream as open does, with "Test <name>" as the
+// Authorization header when name is set.
+func (s *eventsServer) openAs(t *testing.T, name, query, lastID string) *openStream {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.srv.URL+EventsPath+query, nil)
 	if err != nil {
@@ -124,6 +131,9 @@ func (s *eventsServer) open(t *testing.T, query, lastID string) *openStream {
 	}
 	if lastID != "" {
 		req.Header.Set("Last-Event-ID", lastID)
+	}
+	if name != "" {
+		req.Header.Set("Authorization", "Test "+name)
 	}
 	resp, err := s.srv.Client().Do(req) //nolint:bodyclose // closed in the cleanup, once the reader stops
 	if err != nil {
