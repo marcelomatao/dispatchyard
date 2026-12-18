@@ -1,6 +1,7 @@
 package mcptransport
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -21,11 +23,25 @@ type answerBroker struct {
 	clock   *fakeClock
 	answers *answer.Service
 	signer  *answer.Signer
+	// waiting gets a value each time the tools start waiting on the log.
+	waiting chan struct{}
+}
+
+// signalStore is a log that signals each wait on it.
+type signalStore struct {
+	eventlog.Store
+	waiting chan struct{}
+}
+
+func (s signalStore) Wait(ctx context.Context, c eventlog.CustomerID, after uint64) error {
+	s.waiting <- struct{}{}
+	return s.Store.Wait(ctx, c, after)
 }
 
 func newAnswerBroker(t *testing.T, wait time.Duration) *answerBroker {
 	t.Helper()
-	store, clock, keys := memory.New(), &fakeClock{now: t0}, testKeys(t)
+	store := signalStore{Store: memory.New(), waiting: make(chan struct{}, 64)}
+	clock, keys := &fakeClock{now: t0}, testKeys(t)
 	seed := sha256.Sum256([]byte("test answer key"))
 	signer, err := answer.NewSigner(seed[:])
 	if err != nil {
@@ -36,7 +52,7 @@ func newAnswerBroker(t *testing.T, wait time.Duration) *answerBroker {
 		AnswerWait: wait,
 	})
 	return &answerBroker{
-		ts: ts, clock: clock, signer: signer,
+		ts: ts, clock: clock, signer: signer, waiting: store.waiting,
 		answers: answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: clock.Now}),
 	}
 }
@@ -164,6 +180,41 @@ func TestWaitForAnswerWakesForTheAnswer(t *testing.T) {
 		t.Errorf("out = %+v", out)
 	}
 	b.verify(t, id, out)
+}
+
+// A new call of the agent's for a blocker ends the one it may have left
+// open, on a connection that dropped, so that call holds nothing.
+func TestWaitForAnswerANewCallEndsTheOldOne(t *testing.T) {
+	b := newAnswerBroker(t, time.Minute)
+	id := b.raise(t)
+	old := make(chan error, 1)
+	go func() {
+		_, err := callAs(t, b.ts.waitForAnswer(), &buildBot, waitForAnswerIn{BlockerID: id})
+		old <- err
+	}()
+	<-b.waiting
+	got := make(chan waitForAnswerOut, 1)
+	go func() {
+		out, err := callAs(t, b.ts.waitForAnswer(), &buildBot, waitForAnswerIn{BlockerID: id})
+		if err != nil {
+			t.Error(err)
+		}
+		got <- out
+	}()
+	if err := <-old; err == nil || !strings.Contains(err.Error(), "a newer wait_for_answer call") {
+		t.Errorf("the old call: %v, want ended by the newer one", err)
+	}
+	<-b.waiting
+	recorded := b.answer(t, id)
+	if out := <-got; out.State != "answered" || *out.Answer != recorded.Wire() {
+		t.Errorf("the new call = %+v", out)
+	}
+	// Other blockers' calls are left alone.
+	other := b.raise(t)
+	out, err := callAs(t, b.ts.waitForAnswer(), &buildBot, waitForAnswerIn{BlockerID: other, TimeoutSeconds: 1})
+	if err != nil || out.State != "pending" {
+		t.Errorf("another blocker's call = %+v, %v", out, err)
+	}
 }
 
 func TestWaitForAnswerAfterTheDeadline(t *testing.T) {

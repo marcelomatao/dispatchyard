@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +25,11 @@ import (
 // dropped at any point, or that lost a result, calls again, on a new
 // connection or session too, and gets the same signed answer, byte for
 // byte. Nothing is kept per connection, so nothing is lost with one.
+//
+// The SDK does not end a call whose HTTP connection dropped: the call
+// runs on, holding one of the agent's open calls, until its wait runs out.
+// So a new call of the agent's for a blocker ends any earlier one for it
+// that is still open, and starts once that one has ended.
 //
 // With output_version "v2" the output adds the blocker as the broker
 // recorded it, which the agent needs to verify the answer (see
@@ -79,6 +85,11 @@ func (ts *tools) waitForAnswer() mcp.ToolHandlerFor[waitForAnswerIn, waitForAnsw
 		return refuseAll[waitForAnswerIn, waitForAnswerOut](errNoAnswerKeys)
 	}
 	return asCaller(func(ctx context.Context, c Caller, in waitForAnswerIn) (waitForAnswerOut, error) {
+		ctx, end, err := ts.latest.start(ctx, waitKey{c, in.BlockerID})
+		if err != nil {
+			return waitForAnswerOut{}, err
+		}
+		defer end()
 		release, ok := ts.waits.enter(c)
 		if !ok {
 			return waitForAnswerOut{}, fmt.Errorf("this agent has the most wait_for_answer calls open "+
@@ -92,7 +103,7 @@ func (ts *tools) waitForAnswer() mcp.ToolHandlerFor[waitForAnswerIn, waitForAnsw
 			// The id matched the schema's pattern, so it is safe to echo.
 			return waitForAnswerOut{}, fmt.Errorf("no blocker %s of this agent", in.BlockerID)
 		case err != nil && ctx.Err() != nil:
-			return waitForAnswerOut{}, ctx.Err()
+			return waitForAnswerOut{}, context.Cause(ctx)
 		case err != nil:
 			return waitForAnswerOut{}, ts.failed(ctx, "wait_for_answer", err)
 		}
@@ -107,4 +118,64 @@ func (ts *tools) waitForAnswer() mcp.ToolHandlerFor[waitForAnswerIn, waitForAnsw
 		}
 		return out, nil
 	})
+}
+
+// errSuperseded ends a wait_for_answer call when the same agent calls again
+// for the same blocker.
+var errSuperseded = errors.New("wait_for_answer: a newer wait_for_answer call of this agent for this " +
+	"blocker took over from this one")
+
+// waitKey names the open wait_for_answer call of one agent for one blocker.
+type waitKey struct {
+	caller  Caller
+	blocker string
+}
+
+// openWait is a wait_for_answer call that is open: cancel ends it, and
+// ended is closed once it has.
+type openWait struct {
+	cancel context.CancelCauseFunc
+	ended  chan struct{}
+}
+
+// latestWaits keeps the latest wait_for_answer call of each agent for each
+// blocker, and ends the earlier ones.
+type latestWaits struct {
+	mu   sync.Mutex
+	open map[waitKey]*openWait
+}
+
+func newLatestWaits() *latestWaits { return &latestWaits{open: make(map[waitKey]*openWait)} }
+
+// start ends the open call for k, if any, waits until it has ended, and
+// records a new one, which ends with ctx or a newer call. It returns the
+// new call's context and the function to call when it ends.
+func (l *latestWaits) start(ctx context.Context, k waitKey) (context.Context, func(), error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	w := &openWait{cancel: cancel, ended: make(chan struct{})}
+	l.mu.Lock()
+	old := l.open[k]
+	l.open[k] = w
+	l.mu.Unlock()
+	if old != nil {
+		old.cancel(errSuperseded)
+		select {
+		case <-old.ended:
+		case <-ctx.Done():
+		}
+	}
+	end := func() {
+		l.mu.Lock()
+		if l.open[k] == w {
+			delete(l.open, k)
+		}
+		l.mu.Unlock()
+		cancel(context.Canceled)
+		close(w.ended)
+	}
+	if err := ctx.Err(); err != nil {
+		end()
+		return nil, nil, context.Cause(ctx)
+	}
+	return ctx, end, nil
 }

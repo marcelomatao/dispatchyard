@@ -27,14 +27,17 @@ type tools struct {
 	subs *subscriber
 
 	// answers is nil when blockers is; waits bounds each agent's open
-	// wait_for_answer calls, each waiting up to answerWait.
+	// wait_for_answer calls, each waiting up to answerWait, and latest
+	// keeps one per agent and blocker.
 	answers    *answer.Service
 	waits      *openCalls
+	latest     *latestWaits
 	answerWait time.Duration
 }
 
 func newToolSet(opts ServerOptions) *tools {
-	ts := &tools{log: opts.Logger, waits: newOpenCalls(maxOpenWaits), answerWait: opts.AnswerWait}
+	ts := &tools{log: opts.Logger, waits: newOpenCalls(maxOpenWaits),
+		latest: newLatestWaits(), answerWait: opts.AnswerWait}
 	if ts.log == nil {
 		ts.log = slog.New(slog.DiscardHandler)
 	}
