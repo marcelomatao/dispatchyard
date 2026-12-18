@@ -196,3 +196,37 @@ func TestViewRefusesALogThatDisagreesWithItself(t *testing.T) {
 		t.Error("a malformed raised event is not ErrMalformed")
 	}
 }
+
+// TestViewListsBlockersWithTheirLevels checks Blockers: every raised
+// blocker, in the order raised, with its level and deadline in clear.
+func TestViewListsBlockersWithTheirLevels(t *testing.T) {
+	f := newLogFixture(t)
+	s := f.register("builder-1")
+	a := f.raise("builder-1", s, "first?", time.Hour)
+	in := Input{SessionID: s, Question: "second?", HoldsUp: "h", Level: "D"}
+	_, e, err := f.intake.Raise(t.Context(), Caller{Agent: "builder-1", Customer: viewCustomer}, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := f.store.Head(t.Context(), viewCustomer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Append(t.Context(), head, []eventlog.Event{e.Seal(head)}); err != nil {
+		t.Fatal(err)
+	}
+	v := f.view()
+	got := v.Blockers()
+	if len(got) != 2 || got[0].ID != a.ID || got[1].ID != e.Subject {
+		t.Fatalf("Blockers() = %v, want %s then %s", ids(got), a.ID, e.Subject)
+	}
+	if got[0].Level != LevelC || got[1].Level != LevelD {
+		t.Errorf("levels = %v, %v, want C, D", got[0].Level, got[1].Level)
+	}
+	if !got[0].Deadline.Equal(a.Deadline) || !got[1].Deadline.IsZero() {
+		t.Errorf("deadlines = %v, %v, want %v and none", got[0].Deadline, got[1].Deadline, a.Deadline)
+	}
+	if st, ok := v.Blocker(a.ID); !ok || st.Level != LevelC {
+		t.Errorf("Blocker(%s) = %+v, %v, want level C", a.ID, st, ok)
+	}
+}

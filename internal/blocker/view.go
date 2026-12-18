@@ -12,8 +12,8 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
-// View is one customer's raised blockers, by their clear fields, whether
-// each is answered, and the agent sessions they are raised in, built from
+// View is one customer's raised blockers, by their clear fields (the level
+// included), whether each is answered, and the agent sessions they are raised in, built from
 // the log. It holds no text
 // a blocker carries: what the checks need of that is read from the log and
 // opened when needed. Make one with NewView. It is a views.View: it changes
@@ -32,6 +32,7 @@ type Status struct {
 	ID        string    `json:"id"`
 	Agent     string    `json:"agent"`
 	SessionID string    `json:"session_id"`
+	Level     Level     `json:"level"`
 	Seq       uint64    `json:"seq"`
 	RaisedAt  time.Time `json:"raised_at"`
 	Deadline  time.Time `json:"deadline"` // zero when none was given
@@ -64,11 +65,16 @@ func (v *View) Apply(e eventlog.Event) error {
 	if err := json.Unmarshal(e.Data, &cf); err != nil || cf.BlockerID == "" || cf.BlockerID != e.Subject {
 		return fmt.Errorf("%w: event %d's data does not decode or names another blocker", ErrMalformed, e.Seq)
 	}
+	level, err := ParseLevel(cf.Level)
+	if err != nil {
+		return fmt.Errorf("%w: event %d's level", ErrMalformed, e.Seq)
+	}
 	if _, ok := v.blockers[cf.BlockerID]; ok {
 		return fmt.Errorf("blocker: %s raised twice", cf.BlockerID)
 	}
 	r := Status{
-		ID: cf.BlockerID, Agent: cf.Agent, SessionID: cf.SessionID, Seq: e.Seq, RaisedAt: e.Time.UTC(),
+		ID: cf.BlockerID, Agent: cf.Agent, SessionID: cf.SessionID, Level: level, Seq: e.Seq,
+		RaisedAt: e.Time.UTC(),
 	}
 	if cf.Deadline != nil {
 		r.Deadline = cf.Deadline.UTC()
@@ -107,6 +113,17 @@ func (v *View) Blocker(id string) (Status, bool) {
 	return r, ok
 }
 
+// Blockers returns every raised blocker, answered ones too, in the order
+// they were raised.
+func (v *View) Blockers() []Status {
+	out := make([]Status, 0, len(v.blockers))
+	for _, r := range v.blockers {
+		out = append(out, r)
+	}
+	slices.SortFunc(out, func(a, b Status) int { return cmp.Compare(a.Seq, b.Seq) })
+	return out
+}
+
 // Session returns the agent session with the given id.
 func (v *View) Session(id string) (agentsession.Session, bool) { return v.sessions.Session(id) }
 
@@ -134,12 +151,7 @@ func (v *View) Snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	snap := viewSnapshot{Sessions: sessions, Blockers: make([]Status, 0, len(v.blockers))}
-	for _, r := range v.blockers {
-		snap.Blockers = append(snap.Blockers, r)
-	}
-	slices.SortFunc(snap.Blockers, func(a, b Status) int { return cmp.Compare(a.Seq, b.Seq) })
-	return json.Marshal(snap)
+	return json.Marshal(viewSnapshot{Sessions: sessions, Blockers: v.Blockers()})
 }
 
 // Restore replaces the state with one Snapshot returned.
