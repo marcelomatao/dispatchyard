@@ -65,11 +65,13 @@ func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error
 }
 
 // append decides c's next events from its view and appends them (see
-// views.Runner.Append), then calls after with the view that holds them.
+// views.Runner.Append), then calls after with the view that holds them. It
+// returns the events appended.
 func (l *logs) append(ctx context.Context, c eventlog.CustomerID, decide func(*View) ([]eventlog.Event, error),
-	after func(*View)) error {
-	return l.with(c, func(r *views.Runner[*View]) error {
-		_, err := r.Append(ctx, func(v *View) ([]eventlog.Event, error) {
+	after func(*View)) ([]eventlog.Event, error) {
+	var appended []eventlog.Event
+	err := l.with(c, func(r *views.Runner[*View]) error {
+		events, err := r.Append(ctx, func(v *View) ([]eventlog.Event, error) {
 			events, err := decide(v)
 			if err != nil {
 				return nil, refusal{err}
@@ -79,9 +81,11 @@ func (l *logs) append(ctx context.Context, c eventlog.CustomerID, decide func(*V
 		if err != nil {
 			return err
 		}
+		appended = events
 		r.Read(func(v *View, _ eventlog.Anchor) { after(v) })
 		return nil
 	})
+	return appended, err
 }
 
 // read catches c's view up with the log and calls fn with it.

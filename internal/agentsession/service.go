@@ -84,7 +84,7 @@ func (s *Service) Register(ctx context.Context, a Agent, label string) (Session,
 	}
 	id := rand.Text()
 	var out Session
-	err := s.logs.append(ctx, a.Customer, func(*View) ([]eventlog.Event, error) {
+	_, err := s.logs.append(ctx, a.Customer, func(*View) ([]eventlog.Event, error) {
 		now := s.clock()
 		return []eventlog.Event{registered(a, id, label, s.every, now, s.staleAt(now))}, nil
 	}, func(v *View) { out, _ = v.Session(id) })
@@ -106,7 +106,7 @@ func (s *Service) Heartbeat(ctx context.Context, a Agent, id, doing string) (Ses
 		return Session{}, err
 	}
 	var out Session
-	err := s.logs.append(ctx, a.Customer, func(v *View) ([]eventlog.Event, error) {
+	_, err := s.logs.append(ctx, a.Customer, func(v *View) ([]eventlog.Event, error) {
 		if got, ok := v.Session(id); !ok || got.Agent != a.Name {
 			return nil, ErrNoSession
 		}
