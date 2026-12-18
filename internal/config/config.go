@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -76,6 +77,20 @@ type Settings struct {
 	// restarts, and only one broker may use it: its keys are files, which
 	// brokers on other machines would not share.
 	KeysDir string `json:"keys_dir"`
+	// CheckpointKeyFile is the private key file the broker signs
+	// checkpoints of every customer's log with in cluster mode, ID.key, as
+	// `dispatchyard keys checkpoint --out ID.key` makes it, readable by its
+	// owner only; ID is the key's id, and the public key, ID.pub, beside
+	// it, is what `dispatchyard log verify --checkpoint-key` trusts. The
+	// broker does not make one: whoever checks the log must already trust
+	// its public key, so it is made and kept by the operator.
+	CheckpointKeyFile string `json:"checkpoint_key_file"`
+	// CheckpointDir is the folder the broker writes the signed checkpoints
+	// to in cluster mode, made for its owner only when missing. It must
+	// persist across restarts, and only one broker may write to it. A
+	// checkpoint counts for as long as whoever can change the log cannot
+	// change it, so it belongs on storage the database's owner cannot reach.
+	CheckpointDir string `json:"checkpoint_dir"`
 	// Listen is the host:port the broker serves on in cluster mode.
 	Listen string `json:"listen"`
 	// TLSCertFile and TLSKeyFile are the PEM files of the cluster's TLS
@@ -155,6 +170,7 @@ func (s Settings) checkLocal(p *problems) {
 	for _, f := range []struct{ name, v string }{
 		{"postgres_schema", s.PostgresSchema}, {"master_key_file", s.MasterKeyFile}, {"keys_dir", s.KeysDir},
 		{"answer_key_file", s.AnswerKeyFile},
+		{"checkpoint_key_file", s.CheckpointKeyFile}, {"checkpoint_dir", s.CheckpointDir},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which keeps its log and keys in data_dir: "+
@@ -226,6 +242,7 @@ func (s Settings) checkCluster(p *problems) {
 	if s.AnswerKeyFile == "" {
 		p.invalidf("answer_key_file is not set: cluster mode signs answers with the key in that file")
 	}
+	s.checkCheckpoints(p)
 	if s.Listen == "" {
 		p.invalidf("listen is not set: cluster mode needs a host:port to serve on")
 	} else if _, _, err := net.SplitHostPort(s.Listen); err != nil {
@@ -236,6 +253,21 @@ func (s Settings) checkCluster(p *problems) {
 			"cluster mode keeps its log in Postgres")
 	}
 	s.checkAgents(p)
+}
+
+// checkCheckpoints checks the settings checkpoint_key_file and checkpoint_dir.
+func (s Settings) checkCheckpoints(p *problems) {
+	if s.CheckpointKeyFile == "" {
+		p.invalidf("checkpoint_key_file is not set: cluster mode signs checkpoints of the log " +
+			"with the key in that file; make one with dispatchyard keys checkpoint")
+	} else if id, ok := strings.CutSuffix(filepath.Base(s.CheckpointKeyFile), ".key"); !ok || id == "" {
+		p.invalidf("checkpoint_key_file must be named ID.key, as dispatchyard keys checkpoint " +
+			"makes it, with its public key ID.pub beside it")
+	}
+	if s.CheckpointDir == "" {
+		p.invalidf("checkpoint_dir is not set: cluster mode writes the signed checkpoints " +
+			"of the log to that folder")
+	}
 }
 
 // maxSchemaName is the longest name Postgres keeps whole.

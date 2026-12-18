@@ -32,7 +32,9 @@ const (
 		"postgres_schema": "dispatchyard",
 		"master_key_file": "/etc/dy/master.key",
 		"answer_key_file": "/etc/dy/answer.key",
-		"keys_dir": "/var/lib/dy/keys"
+		"keys_dir": "/var/lib/dy/keys",
+		"checkpoint_key_file": "/etc/dy/checkpoint.key",
+		"checkpoint_dir": "/var/lib/dy/checkpoints"
 	}`
 )
 
@@ -59,6 +61,8 @@ var clusterEnv = []string{
 	"DISPATCHYARD_MASTER_KEY_FILE=/etc/dy/master.key",
 	"DISPATCHYARD_ANSWER_KEY_FILE=/etc/dy/answer.key",
 	"DISPATCHYARD_KEYS_DIR=/var/lib/dy/keys",
+	"DISPATCHYARD_CHECKPOINT_KEY_FILE=/etc/dy/checkpoint.key",
+	"DISPATCHYARD_CHECKPOINT_DIR=/var/lib/dy/checkpoints",
 }
 
 var wantCluster = Settings{
@@ -80,6 +84,9 @@ var wantCluster = Settings{
 	MasterKeyFile:  "/etc/dy/master.key",
 	AnswerKeyFile:  "/etc/dy/answer.key",
 	KeysDir:        "/var/lib/dy/keys",
+
+	CheckpointKeyFile: "/etc/dy/checkpoint.key",
+	CheckpointDir:     "/var/lib/dy/checkpoints",
 
 	OIDCClientSecret: "test-client-secret",
 }

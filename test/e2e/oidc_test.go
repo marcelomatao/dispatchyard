@@ -217,6 +217,8 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 		"master_key_file":         filepath.Join(dir, "master.key"),
 		"answer_key_file":         filepath.Join(dir, "answer.key"),
 		"keys_dir":                filepath.Join(dir, "keys"),
+		"checkpoint_key_file":     filepath.Join(dir, "checkpoint.key"),
+		"checkpoint_dir":          filepath.Join(dir, "checkpoints"),
 	}
 	maps.Copy(values, opts.settings)
 	settings, err := json.Marshal(values)

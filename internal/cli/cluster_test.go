@@ -45,7 +45,9 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"postgres_schema": "dispatchyard",
 		"master_key_file": "` + filepath.Join(dir, "master.key") + `",
 		"answer_key_file": "` + filepath.Join(dir, "answer.key") + `",
-		"keys_dir": "` + filepath.Join(dir, "keys") + `"
+		"keys_dir": "` + filepath.Join(dir, "keys") + `",
+		"checkpoint_key_file": "` + filepath.Join(dir, "checkpoint.key") + `",
+		"checkpoint_dir": "` + filepath.Join(dir, "checkpoints") + `"
 	}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
