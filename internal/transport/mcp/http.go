@@ -24,16 +24,17 @@ const (
 
 // newStreamableHandler returns the SDK's streamable HTTP handler for s,
 // whose tool calls see the caller callerOf finds for their request (see
-// withCaller). Its DNS rebinding protection, which refuses a request that
+// withCheckedCall). Its DNS rebinding protection, which refuses a request that
 // reaches a loopback address with a Host that is not loopback, stays on:
 // no option here turns it off.
-func newStreamableHandler(s *mcp.Server, log *slog.Logger, callerOf func(*http.Request) (Caller, bool)) http.Handler {
-	return withCaller(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
+func newStreamableHandler(s *mcp.Server, log *slog.Logger,
+	checkedOf func(*http.Request) (Caller, *AgentToken, bool)) http.Handler {
+	return withCheckedCall(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
 		&mcp.StreamableHTTPOptions{
 			Logger:              log,
 			SessionTimeout:      sessionTimeout,
 			MaxRequestBodyBytes: maxBodyBytes,
-		}), callerOf)
+		}), checkedOf)
 }
 
 // CloseSessions closes every session of s, such as the long-lived streams

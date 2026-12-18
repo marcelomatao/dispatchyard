@@ -64,7 +64,7 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (*HTTPSHa
 			next.ServeHTTP(w, r)
 		})
 	}
-	mcpHandler := newStreamableHandler(s, log, httpsCaller)
+	mcpHandler := newStreamableHandler(s, log, httpsCall)
 	mux := http.NewServeMux()
 	mux.Handle(meta.Path(), onlyHost(meta))
 	mux.Handle(path, onlyHost(g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

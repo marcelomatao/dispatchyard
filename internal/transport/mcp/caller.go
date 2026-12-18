@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -23,6 +24,17 @@ type Caller struct {
 	// belongs to.
 	Agent string `json:"agent"`
 	Owner string `json:"owner"`
+}
+
+// AgentToken is the access token an agent called with over HTTPS, as the
+// guard checked it: the authorization server that issued it, the OAuth
+// client it was issued to and when (zero when the token said not). A
+// manager agent's answer is signed with them. It is kept apart from Caller,
+// which names the agent the same way whatever token it holds.
+type AgentToken struct {
+	Issuer   string    `json:"issuer"`
+	ClientID string    `json:"client_id"`
+	IssuedAt time.Time `json:"issued_at"`
 }
 
 // Local mode has one customer and no registry of agents: every process of
@@ -46,13 +58,18 @@ func agentCaller(id agent.Identity) Caller {
 	return Caller{Customer: eventlog.CustomerID(id.Customer), Agent: id.Agent, Owner: id.Owner}
 }
 
-// httpsCaller is the caller of a request the guard let through.
-func httpsCaller(r *http.Request) (Caller, bool) {
+// agentCall is the caller over HTTPS and the token it called with.
+func agentCall(id agent.Identity) (Caller, *AgentToken, bool) {
+	return agentCaller(id), &AgentToken{Issuer: id.Issuer, ClientID: id.ClientID, IssuedAt: id.IssuedAt}, true
+}
+
+// httpsCall is the caller of a request the guard let through, and its token.
+func httpsCall(r *http.Request) (Caller, *AgentToken, bool) {
 	id, ok := agent.FromContext(r.Context())
 	if !ok {
-		return Caller{}, false
+		return Caller{}, nil, false
 	}
-	return agentCaller(id), true
+	return agentCall(id)
 }
 
 // callerHeader carries the checked caller, as JSON, from the HTTP layer to
@@ -66,14 +83,30 @@ func httpsCaller(r *http.Request) (Caller, bool) {
 // session's first caller.
 const callerHeader = "Dispatchyard-Checked-Caller"
 
+// checkedCall is what callerHeader carries: the caller and, over HTTPS,
+// its token.
+type checkedCall struct {
+	Caller
+	Token *AgentToken `json:"token,omitempty"`
+}
+
 // withCaller returns next with the caller callerOf finds for each request
-// in callerHeader, and no callerHeader when it finds none.
+// in callerHeader, with no token, and no callerHeader when it finds none.
 func withCaller(next http.Handler, callerOf func(*http.Request) (Caller, bool)) http.Handler {
+	return withCheckedCall(next, func(r *http.Request) (Caller, *AgentToken, bool) {
+		c, ok := callerOf(r)
+		return c, nil, ok
+	})
+}
+
+// withCheckedCall is withCaller for a transport that checks a token too:
+// checkedOf returns the caller, its token or nil, and whether it found one.
+func withCheckedCall(next http.Handler, checkedOf func(*http.Request) (Caller, *AgentToken, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.Clone(r.Context())
 		r.Header.Del(callerHeader)
-		if c, ok := callerOf(r); ok {
-			b, err := json.Marshal(c)
+		if c, tok, ok := checkedOf(r); ok {
+			b, err := json.Marshal(checkedCall{Caller: c, Token: tok})
 			if err != nil {
 				// A struct of strings always marshals.
 				http.Error(w, "internal error", http.StatusInternalServerError)
@@ -89,18 +122,35 @@ func withCaller(next http.Handler, callerOf func(*http.Request) (Caller, bool)) 
 // it. It returns false for a call with no checked caller, such as one over
 // an in-memory transport; a handler must then refuse the call.
 func CallerOf(req *mcp.CallToolRequest) (Caller, bool) {
+	c, ok := checkedOf(req)
+	return c.Caller, ok
+}
+
+// TokenOf returns the agent token a tool call came with over HTTPS, as the
+// guard checked it, or nil for a call with none, such as one over the local
+// socket.
+func TokenOf(req *mcp.CallToolRequest) *AgentToken {
+	c, ok := checkedOf(req)
+	if !ok {
+		return nil
+	}
+	return c.Token
+}
+
+// checkedOf decodes the checked call in req's callerHeader.
+func checkedOf(req *mcp.CallToolRequest) (checkedCall, bool) {
 	if req == nil || req.Extra == nil {
-		return Caller{}, false
+		return checkedCall{}, false
 	}
 	values := req.Extra.Header.Values(callerHeader)
 	if len(values) != 1 {
-		return Caller{}, false
+		return checkedCall{}, false
 	}
 	dec := json.NewDecoder(bytes.NewReader([]byte(values[0])))
 	dec.DisallowUnknownFields()
-	var c Caller
+	var c checkedCall
 	if err := dec.Decode(&c); err != nil || c.Customer == "" || c.Agent == "" {
-		return Caller{}, false
+		return checkedCall{}, false
 	}
 	return c, true
 }
