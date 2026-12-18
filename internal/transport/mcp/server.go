@@ -1,6 +1,6 @@
 // Package mcptransport serves the broker's MCP tools to agents, on the
 // official MCP Go SDK. It is a thin adapter: it lists the tools with their
-// published, versioned schemas (package mcpv1), checks every call's
+// published, versioned schemas (packages mcpv1 and mcpv2), checks every call's
 // arguments against them, and hands the call to the domain. It never
 // starts a command.
 package mcptransport
@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
+	mcpv2 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v2"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
@@ -48,14 +49,18 @@ type ServerOptions struct {
 	// SubscribeWait is how long a subscribe call that has caught up waits
 	// for a new event before it returns with none; zero means 25 seconds.
 	SubscribeWait time.Duration
+	// AnswerWait is the longest a wait_for_answer call waits for an answer
+	// before it returns "pending"; zero means 25 seconds.
+	AnswerWait time.Duration
 }
 
-// NewServer returns the broker's MCP server with the phase 1 tools. Each
+// NewServer returns the broker's MCP server with the phase 1 tools, each
+// listed with its newest published schemas (mcpv2.Tools). Each
 // call's arguments are checked against the tool's input schema before
 // anything else, and its handler learns who calls from CallerOf; a tool
 // whose behaviour is not built yet answers with a tool error that says so.
 func NewServer(opts ServerOptions) (s *mcp.Server, err error) {
-	tools, err := mcpv1.Tools()
+	tools, err := mcpv2.Tools()
 	if err != nil {
 		return nil, err
 	}

@@ -10,14 +10,15 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
+	mcpv2 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v2"
 )
 
 // CheckTools lists the tools on cs and checks they are the phase 1 tools,
-// each with its description and its published v1 schemas, and no others.
+// each with its description and its newest published schemas (version 2's
+// where it changed them, version 1's otherwise), and no others.
 func CheckTools(t *testing.T, cs *mcp.ClientSession) {
 	t.Helper()
-	want, err := mcpv1.Tools()
+	want, err := mcpv2.Tools()
 	if err != nil {
 		t.Fatal(err)
 	}

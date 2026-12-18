@@ -11,6 +11,7 @@ import (
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 )
 
 // tools holds the built tools' handlers and the domain they work on. Each
@@ -24,10 +25,16 @@ type tools struct {
 
 	// subs is nil when the broker runs without an event log.
 	subs *subscriber
+
+	// answers is nil when blockers is; waits bounds each agent's open
+	// wait_for_answer calls, each waiting up to answerWait.
+	answers    *answer.Service
+	waits      *openCalls
+	answerWait time.Duration
 }
 
 func newToolSet(opts ServerOptions) *tools {
-	ts := &tools{log: opts.Logger}
+	ts := &tools{log: opts.Logger, waits: newOpenCalls(maxOpenWaits), answerWait: opts.AnswerWait}
 	if ts.log == nil {
 		ts.log = slog.New(slog.DiscardHandler)
 	}
@@ -37,6 +44,7 @@ func newToolSet(opts ServerOptions) *tools {
 		})
 		if opts.Keys != nil {
 			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
+			ts.answers = answer.NewService(opts.Log, opts.Keys, nil, answer.ServiceOptions{Clock: opts.Clock})
 		}
 	}
 	if opts.Log != nil {
@@ -57,6 +65,8 @@ func (ts *tools) add(s *mcp.Server, tool *mcp.Tool) bool {
 		mcp.AddTool(s, tool, ts.raiseBlocker())
 	case "subscribe":
 		mcp.AddTool(s, tool, ts.subscribe())
+	case "wait_for_answer":
+		mcp.AddTool(s, tool, ts.waitForAnswer())
 	default:
 		return false
 	}
