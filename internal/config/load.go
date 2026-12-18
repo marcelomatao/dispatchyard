@@ -119,14 +119,17 @@ func (s *Settings) applyEnv(environ []string) error {
 // Settings is here; a test checks this against the struct tags.
 func (s *Settings) fields() map[string]*string {
 	return map[string]*string{
-		"mode":           (*string)(&s.Mode),
-		"data_dir":       &s.DataDir,
-		"postgres_dsn":   &s.PostgresDSN,
-		"listen":         &s.Listen,
-		"tls_cert_file":  &s.TLSCertFile,
-		"tls_key_file":   &s.TLSKeyFile,
-		"oidc_issuer":    &s.OIDCIssuer,
-		"oidc_client_id": &s.OIDCClientID,
+		"mode":               (*string)(&s.Mode),
+		"data_dir":           &s.DataDir,
+		"postgres_dsn":       &s.PostgresDSN,
+		"listen":             &s.Listen,
+		"tls_cert_file":      &s.TLSCertFile,
+		"tls_key_file":       &s.TLSKeyFile,
+		"oidc_issuer":        &s.OIDCIssuer,
+		"oidc_client_id":     &s.OIDCClientID,
+		"mcp_resource":       &s.MCPResource,
+		"agent_auth_servers": &s.AgentAuthServers,
+		"agents_file":        &s.AgentsFile,
 	}
 }
 

@@ -1,0 +1,211 @@
+package config
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// withAgents returns goodCluster with the settings that serve the MCP
+// endpoint to agents over HTTPS.
+func withAgents() Settings {
+	return with(goodCluster(), func(s *Settings) {
+		s.MCPResource = "https://broker.example.test/mcp"
+		s.AgentAuthServers = "https://auth.example.test"
+		s.AgentsFile = "/etc/dispatchyard/agents.json"
+	})
+}
+
+func TestValidateAcceptsAgentSettings(t *testing.T) {
+	tests := []struct {
+		name string
+		s    Settings
+	}{
+		{name: "cluster with agents", s: withAgents()},
+		{name: "resource at the root", s: with(withAgents(), func(s *Settings) {
+			s.MCPResource = "https://broker.example.test"
+		})},
+		{name: "resource with a port", s: with(withAgents(), func(s *Settings) {
+			s.MCPResource = "https://broker.example.test:8443/mcp"
+		})},
+		{name: "two authorization servers", s: with(withAgents(), func(s *Settings) {
+			s.AgentAuthServers = "https://auth.example.test https://id.example.test/realms/agents"
+		})},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.s.Validate(); err != nil {
+				t.Fatalf("Validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestValidateRefusesAgentSettings(t *testing.T) {
+	tests := []struct {
+		name        string
+		s           Settings
+		wantUnsafe  bool
+		wantInvalid bool
+		wantMsg     []string
+	}{
+		// All three or none.
+		{
+			name:        "resource without the rest",
+			s:           with(goodCluster(), func(s *Settings) { s.MCPResource = "https://b.example.test/mcp" }),
+			wantInvalid: true,
+			wantMsg:     []string{"agent_auth_servers", "agents_file", "all three"},
+		},
+		{
+			name:        "agents file without the rest",
+			s:           with(goodCluster(), func(s *Settings) { s.AgentsFile = "/etc/agents.json" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", "agent_auth_servers"},
+		},
+		{
+			name:        "only white space in the servers",
+			s:           with(withAgents(), func(s *Settings) { s.AgentAuthServers = "  " }),
+			wantInvalid: true,
+			wantMsg:     []string{"agent_auth_servers"},
+		},
+
+		// The resource.
+		{
+			name:       "http resource",
+			s:          with(withAgents(), func(s *Settings) { s.MCPResource = "http://b.example.test/mcp" }),
+			wantUnsafe: true,
+			wantMsg:    []string{"mcp_resource", "https"},
+		},
+		{
+			name:        "resource without a scheme",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "b.example.test/mcp" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource"},
+		},
+		{
+			name:        "resource with a fragment",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test/mcp#x" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", "fragment"},
+		},
+		{
+			name:        "resource with a query",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test/mcp?a=b" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", "query"},
+		},
+		{
+			name:        "resource with capitals in the host",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "https://B.example.test/mcp" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", `"https://b.example.test/mcp"`},
+		},
+		{
+			name:        "resource with a trailing slash at the root",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test/" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", `"https://b.example.test"`},
+		},
+		{
+			name:        "resource with a user",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "https://u:pw@b.example.test/mcp" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", "user"},
+		},
+
+		// The authorization servers.
+		{
+			name:       "http authorization server",
+			s:          with(withAgents(), func(s *Settings) { s.AgentAuthServers = "http://auth.example.test" }),
+			wantUnsafe: true,
+			wantMsg:    []string{"agent_auth_servers", "https"},
+		},
+		{
+			name: "one bad server of two",
+			s: with(withAgents(), func(s *Settings) {
+				s.AgentAuthServers = "https://auth.example.test https://auth.example.test/?x=1"
+			}),
+			wantInvalid: true,
+			wantMsg:     []string{"agent_auth_servers", "query"},
+		},
+		{
+			name: "the same server twice",
+			s: with(withAgents(), func(s *Settings) {
+				s.AgentAuthServers = "https://auth.example.test https://auth.example.test"
+			}),
+			wantInvalid: true,
+			wantMsg:     []string{"agent_auth_servers", "twice"},
+		},
+
+		// Local mode.
+		{
+			name:        "local with a resource",
+			s:           with(goodLocal(), func(s *Settings) { s.MCPResource = "https://b.example.test" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", "no effect in local mode"},
+		},
+		{
+			name:        "local with servers",
+			s:           with(goodLocal(), func(s *Settings) { s.AgentAuthServers = "https://a.example.test" }),
+			wantInvalid: true,
+			wantMsg:     []string{"agent_auth_servers", "no effect in local mode"},
+		},
+		{
+			name:        "local with an agents file",
+			s:           with(goodLocal(), func(s *Settings) { s.AgentsFile = "/etc/agents.json" }),
+			wantInvalid: true,
+			wantMsg:     []string{"agents_file", "no effect in local mode"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.s.Validate()
+			if err == nil {
+				t.Fatal("Validate() = nil, want an error")
+			}
+			if got := errors.Is(err, ErrUnsafe); got != tc.wantUnsafe {
+				t.Errorf("errors.Is(err, ErrUnsafe) = %v, want %v; err:\n%v", got, tc.wantUnsafe, err)
+			}
+			if got := errors.Is(err, ErrInvalid); got != tc.wantInvalid {
+				t.Errorf("errors.Is(err, ErrInvalid) = %v, want %v; err:\n%v", got, tc.wantInvalid, err)
+			}
+			for _, w := range tc.wantMsg {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error does not mention %q:\n%v", w, err)
+				}
+			}
+		})
+	}
+}
+
+func TestAuthServersSplitsOnWhiteSpace(t *testing.T) {
+	s := Settings{AgentAuthServers: " https://a.example.test\thttps://b.example.test/x \n"}
+	want := []string{"https://a.example.test", "https://b.example.test/x"}
+	if got := s.AuthServers(); !slices.Equal(got, want) {
+		t.Errorf("AuthServers() = %q, want %q", got, want)
+	}
+	if got := (Settings{}).AuthServers(); got != nil {
+		t.Errorf("AuthServers() of nothing = %q, want nil", got)
+	}
+}
+
+func TestLoadAgentSettingsFromTheEnvironment(t *testing.T) {
+	env := append(slices.Clone(clusterEnv),
+		"DISPATCHYARD_MCP_RESOURCE=https://broker.example.test/mcp",
+		"DISPATCHYARD_AGENT_AUTH_SERVERS=https://auth.example.test",
+		"DISPATCHYARD_AGENTS_FILE=/etc/dispatchyard/agents.json",
+	)
+	got, err := Load("", env)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	want := with(wantCluster, func(s *Settings) {
+		s.MCPResource = "https://broker.example.test/mcp"
+		s.AgentAuthServers = "https://auth.example.test"
+		s.AgentsFile = "/etc/dispatchyard/agents.json"
+	})
+	if got != want {
+		t.Errorf("Load() =\n %+v\nwant\n %+v", got, want)
+	}
+}

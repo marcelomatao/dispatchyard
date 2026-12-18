@@ -58,6 +58,15 @@ type Settings struct {
 	// in with in cluster mode, and OIDCClientID the broker's client id there.
 	OIDCIssuer   string `json:"oidc_issuer"`
 	OIDCClientID string `json:"oidc_client_id"`
+	// MCPResource is the canonical https URL of the broker's MCP endpoint in
+	// cluster mode: the resource agents' access tokens must name in their
+	// audience (RFC 8707). AgentAuthServers lists, separated by spaces, the
+	// issuer URLs of the OAuth authorization servers that issue those
+	// tokens. AgentsFile is the JSON file of registered agents (see
+	// LoadAgents). Set all three to serve the MCP endpoint over HTTPS.
+	MCPResource      string `json:"mcp_resource"`
+	AgentAuthServers string `json:"agent_auth_servers"`
+	AgentsFile       string `json:"agents_file"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -95,6 +104,8 @@ func (s Settings) checkLocal(p *problems) {
 	for _, f := range []struct{ name, v string }{
 		{"tls_cert_file", s.TLSCertFile}, {"tls_key_file", s.TLSKeyFile},
 		{"oidc_issuer", s.OIDCIssuer}, {"oidc_client_id", s.OIDCClientID},
+		{"mcp_resource", s.MCPResource}, {"agent_auth_servers", s.AgentAuthServers},
+		{"agents_file", s.AgentsFile},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -112,7 +123,7 @@ func (s Settings) checkCluster(p *problems) {
 	if s.OIDCIssuer == "" {
 		p.unsafef("oidc_issuer is not set: cluster mode needs sign-in for people")
 	} else {
-		checkIssuer(p, s.OIDCIssuer)
+		checkIssuer(p, "oidc_issuer", s.OIDCIssuer)
 	}
 	if s.OIDCClientID == "" {
 		p.unsafef("oidc_client_id is not set: cluster mode needs sign-in for people")
@@ -129,34 +140,36 @@ func (s Settings) checkCluster(p *problems) {
 		p.invalidf("data_dir is set in cluster mode: it is for local mode; " +
 			"cluster mode keeps its log in Postgres")
 	}
+	s.checkAgents(p)
 }
 
-// checkIssuer checks an OpenID Connect issuer: an https URL with a host and no
-// query, fragment or user, as OpenID Connect Discovery requires.
-func checkIssuer(p *problems, issuer string) {
+// checkIssuer checks the issuer URL in the setting called name: an https URL
+// with a host and no query, fragment or user, as OpenID Connect Discovery and
+// RFC 8414 require.
+func checkIssuer(p *problems, name, issuer string) {
 	u, err := url.Parse(issuer)
 	if err != nil {
-		p.invalidf("oidc_issuer is not a URL: it must be an https URL")
+		p.invalidf("%s is not a URL: it must be an https URL", name)
 		return
 	}
 	switch {
 	case strings.EqualFold(u.Scheme, "http"):
-		p.unsafef("oidc_issuer uses http: sign-in must use https, " +
-			"or tokens can be read and changed on the way")
+		p.unsafef("%s uses http: sign-in must use https, "+
+			"or tokens can be read and changed on the way", name)
 	case !strings.EqualFold(u.Scheme, "https"):
-		p.invalidf("oidc_issuer is not an https URL")
+		p.invalidf("%s is not an https URL", name)
 	}
 	if u.Scheme != "" && u.Host == "" {
-		p.invalidf("oidc_issuer has no host")
+		p.invalidf("%s has no host", name)
 	}
 	if u.User != nil {
-		p.invalidf("oidc_issuer has a user in it: an issuer URL holds no credentials")
+		p.invalidf("%s has a user in it: an issuer URL holds no credentials", name)
 	}
 	if u.RawQuery != "" || u.ForceQuery {
-		p.invalidf("oidc_issuer has a query: an issuer URL has none")
+		p.invalidf("%s has a query: an issuer URL has none", name)
 	}
 	if u.Fragment != "" {
-		p.invalidf("oidc_issuer has a fragment: an issuer URL has none")
+		p.invalidf("%s has a fragment: an issuer URL has none", name)
 	}
 }
 

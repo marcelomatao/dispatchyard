@@ -1,0 +1,102 @@
+package config
+
+import (
+	"net/url"
+	"strings"
+)
+
+// AuthServers returns the issuer URLs in AgentAuthServers, split on white
+// space, or nil when there are none.
+func (s Settings) AuthServers() []string {
+	f := strings.Fields(s.AgentAuthServers)
+	if len(f) == 0 {
+		return nil
+	}
+	return f
+}
+
+// checkAgents checks the settings that serve the MCP endpoint to agents over
+// HTTPS in cluster mode: none of them, or all three, each well formed.
+func (s Settings) checkAgents(p *problems) {
+	servers := s.AuthServers()
+	set := []struct {
+		name string
+		ok   bool
+	}{
+		{"mcp_resource", s.MCPResource != ""},
+		{"agent_auth_servers", len(servers) > 0},
+		{"agents_file", s.AgentsFile != ""},
+	}
+	var missing []string
+	anySet := s.AgentAuthServers != ""
+	for _, f := range set {
+		anySet = anySet || f.ok
+		if !f.ok {
+			missing = append(missing, f.name)
+		}
+	}
+	if !anySet {
+		return
+	}
+	if len(missing) > 0 {
+		p.invalidf("%s not set: set all three of mcp_resource, agent_auth_servers "+
+			"and agents_file to serve the MCP endpoint to agents, or none",
+			strings.Join(missing, " and "))
+	}
+	if s.MCPResource != "" {
+		checkResource(p, s.MCPResource)
+	}
+	seen := make(map[string]bool, len(servers))
+	for _, srv := range servers {
+		if seen[srv] {
+			p.invalidf("agent_auth_servers names %q twice", srv)
+			continue
+		}
+		seen[srv] = true
+		checkIssuer(p, "agent_auth_servers", srv)
+	}
+}
+
+// checkResource checks the broker's MCP resource identifier: an absolute
+// https URL with no fragment (RFC 8707), no query and no user, written in the
+// canonical form the MCP authorization specification gives, with a lower-case
+// scheme and host and no trailing slash after the host.
+func checkResource(p *problems, resource string) {
+	u, err := url.Parse(resource)
+	if err != nil {
+		p.invalidf("mcp_resource is not a URL: it must be an https URL")
+		return
+	}
+	switch {
+	case strings.EqualFold(u.Scheme, "http"):
+		p.unsafef("mcp_resource uses http: agents' tokens must only be sent over https")
+		return
+	case !strings.EqualFold(u.Scheme, "https") || u.Host == "":
+		p.invalidf("mcp_resource is not an absolute https URL with a host")
+		return
+	}
+	bad := false
+	if u.User != nil {
+		p.invalidf("mcp_resource has a user in it: a resource URL holds no credentials")
+		bad = true
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		p.invalidf("mcp_resource has a query: the broker's resource URL has none")
+		bad = true
+	}
+	if u.Fragment != "" || strings.Contains(resource, "#") {
+		p.invalidf("mcp_resource has a fragment: a resource indicator must not (RFC 8707)")
+		bad = true
+	}
+	if bad {
+		return
+	}
+	path := u.EscapedPath()
+	if path == "/" {
+		path = ""
+	}
+	canonical := "https://" + strings.ToLower(u.Host) + path
+	if canonical != resource {
+		p.invalidf("mcp_resource is not in canonical form: write it as %q", canonical)
+	}
+}
