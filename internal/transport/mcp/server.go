@@ -18,6 +18,7 @@ import (
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
 	mcpv2 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v2"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
@@ -46,6 +47,10 @@ type ServerOptions struct {
 	// Keys seal the blockers agents raise, with each customer's key. Nil
 	// runs without them: raise_blocker answers that it is not available.
 	Keys blocker.Keys
+	// Signer signs the answers recorded through the tools' answer service
+	// with the broker's key. Nil records none; wait_for_answer still reads
+	// the answers recorded elsewhere.
+	Signer *answer.Signer
 	// SubscribeWait is how long a subscribe call that has caught up waits
 	// for a new event before it returns with none; zero means 25 seconds.
 	SubscribeWait time.Duration

@@ -2,6 +2,7 @@ package mcptransport
 
 import (
 	"crypto/sha256"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -235,5 +236,32 @@ func TestWaitForAnswerWaitsNoLongerThanItsBound(t *testing.T) {
 	}
 	if got := newToolSet(ServerOptions{}).answerWaitFor(0); got != defaultAnswerWait {
 		t.Errorf("the default bound is %s, want %s", got, defaultAnswerWait)
+	}
+}
+
+// The tool set's answer service signs with the broker's key, when it is
+// given one, and records no answer without one.
+func TestToolSetSignsAnswersWithTheBrokersKey(t *testing.T) {
+	store, clock, keys := memory.New(), &fakeClock{now: t0}, testKeys(t)
+	seed := sha256.Sum256([]byte("test answer key"))
+	signer, err := answer.NewSigner(seed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &answerBroker{clock: clock, signer: signer, ts: newToolSet(ServerOptions{
+		Log: store, Clock: clock.Now, Keys: keys, Signer: signer, AnswerWait: time.Millisecond,
+	})}
+	b.answers = b.ts.answers
+	id := b.raise(t)
+	b.answer(t, id)
+	out, err := callAs(t, b.ts.waitForAnswer(), &buildBot, waitForAnswerIn{BlockerID: id, OutputVersion: "v2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.verify(t, id, out)
+
+	unsigned := newToolSet(ServerOptions{Log: store, Clock: clock.Now, Keys: keys})
+	if _, err := unsigned.answers.Answer(t.Context(), answer.Given{Customer: buildBot.Customer, BlockerID: id}); !errors.Is(err, answer.ErrNoSigner) {
+		t.Errorf("Answer with no signer: %v, want ErrNoSigner", err)
 	}
 }

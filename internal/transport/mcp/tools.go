@@ -44,7 +44,7 @@ func newToolSet(opts ServerOptions) *tools {
 		})
 		if opts.Keys != nil {
 			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
-			ts.answers = answer.NewService(opts.Log, opts.Keys, nil, answer.ServiceOptions{Clock: opts.Clock})
+			ts.answers = answer.NewService(opts.Log, opts.Keys, opts.Signer, answer.ServiceOptions{Clock: opts.Clock})
 		}
 	}
 	if opts.Log != nil {

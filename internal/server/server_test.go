@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 )
@@ -106,5 +107,17 @@ func TestRunRefusesAnOpenSocketDir(t *testing.T) {
 	})
 	if !errors.Is(err, local.ErrUnsafeDir) {
 		t.Errorf("Run = %v, want local.ErrUnsafeDir", err)
+	}
+}
+
+// The MCP tools sign answers with the key the sessions are given.
+func TestAgentSessionsGiveTheToolsTheSigningKey(t *testing.T) {
+	seed := make([]byte, 32)
+	signer, err := blockeranswer.NewSigner(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (AgentSessions{Signer: signer}).mcpOptions("test", nil).Signer; got != signer {
+		t.Errorf("mcpOptions().Signer = %v, want %v", got, signer)
 	}
 }
