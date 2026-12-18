@@ -81,6 +81,12 @@ var webRoutes = []webRoute{
 		pattern: "GET /board/events", method: http.MethodGet, path: "/board/events", status: http.StatusSeeOther,
 		allowed: readers,
 	},
+	// A page route, not an API one; with no stream to run on, readers are
+	// told it is not available.
+	{
+		pattern: "GET " + livePath, method: http.MethodGet, path: livePath, status: http.StatusServiceUnavailable,
+		allowed: readers,
+	},
 	// The post carries no form token, so even an operator is refused.
 	{
 		pattern: "POST /board/blockers/{id}/answer", method: http.MethodPost, path: "/board/blockers/blk_1/answer",

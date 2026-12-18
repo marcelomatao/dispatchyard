@@ -39,6 +39,8 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/agents":                role.Read,
 		// The timeline shows events' clear fields, never their data.
 		"GET /board/events": role.Read,
+		// The live route sends again the sections of the pages above.
+		"GET " + livePath:   role.Read,
 		"GET " + EventsPath: role.Events, // an API route: a bearer token, not the cookie
 	}
 }
@@ -52,6 +54,15 @@ type WebOption func(*guardedMux)
 // Without this option the route refuses everyone with 401.
 func WithEvents(c Caller, events http.Handler) WebOption {
 	return func(g *guardedMux) { g.api, g.events = c, events }
+}
+
+// WithLive keeps the board's pages up to date as the log moves: they
+// follow it through the live route, which runs on s, so its streams count
+// toward s's bound on each person's open streams and end when s closes.
+// Without this option the pages do not follow the log and the route
+// answers 503.
+func WithLive(s *EventStream) WebOption {
+	return func(g *guardedMux) { g.live = s }
 }
 
 // NewWebHandler returns the pages people use in cluster mode: the sign-in
@@ -77,6 +88,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	}
 	s.Register(r)
 	bd := newBoard(b)
+	bd.stream = r.live
 	r.Handle("GET /static/", staticHandler())
 	r.HandleFunc("GET /board", bd.home)
 	r.HandleFunc("GET /board/blockers", bd.blockers)
@@ -85,6 +97,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("POST /board/blockers/{id}/answer", bd.answer)
 	r.HandleFunc("GET /board/agents", bd.agents)
 	r.HandleFunc("GET /board/events", bd.events)
+	r.HandleFunc("GET "+livePath, bd.live)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	r.registerAPI()
 	return r.mux, r.patterns
@@ -119,6 +132,7 @@ type guardedMux struct {
 	roles    role.Mapping
 	api      Caller       // names the callers of API routes
 	events   http.Handler // the event stream, or nil
+	live     *EventStream // what the board's live route runs on, or nil
 	patterns []string
 }
 

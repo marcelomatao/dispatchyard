@@ -107,7 +107,8 @@ type view struct {
 // board serves the board's pages from Board's services.
 type board struct {
 	Board
-	log *slog.Logger
+	log    *slog.Logger
+	stream *EventStream // runs the live route, or nil
 }
 
 func newBoard(b Board) *board {
