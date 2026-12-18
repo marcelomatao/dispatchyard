@@ -24,8 +24,9 @@ type Identity struct {
 	Issuer, ClientID, Subject string
 	// Scopes are the token's scopes.
 	Scopes []string
-	// Expiry is when the token expires.
-	Expiry time.Time
+	// Expiry is when the token expires, and IssuedAt when it was issued,
+	// as its iat claim says; zero when the token has no iat.
+	Expiry, IssuedAt time.Time
 }
 
 type identityKey struct{}
@@ -150,7 +151,7 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 		id := Identity{
 			Agent: a.Name, Owner: a.Owner, Customer: a.Customer,
 			Issuer: tok.issuer, ClientID: tok.clientID, Subject: tok.subject,
-			Scopes: slices.Clone(tok.scopes), Expiry: tok.expiry,
+			Scopes: slices.Clone(tok.scopes), Expiry: tok.expiry, IssuedAt: tok.issuedAt,
 		}
 		r = r.Clone(context.WithValue(r.Context(), identityKey{}, id))
 		r.Header.Del("Authorization")

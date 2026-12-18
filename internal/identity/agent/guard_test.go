@@ -93,18 +93,32 @@ func TestGuardLetsARegisteredAgentIn(t *testing.T) {
 			want := Identity{
 				Agent: "builder", Owner: "alice", Customer: "acme",
 				Issuer: testIssuer, ClientID: "build-bot", Subject: "build-bot",
-				Scopes: []string{ScopeAgent, "other"},
-				Expiry: f.clock.Now().Add(5 * time.Minute),
+				Scopes:   []string{ScopeAgent, "other"},
+				Expiry:   f.clock.Now().Add(5 * time.Minute),
+				IssuedAt: f.clock.Now().Add(-time.Minute).Truncate(time.Second),
 			}
 			if id.Agent != want.Agent || id.Owner != want.Owner || id.Customer != want.Customer ||
 				id.Issuer != want.Issuer || id.ClientID != want.ClientID || id.Subject != want.Subject ||
-				!id.Expiry.Equal(want.Expiry) || strings.Join(id.Scopes, " ") != strings.Join(want.Scopes, " ") {
+				!id.Expiry.Equal(want.Expiry) || !id.IssuedAt.Equal(want.IssuedAt) || strings.Join(id.Scopes, " ") != strings.Join(want.Scopes, " ") {
 				t.Errorf("Identity =\n %+v\nwant\n %+v", id, want)
 			}
 			if h := f.got.Header.Get("Authorization"); h != "" {
 				t.Errorf("the next handler still sees the Authorization header")
 			}
 		})
+	}
+}
+
+// A token without iat says nothing of when it was issued, and the
+// identity leaves IssuedAt zero rather than guess.
+func TestGuardLeavesIssuedAtZeroWithoutIat(t *testing.T) {
+	f := newGuardFixture(t)
+	rec := f.do(t, testResource, "Bearer "+f.token(t, func(c map[string]any) { delete(c, "iat") }))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if id, _ := FromContext(f.got.Context()); !id.IssuedAt.IsZero() {
+		t.Errorf("IssuedAt = %v, want zero", id.IssuedAt)
 	}
 }
 

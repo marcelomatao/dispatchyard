@@ -58,6 +58,7 @@ type verified struct {
 	clientID string
 	scopes   []string
 	expiry   time.Time
+	issuedAt time.Time // zero without iat
 }
 
 // newVerifier returns a verifier for tokens issued for resource by the
@@ -130,7 +131,12 @@ func (v *verifier) check(c tokenClaims, issuer string) (verified, error) {
 	if err != nil {
 		return verified{}, errMalformed
 	}
+	var issuedAt time.Time
+	if c.IssuedAt != nil {
+		issuedAt = c.IssuedAt.Time()
+	}
 	return verified{
+		issuedAt: issuedAt,
 		issuer:   issuer,
 		subject:  c.Subject,
 		clientID: client,
