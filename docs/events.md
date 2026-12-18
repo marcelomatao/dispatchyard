@@ -78,5 +78,15 @@ the beginning of its log.
 | 400    | An unknown parameter or kind, a bad cursor, a cursor naming a customer the stream does not follow, or a position past the end of a log. |
 | 401    | No sign-in.                                                                                       |
 | 403    | A role that may not follow the stream, or a customer you may not see.                            |
-| 429    | You already have 4 streams open.                                                                  |
+| 429    | You already have 4 streams open, counting the board's live pages open in your browser.           |
 | 503    | This broker has no event log.                                                                    |
+
+## The board's live pages
+
+The board keeps its pages up to date from the same events, through its
+own route, `/board/live`: a new blocker shows in the list, an answered or
+expired one leaves it, and the agents page and the timeline gain rows,
+without a reload, and a page that loses its connection catches up once it
+is back. That route sends the page's own HTML to signed-in browsers and
+is not an API: tools follow `/events/v1`. Each open live page is one of
+your streams.
