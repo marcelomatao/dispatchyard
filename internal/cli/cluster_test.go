@@ -21,6 +21,12 @@ func clusterSettings(t *testing.T, issuer string) string {
 	if err := os.WriteFile(roles, []byte(`{"groups": [{"group": "dy-viewers", "roles": ["viewer"]}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	agents := filepath.Join(dir, "agents.json")
+	if err := os.WriteFile(agents, []byte(`{"agents": [{"name": "build-bot",
+		"issuer": "https://auth.example.test", "client_id": "build-bot",
+		"owner": "ops", "customer": "acme"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settings := filepath.Join(dir, "dispatchyard.json")
 	body := `{
 		"mode": "cluster",
@@ -32,7 +38,10 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"oidc_client_id": "dispatchyard",
 		"oidc_client_secret_file": "` + secret + `",
 		"public_url": "https://dy.example.test",
-		"roles_file": "` + roles + `"
+		"roles_file": "` + roles + `",
+		"mcp_resource": "https://dy.example.test/mcp",
+		"agent_auth_servers": "https://auth.example.test",
+		"agents_file": "` + agents + `"
 	}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -59,7 +68,7 @@ func TestRunServerRefusesUnsafeSettings(t *testing.T) {
 		if code := Run(t.Context(), []string{"server"}, "dev", &stdout, &stderr); code != 2 {
 			t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
 		}
-		for _, want := range []string{"tls_cert_file", "oidc_issuer", "public_url"} {
+		for _, want := range []string{"tls_cert_file", "oidc_issuer", "public_url", "mcp_resource"} {
 			if !strings.Contains(stderr.String(), want) {
 				t.Errorf("stderr does not name %s:\n%s", want, stderr.String())
 			}
@@ -127,5 +136,21 @@ func TestRunServerClusterRefusesABadRolesFile(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), `"owner"`) || strings.Contains(stderr.String(), "server failed") {
 		t.Errorf("stderr does not name the unknown role before starting:\n%s", stderr.String())
+	}
+}
+
+// An agents file that cannot be read stops the server as a usage error
+// before anything opens.
+func TestRunServerClusterRefusesAMissingAgentsFile(t *testing.T) {
+	path := clusterSettings(t, "https://id.example.test")
+	if err := os.Remove(filepath.Join(filepath.Dir(path), "agents.json")); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"server", "--config", path}, "dev", &stdout, &stderr); code != 2 {
+		t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "agents.json") {
+		t.Errorf("stderr does not name the agents file:\n%s", stderr.String())
 	}
 }

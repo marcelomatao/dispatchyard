@@ -26,6 +26,8 @@ type runningCluster struct {
 	base   string
 	client *http.Client
 	issuer string
+	// as issues the agents' tokens for the MCP endpoint at base/mcp.
+	as *testAS
 }
 
 func startCluster(t *testing.T) *runningCluster {
@@ -40,18 +42,22 @@ func startCluster(t *testing.T) *runningCluster {
 	idp.SetIssuer(provider.URL)
 
 	certFile, keyFile, cert := writeTestCert(t)
+	// The MCP resource names the listener's address, so it is picked first.
+	listen := freeAddr(t)
+	as := newTestAS(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan string, 1)
 	result := make(chan error, 1)
 	go func() {
 		result <- RunCluster(ctx, ClusterConfig{
-			Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile,
+			Listen: listen, TLSCertFile: certFile, TLSKeyFile: keyFile,
 			SignIn: oidc.Config{
 				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
 				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
 			},
-			Roles: viewersMapping(t),
-			Ready: func(addr string) { ready <- addr },
+			Roles:  viewersMapping(t),
+			Agents: as.agentConfig("https://" + listen + "/mcp"),
+			Ready:  func(addr string) { ready <- addr },
 		})
 	}()
 	var addr string
@@ -75,7 +81,7 @@ func startCluster(t *testing.T) *runningCluster {
 		},
 	}
 	t.Cleanup(client.CloseIdleConnections)
-	return &runningCluster{base: "https://" + addr, client: client, issuer: provider.URL}
+	return &runningCluster{base: "https://" + addr, client: client, issuer: provider.URL, as: as}
 }
 
 // answer is what the server answered, its body read and closed.

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	"github.com/marcelomatao/dispatchyard/internal/server"
@@ -46,7 +47,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				return 2
 			}
 			if s.Mode == config.ModeCluster {
-				return runCluster(ctx, fs, s, stderr)
+				return runCluster(ctx, fs, s, version, stderr)
 			}
 		}
 		addrs := []string{*grpcAddr, *httpAddr}
@@ -104,7 +105,7 @@ func localOwner() (grpctransport.LocalOwner, bool) {
 var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket"}
 
 // runCluster runs a cluster-mode server with settings s, which Load checked.
-func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr io.Writer) int {
+func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, version string, stderr io.Writer) int {
 	var set []string
 	fs.Visit(func(f *flag.Flag) {
 		for _, name := range localFlags {
@@ -123,6 +124,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
 	}
+	agents, err := config.LoadAgents(s.AgentsFile, s.AuthServers())
+	if err != nil {
+		printf(stderr, "dispatchyard server: %v\n", err)
+		return 2
+	}
 	log := observe.NewLogger(stderr, nil)
 	err = server.RunCluster(ctx, server.ClusterConfig{
 		Listen:      s.Listen,
@@ -134,8 +140,14 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, stderr
 			ClientSecret: s.OIDCClientSecret.Reveal(),
 			PublicURL:    s.PublicURL,
 		},
-		Roles:  roles,
-		Logger: log,
+		Roles: roles,
+		Agents: agent.Config{
+			Resource:             s.MCPResource,
+			AuthorizationServers: s.AuthServers(),
+			Agents:               agents,
+		},
+		Version: version,
+		Logger:  log,
 	})
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)

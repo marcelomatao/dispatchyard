@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 )
 
@@ -64,6 +66,11 @@ func TestRunClusterRefusesBadConfig(t *testing.T) {
 		Issuer: "https://id.example.test", ClientID: "dispatchyard",
 		ClientSecret: "test-secret-xyzzy", PublicURL: "https://dy.example.test",
 	}
+	agents := agent.Config{
+		Resource: "https://dy.example.test/mcp", AuthorizationServers: []string{"https://as.example.test"},
+		Agents: []config.Agent{{Name: "build-bot", Issuer: "https://as.example.test", ClientID: "build-bot",
+			Owner: "ops", Customer: "acme"}},
+	}
 	tests := []struct {
 		name string
 		cfg  ClusterConfig
@@ -71,23 +78,42 @@ func TestRunClusterRefusesBadConfig(t *testing.T) {
 	}{
 		{
 			name: "no listen address",
-			cfg:  ClusterConfig{TLSCertFile: certFile, TLSKeyFile: keyFile, SignIn: signIn},
+			cfg:  ClusterConfig{TLSCertFile: certFile, TLSKeyFile: keyFile, SignIn: signIn, Agents: agents},
 			want: "listen",
 		},
 		{
 			name: "no certificate",
-			cfg:  ClusterConfig{Listen: "127.0.0.1:0", TLSKeyFile: keyFile, SignIn: signIn},
+			cfg:  ClusterConfig{Listen: "127.0.0.1:0", TLSKeyFile: keyFile, SignIn: signIn, Agents: agents},
 			want: "TLS",
 		},
 		{
 			name: "a key that is not a key",
-			cfg:  ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: certFile, SignIn: signIn},
+			cfg: ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: certFile,
+				SignIn: signIn, Agents: agents},
 			want: "TLS",
 		},
 		{
 			name: "no sign-in",
-			cfg:  ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile},
+			cfg:  ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile, Agents: agents},
 			want: "sign-in",
+		},
+		{
+			name: "no MCP resource for agents",
+			cfg:  ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile, SignIn: signIn},
+			want: "mcp_resource, agent_auth_servers and agents_file",
+		},
+		{
+			name: "no registered agents",
+			cfg: ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile, SignIn: signIn,
+				Agents: agent.Config{Resource: agents.Resource, AuthorizationServers: agents.AuthorizationServers}},
+			want: "no registered agents",
+		},
+		{
+			name: "an MCP resource at the root, where the board is",
+			cfg: ClusterConfig{Listen: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile, SignIn: signIn,
+				Agents: agent.Config{Resource: "https://dy.example.test", AuthorizationServers: agents.AuthorizationServers,
+					Agents: agents.Agents}},
+			want: "no path",
 		},
 	}
 	for _, tc := range tests {

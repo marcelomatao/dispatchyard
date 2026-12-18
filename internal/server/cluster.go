@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
+	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
 // ClusterConfig configures RunCluster.
@@ -28,6 +30,13 @@ type ClusterConfig struct {
 	// Roles gives signed-in people their roles from their groups. The zero
 	// Mapping gives no one a role, so only the sign-in pages open.
 	Roles role.Mapping
+	// Agents configures the MCP endpoint's guard: the canonical resource
+	// URL, whose path the endpoint is served at, the authorization servers
+	// whose tokens it accepts and the registered agents. It is required.
+	// Its Logger is set to Logger.
+	Agents agent.Config
+	// Version is the running binary's version.
+	Version string
 	// Logger receives the server's log lines. Nil discards them. Build it
 	// with observe.NewLogger, so secrets are masked.
 	Logger *slog.Logger
@@ -36,18 +45,24 @@ type ClusterConfig struct {
 	Ready func(addr string)
 }
 
-// RunCluster serves the pages people use in cluster mode over HTTPS, TLS
-// 1.3 only, on cfg.Listen until ctx is done, then stops, letting running
-// requests finish for up to ten seconds. Every page but sign-in needs a
-// signed-in person with a role that opens it. It returns nil after a clean
-// stop.
+// RunCluster serves the pages people use in cluster mode, and the MCP
+// tools to agents, over HTTPS, TLS 1.3 only, on cfg.Listen until ctx is
+// done, then stops, letting running requests finish for up to ten seconds.
+// Every page but sign-in needs a signed-in person with a role that opens
+// it, and every MCP request a registered agent's access token for the
+// broker's resource. It returns nil after a clean stop.
 //
 // The admin API is not served in cluster mode yet: its calls are checked by
-// role already, but it waits for agent tokens, and for a way to name the
-// person behind a JSON call, before anyone can be let through.
+// role already, but it waits for a way to name the person behind a JSON
+// call before anyone can be let through.
 func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if cfg.Listen == "" {
 		return errors.New("server: no listen address")
+	}
+	if cfg.Agents.Resource == "" {
+		return errors.New("server: no MCP resource: cluster mode serves the MCP tools to " +
+			"agents only behind their access tokens; set mcp_resource, agent_auth_servers " +
+			"and agents_file")
 	}
 	cert, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
 	if err != nil {
@@ -57,6 +72,20 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	agents := cfg.Agents
+	agents.Logger = log
+	guard, err := agent.New(agents)
+	if err != nil {
+		return fmt.Errorf("server: set up agents' tokens for MCP: %w", err)
+	}
+	mcpSrv, err := mcptransport.NewServer(mcptransport.ServerOptions{Version: cfg.Version, Logger: log})
+	if err != nil {
+		return fmt.Errorf("server: %w", err)
+	}
+	mcpHandler, err := mcptransport.NewHTTPSHandler(mcpSrv, guard, mcptransport.HTTPSOptions{Logger: log})
+	if err != nil {
+		return fmt.Errorf("server: %w", err)
+	}
 	signIn := cfg.SignIn
 	signIn.Logger = log
 	auth, err := oidc.New(ctx, signIn)
@@ -64,7 +93,13 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return fmt.Errorf("server: set up sign-in: %w", err)
 	}
 
-	srv := httptransport.NewServer(httptransport.NewWebHandler(auth, cfg.Roles))
+	mux := http.NewServeMux()
+	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles))
+	for _, p := range mcpHandler.Paths() {
+		mux.Handle(p, mcpHandler)
+	}
+	srv := httptransport.NewServer(mux)
+	srv.RegisterOnShutdown(func() { mcptransport.CloseSessions(mcpSrv) })
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 	// TLS handshake errors and the like go to the JSON log, not stderr.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
@@ -82,9 +117,9 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		}
 	})
 	addr := lis.Addr().String()
-	log.InfoContext(ctx, "listening", "https_addr", addr)
-	log.WarnContext(ctx, "cluster mode serves only people's sign-in and a placeholder board "+
-		"for now: the admin API waits for agent tokens and for people's calls to carry their sign-in")
+	log.InfoContext(ctx, "listening", "https_addr", addr, "mcp_resource", guard.Metadata().Resource())
+	log.WarnContext(ctx, "cluster mode serves only people's sign-in, a placeholder board "+
+		"and the MCP tools for now: the admin API waits for people's calls to carry their sign-in")
 	if cfg.Ready != nil {
 		cfg.Ready(addr)
 	}

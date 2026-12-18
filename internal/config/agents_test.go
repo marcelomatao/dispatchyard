@@ -8,12 +8,19 @@ import (
 )
 
 // withAgents returns goodCluster with the settings that serve the MCP
-// endpoint to agents over HTTPS.
+// endpoint to agents over HTTPS, which cluster mode requires.
 func withAgents() Settings {
 	return with(goodCluster(), func(s *Settings) {
 		s.MCPResource = "https://broker.example.test/mcp"
 		s.AgentAuthServers = "https://auth.example.test"
 		s.AgentsFile = "/etc/dispatchyard/agents.json"
+	})
+}
+
+// noAgents returns goodCluster without the agent settings.
+func noAgents() Settings {
+	return with(goodCluster(), func(s *Settings) {
+		s.MCPResource, s.AgentAuthServers, s.AgentsFile = "", "", ""
 	})
 }
 
@@ -23,9 +30,6 @@ func TestValidateAcceptsAgentSettings(t *testing.T) {
 		s    Settings
 	}{
 		{name: "cluster with agents", s: withAgents()},
-		{name: "resource at the root", s: with(withAgents(), func(s *Settings) {
-			s.MCPResource = "https://broker.example.test"
-		})},
 		{name: "resource with a port", s: with(withAgents(), func(s *Settings) {
 			s.MCPResource = "https://broker.example.test:8443/mcp"
 		})},
@@ -50,18 +54,31 @@ func TestValidateRefusesAgentSettings(t *testing.T) {
 		wantInvalid bool
 		wantMsg     []string
 	}{
-		// All three or none.
+		// All three, always: cluster mode serves MCP to agents only
+		// behind their tokens.
+		{
+			name:       "cluster without the agent settings",
+			s:          noAgents(),
+			wantUnsafe: true,
+			wantMsg:    []string{"mcp_resource", "agent_auth_servers", "agents_file", "cluster mode"},
+		},
 		{
 			name:        "resource without the rest",
-			s:           with(goodCluster(), func(s *Settings) { s.MCPResource = "https://b.example.test/mcp" }),
+			s:           with(noAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test/mcp" }),
 			wantInvalid: true,
 			wantMsg:     []string{"agent_auth_servers", "agents_file", "all three"},
 		},
 		{
 			name:        "agents file without the rest",
-			s:           with(goodCluster(), func(s *Settings) { s.AgentsFile = "/etc/agents.json" }),
+			s:           with(noAgents(), func(s *Settings) { s.AgentsFile = "/etc/agents.json" }),
 			wantInvalid: true,
 			wantMsg:     []string{"mcp_resource", "agent_auth_servers"},
+		},
+		{
+			name:        "resource at the root, where the board is",
+			s:           with(withAgents(), func(s *Settings) { s.MCPResource = "https://b.example.test" }),
+			wantInvalid: true,
+			wantMsg:     []string{"mcp_resource", "path", "/mcp"},
 		},
 		{
 			name:        "only white space in the servers",

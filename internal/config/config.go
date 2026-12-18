@@ -64,7 +64,8 @@ type Settings struct {
 	// audience (RFC 8707). AgentAuthServers lists, separated by spaces, the
 	// issuer URLs of the OAuth authorization servers that issue those
 	// tokens. AgentsFile is the JSON file of registered agents (see
-	// LoadAgents). Set all three to serve the MCP endpoint over HTTPS.
+	// LoadAgents). Cluster mode needs all three: it serves the MCP endpoint
+	// to agents over HTTPS, at MCPResource's path.
 	MCPResource      string `json:"mcp_resource"`
 	AgentAuthServers string `json:"agent_auth_servers"`
 	AgentsFile       string `json:"agents_file"`

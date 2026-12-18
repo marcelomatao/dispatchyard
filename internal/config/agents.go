@@ -16,7 +16,8 @@ func (s Settings) AuthServers() []string {
 }
 
 // checkAgents checks the settings that serve the MCP endpoint to agents over
-// HTTPS in cluster mode: none of them, or all three, each well formed.
+// HTTPS in cluster mode: all three, each well formed. Cluster mode always
+// serves the endpoint, and only behind agents' tokens.
 func (s Settings) checkAgents(p *problems) {
 	servers := s.AuthServers()
 	set := []struct {
@@ -36,6 +37,9 @@ func (s Settings) checkAgents(p *problems) {
 		}
 	}
 	if !anySet {
+		p.unsafef("mcp_resource, agent_auth_servers and agents_file are not set: cluster " +
+			"mode serves the MCP endpoint to agents only behind access tokens that one of " +
+			"agent_auth_servers issued for mcp_resource, to the agents in agents_file")
 		return
 	}
 	if len(missing) > 0 {
@@ -98,5 +102,9 @@ func checkResource(p *problems, resource string) {
 	canonical := "https://" + strings.ToLower(u.Host) + path
 	if canonical != resource {
 		p.invalidf("mcp_resource is not in canonical form: write it as %q", canonical)
+	}
+	if path == "" {
+		p.invalidf("mcp_resource has no path: the MCP endpoint is served at its path, " +
+			"and the root is the board's; add one, such as /mcp")
 	}
 }

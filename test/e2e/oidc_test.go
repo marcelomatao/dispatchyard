@@ -130,6 +130,14 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 		[]byte(`{"groups": [{"group": "dy-viewers", "roles": ["viewer"]}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// One registered agent, whose tokens Dex would issue; no agent calls
+	// the MCP endpoint here, but cluster mode does not start without it.
+	agentsFile := filepath.Join(dir, "agents.json")
+	agents := `{"agents": [{"name": "build-bot", "issuer": "` + issuer +
+		`", "client_id": "build-bot", "owner": "ops", "customer": "acme"}]}`
+	if err := os.WriteFile(agentsFile, []byte(agents), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settings, err := json.Marshal(map[string]string{
 		"mode": "cluster",
 		// The broker does not open Postgres yet; this placeholder only
@@ -143,6 +151,9 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 		"oidc_client_secret_file": secretFile,
 		"public_url":              "https://" + addr,
 		"roles_file":              rolesFile,
+		"mcp_resource":            "https://" + addr + "/mcp",
+		"agent_auth_servers":      issuer,
+		"agents_file":             agentsFile,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -25,7 +25,10 @@ const (
 		"oidc_issuer": "https://id.example.test",
 		"oidc_client_id": "dispatchyard",
 		"public_url": "https://dispatchyard.example.test",
-		"roles_file": "/etc/dy/roles.json"
+		"roles_file": "/etc/dy/roles.json",
+		"mcp_resource": "https://dispatchyard.example.test/mcp",
+		"agent_auth_servers": "https://auth.example.test",
+		"agents_file": "/etc/dy/agents.json"
 	}`
 )
 
@@ -45,6 +48,9 @@ var clusterEnv = []string{
 	"DISPATCHYARD_OIDC_CLIENT_ID=dispatchyard",
 	"DISPATCHYARD_PUBLIC_URL=https://dispatchyard.example.test",
 	"DISPATCHYARD_ROLES_FILE=/etc/dy/roles.json",
+	"DISPATCHYARD_MCP_RESOURCE=https://dispatchyard.example.test/mcp",
+	"DISPATCHYARD_AGENT_AUTH_SERVERS=https://auth.example.test",
+	"DISPATCHYARD_AGENTS_FILE=/etc/dy/agents.json",
 }
 
 var wantCluster = Settings{
@@ -57,6 +63,10 @@ var wantCluster = Settings{
 	OIDCClientID: "dispatchyard",
 	PublicURL:    "https://dispatchyard.example.test",
 	RolesFile:    "/etc/dy/roles.json",
+
+	MCPResource:      "https://dispatchyard.example.test/mcp",
+	AgentAuthServers: "https://auth.example.test",
+	AgentsFile:       "/etc/dy/agents.json",
 
 	OIDCClientSecret: "test-client-secret",
 }
