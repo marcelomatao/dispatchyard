@@ -28,7 +28,10 @@ const (
 		"roles_file": "/etc/dy/roles.json",
 		"mcp_resource": "https://dispatchyard.example.test/mcp",
 		"agent_auth_servers": "https://auth.example.test",
-		"agents_file": "/etc/dy/agents.json"
+		"agents_file": "/etc/dy/agents.json",
+		"postgres_schema": "dispatchyard",
+		"master_key_file": "/etc/dy/master.key",
+		"keys_dir": "/var/lib/dy/keys"
 	}`
 )
 
@@ -51,6 +54,9 @@ var clusterEnv = []string{
 	"DISPATCHYARD_MCP_RESOURCE=https://dispatchyard.example.test/mcp",
 	"DISPATCHYARD_AGENT_AUTH_SERVERS=https://auth.example.test",
 	"DISPATCHYARD_AGENTS_FILE=/etc/dy/agents.json",
+	"DISPATCHYARD_POSTGRES_SCHEMA=dispatchyard",
+	"DISPATCHYARD_MASTER_KEY_FILE=/etc/dy/master.key",
+	"DISPATCHYARD_KEYS_DIR=/var/lib/dy/keys",
 }
 
 var wantCluster = Settings{
@@ -67,6 +73,10 @@ var wantCluster = Settings{
 	MCPResource:      "https://dispatchyard.example.test/mcp",
 	AgentAuthServers: "https://auth.example.test",
 	AgentsFile:       "/etc/dy/agents.json",
+
+	PostgresSchema: "dispatchyard",
+	MasterKeyFile:  "/etc/dy/master.key",
+	KeysDir:        "/var/lib/dy/keys",
 
 	OIDCClientSecret: "test-client-secret",
 }

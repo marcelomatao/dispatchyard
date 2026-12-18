@@ -1,0 +1,70 @@
+package config
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// Cluster mode keeps its log in a Postgres schema and seals blockers with
+// a master key from a file and customers' keys in a folder: all three are
+// required there, and have no effect in local mode, which keeps all of it
+// in data_dir.
+func TestValidateClusterStoreSettings(t *testing.T) {
+	for _, schema := range []string{"dispatchyard", "dy_prod_2", "_x", strings.Repeat("a", 63)} {
+		t.Run("accepts schema "+schema, func(t *testing.T) {
+			if err := with(goodCluster(), func(s *Settings) { s.PostgresSchema = schema }).Validate(); err != nil {
+				t.Errorf("Validate() = %v, want nil", err)
+			}
+		})
+	}
+	tests := []struct {
+		name    string
+		s       Settings
+		wantMsg []string
+	}{
+		{"no schema", with(goodCluster(), func(s *Settings) { s.PostgresSchema = "" }),
+			[]string{"postgres_schema is not set"}},
+		{"an upper-case schema", with(goodCluster(), func(s *Settings) { s.PostgresSchema = "Dispatchyard" }),
+			[]string{"postgres_schema"}},
+		{"a schema with a quote", with(goodCluster(), func(s *Settings) { s.PostgresSchema = `dy"; drop` }),
+			[]string{"postgres_schema"}},
+		{"a schema starting with a digit", with(goodCluster(), func(s *Settings) { s.PostgresSchema = "1dy" }),
+			[]string{"postgres_schema"}},
+		{"a schema too long", with(goodCluster(), func(s *Settings) { s.PostgresSchema = strings.Repeat("a", 64) }),
+			[]string{"postgres_schema", "63"}},
+		{"no master key file", with(goodCluster(), func(s *Settings) { s.MasterKeyFile = "" }),
+			[]string{"master_key_file is not set"}},
+		{"no keys folder", with(goodCluster(), func(s *Settings) { s.KeysDir = "" }),
+			[]string{"keys_dir is not set"}},
+		{"local with a schema", with(goodLocal(), func(s *Settings) { s.PostgresSchema = "dy" }),
+			[]string{"postgres_schema", "no effect in local mode"}},
+		{"local with a master key file", with(goodLocal(), func(s *Settings) { s.MasterKeyFile = "/k" }),
+			[]string{"master_key_file", "no effect in local mode"}},
+		{"local with a keys folder", with(goodLocal(), func(s *Settings) { s.KeysDir = "/k" }),
+			[]string{"keys_dir", "no effect in local mode"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.s.Validate()
+			if !errors.Is(err, ErrInvalid) || errors.Is(err, ErrUnsafe) {
+				t.Fatalf("Validate() = %v, want it invalid, not unsafe", err)
+			}
+			for _, w := range tc.wantMsg {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error does not mention %q:\n%v", w, err)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadReadsTheClusterStoreSettings(t *testing.T) {
+	s, err := Load("", clusterEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.PostgresSchema != "dispatchyard" || s.MasterKeyFile != "/etc/dy/master.key" || s.KeysDir != "/var/lib/dy/keys" {
+		t.Errorf("Load() = schema %q, master key %q, keys %q", s.PostgresSchema, s.MasterKeyFile, s.KeysDir)
+	}
+}

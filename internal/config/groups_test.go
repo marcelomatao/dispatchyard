@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,18 +35,7 @@ func TestValidateGroupsScope(t *testing.T) {
 }
 
 func TestLoadReadsTheGroupsScope(t *testing.T) {
-	env := []string{
-		"DISPATCHYARD_MODE=cluster", "DISPATCHYARD_POSTGRES_DSN=postgres://broker@db.example.test/dy",
-		"DISPATCHYARD_LISTEN=:8443", "DISPATCHYARD_TLS_CERT_FILE=/etc/dy/tls.crt",
-		"DISPATCHYARD_TLS_KEY_FILE=/etc/dy/tls.key", "DISPATCHYARD_OIDC_ISSUER=https://id.example.test",
-		"DISPATCHYARD_OIDC_CLIENT_ID=dispatchyard", "DISPATCHYARD_OIDC_CLIENT_SECRET=test-client-secret",
-		"DISPATCHYARD_PUBLIC_URL=https://b.example.test", "DISPATCHYARD_ROLES_FILE=/etc/dy/roles.json",
-		"DISPATCHYARD_MCP_RESOURCE=https://b.example.test/mcp",
-		"DISPATCHYARD_AGENT_AUTH_SERVERS=https://auth.example.test",
-		"DISPATCHYARD_AGENTS_FILE=/etc/dy/agents.json",
-		"DISPATCHYARD_OIDC_GROUPS_SCOPE=groups",
-	}
-	s, err := Load("", env)
+	s, err := Load("", append(slices.Clone(clusterEnv), "DISPATCHYARD_OIDC_GROUPS_SCOPE=groups"))
 	if err != nil || s.OIDCGroupsScope != "groups" {
 		t.Fatalf("Load() = %q, %v; want the groups scope", s.OIDCGroupsScope, err)
 	}

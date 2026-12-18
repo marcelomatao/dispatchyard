@@ -41,7 +41,10 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"roles_file": "` + roles + `",
 		"mcp_resource": "https://dy.example.test/mcp",
 		"agent_auth_servers": "https://auth.example.test",
-		"agents_file": "` + agents + `"
+		"agents_file": "` + agents + `",
+		"postgres_schema": "dispatchyard",
+		"master_key_file": "` + filepath.Join(dir, "master.key") + `",
+		"keys_dir": "` + filepath.Join(dir, "keys") + `"
 	}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

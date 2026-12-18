@@ -194,6 +194,10 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 		"mcp_resource":            "https://" + addr + "/mcp",
 		"agent_auth_servers":      issuer,
 		"agents_file":             agentsFile,
+		// Placeholders too, for the same reason.
+		"postgres_schema": "dispatchyard",
+		"master_key_file": filepath.Join(dir, "master.key"),
+		"keys_dir":        filepath.Join(dir, "keys"),
 	}
 	maps.Copy(values, opts.settings)
 	settings, err := json.Marshal(values)

@@ -47,8 +47,26 @@ type Settings struct {
 	Mode Mode `json:"mode"`
 	// DataDir is the folder that holds the SQLite log in local mode.
 	DataDir string `json:"data_dir"`
-	// PostgresDSN is the Postgres connection string in cluster mode.
+	// PostgresDSN is the Postgres connection string in cluster mode, of the
+	// app role: the role that may only read and append to the log, bound by
+	// its row-level security. The broker refuses to run as the role that
+	// owns the tables, a superuser or a role that bypasses row-level
+	// security. The owner role sets up the tables first.
 	PostgresDSN string `json:"postgres_dsn"`
+	// PostgresSchema is the schema the log's tables are in, a lower-case
+	// Postgres name.
+	PostgresSchema string `json:"postgres_schema"`
+	// MasterKeyFile is the file of the master key that wraps the customers'
+	// keys blockers are sealed with, in cluster mode: 32 raw bytes,
+	// readable by its owner only. The broker does not make one: losing it
+	// makes every sealed field unreadable, so it is made and kept by the
+	// operator, such as with `head -c 32 /dev/urandom`.
+	MasterKeyFile string `json:"master_key_file"`
+	// KeysDir is the folder of the customers' wrapped keys in cluster mode,
+	// made for its owner only when missing. It must persist across
+	// restarts, and only one broker may use it: its keys are files, which
+	// brokers on other machines would not share.
+	KeysDir string `json:"keys_dir"`
 	// Listen is the host:port the broker serves on in cluster mode.
 	Listen string `json:"listen"`
 	// TLSCertFile and TLSKeyFile are the PEM files of the cluster's TLS
@@ -126,6 +144,14 @@ func (s Settings) checkLocal(p *problems) {
 			"local mode uses SQLite in data_dir")
 	}
 	for _, f := range []struct{ name, v string }{
+		{"postgres_schema", s.PostgresSchema}, {"master_key_file", s.MasterKeyFile}, {"keys_dir", s.KeysDir},
+	} {
+		if f.v != "" {
+			p.invalidf("%s has no effect in local mode, which keeps its log and keys in data_dir: "+
+				"remove it", f.name)
+		}
+	}
+	for _, f := range []struct{ name, v string }{
 		{"tls_cert_file", s.TLSCertFile}, {"tls_key_file", s.TLSKeyFile},
 		{"oidc_issuer", s.OIDCIssuer}, {"oidc_client_id", s.OIDCClientID},
 		{"oidc_groups_scope", s.OIDCGroupsScope},
@@ -179,6 +205,14 @@ func (s Settings) checkCluster(p *problems) {
 	if s.PostgresDSN == "" {
 		p.invalidf("postgres_dsn is not set: cluster mode keeps its log in Postgres")
 	}
+	checkSchema(p, s.PostgresSchema)
+	if s.MasterKeyFile == "" {
+		p.invalidf("master_key_file is not set: cluster mode seals blockers with keys that " +
+			"a master key in that file wraps")
+	}
+	if s.KeysDir == "" {
+		p.invalidf("keys_dir is not set: cluster mode keeps the customers' wrapped keys in that folder")
+	}
 	if s.Listen == "" {
 		p.invalidf("listen is not set: cluster mode needs a host:port to serve on")
 	} else if _, _, err := net.SplitHostPort(s.Listen); err != nil {
@@ -189,6 +223,30 @@ func (s Settings) checkCluster(p *problems) {
 			"cluster mode keeps its log in Postgres")
 	}
 	s.checkAgents(p)
+}
+
+// maxSchemaName is the longest name Postgres keeps whole.
+const maxSchemaName = 63
+
+// checkSchema checks the Postgres schema's name: a lower-case letter or an
+// underscore, then lower-case letters, digits and underscores, so it means
+// the same quoted or not.
+func checkSchema(p *problems, schema string) {
+	switch {
+	case schema == "":
+		p.invalidf("postgres_schema is not set: name the schema the log's tables are in")
+		return
+	case len(schema) > maxSchemaName:
+		p.invalidf("postgres_schema is over %d bytes, which Postgres would cut short", maxSchemaName)
+		return
+	}
+	for i, c := range []byte(schema) {
+		if c != '_' && (c < 'a' || c > 'z') && (i == 0 || c < '0' || c > '9') {
+			p.invalidf("postgres_schema %q is not a lower-case name of letters, digits and "+
+				"underscores that starts with a letter or underscore", schema)
+			return
+		}
+	}
 }
 
 // checkIssuer checks the issuer URL in the setting called name: an https URL

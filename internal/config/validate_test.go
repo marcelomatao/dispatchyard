@@ -29,6 +29,9 @@ func goodCluster() Settings {
 		MCPResource:      "https://dispatchyard.example.test/mcp",
 		AgentAuthServers: "https://auth.example.test",
 		AgentsFile:       "/etc/dispatchyard/agents.json",
+		PostgresSchema:   "dispatchyard",
+		MasterKeyFile:    "/etc/dispatchyard/master.key",
+		KeysDir:          "/var/lib/dispatchyard/keys",
 	}
 }
 
@@ -406,8 +409,8 @@ func TestValidateNamesEachProblemOnce(t *testing.T) {
 		t.Fatal("Validate() = nil, want an error")
 	}
 	lines := strings.Split(err.Error(), "\n")
-	if len(lines) != 10 {
-		t.Fatalf("got %d problems, want 10:\n%v", len(lines), err)
+	if len(lines) != 13 {
+		t.Fatalf("got %d problems, want 13:\n%v", len(lines), err)
 	}
 	for _, l := range lines {
 		if !strings.HasPrefix(l, "config: ") {

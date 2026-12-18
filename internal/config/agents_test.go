@@ -264,16 +264,7 @@ func TestValidateRefusesAResourcePathOfTheBoard(t *testing.T) {
 
 // Load refuses settings whose MCP resource would take the board's path.
 func TestLoadRefusesAResourcePathOfTheBoard(t *testing.T) {
-	env := []string{
-		"DISPATCHYARD_MODE=cluster", "DISPATCHYARD_POSTGRES_DSN=postgres://broker@db.example.test/dy",
-		"DISPATCHYARD_LISTEN=:8443", "DISPATCHYARD_TLS_CERT_FILE=/etc/dy/tls.crt",
-		"DISPATCHYARD_TLS_KEY_FILE=/etc/dy/tls.key", "DISPATCHYARD_OIDC_ISSUER=https://id.example.test",
-		"DISPATCHYARD_OIDC_CLIENT_ID=dispatchyard", "DISPATCHYARD_OIDC_CLIENT_SECRET=test-client-secret",
-		"DISPATCHYARD_PUBLIC_URL=https://b.example.test", "DISPATCHYARD_ROLES_FILE=/etc/dy/roles.json",
-		"DISPATCHYARD_MCP_RESOURCE=https://b.example.test/auth/callback",
-		"DISPATCHYARD_AGENT_AUTH_SERVERS=https://auth.example.test",
-		"DISPATCHYARD_AGENTS_FILE=/etc/dy/agents.json",
-	}
+	env := append(slices.Clone(clusterEnv), "DISPATCHYARD_MCP_RESOURCE=https://b.example.test/auth/callback")
 	if _, err := Load("", env); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "/auth/callback") {
 		t.Fatalf("Load() = %v, want the resource path refused", err)
 	}
