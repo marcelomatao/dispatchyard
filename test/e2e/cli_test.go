@@ -140,7 +140,8 @@ func TestE2ECLIBlockers(t *testing.T) {
 // TestE2ECLIAnswer answers a level D blocker from the command line over
 // the local broker's admin socket, by the number of its option, and checks
 // that the waiting agent gets the same signed answer through
-// wait_for_answer, and that blockers show and list see it answered.
+// wait_for_answer, that blockers show and list see it answered, and that
+// log verify finds the log sound.
 func TestE2ECLIAnswer(t *testing.T) {
 	b := startLocalBroker(t)
 	env := append(localEnv(t), "DISPATCHYARD_SOCKET="+b.admin)
@@ -192,6 +193,13 @@ func TestE2ECLIAnswer(t *testing.T) {
 	}
 	if code, out, _ := dy(t, env, "blockers", "list", "--state", "answered"); code != 0 || !strings.Contains(out, id) {
 		t.Errorf("blockers list --state answered: exit %d, does not list it:\n%s", code, out)
+	}
+
+	// The log, with the answer in it, is one sound chain, read while the
+	// broker runs.
+	code, out, errOut = dy(t, env, "log", "verify", "--sqlite", filepath.Join(b.data, "events.db"), "--customer", "local")
+	if code != 0 || !strings.HasPrefix(out, "customer \"local\": sound, ") {
+		t.Errorf("log verify: exit %d, %q, %s; want the local log sound", code, out, errOut)
 	}
 }
 

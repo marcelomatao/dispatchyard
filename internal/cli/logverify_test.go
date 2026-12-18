@@ -248,3 +248,23 @@ func TestLogVerifyCheckpointErrors(t *testing.T) {
 		t.Errorf("verify created the checkpoint folder: %v", err)
 	}
 }
+
+// `dispatchyard log verify` is ctl log verify under the name the other
+// operator commands use, with its own name in its usage.
+func TestLogVerifyTopLevel(t *testing.T) {
+	path := sqliteLog(t, 3, "acme")
+	code, stdout, stderr := runCLI(t, "log", "verify", "--sqlite", path, "--customer", "acme")
+	if code != 0 || stdout != "customer \"acme\": sound, 3 events\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, _, stderr = runCLI(t, "log", "verify", "--sqlite", path)
+	if code != 2 || !strings.Contains(stderr, "usage: dispatchyard log verify") || strings.Contains(stderr, "ctl") {
+		t.Errorf("log verify with no customer: exit %d, stderr %q; want its own usage", code, stderr)
+	}
+	for _, args := range [][]string{{"log"}, {"log", "check"}} {
+		code, stdout, stderr := runCLI(t, args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "usage: dispatchyard log verify") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2 and the usage", args, code, stdout, stderr)
+		}
+	}
+}

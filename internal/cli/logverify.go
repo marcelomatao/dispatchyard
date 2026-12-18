@@ -28,7 +28,7 @@ const dsnEnv = "DISPATCHYARD_POSTGRES_DSN"
 // maxDSNFileSize bounds what is read from a DSN file.
 const maxDSNFileSize = 4 << 10
 
-const logVerifyUsage = `usage: dispatchyard ctl log verify (--sqlite FILE | --postgres-schema NAME) (--customer ID | --all) [flags]
+const logVerifyUsage = `usage: dispatchyard %s (--sqlite FILE | --postgres-schema NAME) (--customer ID | --all) [flags]
 
 Check that a customer's event log is one unbroken hash chain, and name the
 first event where it breaks. Exit status: 0 when every log checked is sound,
@@ -64,12 +64,14 @@ func (l *fileList) Set(v string) error {
 	return nil
 }
 
-func runLogVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// runLogVerify runs log verify, called by name: "log verify", or "ctl log
+// verify" as it was first called.
+func runLogVerify(ctx context.Context, name string, args []string, stdout, stderr io.Writer) int {
 	var fl logVerifyFlags
-	fs := flag.NewFlagSet("dispatchyard ctl log verify", flag.ContinueOnError)
+	fs := flag.NewFlagSet("dispatchyard "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		printf(stderr, "%s", logVerifyUsage)
+		printf(stderr, logVerifyUsage, name)
 		fs.PrintDefaults()
 	}
 	fs.StringVar(&fl.sqlite, "sqlite", "", "the local-mode log `file`")
@@ -86,12 +88,12 @@ func runLogVerify(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		return 2
 	}
 	if err := fl.check(fs); err != nil {
-		printf(stderr, "dispatchyard ctl log verify: %v\n\n", err)
+		printf(stderr, "dispatchyard %s: %v\n\n", name, err)
 		fs.Usage()
 		return 2
 	}
 	if err := fl.run(ctx, stdout); err != nil {
-		printf(stderr, "dispatchyard ctl log verify: %v\n", err)
+		printf(stderr, "dispatchyard %s: %v\n", name, err)
 		return 1
 	}
 	return 0

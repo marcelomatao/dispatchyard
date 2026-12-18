@@ -22,6 +22,7 @@ Commands:
   blockers   list, show and answer agents' blockers
   agents     list a customer's agents
   customers  create and list customers
+  log        verify that event logs are unbroken hash chains
   version    print the version
 
 Run "dispatchyard <command> --help" for a command's flags.
@@ -73,6 +74,13 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 	}
 	if args[0] == "ctl" {
 		return runCtl(ctx, args[1:], version, stdout, stderr)
+	}
+	if args[0] == "log" {
+		if len(args) >= 2 && args[1] == "verify" {
+			return runLogVerify(ctx, "log verify", args[2:], stdout, stderr)
+		}
+		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags.\n", "log verify")
+		return 2
 	}
 	if calls, ok := callGroups[args[0]]; ok {
 		return runGroup(ctx, args[0], calls, args[1:], stdout, stderr)
@@ -145,7 +153,7 @@ func runCtl(ctx context.Context, args []string, version string, stdout, stderr i
 		return 0
 	}
 	if rest := fs.Args(); len(rest) >= 2 && rest[0] == "log" && rest[1] == "verify" {
-		return runLogVerify(ctx, rest[2:], stdout, stderr)
+		return runLogVerify(ctx, "ctl log verify", rest[2:], stdout, stderr)
 	}
 	fs.Usage()
 	return 2
