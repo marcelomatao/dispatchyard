@@ -21,6 +21,10 @@ import (
 // EventsPath is where the event stream is served.
 const EventsPath = "/events/v1"
 
+// DefaultMaxOpen is how many streams one caller may have open at once when
+// EventsOptions.MaxOpen is zero.
+const DefaultMaxOpen = 4
+
 // DefaultHeartbeat is how often a quiet event stream sends a comment, so
 // proxies and clients see the connection is alive.
 const DefaultHeartbeat = 15 * time.Second
@@ -42,6 +46,9 @@ type EventsOptions struct {
 	Log eventlog.Store
 	// Customers are the customers a caller may follow. Nil answers 503.
 	Customers StreamCustomers
+	// MaxOpen is how many streams one caller may have open at once; zero
+	// means DefaultMaxOpen.
+	MaxOpen int
 	// Heartbeat is how often a stream sends a comment; zero means
 	// DefaultHeartbeat.
 	Heartbeat time.Duration
@@ -62,6 +69,23 @@ type EventStream struct {
 
 	closeOnce sync.Once
 	closed    chan struct{}
+
+	mu   sync.Mutex
+	open map[streamer]int // the streams open per caller
+}
+
+// streamer names a caller for the bound on open streams: by how they
+// signed in when that is known, since two people may share a name.
+type streamer struct {
+	signIn role.SignIn
+	name   string
+}
+
+func streamerOf(id role.Identity) streamer {
+	if s, ok := id.SignIn(); ok {
+		return streamer{signIn: role.SignIn{Method: s.Method, Issuer: s.Issuer, Subject: s.Subject}}
+	}
+	return streamer{name: id.Name}
 }
 
 // NewEventsHandler returns the event stream's handler. It serves a caller
@@ -70,6 +94,9 @@ type EventStream struct {
 func NewEventsHandler(opts EventsOptions) *EventStream {
 	if opts.Heartbeat <= 0 {
 		opts.Heartbeat = DefaultHeartbeat
+	}
+	if opts.MaxOpen <= 0 {
+		opts.MaxOpen = DefaultMaxOpen
 	}
 	if opts.ticker == nil {
 		opts.ticker = func(d time.Duration) (<-chan time.Time, func()) {
@@ -81,12 +108,30 @@ func NewEventsHandler(opts EventsOptions) *EventStream {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &EventStream{opts: opts, log: log, closed: make(chan struct{})}
+	return &EventStream{opts: opts, log: log, closed: make(chan struct{}), open: make(map[streamer]int)}
 }
 
 // Close ends every stream, now and later: call it as the server shuts
 // down, since a stream never goes idle by itself.
 func (h *EventStream) Close() { h.closeOnce.Do(func() { close(h.closed) }) }
+
+// enter counts a stream of c's as open, and returns the function that ends
+// it, or false when c has MaxOpen open already.
+func (h *EventStream) enter(c streamer) (func(), bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.open[c] >= h.opts.MaxOpen {
+		return nil, false
+	}
+	h.open[c]++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.open[c]--; h.open[c] == 0 {
+			delete(h.open, c)
+		}
+	}, true
+}
 
 // streamRequest is what a request asks of the stream, checked.
 type streamRequest struct {
@@ -97,7 +142,8 @@ type streamRequest struct {
 // ServeHTTP streams the events r asks for, or answers why not: 401 with
 // no caller, 403 for a caller whose roles do not allow the stream or who
 // names a customer they may not see, 400 for a request that is not one,
-// 503 when the broker keeps no log.
+// 429 for a caller with MaxOpen streams open already, 503 when the broker
+// keeps no log.
 func (h *EventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id, ok := role.FromContext(r.Context())
 	switch {
@@ -111,6 +157,13 @@ func (h *EventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plainError(w, "not available: this broker keeps no event log", http.StatusServiceUnavailable)
 		return
 	}
+	release, ok := h.enter(streamerOf(id))
+	if !ok {
+		plainError(w, fmt.Sprintf("you have the most event streams open that you may (%d): end one first",
+			h.opts.MaxOpen), http.StatusTooManyRequests)
+		return
+	}
+	defer release()
 	req, code, err := h.parse(r)
 	switch {
 	case code == http.StatusInternalServerError:

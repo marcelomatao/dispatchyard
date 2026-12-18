@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -452,5 +453,44 @@ func TestEventsOutlivesTheServerTimeouts(t *testing.T) {
 	appendEvents(t, store, "acme", blocker.RaisedType)
 	if ce, _ := st.event(t); placeOf(ce) != "acme:5" {
 		t.Errorf("event %v, want acme's blocker at 5", ce)
+	}
+}
+
+// statusOf requests the stream of h and returns its status; a stream let
+// through ends at once.
+func statusOf(t *testing.T, h http.Handler) int {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // a stream that is let through ends at once
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, EventsPath, nil))
+	return rec.Code
+}
+
+// One caller may have MaxOpen streams open at once; others are not held
+// back, and a stream that ends makes room.
+func TestEventsBoundsTheStreamsOpenPerCaller(t *testing.T) {
+	ana := role.NewIdentity("ana@example.test", 0, role.Viewer).WithSignIn(role.SignIn{
+		Method: role.SignInOIDC, Issuer: "https://idp.example.test", Subject: "ana"})
+	anaAgain := role.NewIdentity("ana", 0, role.Auditor).WithSignIn(role.SignIn{
+		Method: role.SignInOIDC, Issuer: "https://idp.example.test", Subject: "ana"})
+	bo := role.NewIdentity("ana@example.test", 0, role.Viewer).WithSignIn(role.SignIn{
+		Method: role.SignInOIDC, Issuer: "https://idp.example.test", Subject: "bo"})
+	s := startEvents(t, &ana, EventsOptions{Log: twoCustomers(t), Customers: knownCustomers{"acme"}, MaxOpen: 1})
+	st := s.open(t, "", "")
+	st.next(t)
+	if code := statusOf(t, asCaller(anaAgain, s.h)); code != http.StatusTooManyRequests {
+		t.Errorf("a second stream of ana's: %d, want 429", code)
+	}
+	if code := statusOf(t, asCaller(bo, s.h)); code != http.StatusOK {
+		t.Errorf("a stream of bo's, with ana's name: %d, want 200", code)
+	}
+	st.close()
+	deadline := time.Now().Add(failsafe)
+	for statusOf(t, asCaller(ana, s.h)) != http.StatusOK {
+		if time.Now().After(deadline) {
+			t.Fatal("no room for ana after the first stream ended")
+		}
+		runtime.Gosched()
 	}
 }
