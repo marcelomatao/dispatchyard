@@ -1,0 +1,95 @@
+package mcptransport
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+)
+
+// tools holds the built tools' handlers and the domain they work on. Each
+// acts for its caller (see asCaller), within the caller's customer only.
+type tools struct {
+	// sessions is nil when the broker runs without an event log.
+	sessions *agentsession.Service
+	log      *slog.Logger
+}
+
+func newToolSet(opts ServerOptions) *tools {
+	ts := &tools{log: opts.Logger}
+	if ts.log == nil {
+		ts.log = slog.New(slog.DiscardHandler)
+	}
+	if opts.Log != nil {
+		ts.sessions = agentsession.New(opts.Log, agentsession.Options{
+			Clock: opts.Clock, HeartbeatEvery: opts.HeartbeatEvery, MissedBeats: opts.MissedBeats,
+		})
+	}
+	return ts
+}
+
+// add adds tool to s with its handler, and reports false for a tool whose
+// behaviour is not built yet.
+func (ts *tools) add(s *mcp.Server, tool *mcp.Tool) bool {
+	switch tool.Name {
+	case "register":
+		mcp.AddTool(s, tool, ts.register())
+	case "heartbeat":
+		mcp.AddTool(s, tool, ts.heartbeat())
+	default:
+		return false
+	}
+	return true
+}
+
+var errNoCaller = errors.New("the broker cannot tell who is calling: call it over its MCP socket " +
+	"or over HTTPS with an agent token")
+
+// asCaller returns the handler of a tool that acts for its caller: it refuses
+// a call no transport vouched for, and otherwise calls fn with the caller.
+func asCaller[In, Out any](fn func(ctx context.Context, c Caller, in In) (Out, error)) mcp.ToolHandlerFor[In, Out] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		c, ok := CallerOf(req)
+		if !ok {
+			var zero Out
+			return nil, zero, errNoCaller
+		}
+		out, err := fn(ctx, c, in)
+		return nil, out, err
+	}
+}
+
+// refuseAll returns the handler of a tool that answers every call with err.
+func refuseAll[In, Out any](err error) mcp.ToolHandlerFor[In, Out] {
+	return func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error) {
+		var zero Out
+		return nil, zero, err
+	}
+}
+
+// failed is the error a tool returns when the broker failed, not the
+// caller: it is logged in full and the agent is told only to try again.
+func (ts *tools) failed(ctx context.Context, tool string, err error) error {
+	ts.log.WarnContext(ctx, "mcp: a tool call failed", "tool", tool, "err", err)
+	return errors.New(tool + ": the broker could not record it; try again")
+}
+
+// noLog is the error of a tool that needs the event log on a broker that
+// runs without one.
+func noLog(tool string) error {
+	return errors.New(tool + " is not available yet in this broker (schema " + mcpv1.Version +
+		"): it runs without an event log to record it in")
+}
+
+// sessionAgent is the caller as the owner of agent sessions.
+func sessionAgent(c Caller) agentsession.Agent {
+	return agentsession.Agent{Customer: c.Customer, Name: c.Agent, Owner: c.Owner}
+}
+
+// timestamp is t as the schemas' date-time: RFC 3339 in UTC.
+func timestamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

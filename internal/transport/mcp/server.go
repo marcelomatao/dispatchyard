@@ -11,10 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // serverName is the name the broker gives clients at initialization.
@@ -24,14 +26,27 @@ const serverName = "dispatchyard"
 type ServerOptions struct {
 	// Version is the running binary's version, which clients see.
 	Version string
-	// Logger receives the SDK's log lines. Nil discards them.
+	// Logger receives the SDK's log lines, and the details of tool calls
+	// that failed on the broker's side. Nil discards them.
 	Logger *slog.Logger
+	// Log is the event log the tools record to and read from, each call in
+	// its caller's customer. Nil runs without one: the tools that need it
+	// answer that they are not available.
+	Log eventlog.Store
+	// Clock gives the time of every event the tools record. Nil means
+	// time.Now.
+	Clock func() time.Time
+	// HeartbeatEvery and MissedBeats are how often agents are asked to
+	// heartbeat and how many heartbeats a session may miss before it is due
+	// to be marked stale; zero means agentsession's defaults.
+	HeartbeatEvery time.Duration
+	MissedBeats    int
 }
 
 // NewServer returns the broker's MCP server with the phase 1 tools. Each
 // call's arguments are checked against the tool's input schema before
-// anything else; a tool whose behaviour is not built yet answers with a
-// tool error that says so.
+// anything else, and its handler learns who calls from CallerOf; a tool
+// whose behaviour is not built yet answers with a tool error that says so.
 func NewServer(opts ServerOptions) (s *mcp.Server, err error) {
 	tools, err := mcpv1.Tools()
 	if err != nil {
@@ -53,13 +68,17 @@ func NewServer(opts ServerOptions) (s *mcp.Server, err error) {
 			s, err = nil, fmt.Errorf("mcptransport: register the tools: %v", r)
 		}
 	}()
+	built := newToolSet(opts)
 	for _, t := range tools {
-		mcp.AddTool(s, &mcp.Tool{
+		tool := &mcp.Tool{
 			Name:         t.Name,
 			Description:  t.Description,
 			InputSchema:  t.Input,
 			OutputSchema: t.Output,
-		}, notAvailable(t.Name))
+		}
+		if !built.add(s, tool) {
+			mcp.AddTool(s, tool, notAvailable(t.Name))
+		}
 	}
 	return s, nil
 }
