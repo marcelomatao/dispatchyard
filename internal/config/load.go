@@ -197,6 +197,7 @@ func (s *Settings) fields() map[string]*string {
 		"tls_key_file":       &s.TLSKeyFile,
 		"oidc_issuer":        &s.OIDCIssuer,
 		"oidc_client_id":     &s.OIDCClientID,
+		"oidc_groups_scope":  &s.OIDCGroupsScope,
 		"mcp_resource":       &s.MCPResource,
 		"agent_auth_servers": &s.AgentAuthServers,
 		"agents_file":        &s.AgentsFile,

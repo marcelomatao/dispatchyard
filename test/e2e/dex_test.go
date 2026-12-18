@@ -13,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -151,6 +152,13 @@ type dex struct {
 // where it fails it.
 func startDex(t *testing.T, dir string, ca *testCA, dexAddr, brokerAddr string) *dex {
 	t.Helper()
+	return startDexWith(t, dir, ca, dexAddr, brokerAddr, nil)
+}
+
+// startDexWith is startDex with more values for the config template, such
+// as MockCallback.
+func startDexWith(t *testing.T, dir string, ca *testCA, dexAddr, brokerAddr string, more map[string]string) *dex {
+	t.Helper()
 	bin := os.Getenv(dexBinEnv)
 	if bin == "" && !dockerAnswers(t) {
 		if os.Getenv("CI") == "true" {
@@ -160,9 +168,11 @@ func startDex(t *testing.T, dir string, ca *testCA, dexAddr, brokerAddr string) 
 	}
 	ca.issue(t, dir, "dex")
 	cfg := filepath.Join(dir, "dex.yaml")
-	writeDexConfig(t, cfg, map[string]string{
+	values := map[string]string{
 		"DexAddr": dexAddr, "BrokerAddr": brokerAddr, "Dir": dir, "ClientSecret": dexClientSecret,
-	})
+	}
+	maps.Copy(values, more)
+	writeDexConfig(t, cfg, values)
 
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	var cmd *exec.Cmd

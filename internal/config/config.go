@@ -59,6 +59,12 @@ type Settings struct {
 	// in with in cluster mode, and OIDCClientID the broker's client id there.
 	OIDCIssuer   string `json:"oidc_issuer"`
 	OIDCClientID string `json:"oidc_client_id"`
+	// OIDCGroupsScope, when set, is one more scope a sign-in asks the
+	// provider for, which it needs before it sends the groups claim the
+	// roles are mapped from, such as "groups" for Dex. It is empty by
+	// default, which asks for none, since some providers refuse a scope
+	// they do not know.
+	OIDCGroupsScope string `json:"oidc_groups_scope"`
 	// MCPResource is the canonical https URL of the broker's MCP endpoint in
 	// cluster mode: the resource agents' access tokens must name in their
 	// audience (RFC 8707). AgentAuthServers lists, separated by spaces, the
@@ -122,6 +128,7 @@ func (s Settings) checkLocal(p *problems) {
 	for _, f := range []struct{ name, v string }{
 		{"tls_cert_file", s.TLSCertFile}, {"tls_key_file", s.TLSKeyFile},
 		{"oidc_issuer", s.OIDCIssuer}, {"oidc_client_id", s.OIDCClientID},
+		{"oidc_groups_scope", s.OIDCGroupsScope},
 		{"mcp_resource", s.MCPResource}, {"agent_auth_servers", s.AgentAuthServers},
 		{"agents_file", s.AgentsFile},
 		{"public_url", s.PublicURL},
@@ -154,6 +161,10 @@ func (s Settings) checkCluster(p *problems) {
 		p.unsafef("the OpenID Connect client secret is not set: cluster mode needs sign-in " +
 			"for people; put it in a file named by oidc_client_secret_file, " +
 			"or in DISPATCHYARD_OIDC_CLIENT_SECRET")
+	}
+	if s.OIDCGroupsScope != "" && !isScopeToken(s.OIDCGroupsScope) {
+		p.invalidf("oidc_groups_scope must be one scope, other than openid, email and profile, " +
+			"of printable ASCII with no space, quote or backslash, such as groups")
 	}
 	if s.PublicURL == "" {
 		p.invalidf("public_url is not set: sign-in sends people back to its /auth/callback, " +
@@ -208,6 +219,20 @@ func checkIssuer(p *problems, name, issuer string) {
 	if u.Fragment != "" {
 		p.invalidf("%s has a fragment: an issuer URL has none", name)
 	}
+}
+
+// isScopeToken reports whether s is one OAuth scope token (RFC 6749,
+// section 3.3) other than the scopes every sign-in asks for.
+func isScopeToken(s string) bool {
+	if s == "openid" || s == "email" || s == "profile" {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if c < 0x21 || c > 0x7e || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
 }
 
 // checkPublicURL checks the broker's public address: an https URL with a

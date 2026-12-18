@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -97,6 +98,27 @@ func TestE2ESignInRefusesATamperedState(t *testing.T) {
 	}
 }
 
+// TestE2ESignInWithDexGroups signs a person in through Dex's test
+// connector, which puts them in the group "authors". With the groups scope
+// set, Dex sends that group and the roles file makes authors viewers, so
+// the board opens for them.
+func TestE2ESignInWithDexGroups(t *testing.T) {
+	dir := t.TempDir()
+	ca := newTestCA(t, dir)
+	dexAddr, brokerAddr := freeAddr(t), freeAddr(t)
+	d := startDexWith(t, dir, ca, dexAddr, brokerAddr, map[string]string{"MockCallback": "yes"})
+	c := &signInCluster{ca: ca, base: startClusterBrokerWith(t, dir, ca, brokerAddr, d.issuer, brokerOptions{
+		settings: map[string]string{"oidc_groups_scope": "groups"},
+		roles:    `{"groups": [{"group": "authors", "roles": ["viewer"]}]}`,
+	})}
+
+	b := c.browser(t)
+	code, board := b.get(t, c.base+"/board")
+	if code != http.StatusOK || !strings.Contains(board, "signed in as kilgore@kilgore.trout") {
+		t.Fatalf("the board = %d, want 200 for kilgore@kilgore.trout, a viewer:\n%s", code, board)
+	}
+}
+
 // signInCluster is Dex and a cluster-mode broker that signs people in
 // through it, with the CA both trust.
 type signInCluster struct {
@@ -118,6 +140,21 @@ func startSignInCluster(t *testing.T) *signInCluster {
 // test ends. The broker trusts the test CA through SSL_CERT_FILE.
 func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer string) string {
 	t.Helper()
+	return startClusterBrokerWith(t, dir, ca, addr, issuer, brokerOptions{})
+}
+
+// brokerOptions change what startClusterBrokerWith starts.
+type brokerOptions struct {
+	// settings are more settings, or other values for the usual ones.
+	settings map[string]string
+	// roles is the roles file's content; empty makes the group dy-viewers
+	// viewers.
+	roles string
+}
+
+// startClusterBrokerWith is startClusterBroker with opts.
+func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer string, opts brokerOptions) string {
+	t.Helper()
 	certFile, keyFile := ca.issue(t, dir, "broker")
 	secretFile := filepath.Join(dir, "client-secret")
 	if err := os.WriteFile(secretFile, []byte(dexClientSecret+"\n"), 0o600); err != nil {
@@ -126,8 +163,11 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 	// Cluster mode needs a roles file. Dex's password database sends no
 	// groups claim, so no one who signs in here is in this group.
 	rolesFile := filepath.Join(dir, "roles.json")
-	if err := os.WriteFile(rolesFile,
-		[]byte(`{"groups": [{"group": "dy-viewers", "roles": ["viewer"]}]}`), 0o600); err != nil {
+	roles := opts.roles
+	if roles == "" {
+		roles = `{"groups": [{"group": "dy-viewers", "roles": ["viewer"]}]}`
+	}
+	if err := os.WriteFile(rolesFile, []byte(roles), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// One registered agent, whose tokens Dex would issue; no agent calls
@@ -138,7 +178,7 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 	if err := os.WriteFile(agentsFile, []byte(agents), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settings, err := json.Marshal(map[string]string{
+	values := map[string]string{
 		"mode": "cluster",
 		// The broker does not open Postgres yet; this placeholder only
 		// satisfies the settings check.
@@ -154,7 +194,9 @@ func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer strin
 		"mcp_resource":            "https://" + addr + "/mcp",
 		"agent_auth_servers":      issuer,
 		"agents_file":             agentsFile,
-	})
+	}
+	maps.Copy(values, opts.settings)
+	settings, err := json.Marshal(values)
 	if err != nil {
 		t.Fatal(err)
 	}

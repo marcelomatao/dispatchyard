@@ -235,13 +235,8 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		Listen:      s.Listen,
 		TLSCertFile: s.TLSCertFile,
 		TLSKeyFile:  s.TLSKeyFile,
-		SignIn: oidc.Config{
-			Issuer:       s.OIDCIssuer,
-			ClientID:     s.OIDCClientID,
-			ClientSecret: s.OIDCClientSecret.Reveal(),
-			PublicURL:    s.PublicURL,
-		},
-		Roles: roles,
+		SignIn:      signInConfig(s),
+		Roles:       roles,
 		Agents: agent.Config{
 			Resource:             s.MCPResource,
 			AuthorizationServers: s.AuthServers(),
@@ -255,4 +250,15 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 1
 	}
 	return 0
+}
+
+// signInConfig is people's sign-in as the cluster settings s configure it.
+func signInConfig(s config.Settings) oidc.Config {
+	return oidc.Config{
+		Issuer:       s.OIDCIssuer,
+		ClientID:     s.OIDCClientID,
+		ClientSecret: s.OIDCClientSecret.Reveal(),
+		PublicURL:    s.PublicURL,
+		GroupsScope:  s.OIDCGroupsScope,
+	}
 }

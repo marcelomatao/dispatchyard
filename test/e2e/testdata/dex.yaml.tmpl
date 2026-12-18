@@ -1,6 +1,7 @@
-# Dex, the test sign-in provider of the e2e test in oidc_test.go. Test only:
+# Dex, the test sign-in provider of the e2e tests in oidc_test.go. Test only:
 # the password of ada@example.test is "test", the client secret is a
-# placeholder, and the test fills in the addresses and file paths.
+# placeholder, and the test fills in the addresses and file paths, and
+# MockCallback to sign people in with Dex's test connector instead.
 issuer: https://{{.DexAddr}}/dex
 storage:
   type: memory
@@ -20,6 +21,14 @@ staticClients:
     secret: {{.ClientSecret}}
     redirectURIs:
       - https://{{.BrokerAddr}}/auth/callback
+{{- if .MockCallback}}
+# Dex's test connector, which signs everyone in at once as
+# kilgore@kilgore.trout, in the group "authors", with no password.
+connectors:
+  - type: mockCallback
+    id: mock
+    name: Test person
+{{- else}}
 enablePasswordDB: true
 staticPasswords:
   - email: ada@example.test
@@ -27,3 +36,4 @@ staticPasswords:
     hash: "$2a$10$9w.q38JYiIA0hFqLVWjW.OlYgDVWGw0.jGrXzzhbzy7KZNHedZoIW"
     username: ada
     userID: 0b8e2a4c-5d8f-4b1e-9a51-7f1d3c2e6a10
+{{- end}}
