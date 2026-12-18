@@ -16,3 +16,7 @@ http:
       body: "*"
     - selector: dispatchyard.admin.v1.AdminService.ListCustomers
       get: /v1/customers
+    - selector: dispatchyard.admin.v1.AdminService.ListAgents
+      get: /v1/customers/{customer_id}/agents
+    - selector: dispatchyard.admin.v1.AdminService.ListSessions
+      get: /v1/customers/{customer_id}/sessions

@@ -15,6 +15,7 @@ package adminv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -485,11 +486,447 @@ func (x *ListCustomersResponse) GetNextPageToken() string {
 	return ""
 }
 
+// Agent is one of a customer's agents.
+type Agent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The person the agent belongs to.
+	Owner         string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	LiveSessions  int32  `protobuf:"varint,3,opt,name=live_sessions,json=liveSessions,proto3" json:"live_sessions,omitempty"`
+	StaleSessions int32  `protobuf:"varint,4,opt,name=stale_sessions,json=staleSessions,proto3" json:"stale_sessions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Agent) Reset() {
+	*x = Agent{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Agent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Agent) ProtoMessage() {}
+
+func (x *Agent) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Agent.ProtoReflect.Descriptor instead.
+func (*Agent) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Agent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Agent) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *Agent) GetLiveSessions() int32 {
+	if x != nil {
+		return x.LiveSessions
+	}
+	return 0
+}
+
+func (x *Agent) GetStaleSessions() int32 {
+	if x != nil {
+		return x.StaleSessions
+	}
+	return 0
+}
+
+type ListAgentsRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// The most agents to return: 100 when not set, 1000 at most.
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of the page before, to get the next one.
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAgentsRequest) Reset() {
+	*x = ListAgentsRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAgentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAgentsRequest) ProtoMessage() {}
+
+func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
+func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListAgentsRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ListAgentsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListAgentsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListAgentsResponse is a page of a customer's agents.
+type ListAgentsResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Agents []*Agent               `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty"`
+	// The token of the next page; empty after the last.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAgentsResponse) Reset() {
+	*x = ListAgentsResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAgentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAgentsResponse) ProtoMessage() {}
+
+func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
+func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListAgentsResponse) GetAgents() []*Agent {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+func (x *ListAgentsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+// Session is one agent session.
+type Session struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Agent string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	// The person the agent belongs to.
+	Owner string `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
+	// The agent's name for the session, and what it last said it was doing;
+	// either may be empty.
+	Label string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
+	Doing string `protobuf:"bytes,5,opt,name=doing,proto3" json:"doing,omitempty"`
+	// How often the agent was asked to heartbeat.
+	HeartbeatInterval *durationpb.Duration   `protobuf:"bytes,6,opt,name=heartbeat_interval,json=heartbeatInterval,proto3" json:"heartbeat_interval,omitempty"`
+	RegisterTime      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=register_time,json=registerTime,proto3" json:"register_time,omitempty"`
+	// The time of the registration or of the last heartbeat.
+	LastSeenTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last_seen_time,json=lastSeenTime,proto3" json:"last_seen_time,omitempty"`
+	// When the session goes stale unless a heartbeat comes first.
+	StaleTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=stale_time,json=staleTime,proto3" json:"stale_time,omitempty"`
+	// Whether the broker has marked the session stale; the next heartbeat
+	// clears it.
+	Stale         bool `protobuf:"varint,10,opt,name=stale,proto3" json:"stale,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Session) Reset() {
+	*x = Session{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Session) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Session) ProtoMessage() {}
+
+func (x *Session) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Session.ProtoReflect.Descriptor instead.
+func (*Session) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Session) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Session) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *Session) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *Session) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *Session) GetDoing() string {
+	if x != nil {
+		return x.Doing
+	}
+	return ""
+}
+
+func (x *Session) GetHeartbeatInterval() *durationpb.Duration {
+	if x != nil {
+		return x.HeartbeatInterval
+	}
+	return nil
+}
+
+func (x *Session) GetRegisterTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RegisterTime
+	}
+	return nil
+}
+
+func (x *Session) GetLastSeenTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSeenTime
+	}
+	return nil
+}
+
+func (x *Session) GetStaleTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StaleTime
+	}
+	return nil
+}
+
+func (x *Session) GetStale() bool {
+	if x != nil {
+		return x.Stale
+	}
+	return false
+}
+
+type ListSessionsRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// Only this agent's sessions, when set.
+	Agent string `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	// The most sessions to return: 100 when not set, 1000 at most.
+	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of the page before, to get the next one.
+	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSessionsRequest) Reset() {
+	*x = ListSessionsRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionsRequest) ProtoMessage() {}
+
+func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListSessionsRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListSessionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListSessionsResponse is a page of a customer's agent sessions.
+type ListSessionsResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Sessions []*Session             `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// The token of the next page; empty after the last.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSessionsResponse) Reset() {
+	*x = ListSessionsResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionsResponse) ProtoMessage() {}
+
+func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListSessionsResponse) GetSessions() []*Session {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+func (x *ListSessionsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_dispatchyard_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	"!dispatchyard/admin/v1/admin.proto\x12\x15dispatchyard.admin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0f\n" +
+	"!dispatchyard/admin/v1/admin.proto\x12\x15dispatchyard.admin.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0f\n" +
 	"\rHealthRequest\"\xa4\x01\n" +
 	"\x0eHealthResponse\x12D\n" +
 	"\x06status\x18\x01 \x01(\x0e2,.dispatchyard.admin.v1.HealthResponse.StatusR\x06status\"L\n" +
@@ -520,12 +957,52 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\"~\n" +
 	"\x15ListCustomersResponse\x12=\n" +
 	"\tcustomers\x18\x01 \x03(\v2\x1f.dispatchyard.admin.v1.CustomerR\tcustomers\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\x8c\x03\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"}\n" +
+	"\x05Agent\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\x12#\n" +
+	"\rlive_sessions\x18\x03 \x01(\x05R\fliveSessions\x12%\n" +
+	"\x0estale_sessions\x18\x04 \x01(\x05R\rstaleSessions\"p\n" +
+	"\x11ListAgentsRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"r\n" +
+	"\x12ListAgentsResponse\x124\n" +
+	"\x06agents\x18\x01 \x03(\v2\x1c.dispatchyard.admin.v1.AgentR\x06agents\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x8f\x03\n" +
+	"\aSession\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x14\n" +
+	"\x05owner\x18\x03 \x01(\tR\x05owner\x12\x14\n" +
+	"\x05label\x18\x04 \x01(\tR\x05label\x12\x14\n" +
+	"\x05doing\x18\x05 \x01(\tR\x05doing\x12H\n" +
+	"\x12heartbeat_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x11heartbeatInterval\x12?\n" +
+	"\rregister_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fregisterTime\x12@\n" +
+	"\x0elast_seen_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\flastSeenTime\x129\n" +
+	"\n" +
+	"stale_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tstaleTime\x12\x14\n" +
+	"\x05stale\x18\n" +
+	" \x01(\bR\x05stale\"\x88\x01\n" +
+	"\x13ListSessionsRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1b\n" +
+	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"z\n" +
+	"\x14ListSessionsResponse\x12:\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1e.dispatchyard.admin.v1.SessionR\bsessions\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xd8\x04\n" +
 	"\fAdminService\x12U\n" +
 	"\x06Health\x12$.dispatchyard.admin.v1.HealthRequest\x1a%.dispatchyard.admin.v1.HealthResponse\x12X\n" +
 	"\aVersion\x12%.dispatchyard.admin.v1.VersionRequest\x1a&.dispatchyard.admin.v1.VersionResponse\x12_\n" +
 	"\x0eCreateCustomer\x12,.dispatchyard.admin.v1.CreateCustomerRequest\x1a\x1f.dispatchyard.admin.v1.Customer\x12j\n" +
-	"\rListCustomers\x12+.dispatchyard.admin.v1.ListCustomersRequest\x1a,.dispatchyard.admin.v1.ListCustomersResponseBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
+	"\rListCustomers\x12+.dispatchyard.admin.v1.ListCustomersRequest\x1a,.dispatchyard.admin.v1.ListCustomersResponse\x12a\n" +
+	"\n" +
+	"ListAgents\x12(.dispatchyard.admin.v1.ListAgentsRequest\x1a).dispatchyard.admin.v1.ListAgentsResponse\x12g\n" +
+	"\fListSessions\x12*.dispatchyard.admin.v1.ListSessionsRequest\x1a+.dispatchyard.admin.v1.ListSessionsResponseBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
 
 var (
 	file_dispatchyard_admin_v1_admin_proto_rawDescOnce sync.Once
@@ -540,7 +1017,7 @@ func file_dispatchyard_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_dispatchyard_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
 	(HealthResponse_Status)(0),    // 0: dispatchyard.admin.v1.HealthResponse.Status
 	(*HealthRequest)(nil),         // 1: dispatchyard.admin.v1.HealthRequest
@@ -551,25 +1028,42 @@ var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
 	(*CreateCustomerRequest)(nil), // 6: dispatchyard.admin.v1.CreateCustomerRequest
 	(*ListCustomersRequest)(nil),  // 7: dispatchyard.admin.v1.ListCustomersRequest
 	(*ListCustomersResponse)(nil), // 8: dispatchyard.admin.v1.ListCustomersResponse
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(*Agent)(nil),                 // 9: dispatchyard.admin.v1.Agent
+	(*ListAgentsRequest)(nil),     // 10: dispatchyard.admin.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),    // 11: dispatchyard.admin.v1.ListAgentsResponse
+	(*Session)(nil),               // 12: dispatchyard.admin.v1.Session
+	(*ListSessionsRequest)(nil),   // 13: dispatchyard.admin.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),  // 14: dispatchyard.admin.v1.ListSessionsResponse
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 16: google.protobuf.Duration
 }
 var file_dispatchyard_admin_v1_admin_proto_depIdxs = []int32{
-	0, // 0: dispatchyard.admin.v1.HealthResponse.status:type_name -> dispatchyard.admin.v1.HealthResponse.Status
-	9, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
-	5, // 2: dispatchyard.admin.v1.ListCustomersResponse.customers:type_name -> dispatchyard.admin.v1.Customer
-	1, // 3: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
-	3, // 4: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
-	6, // 5: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
-	7, // 6: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
-	2, // 7: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
-	4, // 8: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
-	5, // 9: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
-	8, // 10: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	0,  // 0: dispatchyard.admin.v1.HealthResponse.status:type_name -> dispatchyard.admin.v1.HealthResponse.Status
+	15, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
+	5,  // 2: dispatchyard.admin.v1.ListCustomersResponse.customers:type_name -> dispatchyard.admin.v1.Customer
+	9,  // 3: dispatchyard.admin.v1.ListAgentsResponse.agents:type_name -> dispatchyard.admin.v1.Agent
+	16, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
+	15, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
+	15, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
+	15, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
+	12, // 8: dispatchyard.admin.v1.ListSessionsResponse.sessions:type_name -> dispatchyard.admin.v1.Session
+	1,  // 9: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
+	3,  // 10: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
+	6,  // 11: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
+	7,  // 12: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
+	10, // 13: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
+	13, // 14: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
+	2,  // 15: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
+	4,  // 16: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
+	5,  // 17: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
+	8,  // 18: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
+	11, // 19: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
+	14, // 20: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
+	15, // [15:21] is the sub-list for method output_type
+	9,  // [9:15] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_dispatchyard_admin_v1_admin_proto_init() }
@@ -583,7 +1077,7 @@ func file_dispatchyard_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dispatchyard_admin_v1_admin_proto_rawDesc), len(file_dispatchyard_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

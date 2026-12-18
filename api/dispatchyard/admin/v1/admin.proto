@@ -9,6 +9,7 @@ package dispatchyard.admin.v1;
 
 option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1";
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 // AdminService is the admin API.
@@ -24,6 +25,15 @@ service AdminService {
   // ListCustomers lists the customers the settings name, then those
   // created, in the order they were created. Admins only.
   rpc ListCustomers(ListCustomersRequest) returns (ListCustomersResponse);
+
+  // ListAgents lists a customer's agents that have registered a session,
+  // by name, with how many of their sessions are live and stale. Anyone
+  // with the read permission may read any customer's agents: roles are
+  // the same for every customer.
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  // ListSessions lists a customer's agent sessions, stale ones included,
+  // by agent name, then by when they registered.
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
 }
 
 // HealthRequest asks for the broker's health. It has no fields.
@@ -85,6 +95,69 @@ message ListCustomersRequest {
 // ListCustomersResponse is a page of the customers.
 message ListCustomersResponse {
   repeated Customer customers = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
+}
+
+// Agent is one of a customer's agents.
+message Agent {
+  string name = 1;
+  // The person the agent belongs to.
+  string owner = 2;
+  int32 live_sessions = 3;
+  int32 stale_sessions = 4;
+}
+
+message ListAgentsRequest {
+  string customer_id = 1;
+  // The most agents to return: 100 when not set, 1000 at most.
+  int32 page_size = 2;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 3;
+}
+
+// ListAgentsResponse is a page of a customer's agents.
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
+}
+
+// Session is one agent session.
+message Session {
+  string id = 1;
+  string agent = 2;
+  // The person the agent belongs to.
+  string owner = 3;
+  // The agent's name for the session, and what it last said it was doing;
+  // either may be empty.
+  string label = 4;
+  string doing = 5;
+  // How often the agent was asked to heartbeat.
+  google.protobuf.Duration heartbeat_interval = 6;
+  google.protobuf.Timestamp register_time = 7;
+  // The time of the registration or of the last heartbeat.
+  google.protobuf.Timestamp last_seen_time = 8;
+  // When the session goes stale unless a heartbeat comes first.
+  google.protobuf.Timestamp stale_time = 9;
+  // Whether the broker has marked the session stale; the next heartbeat
+  // clears it.
+  bool stale = 10;
+}
+
+message ListSessionsRequest {
+  string customer_id = 1;
+  // Only this agent's sessions, when set.
+  string agent = 2;
+  // The most sessions to return: 100 when not set, 1000 at most.
+  int32 page_size = 3;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 4;
+}
+
+// ListSessionsResponse is a page of a customer's agent sessions.
+message ListSessionsResponse {
+  repeated Session sessions = 1;
   // The token of the next page; empty after the last.
   string next_page_token = 2;
 }

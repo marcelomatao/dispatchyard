@@ -108,7 +108,7 @@ var personas = []persona{
 // be repeated and the table shows only who is let through.
 type endpoint struct {
 	method  string
-	route   string // "GET /v1/health"
+	route   string // "GET /v1/health", parameters named as in the OpenAPI file
 	body    string // the JSON request body; none when empty
 	call    func(context.Context, adminv1.AdminServiceClient) error
 	allowed []string
@@ -151,6 +151,22 @@ var endpoints = []endpoint{
 		},
 		allowed: admins,
 	},
+	{
+		method: adminv1.AdminService_ListAgents_FullMethodName, route: "GET /v1/customers/{customerId}/agents",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListAgents(ctx, &adminv1.ListAgentsRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: readers,
+	},
+	{
+		method: adminv1.AdminService_ListSessions_FullMethodName, route: "GET /v1/customers/{customerId}/sessions",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListSessions(ctx, &adminv1.ListSessionsRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: readers,
+	},
 }
 
 // startServerWithLog runs a server like startServer, with an event log in
@@ -163,6 +179,9 @@ func startServerWithLog(t *testing.T, auth grpctransport.Authenticator) *running
 	}
 	return startServerWith(t, auth, AgentSessions{Store: memory.New(), Keys: testKeys(t), Signer: signer})
 }
+
+// pathParams fills in a route's parameters as every row's call does.
+var pathParams = strings.NewReplacer("{customerId}", "local")
 
 // The personas allowed each kind of call.
 var (
@@ -198,6 +217,7 @@ func TestIntegrationEveryEndpointAgainstEveryRole(t *testing.T) {
 				}
 
 				verb, path, _ := strings.Cut(e.route, " ")
+				path = pathParams.Replace(path)
 				var body io.Reader
 				if e.body != "" {
 					body = strings.NewReader(e.body)

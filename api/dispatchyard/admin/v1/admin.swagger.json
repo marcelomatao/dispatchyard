@@ -89,6 +89,105 @@
         ]
       }
     },
+    "/v1/customers/{customerId}/agents": {
+      "get": {
+        "summary": "ListAgents lists a customer's agents that have registered a session,\nby name, with how many of their sessions are live and stale. Anyone\nwith the read permission may read any customer's agents: roles are\nthe same for every customer.",
+        "operationId": "AdminService_ListAgents",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListAgentsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "pageSize",
+            "description": "The most agents to return: 100 when not set, 1000 at most.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "description": "The next_page_token of the page before, to get the next one.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
+    "/v1/customers/{customerId}/sessions": {
+      "get": {
+        "summary": "ListSessions lists a customer's agent sessions, stale ones included,\nby agent name, then by when they registered.",
+        "operationId": "AdminService_ListSessions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListSessionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "agent",
+            "description": "Only this agent's sessions, when set.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "pageSize",
+            "description": "The most sessions to return: 100 when not set, 1000 at most.",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "description": "The next_page_token of the page before, to get the next one.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "summary": "Health reports whether this broker is serving calls.",
@@ -165,6 +264,27 @@
       },
       "additionalProperties": true
     },
+    "v1Agent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string",
+          "description": "The person the agent belongs to."
+        },
+        "liveSessions": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "staleSessions": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "description": "Agent is one of a customer's agents."
+    },
     "v1CreateCustomerRequest": {
       "type": "object",
       "properties": {
@@ -217,6 +337,23 @@
       "default": "STATUS_UNSPECIFIED",
       "description": "Status is whether the broker serves calls.\n\n - STATUS_UNSPECIFIED: Not set; never sent.\n - STATUS_SERVING: The broker is serving calls.\n - STATUS_NOT_SERVING: The broker is running but stopping, and takes no new work."
     },
+    "v1ListAgentsResponse": {
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Agent"
+          }
+        },
+        "nextPageToken": {
+          "type": "string",
+          "description": "The token of the next page; empty after the last."
+        }
+      },
+      "description": "ListAgentsResponse is a page of a customer's agents."
+    },
     "v1ListCustomersResponse": {
       "type": "object",
       "properties": {
@@ -233,6 +370,68 @@
         }
       },
       "description": "ListCustomersResponse is a page of the customers."
+    },
+    "v1ListSessionsResponse": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Session"
+          }
+        },
+        "nextPageToken": {
+          "type": "string",
+          "description": "The token of the next page; empty after the last."
+        }
+      },
+      "description": "ListSessionsResponse is a page of a customer's agent sessions."
+    },
+    "v1Session": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string",
+          "description": "The person the agent belongs to."
+        },
+        "label": {
+          "type": "string",
+          "description": "The agent's name for the session, and what it last said it was doing;\neither may be empty."
+        },
+        "doing": {
+          "type": "string"
+        },
+        "heartbeatInterval": {
+          "type": "string",
+          "description": "How often the agent was asked to heartbeat."
+        },
+        "registerTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastSeenTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The time of the registration or of the last heartbeat."
+        },
+        "staleTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the session goes stale unless a heartbeat comes first."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "Whether the broker has marked the session stale; the next heartbeat\nclears it."
+        }
+      },
+      "description": "Session is one agent session."
     },
     "v1VersionResponse": {
       "type": "object",
