@@ -42,8 +42,9 @@ type ClusterConfig struct {
 // signed-in person with a role that opens it. It returns nil after a clean
 // stop.
 //
-// The admin API is not served in cluster mode yet: it waits for the roles
-// and agent tokens that check its callers.
+// The admin API is not served in cluster mode yet: its calls are checked by
+// role already, but it waits for agent tokens, and for a way to name the
+// person behind a JSON call, before anyone can be let through.
 func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if cfg.Listen == "" {
 		return errors.New("server: no listen address")
@@ -83,7 +84,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	addr := lis.Addr().String()
 	log.InfoContext(ctx, "listening", "https_addr", addr)
 	log.WarnContext(ctx, "cluster mode serves only people's sign-in and a placeholder board "+
-		"for now: the admin API waits for roles and agent tokens")
+		"for now: the admin API waits for agent tokens and for people's calls to carry their sign-in")
 	if cfg.Ready != nil {
 		cfg.Ready(addr)
 	}
