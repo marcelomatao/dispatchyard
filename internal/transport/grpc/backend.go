@@ -22,7 +22,7 @@ import (
 
 // DefaultFreshSignIn is how recent a person's sign-in must be to answer a
 // blocker of level C or D when Backend.FreshSignIn is zero.
-const DefaultFreshSignIn = 10 * time.Minute
+const DefaultFreshSignIn = answer.DefaultFreshSignIn
 
 // Paging of the list calls.
 const (

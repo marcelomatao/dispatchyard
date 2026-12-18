@@ -3,7 +3,7 @@ package grpctransport
 import (
 	"cmp"
 	"context"
-	"fmt"
+	"errors"
 	"slices"
 
 	"google.golang.org/grpc/codes"
@@ -14,13 +14,6 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
-
-// signInMethods are the sign-in methods of a person's identity as an
-// answer records them.
-var signInMethods = map[role.SignInMethod]answer.Method{
-	role.SignInOIDC:        answer.OIDC,
-	role.SignInLocalSocket: answer.LocalSocket,
-}
 
 // AnswerBlocker answers a blocker as the calling person: an operator up
 // to the blocker's level, whose sign-in time is known and, for levels C
@@ -35,14 +28,13 @@ func (a *adminService) AnswerBlocker(ctx context.Context, req *adminv1.AnswerBlo
 		return nil, statusOf(ctx, a.log, err)
 	}
 	id, _ := role.FromContext(ctx)
-	signIn, err := a.answerer(id, s.Level)
+	by, signIn, err := a.answerer(id, s.Level)
 	if err != nil {
 		return nil, err
 	}
 	g := answer.Given{
 		Customer: c, BlockerID: s.ID, Option: req.GetOption(), Text: req.GetText(), Reason: req.GetReason(),
-		By:     answer.PersonAnswerer(id, signIn.Issuer, signIn.Subject),
-		SignIn: answer.SignIn{Method: signInMethods[signIn.Method], At: signIn.At},
+		By: by, SignIn: signIn,
 	}
 	if ttl := req.GetTtl(); ttl != nil {
 		if err := ttl.CheckValid(); err != nil {
@@ -57,23 +49,18 @@ func (a *adminService) AnswerBlocker(ctx context.Context, req *adminv1.AnswerBlo
 	return answerMsg(answer.Recorded{Answer: got, Reason: g.Reason}), nil
 }
 
-// answerer checks that id may answer a blocker of level l, and returns how
-// they signed in.
-func (a *adminService) answerer(id role.Identity, l blocker.Level) (role.SignIn, error) {
-	if !role.MayAnswer(id, role.Level(l)) {
-		return role.SignIn{}, status.Errorf(codes.PermissionDenied, "you may not answer a blocker of level %s", l)
+// answerer checks, as answer.ForPerson does for every way a person
+// answers, that id may answer a blocker of level l, and returns who answers
+// and how they signed in.
+func (a *adminService) answerer(id role.Identity, l blocker.Level) (answer.Answerer, answer.SignIn, error) {
+	by, signIn, err := answer.ForPerson(id, l, a.now(), cmp.Or(a.backend.FreshSignIn, DefaultFreshSignIn))
+	switch {
+	case errors.Is(err, answer.ErrNotAllowed):
+		return by, signIn, status.Errorf(codes.PermissionDenied, "you may not answer a blocker of level %s", l)
+	case errors.Is(err, answer.ErrSignInNeeded):
+		return by, signIn, status.Error(codes.Unauthenticated, err.Error()+"; sign in again")
 	}
-	signIn, ok := id.SignIn()
-	if !ok || signIn.At.IsZero() || signInMethods[signIn.Method] == 0 {
-		return role.SignIn{}, status.Error(codes.Unauthenticated,
-			"answering needs the time you signed in, which your sign-in does not give; sign in again")
-	}
-	fresh := cmp.Or(a.backend.FreshSignIn, DefaultFreshSignIn)
-	if !role.FreshFor(id, role.Level(l), a.now(), fresh) {
-		return role.SignIn{}, status.Error(codes.Unauthenticated, fmt.Sprintf(
-			"answering a blocker of level %s needs a sign-in within the last %v; sign in again", l, fresh))
-	}
-	return signIn, nil
+	return by, signIn, err
 }
 
 // ListAnswers lists a page of the answers to a customer's blockers, in the
