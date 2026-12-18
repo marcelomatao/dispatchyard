@@ -91,3 +91,31 @@ func TestNewRequestsWithoutMetrics(t *testing.T) {
 	ctx, req := r.Start(t.Context(), "http", "GET")
 	req.End(ctx, "GET /v1/health", "200", nil)
 }
+
+// Checkpoints taken and checkpoints that failed are counted apart, and the
+// failures start at zero, so an alert can tell none from no data.
+func TestCheckpointMetrics(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	c, err := NewCheckpoints(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page := scrape(t, reg); !strings.Contains(page, "dispatchyard_checkpoint_errors_total 0\n") {
+		t.Errorf("the metrics page lacks the failures at zero:\n%s", page)
+	}
+	c.Taken()
+	c.Taken()
+	c.Failed()
+	page := scrape(t, reg)
+	for _, want := range []string{"dispatchyard_checkpoints_total 2", "dispatchyard_checkpoint_errors_total 1"} {
+		if !strings.Contains(page, want+"\n") {
+			t.Errorf("the metrics page lacks %s:\n%s", want, page)
+		}
+	}
+	if _, err := NewCheckpoints(reg); err == nil {
+		t.Error("registering the checkpoint metrics twice: no error")
+	}
+	var none *Checkpoints
+	none.Taken() // a nil *Checkpoints counts nothing, and does not panic
+	none.Failed()
+}
