@@ -5,6 +5,9 @@
 #   macos        the static and unit layers on macOS, where developers work too;
 #                macOS runners have no Docker, so the Postgres layers stay on
 #                Linux (P0-02)
+#   modules      the module cache checked against go.sum, go.mod and go.sum
+#                tidy, and a build that may not change either file, so a
+#                swapped or unrecorded dependency fails here
 #   release-config  goreleaser check on .goreleaser.yaml and the other release
 #                tests, with GoReleaser installed so they cannot skip (P0-05);
 #                the release itself is release.yml
@@ -81,6 +84,32 @@ jobs:
         run: scripts/guards/test-layers.sh --worktree --layer static
       - name: "Layer 2: unit"
         run: scripts/guards/test-layers.sh --worktree --layer unit
+
+  modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          # Downloaded fresh, so every module is checked against go.sum and
+          # the checksum database rather than taken from a cache.
+          cache: false
+      - name: Download every module, checked against go.sum
+        run: go mod download
+      - name: The module cache matches go.sum
+        run: go mod verify
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+      - name: Build and vet with -mod=readonly
+        run: |
+          go build -mod=readonly ./...
+          go vet -mod=readonly -tags=integration,e2e ./...
 
   release-config:
     runs-on: ubuntu-latest

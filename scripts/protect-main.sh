@@ -30,7 +30,7 @@ done
 settings='{
   "required_status_checks": {
     "strict": true,
-    "contexts": ["commits", "layers", "fresh-clone", "release-config", "image", "dco"]
+    "contexts": ["commits", "layers", "fresh-clone", "release-config", "image", "modules", "dco"]
   },
   "enforce_admins": false,
   "required_pull_request_reviews": {
