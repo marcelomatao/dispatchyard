@@ -159,3 +159,13 @@ func TestLogout(t *testing.T) {
 		t.Errorf("POST %s with no session = %d, want 200", LogoutPath, resp.StatusCode)
 	}
 }
+
+func TestContextWithSession(t *testing.T) {
+	if _, ok := SessionFrom(t.Context()); ok {
+		t.Fatal("an empty context has a session")
+	}
+	s, ok := SessionFrom(ContextWithSession(t.Context(), Session{Subject: "person-2"}))
+	if !ok || s.Subject != "person-2" {
+		t.Errorf("SessionFrom() = %+v, %v; want person-2's session", s, ok)
+	}
+}

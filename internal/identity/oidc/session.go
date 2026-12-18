@@ -23,6 +23,12 @@ func SessionFrom(ctx context.Context) (Session, bool) {
 	return s, ok
 }
 
+// ContextWithSession returns ctx holding s, as RequireSignIn leaves it for
+// the handlers it guards. It is for those handlers' tests.
+func ContextWithSession(ctx context.Context, s Session) context.Context {
+	return context.WithValue(ctx, sessionKey{}, s)
+}
+
 // RequireSignIn calls next with the person's session in the request's
 // context (see SessionFrom). Without a live session it sends a GET or HEAD
 // to sign in and come back, and answers any other method 401.
@@ -42,7 +48,7 @@ func (a *Auth) RequireFreshSignIn(maxAge time.Duration, next http.Handler) http.
 			ok, fresh = false, maxAge
 		}
 		if ok {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)))
+			next.ServeHTTP(w, r.WithContext(ContextWithSession(r.Context(), s)))
 			return
 		}
 		noStore(w)
