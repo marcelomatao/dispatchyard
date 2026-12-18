@@ -67,20 +67,20 @@ func startBroker(t *testing.T) (string, func()) {
 	}
 }
 
-// agent is an agent that started the stdio bridge: a client session on the
+// stdioAgent is an agent that started the stdio bridge: a client session on the
 // bridge's stdin and stdout, and the bridge's result.
-type agent struct {
+type stdioAgent struct {
 	cs     *mcp.ClientSession
 	result chan error
 }
 
 // startStdio starts ServeStdio for the socket sock on pipes, and connects
 // an MCP client to it as an agent would.
-func startStdio(t *testing.T, sock string) *agent {
+func startStdio(t *testing.T, sock string) *stdioAgent {
 	t.Helper()
 	agentIn, bridgeOut := io.Pipe()
 	bridgeIn, agentOut := io.Pipe()
-	a := &agent{result: make(chan error, 1)}
+	a := &stdioAgent{result: make(chan error, 1)}
 	go func() {
 		// The test's context ends before its cleanups, which end the bridge.
 		a.result <- ServeStdio(context.WithoutCancel(t.Context()), StdioOptions{

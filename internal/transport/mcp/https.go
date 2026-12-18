@@ -1,0 +1,87 @@
+package mcptransport
+
+import (
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
+)
+
+// HTTPSOptions configure NewHTTPSHandler.
+type HTTPSOptions struct {
+	// Logger receives the SDK's log lines and every refused request. Nil
+	// discards them.
+	Logger *slog.Logger
+}
+
+// NewHTTPSHandler returns the MCP endpoint of cluster mode: the MCP
+// server s over streamable HTTP at the path of the guard's resource URL,
+// behind the guard, which admits only a registered agent's valid bearer
+// token issued for that resource, and the guard's protected resource
+// metadata at its well-known path. Every request to either must name the
+// resource's own host in its Host header, or it is refused with 403
+// before its token is looked at, which stops DNS rebinding. Other paths
+// get 404, so it can sit beside the board's pages on one listener.
+//
+// The resource URL must have a path: the root is the board's.
+func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (http.Handler, error) {
+	meta := g.Metadata()
+	u, err := url.Parse(meta.Resource())
+	if err != nil {
+		return nil, errors.New("mcptransport: the resource is not a URL")
+	}
+	path := u.EscapedPath()
+	if path == "" || path == "/" {
+		return nil, errors.New("mcptransport: the MCP resource URL has no path, " +
+			"such as /mcp: the root is the board's")
+	}
+	log := opts.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	host := resourceHost(u)
+	onlyHost := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if resourceHost(&url.URL{Scheme: "https", Host: r.Host}) != host {
+				log.WarnContext(r.Context(), "mcp: refused a request whose Host is not the resource's")
+				refuse(w, "the Host header must name the broker's MCP resource")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	mcpHandler := newStreamableHandler(s, log)
+	mux := http.NewServeMux()
+	mux.Handle(meta.Path(), onlyHost(meta))
+	mux.Handle(path, onlyHost(g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A wait for an answer streams for as long as the agent waits,
+		// past the listener's write timeout; idle sessions close after
+		// sessionTimeout.
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil &&
+			!errors.Is(err, http.ErrNotSupported) {
+			log.WarnContext(r.Context(), "mcp: lift the write deadline", "err", err)
+		}
+		mcpHandler.ServeHTTP(w, r)
+	}))))
+	return mux, nil
+}
+
+// resourceHost returns u's host in lower case with the https port, 443,
+// dropped, so that a Host header with or without it compares equal.
+func resourceHost(u *url.URL) string {
+	host := strings.ToLower(u.Host)
+	if h, port, err := net.SplitHostPort(host); err == nil && port == "443" {
+		if strings.Contains(h, ":") {
+			return "[" + h + "]"
+		}
+		return h
+	}
+	return host
+}
