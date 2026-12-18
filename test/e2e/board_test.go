@@ -309,37 +309,8 @@ func (as *agentAS) raise(t *testing.T, ca *testCA, resource string, blockers ...
 // whatever address resource names.
 func (as *agentAS) raiseVia(t *testing.T, ca *testCA, resource, via string, blockers ...map[string]any) []string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stepTimeout)
-	defer cancel()
-	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca.pool, MinVersion: tls.VersionTLS12}}
-	if via != "" {
-		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, network, via)
-		}
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: bearerToken{token: as.token(t, resource), next: transport}}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "build-bot", Version: "test"}, nil).
-		Connect(ctx, &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: client}, nil)
-	if err != nil {
-		t.Fatalf("connect to %s: %v", resource, err)
-	}
-	defer cs.Close()
-	call := func(name string, args map[string]any, out any) {
-		t.Helper()
-		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-		if err != nil || res.IsError {
-			t.Fatalf("%s = (%+v, %v)", name, res, err)
-		}
-		b, err := json.Marshal(res.StructuredContent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(b, out); err != nil {
-			t.Fatalf("%s's result %s: %v", name, b, err)
-		}
-	}
+	call, stop := as.connectVia(t, ca, resource, via)
+	defer stop()
 	var reg struct {
 		SessionID string `json:"session_id"`
 	}
@@ -354,6 +325,56 @@ func (as *agentAS) raiseVia(t *testing.T, ca *testCA, resource, via string, bloc
 		ids = append(ids, out.BlockerID)
 	}
 	return ids
+}
+
+// mcpCall calls an MCP tool with args and decodes its result into out, or
+// fails the test.
+type mcpCall func(name string, args map[string]any, out any)
+
+// connectVia connects build-bot to the MCP endpoint resource, over
+// connections to the address via when it is set, and returns a func that
+// calls its tools and one that ends the connection.
+func (as *agentAS) connectVia(t *testing.T, ca *testCA, resource, via string) (mcpCall, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca.pool, MinVersion: tls.VersionTLS12}}
+	if via != "" {
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, via)
+		}
+	}
+	client := &http.Client{Transport: bearerToken{token: as.token(t, resource), next: transport}}
+	connectCtx, connected := context.WithTimeout(ctx, stepTimeout)
+	defer connected()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "build-bot", Version: "test"}, nil).
+		Connect(connectCtx, &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: client}, nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("connect to %s: %v", resource, err)
+	}
+	stop := func() {
+		_ = cs.Close()
+		cancel()
+		transport.CloseIdleConnections()
+	}
+	call := func(name string, args map[string]any, out any) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+		defer cancel()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s = (%+v, %v)", name, res, err)
+		}
+		b, err := json.Marshal(res.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, out); err != nil {
+			t.Fatalf("%s's result %s: %v", name, b, err)
+		}
+	}
+	return call, stop
 }
 
 // bearerToken adds an Authorization header to every request.
