@@ -74,25 +74,28 @@ func (s *FolderStore) List(_ context.Context, customer eventlog.CustomerID) ([]C
 	}
 	out := make([]Checkpoint, 0, len(seqs))
 	for _, seq := range seqs {
-		c, err := readCheckpoint(filepath.Join(dir, fileName(seq)))
+		c, err := readNamed(dir, customer, seq)
 		if err != nil {
 			return nil, err
-		}
-		if c.Customer != customer || c.Anchor.Seq != seq {
-			return nil, fmt.Errorf("%w: %s holds seq %d of customer %q", ErrMalformed, fileName(seq), c.Anchor.Seq, c.Customer)
 		}
 		out = append(out, c)
 	}
 	return out, nil
 }
 
-// Latest implements Store.
-func (s *FolderStore) Latest(ctx context.Context, customer eventlog.CustomerID) (Checkpoint, bool, error) {
-	list, err := s.List(ctx, customer)
-	if err != nil || len(list) == 0 {
+// Latest implements Store. It reads only the newest file, so it costs the
+// same however many checkpoints the folder holds.
+func (s *FolderStore) Latest(_ context.Context, customer eventlog.CustomerID) (Checkpoint, bool, error) {
+	dir := s.customerDir(customer)
+	seqs, err := listSeqs(dir)
+	if err != nil || len(seqs) == 0 {
 		return Checkpoint{}, false, err
 	}
-	return list[len(list)-1], true, nil
+	c, err := readNamed(dir, customer, seqs[len(seqs)-1])
+	if err != nil {
+		return Checkpoint{}, false, err
+	}
+	return c, true, nil
 }
 
 func (s *FolderStore) customerDir(customer eventlog.CustomerID) string {
@@ -127,6 +130,19 @@ func listSeqs(dir string) ([]uint64, error) {
 		seqs = append(seqs, seq)
 	}
 	return seqs, nil
+}
+
+// readNamed reads customer's checkpoint file for seq in dir, refusing one
+// whose contents disagree with its name or its folder.
+func readNamed(dir string, customer eventlog.CustomerID, seq uint64) (Checkpoint, error) {
+	c, err := readCheckpoint(filepath.Join(dir, fileName(seq)))
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	if c.Customer != customer || c.Anchor.Seq != seq {
+		return Checkpoint{}, fmt.Errorf("%w: %s holds seq %d of customer %q", ErrMalformed, fileName(seq), c.Anchor.Seq, c.Customer)
+	}
+	return c, nil
 }
 
 func readCheckpoint(path string) (Checkpoint, error) {
