@@ -58,7 +58,43 @@ trusting it, so an id can never name another key.
 
 The broker keeps the key as its raw 32-byte seed in a file of its own, mode
 0600, and refuses to start on a file that group or others may use. Clients get
-the public key and its id from the broker; how is a later task's.
+the public key and its id from the broker's key set (below).
+
+A local broker makes its key, `answer.key`, in its data folder on its first
+start. A cluster's brokers never make one: each reads the file named by the
+`answer_key_file` setting, which must exist, since every broker of a cluster
+must sign with the one key its clients trust. The operator makes it as 32
+random bytes, as the master key, and gives it to every broker.
+
+## The broker's key set
+
+A broker publishes the public keys it signs answers with as a JSON document,
+its key set:
+
+```json
+{"keys": [{"key_id": "ak_…", "alg": "Ed25519", "public_key": "<base64url>"}]}
+```
+
+`public_key` is the 32-byte raw public key in base64url (RFC 4648 section 5)
+without padding; `alg` is always `Ed25519`. The set holds 1 to 16 keys, each
+id once, and is at most 16 KiB; an object or key with any other field is
+malformed. A client recomputes each id from its key and refuses the whole set
+when any id is not its key's (`ParseKeySet` in Go). A broker lists the key it
+signs with first.
+
+The broker serves it, with `Content-Type: application/json`, to `GET` at the
+path `/.well-known/dispatchyard-answer-keys`:
+
+- in cluster mode, on its HTTPS listener, at the host of its MCP resource,
+  with no token needed, since the keys are public: a client that reaches the
+  MCP endpoint over TLS gets them from the same authenticated host;
+- in local mode, on its MCP socket, to the socket owner's own processes.
+
+A client fetches the set when it starts, or whenever an answer names a key id
+it does not trust; an answer by a key outside the set is refused
+(`ErrUnknownKey`), never trusted on its own word. A client may instead be
+given the key ids, or the keys, to trust out of band, and then trusts only
+those.
 
 ## What the broker signs
 
