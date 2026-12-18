@@ -151,6 +151,36 @@ recomputes the fingerprint from it and compares it with `fingerprint`, and
 checks that its text is what the agent raised apart from masked secrets
 (`[masked:<kind>]`). It then checks every answer against that copy.
 
+## Waiting for the answer, and asking again
+
+Only the agent that raised a blocker may wait on it: the broker answers a
+call from any other agent, or about another customer's blocker, exactly as
+it answers one about a blocker that does not exist.
+
+A `wait_for_answer` call is a bounded long poll. It returns `answered` the
+moment the answer is recorded, `expired` once the blocker's deadline has
+passed with none, and otherwise `pending` after the shorter of
+`timeout_seconds` and the broker's own bound (25 seconds unless the broker
+is set up otherwise; a `timeout_seconds` above it is cut to it). On
+`pending` the agent calls again.
+
+Delivery is idempotent, with no acknowledgement: a blocker gets one answer,
+recorded once, and every call after that returns it again, the same signed
+answer byte for byte, for as long as the agent asks. An acknowledgement
+could itself be lost with the connection, and an agent that acknowledged
+and then stopped before acting would have nothing to act on; asking again
+is always safe, since the answer cannot change. So an agent whose
+connection dropped at any point (before the answer, while waiting, after
+the answer was recorded but before it arrived, or after it arrived) simply
+calls again, on a new connection or MCP session if need be, and gets the
+one answer. An agent acts on an answer at most once by remembering its
+`signature`.
+
+A call left open by a dropped connection can run on in the broker until
+its wait runs out. A new call of the same agent for the same blocker ends
+it and takes over, and the old call, if anyone still hears it, returns an
+error saying so. An agent may have at most eight calls open at once.
+
 ## Checking an answer
 
 A client acts on an answer only when every step below passes, in this order;
