@@ -160,8 +160,15 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     design (P1-11); not planned.
 15. **The Postgres connection need not use TLS.** **Medium.** The broker takes any
     `postgres_dsn`; nothing requires `sslmode=verify-full`, so sealed and clear event
-    data and the database password may cross the network unprotected. Not planned;
-    belongs with the chart and the database setup (P1-28, P1-29).
+    data and the database password may cross the network unprotected. *Fixed for
+    chart installs (P1-28):* the Helm chart builds the broker's and the migrate Job's
+    Postgres URLs itself and refuses to render unless `postgres.sslmode` is
+    `verify-full`, with an optional CA Secret for `sslrootcert`; only
+    `postgres.allowInsecureSSLModeForTests` allows another mode. The URLs name no
+    password: each pod gets its role's password from a Secret as `PGPASSWORD`. The
+    chart's install test connects with `verify-full` to a Postgres whose certificate
+    the test's own CA signed. **Still open:** a broker started without the chart still
+    takes any `postgres_dsn`; the database setup is P1-29.
 16. **Session labels and "doing" text are not sealed.** **Low.** They are masked
     (fixed above) but kept in clear, and survive a customer's key destruction. Not
     planned.
@@ -171,8 +178,16 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     planned.
 18. **Supply chain leftovers.** **Low.** The dependency-review step named in P0-02 is
     not in the workflows (govulncheck, the module checks and Trivy cover known
-    vulnerabilities, not new dependencies' licences); the Helm chart's network
-    policy and restricted pod security are not built. Covered by P0-02 and P1-28.
+    vulnerabilities, not new dependencies' licences). Covered by P0-02. *Fixed since
+    this check (P1-28):* the Helm chart's network policies deny every pod of the
+    release all traffic but the broker's HTTPS port from the listed sources, and DNS,
+    Postgres and the token issuers out; its pods meet the restricted Pod Security
+    Standard, which the install test proves by installing into a namespace that
+    enforces it and checking in the container runtime that the broker runs as
+    65532:65532 on a read-only root filesystem. Helm, kind and every image the test
+    uses are pinned by SHA-256 or digest. **Still open:** the chart reads its key
+    files only where Secret volumes support `defaultUser` (KEP-5936: Kubernetes 1.38,
+    or 1.37 behind a feature gate); see `deploy/helm/README.md`.
 19. **Links in agent text are not marked.** **Low.** They are shown as plain text and
     never clickable, which is what P1-16 asks; the design also asks that they be
     marked as links so people notice them. Not planned.
