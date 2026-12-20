@@ -1,10 +1,12 @@
 # Contributing
 
-Thanks for your interest in Dispatchyard. The project is at the design stage, so the most useful contributions right now are issues and discussion.
+Thanks for your interest in Dispatchyard. The project is a pre-release preview, so the most useful contributions right now are issues and discussion.
+
+**Pull requests from outside contributors wait for now.** The contributor agreement's final text is not settled yet, so outside code is not accepted until it is. Issues, bug reports and questions are welcome today.
 
 ## Contributor agreement
 
-Every commit in a pull request must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). By signing off you certify that you wrote the change, or otherwise have the right to submit it under the project's license. Add the line with `git commit -s`, which writes:
+The current agreement is the Developer Certificate of Origin; it may change before outside pull requests open. Every commit in a pull request must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). By signing off you certify that you wrote the change, or otherwise have the right to submit it under the project's license. Add the line with `git commit -s`, which writes:
 
 ```
 Signed-off-by: Your Name <your@email.example>
