@@ -69,10 +69,10 @@ and never passes silently.
 
 ## The harness itself
 
-The skills, guards, hooks and CI workflow here are installed from a shared harness
-repository that holds the common part for every open-source project and each
-project's own part. Change them there and reinstall, so every
-project stays the same. Only `harness.conf` and the project section below are this
+The skills, guards, hooks and CI workflow here are generated from a harness that the
+maintainer keeps outside this repository, so every project that uses it stays the same.
+Don't edit them here: propose a change in an issue, and the maintainer makes it in the
+harness and reinstalls it. Only `harness.conf` and the project section below are this
 project's own. A new guard ships with a test in `scripts/guards/tests/` that proves
 it catches what it claims.
 

@@ -56,8 +56,8 @@ main() {
       harness_finding "gitleaks found what looks like a secret ($mode)" \
         "The findings below are redacted. Remove the secret from the change, and" \
         "if it was ever real, revoke it: history is public once pushed." \
-        "A fake key in a test fixture is allowed only in projects/<project>/gitleaks.toml" \
-        "in the harness repository, never in the project's copy."
+        "A fake key in a test fixture needs an allowlist entry that the maintainer" \
+        "reviews: open an issue for it, and never edit the project's .gitleaks.toml."
       printf '%s\n' "$out" | sed 's/^/    /' >&2
       exit 1 ;;
     *)
