@@ -10,6 +10,12 @@ request.
 
 Agents started by a person over stdio in local mode do not need any of this.
 
+Any provider that meets the checks below will do. The one tested is
+[Keycloak](https://www.keycloak.org/) (26.8.2): the worked example below is what the
+end-to-end test `TestE2EAgentTokensFromKeycloak` sets up, and it works with the
+broker's checks unchanged. Dex cannot be used for agent tokens; see
+[below](#dex-cannot-be-used-for-agent-tokens).
+
 ## What the broker checks, and why
 
 The broker accepts a request only when its `Authorization` header carries a bearer
@@ -148,3 +154,187 @@ payload (the middle part of the JWT, base64url). It must show:
 And its header must show an `alg` from the list above and a `kid`. A provider that
 cannot put the scope or the audience in its access tokens cannot issue tokens the
 broker accepts.
+
+## Worked example: Keycloak
+
+This is the set-up the end-to-end test imports into Keycloak
+(`test/e2e/testdata/keycloak-realm.json`), with example names. The broker's resource
+URL is `https://dispatchyard.example.com/mcp`, and the agents' realm is `agents` at
+`https://login.example.com`, so its issuer is
+`https://login.example.com/realms/agents`. Keycloak's admin console has a form for
+each part; the JSON is what a realm export shows.
+
+### The client scope
+
+A client scope named `dispatchyard:agent`, for OpenID Connect, that Keycloak names
+in the token's `scope` claim (*Include in token scope* on):
+
+```json
+{
+  "name": "dispatchyard:agent",
+  "protocol": "openid-connect",
+  "attributes": {
+    "include.in.token.scope": "true",
+    "display.on.consent.screen": "false"
+  }
+}
+```
+
+### The client, one per agent
+
+A confidential client with only service accounts on (the client credentials grant),
+the client scope as a **default** scope, so every token it gets has it, and an
+audience mapper that puts the broker's resource URL in `aud`:
+
+```json
+{
+  "clientId": "antarez-builder",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "standardFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": true,
+  "fullScopeAllowed": false,
+  "defaultClientScopes": ["basic", "dispatchyard:agent"],
+  "optionalClientScopes": [],
+  "attributes": {
+    "access.token.lifespan": "300",
+    "access.token.header.type.rfc9068": "true"
+  },
+  "protocolMappers": [
+    {
+      "name": "the broker's resource URL",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "https://dispatchyard.example.com/mcp",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true"
+      }
+    }
+  ]
+}
+```
+
+- **The audience mapper** is the part most often missed. In the console it is a
+  mapper of type *Audience* on the client's dedicated scope, with *Included Custom
+  Audience* set to the resource URL and *Add to access token* on. Without it the
+  token's `aud` does not name the broker, and every call gets `401`. The agent's
+  token request needs no `resource` or `audience` parameter: the mapper sets `aud`.
+- **The scope as a default scope** means the agent gets it whether or not it asks.
+  An agent may also ask for it with `scope=dispatchyard:agent`, as the broker's
+  challenge says. As an optional scope, the agent would have to ask every time.
+- `access.token.lifespan` is in seconds (*Access Token Lifespan* under the client's
+  advanced settings). Keep it short: the broker cannot revoke a token.
+- `access.token.header.type.rfc9068` makes the header's `typ` `at+jwt` (RFC 9068)
+  instead of `JWT`. The broker takes either; `at+jwt` stops any other kind of JWT
+  from being mistaken for an access token by other services too.
+- `fullScopeAllowed: false` and only the `basic` and `dispatchyard:agent` default
+  scopes keep the token small: no realm roles and no profile claims.
+  Keycloak adds its `service_account` scope by itself when service accounts are on,
+  which puts the `client_id` claim in the token.
+
+The client secret stays with the agent. Keycloak can also authenticate the client
+with a signed JWT instead of a secret (*Signed JWT* as the client authenticator),
+which keeps no shared secret at all.
+
+### The broker's settings and agents file
+
+```json
+{
+  "mcp_resource": "https://dispatchyard.example.com/mcp",
+  "agent_auth_servers": "https://login.example.com/realms/agents",
+  "agents_file": "/etc/dispatchyard/agents.json"
+}
+```
+
+```json
+{
+  "agents": [
+    {
+      "name": "antarez-builder",
+      "issuer": "https://login.example.com/realms/agents",
+      "client_id": "antarez-builder",
+      "owner": "ada@example.com",
+      "customer": "antarez"
+    }
+  ]
+}
+```
+
+`agent_auth_servers` is the realm's issuer: the realm URL, with no trailing slash and
+nothing after the realm's name. The broker finds Keycloak's keys from
+`https://login.example.com/realms/agents/.well-known/openid-configuration`, which
+it tries after the RFC 8414 locations.
+
+### Getting a token
+
+The token endpoint is in the realm's metadata, as `token_endpoint`:
+
+```bash
+curl --fail --silent \
+  --user "antarez-builder:$CLIENT_SECRET" \
+  --data grant_type=client_credentials \
+  --data scope=dispatchyard:agent \
+  https://login.example.com/realms/agents/protocol/openid-connect/token
+```
+
+The answer's `access_token` goes in `Authorization: Bearer <access token>` on every
+call to `https://dispatchyard.example.com/mcp`. Decoded, Keycloak's token shows what
+the broker checks:
+
+- header: `alg` `RS256`, `kid`, `typ` `at+jwt`;
+- `iss`: `https://login.example.com/realms/agents`;
+- `aud`: `https://dispatchyard.example.com/mcp`;
+- `scope`: `dispatchyard:agent`, with any other scopes the client has;
+- `azp` and `client_id`: `antarez-builder`;
+- `exp`: `access.token.lifespan` seconds ahead.
+
+It also carries `typ: Bearer` in its claims. That is Keycloak's own claim, not the
+JWT header the broker checks, and the broker ignores it.
+
+What the test proves with this set-up: the agent gets in; a client without the
+scope gets `403` with `error="insufficient_scope"`; a client whose audience is
+another service gets `401`; a client the broker does not know gets `403`; and a
+token past its lifetime (and the 30 seconds of skew) gets `401`.
+
+## Dex cannot be used for agent tokens
+
+Dex works for people's sign-in, and the broker's sign-in tests use it. It cannot
+issue tokens the broker accepts from agents: with the client credentials grant it
+refuses the scope `dispatchyard:agent` with `invalid_scope`, and it writes no
+`scope` or `scp` claim in the tokens it does issue. Every Dex token would get
+`403 insufficient_scope`. The broker does not relax the scope check for such
+providers: without it, any client of the provider with the right audience would be
+an agent.
+
+## Other providers
+
+Whatever the provider, the broker needs the same from it. Check a new provider,
+such as a team's own identity service, against this list before you register
+agents:
+
+1. **Client credentials** for confidential clients, one client per agent.
+2. **A JWT access token**, signed with RS, PS, ES or EdDSA, with a `kid` header,
+   and a `typ` header of `at+jwt` or `JWT` if it has one. Opaque tokens, which need
+   introspection, are not accepted.
+3. **Metadata over https** at `/.well-known/oauth-authorization-server` or
+   `/.well-known/openid-configuration` (inserted after the host, or appended to the
+   issuer's path), whose `issuer` is exactly the tokens' `iss` and whose `jwks_uri`
+   is https.
+4. **The audience**: `aud` holds the broker's resource URL exactly, from a
+   `resource` parameter, an `audience` parameter or the client's settings.
+5. **The scope**: `dispatchyard:agent` in a `scope` claim (a space-separated
+   string) or an `scp` claim (a string or a list). This is the requirement Dex fails.
+6. **The client**: `client_id`, else `azp`, else `sub` names the client, and
+   `client_id` and `azp` agree when both are there.
+7. **`exp`**, short, and `nbf` if any, against a clock within 30 seconds of the
+   broker's.
+8. **At most 16 KiB** per token.
+
+A provider that meets all eight works with the broker's settings and agents file
+alone, as Keycloak does. "Check your provider's tokens" above says how to look at a
+token.

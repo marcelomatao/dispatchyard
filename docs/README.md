@@ -3,3 +3,4 @@
 User docs, built into the docs site. Design documents and plans are kept separately.
 
 - [The event stream](events.md): following the broker's events from outside tools.
+- [Agent tokens](agent-tokens.md): giving agents tokens from your own identity provider, with Keycloak as the worked example.
