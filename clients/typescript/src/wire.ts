@@ -119,3 +119,42 @@ export function parseAnswerTime(s: unknown): bigint | null {
   }
   return parseRfc3339(s);
 }
+
+const URL_B64 = /^[A-Za-z0-9_-]*$/;
+
+/** Decode base64url without padding (RFC 4648 section 5), or return null
+ * for any other form: padding, line breaks, the standard alphabet, or bits
+ * left over in the last character. */
+export function urlB64Decode(s: string): Uint8Array | null {
+  if (!URL_B64.test(s) || s.length % 4 === 1) {
+    return null;
+  }
+  const raw = Buffer.from(s, "base64url");
+  return raw.toString("base64url") === s ? new Uint8Array(raw) : null;
+}
+
+/** Read exactly n length-prefixed strings that fill b, or null. */
+export function getStrs(b: Uint8Array, n: number): Uint8Array[] | null {
+  const buf = Buffer.from(b);
+  const out: Uint8Array[] = [];
+  let pos = 0;
+  for (let i = 0; i < n; i++) {
+    if (buf.length - pos < 4) {
+      return null;
+    }
+    const size = buf.readUInt32BE(pos);
+    pos += 4;
+    if (size > buf.length - pos) {
+      return null;
+    }
+    out.push(buf.subarray(pos, pos + size));
+    pos += size;
+  }
+  return pos === buf.length ? out : null;
+}
+
+/** The text of b if it is UTF-8, or null. */
+export function utf8(b: Uint8Array): string | null {
+  const s = Buffer.from(b).toString("utf8");
+  return Buffer.from(s, "utf8").equals(b) ? s : null;
+}

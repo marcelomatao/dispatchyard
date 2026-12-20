@@ -5,7 +5,7 @@
 import { createHash, createPublicKey, type KeyObject } from "node:crypto";
 
 import { AnswerRefused, BadKey, type Verdict } from "./errors.ts";
-import { Encoder, parseRfc3339, stdB64Decode, validText } from "./wire.ts";
+import { Encoder, getStrs, parseAnswerTime, parseRfc3339, stdB64Decode, urlB64Decode, utf8, validText } from "./wire.ts";
 
 const PUBLIC_KEY_SIZE = 32;
 
@@ -250,4 +250,108 @@ export function matchesMasked(raised: unknown, recorded: unknown): boolean {
   }
   const last = parts.at(-1)!;
   return raised.length - last.length >= pos + 1 && raised.endsWith(last);
+}
+
+// The limits of an answer, as SPEC.md and the output schema set them.
+const MAX_OPTION = 200; // characters
+const MAX_TEXT = 4000; // characters
+const MAX_NAME = 256; // characters
+const MAX_NAME_SIZE = 1000; // bytes
+const MAX_ISSUER = 512; // characters and bytes
+const MAX_SUBJECT = 255; // characters and bytes
+const MAX_BLOCKER_ID = 128; // bytes
+const MAX_CUSTOMER_SIZE = 1024; // bytes
+const MAX_TOKEN = 4096;
+const TOKEN_PREFIX = "dya1.";
+const ANSWER_FIELDS = new Set(["option", "text", "level", "answered_by", "answered_at", "expires_at", "signature"]);
+const KEY_ID = /^ak_[0-9a-f]{24}$/;
+const KINDS = new Set(["person", "agent"]);
+const METHODS = new Set(["oidc", "local-socket", "agent-token"]);
+const TOKEN_FIELDS = ["keyId", "blockerId", "customer", "fingerprint", "kind", "issuer", "subject",
+  "maxLevel", "method", "signInRaw", "signature"] as const;
+
+/** An answer as read from the wire, its token's fields included. The
+ * token's text fields stay bytes until checked, as in Go. */
+export interface ReadAnswer {
+  option: string;
+  text: string;
+  level: string;
+  answeredBy: string;
+  answeredAtRaw: string;
+  expiresAtRaw: string;
+  answeredAt: bigint;
+  expiresAt: bigint;
+  signInAt: bigint;
+  signatureToken: string;
+  token: Record<(typeof TOKEN_FIELDS)[number], Uint8Array>;
+}
+
+const latin1 = (b: Uint8Array) => Buffer.from(b).toString("latin1");
+
+/** Read the answer and its token in the exact form SPEC.md gives, refusing
+ * anything else as malformed. */
+export function readAnswer(answer: unknown): ReadAnswer {
+  if (!objectOf(answer, ANSWER_FIELDS)) {
+    throw refuse("malformed", "answer fields");
+  }
+  const option = answer.option ?? "";
+  const text = answer.text ?? "";
+  if (!LEVELS.has(answer.level as string)) {
+    throw refuse("malformed", "level");
+  }
+  if (typeof option !== "string" || typeof text !== "string" || (option === "" && text === "") ||
+      (option !== "" && !validText(option, MAX_OPTION)) || (text !== "" && !validText(text, MAX_TEXT))) {
+    throw refuse("malformed", "option or text");
+  }
+  const by = answer.answered_by;
+  if (!validText(by, MAX_NAME) || Buffer.byteLength(by, "utf8") > MAX_NAME_SIZE) {
+    throw refuse("malformed", "answered_by");
+  }
+  const answeredAt = parseAnswerTime(answer.answered_at);
+  if (answeredAt === null) {
+    throw refuse("malformed", "answered_at");
+  }
+  const expiresAt = parseAnswerTime(answer.expires_at);
+  if (expiresAt === null) {
+    throw refuse("malformed", "expires_at");
+  }
+  const sig = answer.signature;
+  if (typeof sig !== "string" || !sig.startsWith(TOKEN_PREFIX) || sig.length > MAX_TOKEN) {
+    throw refuse("malformed", "signature is not a dya1 token of at most 4096 characters");
+  }
+  const payload = urlB64Decode(sig.slice(TOKEN_PREFIX.length));
+  if (payload === null) {
+    throw refuse("malformed", "signature is not unpadded base64url");
+  }
+  const f = getStrs(payload, TOKEN_FIELDS.length);
+  if (f === null) {
+    throw refuse("malformed", "signature token is cut short or has bytes after its fields");
+  }
+  const tk = Object.fromEntries(TOKEN_FIELDS.map((n, i) => [n, f[i]!])) as ReadAnswer["token"];
+  const signInAt = parseAnswerTime(latin1(tk.signInRaw));
+  if (signInAt === null) {
+    throw refuse("malformed", "sign-in time");
+  }
+  if (!KEY_ID.test(latin1(tk.keyId))) {
+    throw refuse("malformed", "key id");
+  }
+  if (tk.blockerId.length === 0 || tk.blockerId.length > MAX_BLOCKER_ID ||
+      tk.customer.length === 0 || tk.customer.length > MAX_CUSTOMER_SIZE) {
+    throw refuse("malformed", "blocker id or customer");
+  }
+  if (tk.fingerprint.length !== 32 || tk.signature.length !== 64) {
+    throw refuse("malformed", "fingerprint or signature size");
+  }
+  if (!KINDS.has(latin1(tk.kind)) || !LEVELS.has(latin1(tk.maxLevel)) || !METHODS.has(latin1(tk.method))) {
+    throw refuse("malformed", "answerer kind, level or sign-in method");
+  }
+  for (const [field, most] of [["issuer", MAX_ISSUER], ["subject", MAX_SUBJECT]] as const) {
+    if (tk[field].length > most || !validText(utf8(tk[field]), most)) {
+      throw refuse("malformed", "answerer issuer or subject");
+    }
+  }
+  return {
+    option, text, level: answer.level as string, answeredBy: by, answeredAtRaw: answer.answered_at as string,
+    expiresAtRaw: answer.expires_at as string, answeredAt, expiresAt, signInAt, signatureToken: sig, token: tk,
+  };
 }
