@@ -94,7 +94,7 @@ func parseToken(token string, a *Answer) error {
 	if !ok || len(token) > MaxTokenLen {
 		return malformedf("signature is not a %s token of at most %d characters", tokenPrefix, MaxTokenLen)
 	}
-	payload, err := base64.RawURLEncoding.Strict().DecodeString(b64)
+	payload, err := decodeBase64URL(b64)
 	if err != nil {
 		return malformedf("signature is not unpadded base64url")
 	}
@@ -179,4 +179,17 @@ func validKeyID(id string) bool {
 
 func malformedf(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrMalformed}, args...)...)
+}
+
+// errLineBreak is decodeBase64URL's error for a CR or LF in its input.
+var errLineBreak = errors.New("a line break in base64url")
+
+// decodeBase64URL reads unpadded base64url, written only one way. Go's
+// decoders skip CR and LF even in strict mode, which would let one token
+// or key be written in many ways, so those are refused here.
+func decodeBase64URL(s string) ([]byte, error) {
+	if strings.ContainsAny(s, "\r\n") {
+		return nil, errLineBreak
+	}
+	return base64.RawURLEncoding.Strict().DecodeString(s)
 }

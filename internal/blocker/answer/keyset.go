@@ -75,7 +75,7 @@ func ParseKeySet(doc []byte) (*Keys, error) {
 	keys := make([]PublicKey, 0, len(set.Keys))
 	seen := make(map[string]bool, len(set.Keys))
 	for _, k := range set.Keys {
-		raw, err := base64.RawURLEncoding.Strict().DecodeString(k.PublicKey)
+		raw, err := decodeBase64URL(k.PublicKey)
 		switch {
 		case k.Alg != keyAlg:
 			return nil, invalidf("key %q is not %s", k.KeyID, keyAlg)

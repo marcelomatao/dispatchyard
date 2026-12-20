@@ -102,7 +102,11 @@ func TestParseWireRefuses(t *testing.T) {
 		"token too long":   func(w *Wire) { w.Signature += strings.Repeat("A", MaxTokenLen) },
 		"token padded":     func(w *Wire) { w.Signature += "==" },
 		"token not base64": func(w *Wire) { w.Signature += "*" },
-		"token truncated":  func(w *Wire) { w.Signature = payload(func(b []byte) []byte { return b[:len(b)-1] }) },
+		// Go's base64 decoders skip CR and LF, so a token with a line break
+		// would read as the same answer written another way.
+		"token with a line feed":       func(w *Wire) { w.Signature = w.Signature[:20] + "\n" + w.Signature[20:] },
+		"token with a carriage return": func(w *Wire) { w.Signature = w.Signature[:20] + "\r" + w.Signature[20:] },
+		"token truncated":              func(w *Wire) { w.Signature = payload(func(b []byte) []byte { return b[:len(b)-1] }) },
 		"bytes after the token": func(w *Wire) {
 			w.Signature = payload(func(b []byte) []byte { return append(b, 0, 0, 0, 0) })
 		},

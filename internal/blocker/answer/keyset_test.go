@@ -71,6 +71,7 @@ func TestParseKeySetRefuses(t *testing.T) {
 		"padding":                 set(entry(one.KeyID(), "Ed25519", key+"=")),
 		"standard base64":         set(entry(one.KeyID(), "Ed25519", strings.NewReplacer("-", "+", "_", "/").Replace(key)+"+")),
 		"a short key":             set(entry(one.KeyID(), "Ed25519", key[:40])),
+		"a line break in the key": set(entry(one.KeyID(), "Ed25519", key[:10]+`\n`+key[10:])),
 		"the same id twice":       set(entry(one.KeyID(), "Ed25519", key), entry(one.KeyID(), "Ed25519", key)),
 		"too many keys":           set(many...),
 		"trailing data":           set(entry(one.KeyID(), "Ed25519", key)) + "{}",
