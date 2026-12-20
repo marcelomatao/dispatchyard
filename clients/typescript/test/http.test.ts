@@ -1,12 +1,14 @@
-// The streamable HTTP transport, over a Unix socket.
+// The streamable HTTP transport: over a Unix socket, and over TLS with a
+// bearer token.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import * as childProcess from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Client, ConnectionLost, parseKey, socket } from "../src/index.ts";
-import { serveSocket } from "./httpserver.ts";
+import { Client, ConnectionLost, https, parseKey, socket } from "../src/index.ts";
+import { serveSocket, serveTLS } from "./httpserver.ts";
 import { load } from "./fixtures.ts";
 
 const KEY = load().keys[0];
@@ -64,4 +66,32 @@ test("a forgotten session is opened again, and close ends it", async (t: any) =>
   assert.equal(st.requests.at(-1)[1]["mcp-session-id"], "sess-2");
   await c.close();
   assert.equal(st.sessions.size, 0);
+});
+
+function selfSigned(dir: string): [string, string] {
+  (childProcess as any).execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+    "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+    "-keyout", join(dir, "k"), "-out", join(dir, "c")], { stdio: "ignore" });
+  return [readFileSync(join(dir, "k"), "utf8"), readFileSync(join(dir, "c"), "utf8")];
+}
+
+test("over TLS, a fresh bearer token on each request; only https", async (t: any) => {
+  const dir = mkdtempSync(join(tmpdir(), "dy-tls-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [key, cert] = selfSigned(dir);
+  const [srv, st, port] = await serveTLS(key, cert);
+  t.after(() => new Promise((r) => srv.close(r)));
+  const url = `https://127.0.0.1:${port}/mcp`;
+  let n = 0;
+  const c = await Client.connect({ endpoint: https(url, () => `token-${n++}`, { ca: cert }), trustedKeys: keys() });
+  assert.equal((await c.heartbeat("s1")).sessionId, "s1");
+  await c.close();
+  assert.deepEqual(st.requests.map((r: any) => r[1].authorization), ["Bearer token-0", "Bearer token-1", "Bearer token-2"]);
+
+  await assert.rejects(Client.connect({ endpoint: https(url, () => "t"), trustedKeys: keys() }), /self.signed|certificate/i);
+  for (const bad of ["http://127.0.0.1/mcp", "https://u:p@host/mcp", "ftp://host", "nope"]) {
+    assert.throws(() => https(bad, () => "t"), TypeError, bad);
+  }
+  assert.throws(() => https(url, "a token" as any), TypeError);
+  await assert.rejects(Client.connect({ endpoint: https(url, () => "bad\r\nX-Injected: 1", { ca: cert }), trustedKeys: keys() }), TypeError);
 });

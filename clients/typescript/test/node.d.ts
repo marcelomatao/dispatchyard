@@ -15,7 +15,3 @@ interface ImportMeta {
   readonly url: string;
 }
 declare function structuredClone<T>(value: T): T;
-declare class URL {
-  constructor(url: string, base?: string | URL);
-  readonly pathname: string;
-}

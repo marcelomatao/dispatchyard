@@ -84,8 +84,21 @@ interface NodeRequestOptions {
   headers: Record<string, string | number>;
   socketPath?: string;
   path?: string;
+  ca?: string | string[];
   timeout?: number;
 }
 declare module "node:http" {
   function request(options: NodeRequestOptions, cb: (res: NodeIncomingMessage) => void): NodeClientRequest;
+}
+declare module "node:https" {
+  function request(url: string, options: NodeRequestOptions, cb: (res: NodeIncomingMessage) => void): NodeClientRequest;
+}
+
+declare class URL {
+  constructor(url: string, base?: string | URL);
+  readonly protocol: string;
+  readonly hostname: string;
+  readonly username: string;
+  readonly password: string;
+  readonly pathname: string;
 }

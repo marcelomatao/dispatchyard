@@ -1,8 +1,10 @@
 // MCP's streamable HTTP transport: each message is POSTed to the broker's
 // MCP endpoint, which answers with JSON or with an event stream that carries
-// the call's notifications and then its response.
+// the call's notifications and then its response. https reaches a cluster's
+// broker with a bearer token; socket reaches a local broker's MCP socket.
 
 import * as http from "node:http";
+import * as https_ from "node:https";
 
 import { ProtocolError, TransportError } from "./errors.ts";
 import { decode, encode, kindOf, replyTo, resultOf, type Connection, type Endpoint, type Message } from "./mcp.ts";
@@ -12,6 +14,29 @@ const RETRY_STATUS = [502, 503, 504]; // a broker restarting or a proxy in betwe
 
 type Send = (opts: NodeRequestOptions, cb: (res: NodeIncomingMessage) => void) => NodeClientRequest;
 type Token = () => string | Promise<string>;
+
+/** A broker in cluster mode at its MCP resource URL, such as
+ * https://broker.example.com/mcp. token is called before each request and
+ * gives the bearer token to send, an OAuth 2.1 access token issued for that
+ * resource, which the agent's own code gets and refreshes. Only https URLs
+ * are allowed, so a token is never sent in clear. ca may trust a private
+ * CA, in PEM. */
+export function https(url: string, token: Token, opts: { ca?: string } = {}): Endpoint {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new TypeError("dispatchyard: the broker's URL must be https://host/path");
+  }
+  if (u.protocol !== "https:" || !u.hostname || u.username || u.password) {
+    throw new TypeError("dispatchyard: the broker's URL must be https://host/path");
+  }
+  if (typeof token !== "function") {
+    throw new TypeError("dispatchyard: https needs a function that gives the bearer token");
+  }
+  const send: Send = (o, cb) => https_.request(url, opts.ca ? { ...o, ca: opts.ca } : o, cb);
+  return endpoint(url, send, token);
+}
 
 /** A local broker reached on its MCP socket at path, as given to
  * `dispatchyard server --mcp-socket`. The broker serves only processes of
