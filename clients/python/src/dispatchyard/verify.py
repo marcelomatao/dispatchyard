@@ -3,6 +3,7 @@ gives them: a third implementation of the spec, beside the broker's and the
 Go SDK's verifier, that imports nothing of either."""
 
 import hashlib
+import re
 from dataclasses import dataclass
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -74,6 +75,7 @@ _LEVELS = ("A", "B", "C", "D")
 _HEX = frozenset("0123456789abcdef")
 _BLOCKER_FIELDS = frozenset(("customer", "level", "question", "options", "holds_up", "evidence", "fingerprint"))
 _EVIDENCE_FIELDS = frozenset(("seen_at", "text", "source"))
+_MARKER = re.compile(r"\[masked:[a-z0-9-]+\]")
 
 
 def _refuse(verdict: str, detail: str) -> AnswerRefused:
@@ -143,3 +145,66 @@ def _check_copy_form(b) -> list[int]:
         seen.append(ns)
     return seen
 
+
+def check_raised(raised: dict, copy: dict) -> None:
+    """Check that the broker's copy of a blocker is what the agent raised,
+    the arguments of its raise_blocker call, apart from the secrets the
+    broker masked; refuse it as changed_blocker otherwise. Call
+    check_blocker on the copy first.
+
+    The copy must have the same level, the same options and evidence in the
+    same order, each evidence time the same instant, and each text the same
+    except where a marker [masked:<kind>] stands for one or more characters
+    of what was raised. The agent cannot tell from a marker what it hid, so
+    this catches a copy that says something else, not a broker that masks
+    too much.
+    """
+    r_opts, b_opts = raised.get("options") or [], copy.get("options") or []
+    r_ev, b_ev = raised.get("evidence") or [], copy.get("evidence") or []
+    if raised.get("level") != copy["level"]:
+        raise _refuse(CHANGED_BLOCKER, "the copy's level is not the level raised")
+    if not _matches_masked(raised.get("question"), copy["question"]):
+        raise _refuse(CHANGED_BLOCKER, "the copy's question is not the question raised")
+    if not _matches_masked(raised.get("holds_up"), copy["holds_up"]):
+        raise _refuse(CHANGED_BLOCKER, "the copy's holds_up is not what was raised")
+    if len(r_opts) != len(b_opts):
+        raise _refuse(CHANGED_BLOCKER, "the copy has another number of options")
+    if len(r_ev) != len(b_ev):
+        raise _refuse(CHANGED_BLOCKER, "the copy has another number of evidence items")
+    for i, (r, b) in enumerate(zip(r_opts, b_opts)):
+        if not _matches_masked(r, b):
+            raise _refuse(CHANGED_BLOCKER, f"the copy's option {i} is not the option raised")
+    for i, (r, b) in enumerate(zip(r_ev, b_ev)):
+        at = _wire.parse_rfc3339(r.get("seen_at"))
+        if at is None:
+            raise _refuse(CHANGED_BLOCKER, f"evidence {i} was raised with a time that is not RFC 3339")
+        if at != _wire.parse_rfc3339(b.get("seen_at")):
+            raise _refuse(CHANGED_BLOCKER, f"the copy's evidence {i} was seen at another time")
+        if not _matches_masked(r.get("text"), b.get("text")):
+            raise _refuse(CHANGED_BLOCKER, f"the copy's evidence {i} text is not what was raised")
+        r_src, b_src = r.get("source") or "", b.get("source") or ""
+        if (r_src == "") != (b_src == "") or not _matches_masked(r_src, b_src):
+            raise _refuse(CHANGED_BLOCKER, f"the copy's evidence {i} source is not what was raised")
+
+
+def _matches_masked(raised, recorded) -> bool:
+    """Whether recorded is raised with zero or more parts of one or more
+    characters each replaced by a marker. Each marker stands for any text,
+    so taking each literal part at its leftmost place after the one before
+    finds a match whenever there is one."""
+    if not isinstance(raised, str) or not isinstance(recorded, str):
+        return False
+    parts = _MARKER.split(recorded)
+    if len(parts) == 1:
+        return raised == recorded
+    if not raised.startswith(parts[0]):
+        return False
+    pos = len(parts[0])
+    for p in parts[1:-1]:
+        # The marker before p stands for at least one character.
+        i = raised.find(p, pos + 1)
+        if i < 0:
+            return False
+        pos = i + len(p)
+    last = parts[-1]
+    return len(raised) - len(last) >= pos + 1 and raised.endswith(last)

@@ -7,7 +7,7 @@ import unittest
 import fixtures
 from dispatchyard import AnswerRefused
 from dispatchyard._wire import parse_answer_time, parse_rfc3339
-from dispatchyard.verify import check_blocker
+from dispatchyard.verify import _matches_masked, check_blocker, check_raised
 
 FIXTURES = fixtures.load()
 NS = 1_000_000_000
@@ -41,6 +41,28 @@ class RFC3339(unittest.TestCase):
         for s in ["2026-12-18T10:00:00.0Z", "2026-12-18T11:00:00+01:00", "2026-12-18T10:00:00z"]:
             with self.subTest(s):
                 self.assertIsNone(parse_answer_time(s))
+
+
+class MatchesMasked(unittest.TestCase):
+    def test_table(self):
+        # The Go verifier's table, so the two agree.
+        for raised, recorded, want in [
+            ("same", "same", True), ("", "", True),
+            ("a password=hunter2 b", "a password=[masked:password] b", True),
+            ("key=abc", "key=[masked:credential]", True), ("[masked:x]", "[masked:x]", True),
+            ("x", "[masked:a][masked:b]", False), ("xy", "[masked:a][masked:b]", True),
+            ("ab", "a[masked:x]b", False), ("aXb", "a[masked:x]b", True),
+            ("aXbYb", "a[masked:x]b", True), ("aXbYc", "a[masked:x]b", False),
+            ("one SECRET two SECRET three", "one [masked:k] two [masked:k] three", True),
+            ("one SECRET three", "one [masked:k] two [masked:k] three", False),
+            ("prefix", "[masked:k]", True), ("secret at the end: s", "secret at the end: [masked:k]", True),
+            ("secret at the end: ", "secret at the end: [masked:k]", False),
+            ("Deploy?", "Deploy? [masked:password]", False), ("Deploy?", "Deploy to prod?", False),
+            ("[masked:UPPER]", "[masked:UPPER]", True), ("z", "[masked:UPPER]", False),
+            ("é secret ü", "é [masked:k] ü", True), ("é ü", "é [masked:k] ü", False),
+        ]:
+            with self.subTest(raised=raised, recorded=recorded):
+                self.assertIs(_matches_masked(raised, recorded), want)
 
 
 class Copy(unittest.TestCase):
@@ -90,6 +112,13 @@ class Copy(unittest.TestCase):
         c = self.good()
         c["blocker"]["evidence"][1]["source"] = None
         self.assertEqual(self.verdict(c["blocker_id"], c["blocker"]), "accept")
+
+    def test_check_raised_refuses_a_bad_raised_time(self):
+        c = self.good()
+        c["raised"]["evidence"][0]["seen_at"] = "yesterday"
+        with self.assertRaises(AnswerRefused) as e:
+            check_raised(c["raised"], c["blocker"])
+        self.assertEqual(e.exception.verdict, "changed_blocker")
 
 
 if __name__ == "__main__":

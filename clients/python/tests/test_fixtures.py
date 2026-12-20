@@ -3,7 +3,8 @@
 import unittest
 
 import fixtures
-from dispatchyard import BadKey, Keys, parse_key
+from dispatchyard import AnswerRefused, BadKey, Keys, parse_key
+from dispatchyard.verify import check_blocker, check_raised
 
 FIXTURES = fixtures.load()
 
@@ -22,6 +23,25 @@ class KeyCases(unittest.TestCase):
                 except BadKey:
                     got = "refused"
                 self.assertEqual(got, case["verdict"], case["name"])
+
+
+def verdict_of(fn):
+    """The fixtures' name for what fn did: accept, or its refusal's verdict."""
+    try:
+        fn()
+    except AnswerRefused as e:
+        return e.verdict
+    return "accept"
+
+
+class RaisedCases(unittest.TestCase):
+    def test_raised_cases(self):
+        for case in FIXTURES["raised_cases"]:
+            def run(c=case):
+                check_blocker(c["blocker_id"], c["blocker"])
+                check_raised(c["raised"], c["blocker"])
+            with self.subTest(case["name"]):
+                self.assertEqual(verdict_of(run), case["verdict"], case["name"])
 
 
 if __name__ == "__main__":
