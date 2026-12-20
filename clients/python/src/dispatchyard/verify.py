@@ -208,3 +208,82 @@ def _matches_masked(raised, recorded) -> bool:
         pos = i + len(p)
     last = parts[-1]
     return len(raised) - len(last) >= pos + 1 and raised.endswith(last)
+
+
+# The limits of an answer, as SPEC.md and the output schema set them.
+_MAX_OPTION = 200  # characters
+_MAX_TEXT = 4000  # characters
+_MAX_NAME, _MAX_NAME_SIZE = 256, 1000  # characters, bytes
+_MAX_ISSUER = 512  # characters and bytes
+_MAX_SUBJECT = 255  # characters and bytes
+_MAX_BLOCKER_ID, _MAX_CUSTOMER_SIZE = 128, 1024  # bytes
+_MAX_TOKEN = 4096
+_TOKEN_PREFIX = "dya1."
+_ANSWER_FIELDS = frozenset(("option", "text", "level", "answered_by", "answered_at", "expires_at", "signature"))
+_KEY_ID = re.compile(r"ak_[0-9a-f]{24}\Z", re.ASCII)
+_PERSON, _AGENT = b"person", b"agent"
+_METHODS = {_PERSON: (b"oidc", b"local-socket"), _AGENT: (b"agent-token",)}
+
+
+def _parse(answer) -> tuple[dict, dict]:
+    """Read the answer and its token in the exact form SPEC.md gives,
+    refusing anything else as malformed."""
+    if not isinstance(answer, dict) or not _ANSWER_FIELDS.issuperset(answer):
+        raise _refuse(MALFORMED, "answer fields")
+    a = {f: answer.get(f) for f in _ANSWER_FIELDS}
+    for f in ("option", "text"):
+        a[f] = "" if a[f] is None else a[f]
+    if a["level"] not in _LEVELS:
+        raise _refuse(MALFORMED, "level")
+    if (a["option"] == "" and a["text"] == "") or not isinstance(a["option"], str) or \
+            not isinstance(a["text"], str) or (a["option"] and not _wire.valid_text(a["option"], _MAX_OPTION)) or \
+            (a["text"] and not _wire.valid_text(a["text"], _MAX_TEXT)):
+        raise _refuse(MALFORMED, "option or text")
+    if not _wire.valid_text(a["answered_by"], _MAX_NAME) or len(a["answered_by"].encode()) > _MAX_NAME_SIZE:
+        raise _refuse(MALFORMED, "answered_by")
+    tk = {"answered_at": _wire.parse_answer_time(a["answered_at"]),
+          "expires_at": _wire.parse_answer_time(a["expires_at"])}
+    if tk["answered_at"] is None:
+        raise _refuse(MALFORMED, "answered_at")
+    if tk["expires_at"] is None:
+        raise _refuse(MALFORMED, "expires_at")
+    sig = a["signature"]
+    if not isinstance(sig, str) or not sig.startswith(_TOKEN_PREFIX) or len(sig) > _MAX_TOKEN:
+        raise _refuse(MALFORMED, "signature is not a dya1 token of at most 4096 characters")
+    payload = _wire.url_b64decode(sig[len(_TOKEN_PREFIX):])
+    if payload is None:
+        raise _refuse(MALFORMED, "signature is not unpadded base64url")
+    f = _wire.get_strs(payload, 11)
+    if f is None:
+        raise _refuse(MALFORMED, "signature token is cut short or has bytes after its fields")
+    names = ("key_id", "blocker_id", "customer", "fingerprint", "kind", "issuer", "subject",
+             "max_level", "method", "sign_in_raw", "signature")
+    tk.update(zip(names, f))
+    tk["sign_in_at"] = _wire.parse_answer_time(_ascii(tk["sign_in_raw"]))
+    if tk["sign_in_at"] is None:
+        raise _refuse(MALFORMED, "sign-in time")
+    if not _KEY_ID.match(_ascii(tk["key_id"])):
+        raise _refuse(MALFORMED, "key id")
+    if not 0 < len(tk["blocker_id"]) <= _MAX_BLOCKER_ID or not 0 < len(tk["customer"]) <= _MAX_CUSTOMER_SIZE:
+        raise _refuse(MALFORMED, "blocker id or customer")
+    if len(tk["fingerprint"]) != 32 or len(tk["signature"]) != 64:
+        raise _refuse(MALFORMED, "fingerprint or signature size")
+    if tk["kind"] not in _METHODS or _ascii(tk["max_level"]) not in _LEVELS or \
+            tk["method"] not in (b"oidc", b"local-socket", b"agent-token"):
+        raise _refuse(MALFORMED, "answerer kind, level or sign-in method")
+    for field, most in (("issuer", _MAX_ISSUER), ("subject", _MAX_SUBJECT)):
+        if len(tk[field]) > most or not _wire.valid_text(_utf8(tk[field]), most):
+            raise _refuse(MALFORMED, "answerer issuer or subject")
+    return a, tk
+
+
+def _ascii(b: bytes) -> str:
+    return b.decode("ascii", "replace")
+
+
+def _utf8(b: bytes) -> str | None:
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+

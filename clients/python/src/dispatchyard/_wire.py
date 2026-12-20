@@ -98,3 +98,31 @@ def parse_answer_time(s: object) -> int | None:
     if not isinstance(s, str) or len(s) != 20 or s[-1] != "Z" or "." in s:
         return None
     return parse_rfc3339(s)
+
+
+_URL_B64 = re.compile(r"[A-Za-z0-9_-]*\Z")
+
+
+def url_b64decode(s: str) -> bytes | None:
+    """Decode base64url without padding (RFC 4648 section 5), or return None
+    for any other form: padding, line breaks, the standard alphabet, or
+    bits left over in the last character."""
+    if not _URL_B64.match(s) or len(s) % 4 == 1:
+        return None
+    raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    return raw if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") == s else None
+
+
+def get_strs(b: bytes, n: int) -> list[bytes] | None:
+    """Read exactly n length-prefixed strings that fill b, or None."""
+    out, pos = [], 0
+    for _ in range(n):
+        if len(b) - pos < 4:
+            return None
+        size = int.from_bytes(b[pos:pos + 4], "big")
+        pos += 4
+        if size > len(b) - pos:
+            return None
+        out.append(b[pos:pos + size])
+        pos += size
+    return out if pos == len(b) else None
