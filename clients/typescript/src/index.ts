@@ -8,6 +8,7 @@ export {
   VERDICTS, type Verdict,
 } from "./errors.ts";
 export type { Connection, Endpoint, Message } from "./mcp.ts";
+export type { Event, EventKind } from "./subscribe.ts";
 export {
   checkAnswer, checkBlocker, checkRaised, keyId, Keys, parseKey, type Answerer, type BlockerCopy, type Key, type Raised,
   type Verified,

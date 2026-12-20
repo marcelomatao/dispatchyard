@@ -5,6 +5,7 @@ import {
   AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, ProtocolError, RPCError, ToolError, TransportError,
 } from "./errors.ts";
 import { initialize, type Connection, type Endpoint, type Message } from "./mcp.ts";
+import { eventOf, KINDS, META_AFTER, positionOf, Router, type Event, type EventKind, type Queue } from "./subscribe.ts";
 import {
   checkAnswer, checkBlocker, checkRaised, Keys, type BlockerCopy, type Key, type Raised, type Verified,
 } from "./verify.ts";
@@ -83,8 +84,9 @@ export class Client {
   #conn: Promise<Connection> | null = null;
   #closed = false;
   readonly #closing = new AbortController();
-  /** Receives the broker's notifications; subscribe routes them. */
-  protected onNotification: (m: Message) => void = () => {};
+  readonly #router = new Router();
+  /** Receives the broker's notifications; subscribe's router takes them. */
+  protected onNotification: (m: Message) => void = (m) => this.#router.handle(m);
 
   constructor(opts: ClientOptions) {
     if (!opts.endpoint) {
@@ -311,6 +313,86 @@ export class Client {
       if (out.state === "pending" && Date.now() - start < 1000) {
         await this.sleep(this.backoff.initialMs, opts.signal);
       }
+    }
+  }
+
+  /** Call fn with each event of kinds, in the log's order and each once,
+   * until opts.signal stops it (it then throws the signal's reason), fn
+   * throws (which it throws) or the client is closed. It calls subscribe
+   * again as each call returns, after the position the last one read up to;
+   * after a dropped connection it reconnects with backoff and resumes after
+   * the last event delivered. after is the position of the last event the
+   * agent handled; without it, it starts with the events that come next.
+   * The broker's stdio command does not pass subscribe's progress
+   * notifications on, so subscribe needs the socket or https endpoint. */
+  async subscribe(kinds: EventKind[], fn: (e: Event) => void | Promise<void>,
+    opts: CallOptions & { after?: number } = {}): Promise<void> {
+    if (!kinds.length || kinds.some((k) => !KINDS.includes(k))) {
+      throw new TypeError("dispatchyard: subscribe needs one or more of the kinds agent, blocker, answer");
+    }
+    if (typeof fn !== "function") {
+      throw new TypeError("dispatchyard: subscribe needs a function to call with the events");
+    }
+    const s = { after: opts.after ?? null, seen: opts.after ?? null };
+    let [tok, q] = this.#router.open();
+    try {
+      for (;;) {
+        const start = Date.now();
+        let n = 0;
+        try {
+          n = await this.#subscribeRound(kinds, fn, s, tok, q, opts.signal);
+        } catch (e) {
+          if (!(e instanceof ConnectionLost)) throw e;
+          this.#router.close(tok);
+          [tok, q] = this.#router.open();
+          s.after = s.seen;
+        }
+        if (n === 0 && Date.now() - start < 1000) {
+          await this.sleep(this.backoff.initialMs, opts.signal);
+        }
+      }
+    } finally {
+      this.#router.close(tok);
+    }
+  }
+
+  /** One subscribe call, delivering its events as they come. Return how many
+   * it delivered. */
+  async #subscribeRound(kinds: EventKind[], fn: (e: Event) => void | Promise<void>,
+    s: { after: number | null; seen: number | null }, tok: string, q: Queue, signal?: AbortSignal): Promise<number> {
+    const meta: Message = { progressToken: tok };
+    if (s.after !== null) meta[META_AFTER] = s.after;
+    const stop = new AbortController();
+    const onAbort = () => (stop.abort(signal!.reason), q.wake());
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let outcome: { res?: Message; error?: unknown } | null = null;
+    void this.call("subscribe", { kinds }, false, { meta, full: true, signal: stop.signal }).then(
+      (res) => (outcome = { res }), (error) => (outcome = { error })).finally(() => q.wake());
+    let n = 0;
+    try {
+      for (;;) {
+        while (q.items.length) {
+          const e = eventOf(q.items.shift()!);
+          if (s.seen !== null && e.position <= s.seen) continue;
+          s.seen = e.position;
+          if (kinds.includes(e.kind)) {
+            n++;
+            await fn(e);
+          }
+        }
+        if (q.error) throw q.error;
+        if (signal?.aborted) throw signal.reason;
+        const o = outcome as { res?: Message; error?: unknown } | null;
+        if (o !== null) {
+          if (o.res === undefined) throw o.error;
+          s.after = positionOf(o.res, s.after);
+          return n;
+        }
+        await q.next();
+      }
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      stop.abort(new Error("dispatchyard: the subscription stopped"));
     }
   }
 
