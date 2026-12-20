@@ -67,9 +67,11 @@ step "the operator's keys, made as the README says"
 head -c 32 /dev/urandom >"$work/master.key"
 head -c 32 /dev/urandom >"$work/answer.key"
 "$BINARY" keys checkpoint --out "$work/cp1.key"
-openssl rand -hex 24 >"$work/client-secret"
-openssl rand -hex 24 >"$work/app-password"
-openssl rand -hex 24 >"$work/owner-password"
+# With no line break at the end: a Secret made from a file keeps it, and
+# the client secret and passwords reach the pods as variables, as they are.
+for f in client-secret app-password owner-password; do
+	openssl rand -hex 24 | tr -d '\n' >"$work/$f"
+done
 chmod -R a+rX "$work"
 
 step "a kind cluster"
