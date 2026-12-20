@@ -254,6 +254,8 @@ check_broker
 step "helm uninstall keeps the data volume"
 helm uninstall dispatchyard -n dy --wait --timeout 2m
 k -n dy get pvc dispatchyard
+# The broker stops on SIGTERM, letting running requests finish.
+k -n dy wait --for=delete pod -l app.kubernetes.io/instance=dispatchyard --timeout=90s
 if k -n dy get pods -o name | grep .; then
 	echo "pods are left after uninstall"
 	exit 1
