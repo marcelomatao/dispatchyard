@@ -28,7 +28,7 @@ render() {
 
 # settings prints the broker's settings file from the rendered ConfigMap.
 settings() {
-	render "$@" | awk '/^  dispatchyard.json: \|-$/ { getline; sub(/^ +/, ""); print; exit }'
+	render "$@" | awk '/^  dispatchyard.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }'
 }
 
 # expect_json checks that the jq filter $2 holds on the settings of value set $1.
@@ -84,7 +84,7 @@ expect_line() {
 	local name="$1" template="$2" re="$3"
 	shift 3
 	if render "$good" "$@" | awk -v t="# Source: dispatchyard/templates/$template" \
-		'/^# Source: / { on = ($0 == t) } on' | grep -qE -- "$re"; then
+		'/^# Source: / { on = ($0 == t) } on' | grep -E -- "$re" >/dev/null; then
 		pass "$name: $template has /$re/"
 	else
 		fail "$name: $template has no line matching /$re/"
@@ -106,12 +106,12 @@ done
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'
-if render "$good" | grep -qE '^ *(hostNetwork|hostPID|hostIPC|privileged): true$'; then
+if render "$good" | grep -E '^ *(hostNetwork|hostPID|hostIPC|privileged): true$' >/dev/null; then
 	fail "values-good.yaml: something uses the host's namespaces or runs privileged"
 else
 	pass "values-good.yaml: nothing uses the host's namespaces or runs privileged"
 fi
-if render "$good" | grep -qE '^ *fsGroup:'; then
+if render "$good" | grep -E '^ *fsGroup:' >/dev/null; then
 	fail "values-good.yaml: fsGroup is set, which makes the key files group-readable"
 else
 	pass "values-good.yaml: no fsGroup, so the key files stay readable by their owner only"
