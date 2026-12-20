@@ -111,7 +111,7 @@ expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'
 for re in '^  policyTypes: \[Ingress, Egress\]$' '^        - \{port: https, protocol: TCP\}$' \
 	'^        - \{port: 53, protocol: UDP\}$' '^        - \{port: 53, protocol: TCP\}$' \
 	'^        - \{port: 5432, protocol: TCP\}$' '^        - \{port: 443, protocol: TCP\}$' \
-	'^              cidr: 192\.0\.2\.10/32$' '^              cidr: 198\.51\.100\.0/24$' \
+	'^            cidr: 192\.0\.2\.10/32$' '^            cidr: 198\.51\.100\.0/24$' \
 	'^  name: t-dispatchyard-default-deny$'; do
 	expect_line values-good.yaml networkpolicy.yaml "$re"
 done
