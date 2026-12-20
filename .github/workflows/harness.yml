@@ -3,6 +3,7 @@
 # The same guards as the local hooks, so a commit made with --no-verify or
 # without the hooks installed is still caught before it merges:
 #   commits  every commit of a pull request: subject, size, test presence
+#   secrets  every commit in the history: no secret, by gitleaks
 #   layers   static, unit, integration, e2e, one step each, in order
 name: harness
 
@@ -33,6 +34,27 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: scripts/guards/check-commit.sh --range "$BASE" "$HEAD"
 
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Install gitleaks
+        # Built from source through the Go checksum database. The guard never
+        # uses --report-path or report templates, which the 2026 advisories
+        # against gitleaks are about, and always redacts.
+        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Scan every commit for secrets
+        run: scripts/guards/secret-scan.sh --all
+
   layers:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -56,10 +78,11 @@ jobs:
         with:
           # go.mod's go and toolchain lines pick the exact version once it exists.
           go-version: stable
-      - name: Install the linters
+      - name: Install the linters and the secret scanner
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
       - name: "Layer 1: static"
         run: scripts/guards/test-layers.sh --worktree --layer static
       - name: "Layer 2: unit"

@@ -1,0 +1,20 @@
+# Installed by the open-source harness (oss-skills) as .gitleaks.toml.
+# Edit projects/dispatchyard/gitleaks.toml there, not the copy.
+#
+# gitleaks' own rules, plus the one exception this project needs: the
+# masking package's test corpus is a list of secret-shaped strings on purpose,
+# every one of them fake (each says FAKE or example), so that the masker is
+# tested against every known key shape. Nothing else is allowed. A new
+# fixture with a secret-shaped string belongs in that corpus, or needs its own
+# reviewed entry here.
+title = "dispatchyard"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "the masking test corpus: fake keys by design"
+paths = [
+  '''^internal/mask/testdata/corpus\.txt$''',
+  '''^internal/mask/mask_test\.go$''',
+]

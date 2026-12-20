@@ -49,6 +49,7 @@ make hooks        # sets core.hooksPath=.githooks for this clone only
 | --- | --- | --- |
 | `scripts/guards/check-commit.sh` | commit, push, CI | a subject over 72 characters; more non-test lines than the target with no `Large-commit:` reason; code changed with no test in the same package and no `Tests-omitted:` reason |
 | `scripts/guards/test-layers.sh` | push, CI | a red layer (later layers do not run); a layer with no tests that `harness.conf` does not list as omitted; a layer listed as omitted that has tests |
+| `scripts/guards/secret-scan.sh` | commit, push, CI (every commit in the history) | anything gitleaks reads as a secret, unless the project's reviewed `.gitleaks.toml` allows that path; findings are printed redacted, and no trailer skips it |
 | `.github/workflows/harness.yml` | pull request, push to main | the same checks, so `--no-verify` does not get a change merged |
 
 When a guard blocks you, read its message: it names the rule and the fix. Do not
@@ -59,6 +60,7 @@ reshape the command to slip past it. The exceptions are visible and per change:
 | a commit that cannot be split | `Large-commit: <reason>` trailer in the message |
 | a code change that no test can cover | `Tests-omitted: <reason>` trailer in the message |
 | a project without a layer yet | a line in `HARNESS_OMITTED_LAYERS` in `harness.conf` |
+| a fake secret in a test fixture | its path in `projects/<project>/gitleaks.toml` in the harness, never in the project's copy |
 | one deliberate push with a red layer | `HARNESS_ALLOW_RED_PUSH=1 git push …`, and say why in the pull request |
 
 A guard that cannot check (a missing tool, an unreadable config) says `GUARD ERROR`
