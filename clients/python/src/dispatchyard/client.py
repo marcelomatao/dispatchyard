@@ -6,7 +6,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import _mcp, _wire
+from . import _mcp, _subscribe, _wire
 from .errors import (
     AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, ProtocolError, RPCError,
     ToolError, TransportError,
@@ -96,7 +96,7 @@ class Client:
         self._mu = threading.Lock()  # held while connecting, so one caller reconnects
         self._conn = None
         self._closed = threading.Event()
-        self._notify = None  # set by subscribe's progress router
+        self._router = _subscribe.Router()
         self._sleep = self._closed.wait  # waits, or returns early once closed; tests replace it
 
     def connect(self) -> "Client":
@@ -131,8 +131,10 @@ class Client:
         return conn
 
     def _on_notification(self, m: dict) -> None:
-        if self._notify is not None:
-            self._notify(m)
+        self._router.handle(m)
+
+    def _now_s(self) -> float:
+        return time.monotonic()
 
     def _session(self):
         """The open connection, reconnecting with backoff when the last one
@@ -158,8 +160,9 @@ class Client:
                 self._conn = None
         conn.close()
 
-    def _call(self, tool: str, args: dict, repeat: bool, meta: dict | None = None) -> dict:
-        """Call tool and return its structured result. When the connection
+    def _call(self, tool: str, args: dict, repeat: bool, meta: dict | None = None, full: bool = False) -> dict:
+        """Call tool and return its structured result, or with full the
+        whole result once it is checked. When the connection
         drops, a call that is safe to repeat is made again on a new one; any
         other raises ConnectionLost."""
         params = {"name": tool, "arguments": args}
@@ -179,7 +182,8 @@ class Client:
                     raise ConnectionLost(f"dispatchyard: {tool}: the connection dropped before the result "
                                          "came; the broker may or may not have acted on the call") from e
                 continue
-            return _decode(tool, res)
+            out = _decode(tool, res)
+            return res if full else out
 
     def register(self, label: str | None = None) -> Session:
         """Start a session. It is not made again after a dropped connection,
@@ -303,6 +307,24 @@ class Client:
             raise ProtocolError(f"dispatchyard: wait_for_answer {blocker_id}: the result is about another blocker")
         return out
 
+
+    def subscribe(self, kinds: list[str], fn, *, after: int | None = None,
+                  stop: threading.Event | None = None) -> None:
+        """Call fn with each event of kinds ("agent", "blocker", "answer"), in
+        the log's order and each once, until stop is set (then it returns),
+        fn raises (which it raises) or the client is closed (ClientClosed).
+        It calls subscribe again as each call returns, after the position the
+        last one read up to; after a dropped connection it reconnects with
+        backoff and resumes after the last event delivered. after is the
+        position of the last event the agent handled; None starts with the
+        events that come next. The broker's stdio command does not pass
+        subscribe's progress notifications on, so subscribe needs the
+        socket or https endpoint."""
+        if not kinds or any(k not in _subscribe.KINDS for k in kinds):
+            raise ValueError("dispatchyard: subscribe needs one or more of the kinds agent, blocker, answer")
+        if not callable(fn):
+            raise ValueError("dispatchyard: subscribe needs a function to call with the events")
+        _subscribe.Subscription(self, kinds, fn, after, stop or threading.Event()).run()
 
 def _evidence(e) -> dict:
     if not isinstance(e, Evidence):
