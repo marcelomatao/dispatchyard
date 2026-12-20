@@ -130,6 +130,12 @@ server:
       cpu: "1"
       memory: 512Mi
 
+# One Service port, the broker's HTTPS listener: the board, the admin API
+# (gRPC and JSON), /events/v1, the MCP endpoint and the answer key set.
+service:
+  type: ClusterIP
+  port: 443
+
 # The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
 # (the signed checkpoints), which the broker writes. It must persist, and
 # only one broker may use it, so the chart runs one replica.

@@ -1,0 +1,22 @@
+{{- include "dispatchyard.check" . -}}
+{{- if not .Values.persistence.existingClaim }}
+# keys_dir and checkpoint_dir. Kept when the release is uninstalled, since
+# losing the wrapped keys makes every sealed field unreadable.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dispatchyard.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size | quote }}
+{{- end }}

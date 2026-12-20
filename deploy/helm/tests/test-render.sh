@@ -103,6 +103,9 @@ for re in '^  replicas: 1$' '^    type: Recreate$' \
 	'^          image: "dispatchyard:ci"$' '^              value: /etc/dispatchyard/trusted-ca/ca.crt$'; do
 	expect_line values-good.yaml deployment.yaml "$re" "$here/values-good-trusted-ca.yaml"
 done
+expect_line values-good.yaml service.yaml '^    - name: https$'
+expect_line values-good.yaml service.yaml '^      targetPort: https$'
+expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'
 if render "$good" | grep -qE '^ *(hostNetwork|hostPID|hostIPC|privileged): true$'; then
 	fail "values-good.yaml: something uses the host's namespaces or runs privileged"
 else
