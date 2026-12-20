@@ -136,6 +136,21 @@ service:
   type: ClusterIP
   port: 443
 
+# `dispatchyard migrate`, run as the owner role in a Job before every install
+# and upgrade (a Helm hook), so the schema is at the version the broker reads
+# before it starts. The owner's password is only ever in that Job, never in
+# the broker's pod. The Job and its network policy are deleted once it
+# succeeds; a failed Job stays for its log, and the install or upgrade stops.
+migrate:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
 # The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
 # (the signed checkpoints), which the broker writes. It must persist, and
 # only one broker may use it, so the chart runs one replica.

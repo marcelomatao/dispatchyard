@@ -106,6 +106,27 @@ done
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'
+# The migrate Job: a hook before install and upgrade, as the owner role,
+# whose password only it gets; its own network policy is a hook too.
+for re in '^    helm.sh/hook: pre-install,pre-upgrade$' '^    helm.sh/hook-weight: "-10"$' \
+	'^            - migrate$' '^            - "dispatchyard_app"$' \
+	'^              value: "postgres://dispatchyard_owner@postgres\.example\.com:5432/dispatchyard[?]sslmode=verify-full&sslrootcert=/etc/dispatchyard/postgres-ca/ca\.crt"$' \
+	'^                  name: "dispatchyard-postgres-owner"$' '^            readOnlyRootFilesystem: true$' \
+	'^      restartPolicy: Never$'; do
+	expect_line values-good.yaml migrate-job.yaml "$re"
+done
+if render "$good" | awk '/^# Source: / { on = ($0 == "# Source: dispatchyard/templates/deployment.yaml") } on' |
+	grep -F dispatchyard-postgres-owner >/dev/null; then
+	fail "values-good.yaml: the broker's pod gets the owner role's password"
+else
+	pass "values-good.yaml: the broker's pod does not get the owner role's password"
+fi
+if render "$good" "$here/values-good-no-migrate.yaml" | grep -F 'helm.sh/hook' >/dev/null; then
+	fail "values-good-no-migrate.yaml: a hook rendered with migrate.enabled false"
+else
+	pass "values-good-no-migrate.yaml: no migrate Job"
+fi
+
 # The network policies: deny by default; in, only HTTPS from the listed
 # sources; out, only DNS, Postgres and the issuers, each with its peers.
 for re in '^  policyTypes: \[Ingress, Egress\]$' '^        - \{port: https, protocol: TCP\}$' \
