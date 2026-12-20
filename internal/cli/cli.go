@@ -87,7 +87,11 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		if len(args) >= 2 && args[1] == "checkpoint" {
 			return runKeysCheckpoint(args[2:], stdout, stderr)
 		}
-		printf(stderr, keysUsage+"\nRun \"dispatchyard keys checkpoint --help\" for its flags.\n")
+		if len(args) >= 2 && args[1] == "install" {
+			return runKeysInstall(args[2:], stdout, stderr)
+		}
+		printf(stderr, keysUsage+"\nRun \"dispatchyard keys checkpoint --help\" for its flags, or see "+
+			"\"dispatchyard keys install --help\".\n")
 		return 2
 	}
 	if calls, ok := callGroups[args[0]]; ok {
