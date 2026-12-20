@@ -256,6 +256,11 @@ func buildVectors(t *testing.T) vectors {
 		}()).Wire(), vnow, "invalid")
 	add("malformed: the token padded", base, func() Wire { w := good.Wire(); w.Signature += "=="; return w }(),
 		vnow, "malformed")
+	add("malformed: a line break in the token", base, func() Wire {
+		w := good.Wire()
+		w.Signature = w.Signature[:40] + "\n" + w.Signature[40:]
+		return w
+	}(), vnow, "malformed")
 	add("malformed: a time with a fraction", base,
 		func() Wire { w := good.Wire(); w.AnsweredAt = "2026-12-18T10:00:00.0Z"; return w }(), vnow, "malformed")
 

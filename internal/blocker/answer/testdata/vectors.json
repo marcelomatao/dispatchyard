@@ -946,6 +946,43 @@
       "want": "malformed"
     },
     {
+      "name": "malformed: a line break in the token",
+      "blocker": {
+        "blocker_id": "blk_VECTOR1",
+        "customer": "acme",
+        "level": "C",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "holds_up": "the 2.3 release",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ]
+      },
+      "fingerprint": "51ce9d39c3d09a7c425fd3196cdeb3e77e3167dc082af98a5b44c2d57644c071",
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "C",
+        "answered_by": "ana@example.com",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzV\nmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIFHOnTnD0Jp8Ql_TGWzes-d-MWfcCCr5iltEwtV2RMBxAAAABnBlcnNvbgAAABZodHRwczovL2lkLmV4YW1wbGUuY29tAAAACHVzZXItMTIzAAAAAUQAAAAEb2lkYwAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEBFH-3a0FCL5PBdIgtY-dZCCatbhth1ViF4DCns0R-8DHHC4eLhJwmjL826ePQR92rqNY9pCPus1Z2MPTo-RQkB"
+      },
+      "now": "2026-12-18T10:01:00Z",
+      "want": "malformed"
+    },
+    {
       "name": "malformed: a time with a fraction",
       "blocker": {
         "blocker_id": "blk_VECTOR1",

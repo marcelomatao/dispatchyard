@@ -41,3 +41,16 @@ func TestParseReadsTheToken(t *testing.T) {
 		t.Errorf("token %+v", tk)
 	}
 }
+
+// A token has one written form: a CR or LF anywhere in it, which Go's
+// base64 decoder would skip, makes it malformed.
+func TestParseRefusesALineBreak(t *testing.T) {
+	c := readFixtures(t).Cases[0]
+	for _, br := range []string{"\n", "\r", "\r\n"} {
+		a := c.Answer
+		a.Signature = a.Signature[:30] + br + a.Signature[30:]
+		if _, err := parse(a); !errors.Is(err, ErrMalformed) {
+			t.Errorf("parse with %q in the token: %v, want ErrMalformed", br, err)
+		}
+	}
+}
