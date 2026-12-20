@@ -2,10 +2,12 @@
 // gives them: a fourth implementation of the spec, beside the broker's, the
 // Go SDK's verifier and the Python client's, that imports nothing of any.
 
-import { createHash, createPublicKey, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
 
 import { AnswerRefused, BadKey, type Verdict } from "./errors.ts";
-import { Encoder, getStrs, parseAnswerTime, parseRfc3339, stdB64Decode, urlB64Decode, utf8, validText } from "./wire.ts";
+import {
+  Encoder, SECOND, getStrs, parseAnswerTime, parseRfc3339, stdB64Decode, urlB64Decode, utf8, validText,
+} from "./wire.ts";
 
 const PUBLIC_KEY_SIZE = 32;
 
@@ -354,4 +356,122 @@ export function readAnswer(answer: unknown): ReadAnswer {
     option, text, level: answer.level as string, answeredBy: by, answeredAtRaw: answer.answered_at as string,
     expiresAtRaw: answer.expires_at as string, answeredAt, expiresAt, signInAt, signatureToken: sig, token: tk,
   };
+}
+
+const MAX_SKEW = 60n * SECOND;
+const MAX_TTL = 7n * 86400n * SECOND;
+const ZERO_TIME = parseRfc3339("0001-01-01T00:00:00Z"); // Go's zero time, never a sign-in
+const SIGN_IN = new Map([["person", ["oidc", "local-socket"]], ["agent", ["agent-token"]]]);
+const CEILING = new Map([["person", "D"], ["agent", "C"]]);
+
+/** Who answered, as the broker signed it. */
+export interface Answerer {
+  kind: string; // "person" or "agent"
+  issuer: string; // an OpenID Connect issuer, "local", or an agent token's issuer
+  subject: string; // their subject there
+  maxLevel: string; // the highest level they could answer, "A" to "D"
+}
+
+/** An answer that passed every check: the agent may act on it. signature is
+ * the answer's token, the same for every delivery of the one answer; an
+ * agent that remembers it acts on the answer at most once. Times are the
+ * strings the broker signed. */
+export interface Verified {
+  blockerId: string;
+  customer: string;
+  level: string;
+  option: string;
+  text: string;
+  answeredBy: string;
+  answerer: Answerer;
+  signInMethod: string;
+  signInAt: string;
+  answeredAt: string;
+  expiresAt: string;
+  keyId: string;
+  signature: string;
+}
+
+/** Check answer, the answer object of wait_for_answer's output, to blocker
+ * blockerId whose broker's copy is copy, at the agent's time now (a Date, or
+ * nanoseconds since the epoch), trusting keys only.
+ *
+ * Return it only when every step of SPEC.md's "Checking an answer" passes;
+ * otherwise throw AnswerRefused naming the first that fails. The signature is
+ * checked over blockerId, the copy's customer and the fingerprint computed
+ * from the copy, never the ones the token carries. The caller checks
+ * separately that the copy is what it raised (checkRaised). */
+export function checkAnswer(blockerId: string, copy: unknown, answer: unknown, now: Date | bigint,
+  keys: Keys): Verified {
+  const nowNs = typeof now === "bigint" ? now : BigInt(now.getTime()) * 1_000_000n;
+  const fp = checkBlocker(blockerId, copy);
+  const b = copy as BlockerCopy;
+  const a = readAnswer(answer);
+  const tk = a.token;
+  const id = latin1(tk.keyId);
+  const pub = keys.lookup(id);
+  if (pub === undefined) {
+    throw refuse("unknown_key", "key " + id);
+  }
+  if (!Buffer.from(blockerId, "utf8").equals(tk.blockerId) || !Buffer.from(b.customer as string, "utf8").equals(tk.customer)) {
+    throw refuse("other_blocker", "the answer names another blocker or customer");
+  }
+  if (!Buffer.from(fp).equals(tk.fingerprint)) {
+    throw refuse("changed_blocker", "the answer is to another version of the blocker");
+  }
+  const signed = new Encoder().str("dispatchyard answer signature v1");
+  for (const s of [tk.keyId, blockerId, b.customer as string, fp, a.level, a.option, a.text, a.answeredBy,
+    tk.kind, tk.issuer, tk.subject, tk.maxLevel, tk.method, tk.signInRaw, a.answeredAtRaw, a.expiresAtRaw]) {
+    signed.str(s);
+  }
+  if (!verify(null, signed.done(), pub, tk.signature)) {
+    throw refuse("bad_signature", "key " + id);
+  }
+  const kind = latin1(tk.kind);
+  const maxLevel = latin1(tk.maxLevel);
+  if (a.level !== b.level || !mayAnswer(kind, maxLevel, a.level)) {
+    throw refuse("not_allowed", `a ${kind} up to level ${maxLevel}, at level ${a.level} of a level ${b.level} blocker`);
+  }
+  checkRules(b, a, kind);
+  if (a.answeredAt - nowNs > MAX_SKEW) {
+    throw refuse("not_yet_valid", "answered at " + a.answeredAtRaw);
+  }
+  if (nowNs >= a.expiresAt) {
+    throw refuse("expired", "at " + a.expiresAtRaw);
+  }
+  return {
+    blockerId, customer: b.customer as string, level: a.level, option: a.option, text: a.text,
+    answeredBy: a.answeredBy, answerer: { kind, issuer: utf8(tk.issuer)!, subject: utf8(tk.subject)!, maxLevel },
+    signInMethod: latin1(tk.method), signInAt: latin1(tk.signInRaw), answeredAt: a.answeredAtRaw,
+    expiresAt: a.expiresAtRaw, keyId: id, signature: a.signatureToken,
+  };
+}
+
+/** The level limits of phase 1, fixed in the broker's code: level D is only
+ * a person's, level C a person's or a manager agent's, and levels A and B a
+ * person's until the broker's rules and judgment model answer them. The
+ * answerer's highest level must be no higher than its kind may hold, and at
+ * least the level. Levels compare as letters. */
+function mayAnswer(kind: string, upTo: string, level: string): boolean {
+  const kindMay = kind === "person" || (kind === "agent" && level === "C");
+  return kindMay && upTo <= CEILING.get(kind)! && level <= upTo;
+}
+
+/** The rules the broker signs by, so an answer it should never have signed
+ * is refused all the same. */
+function checkRules(b: BlockerCopy, a: ReadAnswer, kind: string): void {
+  const method = latin1(a.token.method);
+  if (!SIGN_IN.get(kind)!.includes(method)) {
+    throw refuse("invalid", `a ${kind} may not sign in by ${method}`);
+  }
+  if (a.signInAt === ZERO_TIME || a.signInAt - a.answeredAt > MAX_SKEW) {
+    throw refuse("invalid", "the sign-in is after the answer");
+  }
+  if (a.option !== "" && !((b.options ?? []) as string[]).includes(a.option)) {
+    throw refuse("invalid", "the option is not one the blocker offers");
+  }
+  const ttl = a.expiresAt - a.answeredAt;
+  if (ttl < SECOND || ttl > MAX_TTL) {
+    throw refuse("invalid", `the answer holds for ${ttl / SECOND}s`);
+  }
 }

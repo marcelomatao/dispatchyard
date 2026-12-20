@@ -1,10 +1,11 @@
-// An answer and its token: read in their one exact form.
+// An answer and its token: read in their one exact form, then checked in
+// SPEC.md's order on every case of the shared fixtures.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { AnswerRefused, checkBlocker } from "../src/index.ts";
+import { AnswerRefused, checkAnswer, checkBlocker, Keys, parseKey, VERDICTS, type Verified } from "../src/index.ts";
 import { readAnswer } from "../src/verify.ts";
-import { urlB64Decode } from "../src/wire.ts";
+import { parseRfc3339, urlB64Decode } from "../src/wire.ts";
 import { load } from "./fixtures.ts";
 
 const F = load();
@@ -81,4 +82,38 @@ test("refuses fields out of form", () => {
     assert.equal(verdictOf(() => readAnswer(a)), "malformed", name);
   }
   assert.equal(verdictOf(() => readAnswer(["no"])), "malformed");
+});
+
+function trust(keys: any[]) {
+  return new Keys(keys.map((k) => parseKey(k.id, k.public_key)));
+}
+
+test("every case reaches its verdict, and every verdict is reached", () => {
+  for (const c of F.cases) {
+    const got: Verified[] = [];
+    const verdict = verdictOf(() => {
+      got.push(checkAnswer(c.blocker_id, c.blocker, c.answer, parseRfc3339(c.now)!, trust(c.trusted_keys)));
+    });
+    assert.ok(VERDICTS.includes(c.verdict) || c.verdict === "accept", c.name);
+    assert.equal(verdict, c.verdict, c.name);
+    if (verdict === "accept") {
+      const v = got[0]!;
+      assert.deepEqual([v.signature, v.blockerId, v.level, v.option, v.text],
+        [c.answer.signature, c.blocker_id, c.blocker.level, c.answer.option ?? "", c.answer.text ?? ""], c.name);
+    } else {
+      assert.equal(got.length, 0, "a refused answer came back: " + c.name);
+    }
+  }
+  const reached = new Set(F.cases.map((c: any) => c.verdict));
+  assert.deepEqual([...reached].sort(), ["accept", ...VERDICTS].sort());
+});
+
+test("the verified answer holds the signed fields", () => {
+  const v = checkAnswer(GOOD.blocker_id, GOOD.blocker, GOOD.answer, new Date("2026-12-18T10:01:00Z"),
+    trust(GOOD.trusted_keys));
+  assert.deepEqual(v.answerer, { kind: "person", issuer: "https://id.example.com", subject: "user-123", maxLevel: "D" });
+  assert.equal(v.signInMethod, "oidc");
+  assert.equal(v.signInAt, "2026-12-18T09:50:00Z");
+  assert.equal(v.keyId, GOOD.trusted_keys[0].id);
+  assert.equal(v.customer, "acme");
 });
