@@ -1,0 +1,216 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Values of the Dispatchyard chart",
+  "definitions": {
+    "name": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$",
+      "maxLength": 253
+    },
+    "pgName": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$"},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "peers": {"type": "array", "items": {"type": "object"}},
+    "secretRef": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/name"},
+        "key": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "publicURL": {"type": "string"},
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "digest": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      },
+      "additionalProperties": false
+    },
+    "imagePullSecrets": {"$ref": "#/definitions/peers"},
+    "tls": {
+      "type": "object",
+      "properties": {"secretName": {"$ref": "#/definitions/name"}},
+      "additionalProperties": false
+    },
+    "oidc": {
+      "type": "object",
+      "properties": {
+        "issuer": {"type": "string"},
+        "clientID": {"type": "string"},
+        "clientSecret": {
+          "type": "object",
+          "properties": {
+            "secretName": {"$ref": "#/definitions/name"},
+            "key": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "groupsScope": {"type": "string", "pattern": "^[!#-\\[\\]-~]*$"}
+      },
+      "additionalProperties": false
+    },
+    "roles": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "group": {"type": "string", "minLength": 1},
+              "roles": {
+                "type": "array",
+                "items": {"enum": ["viewer", "operator", "admin", "auditor"]},
+                "minItems": 1
+              },
+              "max_level": {"type": "string"}
+            },
+            "additionalProperties": false,
+            "required": ["group", "roles"]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "agents": {
+      "type": "object",
+      "properties": {
+        "mcpPath": {"type": "string", "pattern": "^/[A-Za-z0-9._~/-]+$"},
+        "authServers": {"type": "array", "items": {"type": "string", "pattern": "^https://"}},
+        "registered": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "issuer": {"type": "string", "minLength": 1},
+              "client_id": {"type": "string", "minLength": 1},
+              "owner": {"type": "string", "minLength": 1},
+              "customer": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": false,
+            "required": ["name", "issuer", "client_id", "owner", "customer"]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "host": {"type": "string", "pattern": "^([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?)?$"},
+        "port": {"$ref": "#/definitions/port"},
+        "database": {"$ref": "#/definitions/pgName"},
+        "schema": {"$ref": "#/definitions/pgName"},
+        "sslmode": {
+          "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+        },
+        "allowInsecureSSLModeForTests": {"type": "boolean"},
+        "caSecret": {"$ref": "#/definitions/secretRef"},
+        "app": {
+          "type": "object",
+          "properties": {
+            "user": {"$ref": "#/definitions/pgName"},
+            "passwordSecret": {"$ref": "#/definitions/secretRef"}
+          },
+          "additionalProperties": false
+        },
+        "owner": {
+          "type": "object",
+          "properties": {
+            "user": {"$ref": "#/definitions/pgName"},
+            "passwordSecret": {"$ref": "#/definitions/secretRef"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "keys": {
+      "type": "object",
+      "properties": {
+        "secretName": {"$ref": "#/definitions/name"},
+        "checkpointKeyID": {"type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]*)?$"},
+        "fileOwner": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "trustedCA": {
+      "type": "object",
+      "properties": {
+        "configMapName": {"$ref": "#/definitions/name"},
+        "key": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "server": {
+      "type": "object",
+      "properties": {"port": {"$ref": "#/definitions/port"}, "resources": {"type": "object"}},
+      "additionalProperties": false
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+        "port": {"$ref": "#/definitions/port"}
+      },
+      "additionalProperties": false
+    },
+    "migrate": {
+      "type": "object",
+      "properties": {"enabled": {"type": "boolean"}, "resources": {"type": "object"}},
+      "additionalProperties": false
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "existingClaim": {"$ref": "#/definitions/name"},
+        "size": {"type": "string", "minLength": 1},
+        "storageClassName": {"type": "string"},
+        "fsGroup": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "ingressFrom": {"$ref": "#/definitions/peers"},
+        "dns": {
+          "type": "object",
+          "properties": {"to": {"$ref": "#/definitions/peers"}},
+          "additionalProperties": false
+        },
+        "postgres": {
+          "type": "object",
+          "properties": {
+            "to": {"$ref": "#/definitions/peers"},
+            "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}}
+          },
+          "additionalProperties": false
+        },
+        "issuers": {
+          "type": "object",
+          "properties": {
+            "to": {"$ref": "#/definitions/peers"},
+            "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}, "minItems": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+    "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+    "tolerations": {"$ref": "#/definitions/peers"},
+    "affinity": {"type": "object"},
+    "nameOverride": {"type": "string"},
+    "fullnameOverride": {"type": "string"}
+  }
+}
