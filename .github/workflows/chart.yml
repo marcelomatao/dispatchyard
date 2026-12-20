@@ -27,8 +27,11 @@ permissions:
 
 env:
   # Helm v4.3.3, released 2026-12-06: the newest v4 release at least 7 days
-  # old on 2026-12-20.
+  # old on 2026-12-20. Its linux-amd64 tarball's SHA-256 is the one get.helm.sh
+  # publishes, whose signature by a key in Helm's KEYS file was checked on
+  # 2026-12-20.
   HELM_VERSION: v4.3.3
+  HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
 
 jobs:
   render:
@@ -38,15 +41,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Helm, checked against its published SHA-256
-        run: |
-          base="https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "$base"
-          curl -fsSLo "$RUNNER_TEMP/helm.sha256sum" "$base.sha256sum"
-          echo "published: $(cat "$RUNNER_TEMP/helm.sha256sum")"
-          echo "$(awk '{print $1}' "$RUNNER_TEMP/helm.sha256sum")  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
-          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+      - name: Install Helm by its pinned SHA-256
+        run: deploy/helm/tests/install-tools.sh helm
       - run: helm version
       - name: Lint and render every value set
         run: deploy/helm/tests/test-render.sh
