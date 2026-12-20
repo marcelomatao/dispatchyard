@@ -1,9 +1,14 @@
 // An agent's connection to a broker over MCP, which checks every answer
 // before handing it to the agent.
 
-import { ClientClosed, ConnectionLost, ProtocolError, RPCError, ToolError, TransportError } from "./errors.ts";
+import {
+  AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, ProtocolError, RPCError, ToolError, TransportError,
+} from "./errors.ts";
 import { initialize, type Connection, type Endpoint, type Message } from "./mcp.ts";
-import { Keys, type Key } from "./verify.ts";
+import {
+  checkAnswer, checkBlocker, checkRaised, Keys, type BlockerCopy, type Key, type Raised, type Verified,
+} from "./verify.ts";
+import { parseRfc3339 } from "./wire.ts";
 
 /** An agent's session with the broker. */
 export interface Session {
@@ -18,6 +23,33 @@ export interface AnswerResult {
   accepted: boolean;
 }
 
+/** One thing the agent saw that its question rests on. seenAt is a Date or
+ * an RFC 3339 string, kept as given to the nanosecond. */
+export interface Evidence {
+  seenAt: Date | string;
+  text: string;
+  source?: string;
+}
+
+export interface RaiseBlockerInput {
+  sessionId: string;
+  question: string;
+  holdsUp: string;
+  level: "A" | "B" | "C" | "D";
+  options?: string[];
+  evidence?: Evidence[];
+  deadline?: Date | string;
+}
+
+/** A blocker the agent raised: its id, what it raised, and the broker's copy
+ * of it, checked against what was raised. Every answer is checked against
+ * that copy. It is plain data: an agent that keeps it can wait for the
+ * answer again after a restart. */
+export interface Blocker {
+  id: string;
+  raised: Raised;
+  copy: BlockerCopy | null;
+}
 
 /** How reconnecting is paced after a dropped connection: the first wait is
  * initialMs, each next one doubles, up to maxMs. */
@@ -224,6 +256,106 @@ export class Client {
     return { blockerId: str(out, "blocker_id"), accepted: out.accepted };
   }
 
+  /** Raise a blocker, then read the broker's copy of it and check that the
+   * copy is what was raised (AnswerRefused otherwise, whose blocker still
+   * holds the id). It is not made again after a dropped connection, which
+   * throws ConnectionLost: calling again raises another blocker. */
+  async raiseBlocker(input: RaiseBlockerInput, opts: CallOptions = {}): Promise<Blocker> {
+    const raised: Raised = { question: input.question, holds_up: input.holdsUp, level: input.level };
+    if (input.options?.length) raised.options = [...input.options];
+    if (input.evidence?.length) {
+      raised.evidence = input.evidence.map((e) => ({
+        seen_at: rfc3339(e.seenAt), text: e.text, ...(e.source ? { source: e.source } : {}),
+      }));
+    }
+    const args: Message = { ...raised, session_id: input.sessionId };
+    if (input.deadline !== undefined) args.deadline = rfc3339(input.deadline);
+    const b: Blocker = { id: str(await this.call("raise_blocker", args, false, opts), "blocker_id"), raised, copy: null };
+    try {
+      await this.#readCopy(b, opts);
+    } catch (e) {
+      if (e instanceof AnswerRefused) e.blocker = b;
+      throw e;
+    }
+    return b;
+  }
+
+  /** Wait for the answer to blocker and return it once it has passed every
+   * check against the blocker's copy: signed by a trusted key, for this
+   * blocker and the content raised, by an answerer who may answer its
+   * level, and not expired. An answer that fails a check is never returned:
+   * AnswerRefused names the check. BlockerExpired means the blocker's
+   * deadline passed with no answer; opts.signal bounds the wait. A dropped
+   * connection is reconnected and the wait asked again: the broker sends the
+   * one answer, the same each time. A Blocker with no copy has its copy read
+   * and checked against what was raised first. */
+  async waitForAnswer(blocker: Blocker, opts: CallOptions = {}): Promise<Verified> {
+    let out: Message = blocker.copy === null ? await this.#readCopy(blocker, opts) : { state: "pending" };
+    for (;;) {
+      if (out.state === "answered") {
+        if (typeof out.answer !== "object" || out.answer === null) {
+          throw new ProtocolError(`dispatchyard: wait_for_answer ${blocker.id}: answered with no answer`);
+        }
+        return checkAnswer(blocker.id, blocker.copy, out.answer, this.clock(), this.keys);
+      }
+      if (out.state === "expired") {
+        throw new BlockerExpired(`dispatchyard: blocker ${blocker.id}: its deadline passed with no answer`);
+      }
+      if (out.state !== "pending") {
+        throw new ProtocolError(`dispatchyard: wait_for_answer ${blocker.id}: state ${JSON.stringify(out.state)}`);
+      }
+      const start = Date.now();
+      out = await this.#wait(blocker.id, 0, opts);
+      // A wait is a long poll; one that comes back pending at once is not
+      // asked again at once.
+      if (out.state === "pending" && Date.now() - start < 1000) {
+        await this.sleep(this.backoff.initialMs, opts.signal);
+      }
+    }
+  }
+
+  /** Read the broker's copy of b, check that it is consistent and what was
+   * raised, and keep it in b. Return the call's result. */
+  async #readCopy(b: Blocker, opts: CallOptions): Promise<Message> {
+    if (!b.raised?.question) {
+      throw new TypeError("dispatchyard: a blocker with no copy needs what was raised to check one");
+    }
+    const out = await this.#wait(b.id, 1, opts);
+    if (typeof out.blocker !== "object" || out.blocker === null) {
+      throw new ProtocolError(`dispatchyard: wait_for_answer ${b.id}: no copy of the blocker`);
+    }
+    checkBlocker(b.id, out.blocker);
+    checkRaised(b.raised, out.blocker as BlockerCopy);
+    b.copy = out.blocker as BlockerCopy;
+    return out;
+  }
+
+  /** Call wait_for_answer with version 2's output. It is made again after a
+   * dropped connection. */
+  async #wait(id: string, timeoutSeconds: number, opts: CallOptions): Promise<Message> {
+    const args: Message = { blocker_id: id, output_version: "v2" };
+    if (timeoutSeconds) args.timeout_seconds = timeoutSeconds;
+    const out = await this.call("wait_for_answer", args, true, opts);
+    if (out.blocker_id !== id) {
+      throw new ProtocolError(`dispatchyard: wait_for_answer ${id}: the result is about another blocker`);
+    }
+    return out;
+  }
+}
+
+/** t as RFC 3339: a string is checked and kept as it is; a Date is written in
+ * UTC, to the millisecond it holds. */
+export function rfc3339(t: Date | string): string {
+  if (typeof t === "string") {
+    if (parseRfc3339(t) === null) {
+      throw new TypeError(`dispatchyard: ${JSON.stringify(t)} is not an RFC 3339 time`);
+    }
+    return t;
+  }
+  if (!(t instanceof Date) || Number.isNaN(t.getTime())) {
+    throw new TypeError("dispatchyard: a time must be a Date or an RFC 3339 string");
+  }
+  return t.toISOString().replace(/\.?0+Z$/, "Z");
 }
 
 /** The structured result of a tools/call result, or the tool's refusal. */

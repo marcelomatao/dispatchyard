@@ -28,6 +28,8 @@ export class AnswerRefused extends DispatchyardError {
   override name = "AnswerRefused";
   readonly verdict: Verdict;
   readonly detail: string;
+  /** The blocker raiseBlocker raised, when its copy was refused. */
+  blocker?: unknown;
 
   constructor(verdict: Verdict, detail = "") {
     super("dispatchyard: answer refused: " + verdict + (detail ? ": " + detail : ""));

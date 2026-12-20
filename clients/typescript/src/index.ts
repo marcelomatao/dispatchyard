@@ -1,6 +1,7 @@
 // Dispatchyard's TypeScript client, which checks every answer for an agent.
 export {
-  Client, type AnswerResult, type Backoff, type CallOptions, type ClientOptions, type Session,
+  Client, type AnswerResult, type Backoff, type Blocker, type CallOptions, type ClientOptions, type Evidence,
+  type RaiseBlockerInput, type Session,
 } from "./client.ts";
 export {
   AnswerRefused, BadKey, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, ProtocolError, ToolError,
