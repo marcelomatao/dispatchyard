@@ -250,6 +250,10 @@ helm upgrade dispatchyard "$chart" -n dy -f "$here/values-install.yaml" --set po
 	--wait --timeout 5m
 k -n dy rollout status deploy/dispatchyard --timeout=120s
 check_broker
+# Each run of the migrate Job made one pod, and its events outlive the Job.
+runs="$(k -n dy get events --field-selector involvedObject.kind=Job,involvedObject.name=dispatchyard-migrate,reason=SuccessfulCreate -o name | wc -l)"
+echo "migrate Job runs: $runs"
+[ "$runs" -ge 2 ] || { echo "the migrate Job did not run on both install and upgrade"; exit 1; }
 
 step "helm uninstall keeps the data volume"
 helm uninstall dispatchyard -n dy --wait --timeout 2m
