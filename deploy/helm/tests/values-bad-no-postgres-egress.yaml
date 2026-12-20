@@ -1,0 +1,4 @@
+# expect: networkPolicy.postgres.to is empty
+networkPolicy:
+  postgres:
+    to: []

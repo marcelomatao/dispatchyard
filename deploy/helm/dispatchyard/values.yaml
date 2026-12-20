@@ -150,6 +150,33 @@ persistence:
   # group-readable, which the broker refuses.
   fsGroup: null
 
+# NetworkPolicies: the release's pods get no traffic but what is listed here.
+# Each list holds NetworkPolicy peers (podSelector, namespaceSelector,
+# ipBlock). An empty list allows nothing; it never means everyone.
+networkPolicy:
+  # Who may reach the broker's HTTPS port: the people's ingress controller or
+  # load balancer, and the agents. Empty lets no one in.
+  ingressFrom: []
+  # The cluster's DNS, port 53 over UDP and TCP.
+  dns:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            k8s-app: kube-dns
+  # The Postgres server. Required. ports defaults to postgres.port; give the
+  # pod's port when a Service in front of it maps another.
+  postgres:
+    to: []
+    ports: []
+  # The sign-in provider and the agents' token issuers, which the broker
+  # calls for their keys and metadata. Required.
+  issuers:
+    to: []
+    ports: [443]
+
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []

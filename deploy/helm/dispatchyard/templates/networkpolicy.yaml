@@ -1,0 +1,50 @@
+{{- include "dispatchyard.check" . -}}
+{{- $n := .Values.networkPolicy -}}
+# Every pod of the release gets no traffic in or out but what another policy
+# allows.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "dispatchyard.fullname" . }}-default-deny
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+---
+# The broker: in, only the HTTPS port, from the listed sources; out, only
+# DNS, Postgres and the token issuers.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "dispatchyard.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  policyTypes: [Ingress, Egress]
+  {{- if $n.ingressFrom }}
+  ingress:
+    - from:
+        {{- toYaml $n.ingressFrom | nindent 8 }}
+      ports:
+        - {port: https, protocol: TCP}
+  {{- else }}
+  ingress: []
+  {{- end }}
+  egress:
+    {{- include "dispatchyard.egressDNSAndPostgres" . | nindent 4 }}
+    - to:
+        {{- toYaml $n.issuers.to | nindent 8 }}
+      ports:
+        {{- range $n.issuers.ports }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}

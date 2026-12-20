@@ -84,6 +84,12 @@ value to set and why.
 {{- if not $v.keys.secretName -}}
 {{- fail "keys.secretName is not set: name the Secret that holds master.key, answer.key and the checkpoint key" -}}
 {{- end -}}
+{{- if not $v.networkPolicy.postgres.to -}}
+{{- fail "networkPolicy.postgres.to is empty: list the Postgres server as NetworkPolicy peers; the broker may reach nothing it does not list" -}}
+{{- end -}}
+{{- if not $v.networkPolicy.issuers.to -}}
+{{- fail "networkPolicy.issuers.to is empty: list the sign-in provider and the agents' token issuers as NetworkPolicy peers" -}}
+{{- end -}}
 {{- if not $v.keys.checkpointKeyID -}}
 {{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
 {{- end -}}
@@ -153,4 +159,20 @@ capabilities:
   drop: [ALL]
 seccompProfile:
   type: RuntimeDefault
+{{- end -}}
+
+{{/* The egress rules every release pod needs: DNS and Postgres. */}}
+{{- define "dispatchyard.egressDNSAndPostgres" -}}
+{{- $n := .Values.networkPolicy -}}
+- to:
+    {{- toYaml $n.dns.to | nindent 4 }}
+  ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}
+- to:
+    {{- toYaml $n.postgres.to | nindent 4 }}
+  ports:
+    {{- range (default (list .Values.postgres.port) $n.postgres.ports) }}
+    - {port: {{ . }}, protocol: TCP}
+    {{- end }}
 {{- end -}}

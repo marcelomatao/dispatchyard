@@ -40,3 +40,16 @@ postgres:
 keys:
   secretName: dispatchyard-keys
   checkpointKeyID: cp1
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress
+  postgres:
+    to:
+      - ipBlock:
+          cidr: 192.0.2.10/32
+  issuers:
+    to:
+      - ipBlock:
+          cidr: 198.51.100.0/24

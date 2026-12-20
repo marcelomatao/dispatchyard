@@ -106,6 +106,22 @@ done
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'
+# The network policies: deny by default; in, only HTTPS from the listed
+# sources; out, only DNS, Postgres and the issuers, each with its peers.
+for re in '^  policyTypes: \[Ingress, Egress\]$' '^        - \{port: https, protocol: TCP\}$' \
+	'^        - \{port: 53, protocol: UDP\}$' '^        - \{port: 53, protocol: TCP\}$' \
+	'^        - \{port: 5432, protocol: TCP\}$' '^        - \{port: 443, protocol: TCP\}$' \
+	'^              cidr: 192\.0\.2\.10/32$' '^              cidr: 198\.51\.100\.0/24$' \
+	'^  name: t-dispatchyard-default-deny$'; do
+	expect_line values-good.yaml networkpolicy.yaml "$re"
+done
+expect_line values-good-no-ingress.yaml networkpolicy.yaml '^  ingress: \[\]$' "$here/values-good-no-ingress.yaml"
+# A rule with no "to" or "from" would allow every peer.
+if render "$good" | grep -E '^ *- ports:$' >/dev/null; then
+	fail "values-good.yaml: a network policy rule has ports but no peers, which allows every peer"
+else
+	pass "values-good.yaml: every network policy rule names its peers"
+fi
 if render "$good" | grep -E '^ *(hostNetwork|hostPID|hostIPC|privileged): true$' >/dev/null; then
 	fail "values-good.yaml: something uses the host's namespaces or runs privileged"
 else
