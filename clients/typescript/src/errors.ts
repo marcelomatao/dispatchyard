@@ -41,3 +41,57 @@ export class AnswerRefused extends DispatchyardError {
 export class BadKey extends DispatchyardError {
   override name = "BadKey";
 }
+
+/** A call that is not safe to make twice (register, raise_blocker, answer)
+ * whose connection dropped before its result came: the broker may or may
+ * not have acted on it. The client reconnects for the next call. */
+export class ConnectionLost extends DispatchyardError {
+  override name = "ConnectionLost";
+}
+
+/** A call on a closed client. */
+export class ClientClosed extends DispatchyardError {
+  override name = "ClientClosed";
+}
+
+/** The blocker's deadline passed with no answer. */
+export class BlockerExpired extends DispatchyardError {
+  override name = "BlockerExpired";
+}
+
+/** A message or result that is not what MCP or the tool's schema says. */
+export class ProtocolError extends DispatchyardError {
+  override name = "ProtocolError";
+}
+
+/** The broker's refusal of a tool call: it was reached and said no, and
+ * calling again the same way will not help. */
+export class ToolError extends DispatchyardError {
+  override name = "ToolError";
+  readonly tool: string;
+  readonly reason: string;
+  constructor(tool: string, reason: string) {
+    super(`dispatchyard: ${tool}: ${reason}`);
+    this.tool = tool;
+    this.reason = reason;
+  }
+}
+
+/** A connection that failed or dropped. Transports throw it; the client
+ * reconnects, and turns it into ConnectionLost for a call it may not
+ * repeat. */
+export class TransportError extends DispatchyardError {
+  override name = "TransportError";
+}
+
+/** A JSON-RPC error response. */
+export class RPCError extends DispatchyardError {
+  override name = "RPCError";
+  readonly code: number;
+  readonly reason: string;
+  constructor(code: number, reason: string) {
+    super(`dispatchyard: JSON-RPC error ${code}: ${reason}`);
+    this.code = code;
+    this.reason = reason;
+  }
+}
