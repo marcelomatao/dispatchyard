@@ -11,11 +11,11 @@ declare module "node:https";
 declare module "node:net";
 declare module "node:child_process";
 declare var process: { env: Record<string, string | undefined>; execPath: string; argv: string[] };
-declare class URL {
-  constructor(url: string, base?: string | URL);
-  readonly pathname: string;
-}
 interface ImportMeta {
   readonly url: string;
 }
 declare function structuredClone<T>(value: T): T;
+declare class URL {
+  constructor(url: string, base?: string | URL);
+  readonly pathname: string;
+}

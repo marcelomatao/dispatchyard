@@ -3,7 +3,7 @@
 // @types/node). Keep each declaration to what the code calls.
 
 declare class Buffer extends Uint8Array {
-  static from(data: string, encoding: "base64" | "base64url" | "utf8" | "hex"): Buffer;
+  static from(data: string, encoding: "base64" | "base64url" | "utf8" | "hex" | "latin1"): Buffer;
   static from(data: Uint8Array): Buffer;
   static alloc(size: number): Buffer;
   static concat(list: readonly Uint8Array[]): Buffer;
@@ -67,4 +67,25 @@ declare module "node:child_process" {
   }
   function spawn(command: string, args: readonly string[],
     options: { stdio: ["pipe", "pipe", "ignore" | "inherit" | "pipe"] }): ChildProcess;
+}
+
+interface NodeIncomingMessage extends NodeEmitter {
+  readonly statusCode?: number;
+  readonly headers: Record<string, string | string[] | undefined>;
+  destroy(): void;
+  resume(): void;
+}
+interface NodeClientRequest extends NodeEmitter {
+  end(body?: string): void;
+  destroy(err?: unknown): void;
+}
+interface NodeRequestOptions {
+  method: string;
+  headers: Record<string, string | number>;
+  socketPath?: string;
+  path?: string;
+  timeout?: number;
+}
+declare module "node:http" {
+  function request(options: NodeRequestOptions, cb: (res: NodeIncomingMessage) => void): NodeClientRequest;
 }
