@@ -86,6 +86,15 @@ func TestE2EAgentTokensFromKeycloak(t *testing.T) {
 		tok := kc.token(t, "build-bot", "dispatchyard:agent")
 		header, claims, _ := tokenParts(t, tok)
 		t.Logf("build-bot's token: header fields %v, claims %v", header, claims)
+		// What docs/agent-tokens.md says Keycloak's token holds.
+		if typ := tokenType(t, tok); typ != "at+jwt" {
+			t.Errorf("build-bot's token has typ %q, want at+jwt, as the client asks", typ)
+		}
+		for _, want := range []string{"iss", "aud", "exp", "scope", "azp", "client_id"} {
+			if !slices.Contains(claims, want) {
+				t.Errorf("build-bot's token has no %s claim", want)
+			}
+		}
 		call, stop := connectWithToken(t, ca, resource, tok)
 		defer stop()
 		var reg struct {

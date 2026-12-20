@@ -253,6 +253,23 @@ func tokenParts(t *testing.T, raw string) (header, claims []string, exp time.Tim
 	return slices.Sorted(maps.Keys(h)), slices.Sorted(maps.Keys(c)), time.Unix(unix, 0)
 }
 
+// tokenType returns the typ header of a JWT, or "" without one.
+func tokenType(t *testing.T, raw string) string {
+	t.Helper()
+	head, _, _ := strings.Cut(raw, ".")
+	b, err := base64.RawURLEncoding.DecodeString(head)
+	if err != nil {
+		t.Fatalf("the access token's header is not base64url: %v", err)
+	}
+	var h struct {
+		Type string `json:"typ"`
+	}
+	if err := json.Unmarshal(b, &h); err != nil {
+		t.Fatalf("the access token's header is not JSON: %v", err)
+	}
+	return h.Type
+}
+
 func writeKeycloakRealm(t *testing.T, path string, values map[string]string) {
 	t.Helper()
 	tmpl, err := template.ParseFiles(filepath.Join("testdata", "keycloak-realm.json"))
