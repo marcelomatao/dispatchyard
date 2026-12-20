@@ -1,0 +1,166 @@
+{{- include "dispatchyard.check" . -}}
+{{- $fullname := include "dispatchyard.fullname" . -}}
+{{- $owner := .Values.keys.fileOwner -}}
+# The broker: one replica, since only one broker may write checkpoint_dir
+# and keys_dir. Recreate stops the old pod before the new one starts.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "dispatchyard.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      # Service links would put DISPATCHYARD_* variables in the environment,
+      # which the broker refuses as unknown settings.
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        {{- with .Values.persistence.fsGroup }}
+        fsGroup: {{ . }}
+        fsGroupChangePolicy: OnRootMismatch
+        {{- end }}
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: broker
+          image: {{ include "dispatchyard.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [server, --config, /etc/dispatchyard/settings/dispatchyard.json]
+          ports:
+            - name: https
+              containerPort: {{ .Values.server.port }}
+              protocol: TCP
+          env:
+            - name: DISPATCHYARD_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.oidc.clientSecret.secretName | quote }}
+                  key: {{ .Values.oidc.clientSecret.key | quote }}
+            # The app role's password, which the Postgres driver reads when
+            # postgres_dsn names none.
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgres.app.passwordSecret.name | quote }}
+                  key: {{ .Values.postgres.app.passwordSecret.key | quote }}
+            {{- if .Values.trustedCA.configMapName }}
+            - name: SSL_CERT_FILE
+              value: /etc/dispatchyard/trusted-ca/ca.crt
+            {{- end }}
+          securityContext:
+            {{- include "dispatchyard.containerSecurityContext" . | nindent 12 }}
+          # The health endpoint answers without sign-in.
+          startupProbe:
+            httpGet: {path: /v1/health, port: https, scheme: HTTPS}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /v1/health, port: https, scheme: HTTPS}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /v1/health, port: https, scheme: HTTPS}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /etc/dispatchyard/settings, readOnly: true}
+            - {name: tls, mountPath: /etc/dispatchyard/tls, readOnly: true}
+            - {name: keys, mountPath: /etc/dispatchyard/keys, readOnly: true}
+            {{- if .Values.postgres.caSecret.name }}
+            - {name: postgres-ca, mountPath: /etc/dispatchyard/postgres-ca, readOnly: true}
+            {{- end }}
+            {{- if .Values.trustedCA.configMapName }}
+            - {name: trusted-ca, mountPath: /etc/dispatchyard/trusted-ca, readOnly: true}
+            {{- end }}
+            - {name: data, mountPath: /var/lib/dispatchyard}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: settings
+          configMap:
+            name: {{ $fullname }}
+            defaultMode: 0444
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName | quote }}
+            items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
+            {{- if kindIs "invalid" $owner }}
+            defaultMode: 0444
+            {{- else }}
+            defaultMode: 0400
+            defaultUser: {{ $owner }}
+            {{- end }}
+        - name: keys
+          secret:
+            secretName: {{ .Values.keys.secretName | quote }}
+            defaultMode: 0400
+            {{- if not (kindIs "invalid" $owner) }}
+            defaultUser: {{ $owner }}
+            {{- end }}
+            items:
+              - {key: master.key, path: master.key}
+              - {key: answer.key, path: answer.key}
+              - {key: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}, path: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}}
+        {{- if .Values.postgres.caSecret.name }}
+        - name: postgres-ca
+          secret:
+            secretName: {{ .Values.postgres.caSecret.name | quote }}
+            defaultMode: 0444
+            items: [{key: {{ .Values.postgres.caSecret.key | quote }}, path: ca.crt}]
+        {{- end }}
+        {{- if .Values.trustedCA.configMapName }}
+        - name: trusted-ca
+          configMap:
+            name: {{ .Values.trustedCA.configMapName | quote }}
+            defaultMode: 0444
+            items: [{key: {{ .Values.trustedCA.key | quote }}, path: ca.crt}]
+        {{- end }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default $fullname .Values.persistence.existingClaim | quote }}
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

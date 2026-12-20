@@ -78,6 +78,44 @@ done
 expect_json values-good.yaml '.postgres_dsn | test("[?]sslmode=verify-full&sslrootcert=")' "$good"
 expect_json values-good.yaml '.checkpoint_key_file == "/etc/dispatchyard/keys/cp1.key"' "$good"
 
+# expect_line checks that template $2, rendered with values-good.yaml and
+# the files after $3, has a line matching the extended regex $3.
+expect_line() {
+	local name="$1" template="$2" re="$3"
+	shift 3
+	if render "$good" "$@" | awk -v t="# Source: dispatchyard/templates/$template" \
+		'/^# Source: / { on = ($0 == t) } on' | grep -qE -- "$re"; then
+		pass "$name: $template has /$re/"
+	else
+		fail "$name: $template has no line matching /$re/"
+	fi
+}
+
+# The pod meets the restricted Pod Security Standard and runs one replica.
+for re in '^  replicas: 1$' '^    type: Recreate$' \
+	'^      automountServiceAccountToken: false$' '^      enableServiceLinks: false$' \
+	'^        runAsNonRoot: true$' '^            runAsUser: 65532$' \
+	'^            allowPrivilegeEscalation: false$' '^            readOnlyRootFilesystem: true$' \
+	'^              drop: \[ALL\]$' '^              type: RuntimeDefault$' '^          type: RuntimeDefault$' \
+	'^              memory: 512Mi$' '^          args: \[server, --config, /etc/dispatchyard/settings/dispatchyard.json\]$' \
+	'^            httpGet: \{path: /v1/health, port: https, scheme: HTTPS\}$' \
+	'^            defaultUser: 65532$' '^              - \{key: "cp1.key", path: "cp1.key"\}$' \
+	'^          image: "dispatchyard:ci"$' '^              value: /etc/dispatchyard/trusted-ca/ca.crt$'; do
+	expect_line values-good.yaml deployment.yaml "$re" "$here/values-good-trusted-ca.yaml"
+done
+if render "$good" | grep -qE '^ *(hostNetwork|hostPID|hostIPC|privileged): true$'; then
+	fail "values-good.yaml: something uses the host's namespaces or runs privileged"
+else
+	pass "values-good.yaml: nothing uses the host's namespaces or runs privileged"
+fi
+if render "$good" | grep -qE '^ *fsGroup:'; then
+	fail "values-good.yaml: fsGroup is set, which makes the key files group-readable"
+else
+	pass "values-good.yaml: no fsGroup, so the key files stay readable by their owner only"
+fi
+expect_line values-good-digest.yaml deployment.yaml \
+	'^          image: "dispatchyard@sha256:0{64}"$' "$here/values-good-digest.yaml"
+
 for f in "$here"/values-bad-*.yaml; do
 	name="$(basename "$f")"
 	want="$(sed -n 's/^# expect: //p' "$f")"

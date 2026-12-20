@@ -130,3 +130,27 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- toJson $s -}}
 {{- end -}}
+
+{{/* The broker's image, by digest when one is given. */}}
+{{- define "dispatchyard.image" -}}
+{{- $i := .Values.image -}}
+{{- if $i.digest -}}
+{{- printf "%s@%s" $i.repository $i.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $i.repository (default .Chart.AppVersion $i.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The security context of every container: the restricted level. */}}
+{{- define "dispatchyard.containerSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+privileged: false
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}

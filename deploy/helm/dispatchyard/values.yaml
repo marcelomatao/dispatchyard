@@ -8,6 +8,16 @@
 # /auth/callback, so register that URL with the provider. Required.
 publicURL: ""
 
+image:
+  repository: ghcr.io/marcelomatao/dispatchyard
+  # Empty uses the chart's appVersion. There is no release yet, so set a tag
+  # or, better, a digest.
+  tag: ""
+  # The image's digest, sha256:..., which pins it whatever the tag says.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
 tls:
   # A kubernetes.io/tls Secret (tls.crt, tls.key) for publicURL's host. The
   # broker serves TLS 1.3 itself. Required.
@@ -93,10 +103,51 @@ keys:
   secretName: ""
   # The checkpoint key's id: the file name before .key. Required.
   checkpointKeyID: ""
+  # The broker refuses a key file that its group or others may read, and a
+  # Secret volume's files belong to root, or are made group-readable by
+  # fsGroup. So the keys volume names the pod's user as its files' owner,
+  # with the Secret volume's defaultUser field (KEP-5936: beta from
+  # Kubernetes 1.38, alpha behind the AtomicWriteVolumeUserFields feature gate
+  # in 1.37). Where the cluster drops that field, the broker stops with a
+  # message about the key's mode. null leaves the field out.
+  fileOwner: 65532
+
+# A ConfigMap holding the CA certificates (PEM) the broker trusts for the
+# sign-in provider and the agents' token issuers, in place of the image's own.
+# Empty keeps the image's CA certificates.
+trustedCA:
+  configMapName: ""
+  key: ca.crt
 
 server:
   # The port the broker listens on inside the pod.
   port: 8443
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
+# (the signed checkpoints), which the broker writes. It must persist, and
+# only one broker may use it, so the chart runs one replica.
+persistence:
+  # An existing claim to use instead of the one the chart makes.
+  existingClaim: ""
+  size: 1Gi
+  # Empty uses the cluster's default storage class.
+  storageClassName: ""
+  # The broker's user, 65532, must be able to write the volume's root. Set
+  # fsGroup only if your storage needs it: it makes the key files above
+  # group-readable, which the broker refuses.
+  fsGroup: null
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
 
 nameOverride: ""
 fullnameOverride: ""
