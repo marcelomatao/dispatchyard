@@ -4,7 +4,8 @@ import unittest
 
 import fixtures
 from dispatchyard import AnswerRefused, BadKey, Keys, parse_key
-from dispatchyard.verify import _parse, check_blocker, check_raised
+from dispatchyard._wire import parse_rfc3339
+from dispatchyard.verify import _parse, check_answer, check_blocker, check_raised
 
 FIXTURES = fixtures.load()
 
@@ -59,6 +60,31 @@ class CasesForm(unittest.TestCase):
                 if got == "changed_blocker" == case["verdict"]:
                     want = got  # the copy itself does not have its fingerprint
                 self.assertEqual(got, want, case["name"])
+
+class Cases(unittest.TestCase):
+    def test_cases(self):
+        verdicts = {v["verdict"] for v in FIXTURES["verdicts"]}
+        for case in FIXTURES["cases"]:
+            got = []
+
+            def run(c=case):
+                got.append(check_answer(c["blocker_id"], c["blocker"], c["answer"],
+                                        parse_rfc3339(c["now"]), trust(c["trusted_keys"])))
+            with self.subTest(case["name"]):
+                self.assertIn(case["verdict"], verdicts)
+                self.assertEqual(verdict_of(run), case["verdict"], case["name"])
+                if case["verdict"] == "accept":
+                    v, a = got[0], case["answer"]
+                    self.assertEqual((v.signature, v.blocker_id, v.level, v.option, v.text),
+                                     (a["signature"], case["blocker_id"], case["blocker"]["level"],
+                                      a.get("option", ""), a.get("text", "")))
+                else:
+                    self.assertEqual(got, [], "a refused answer came back")
+
+    def test_every_verdict_is_reached(self):
+        reached = {c["verdict"] for c in FIXTURES["cases"]}
+        self.assertEqual(reached, {v["verdict"] for v in FIXTURES["verdicts"]})
+
 
 if __name__ == "__main__":
     unittest.main()

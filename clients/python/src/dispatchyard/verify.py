@@ -2,14 +2,19 @@
 gives them: a third implementation of the spec, beside the broker's and the
 Go SDK's verifier, that imports nothing of either."""
 
+import datetime
 import hashlib
 import re
 from dataclasses import dataclass
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import _wire
-from .errors import CHANGED_BLOCKER, MALFORMED, AnswerRefused, BadKey
+from .errors import (
+    BAD_SIGNATURE, CHANGED_BLOCKER, EXPIRED, INVALID, MALFORMED, NOT_ALLOWED, NOT_YET_VALID,
+    OTHER_BLOCKER, UNKNOWN_KEY, AnswerRefused, BadKey,
+)
 
 PUBLIC_KEY_SIZE = 32
 
@@ -221,8 +226,101 @@ _MAX_TOKEN = 4096
 _TOKEN_PREFIX = "dya1."
 _ANSWER_FIELDS = frozenset(("option", "text", "level", "answered_by", "answered_at", "expires_at", "signature"))
 _KEY_ID = re.compile(r"ak_[0-9a-f]{24}\Z", re.ASCII)
+_SECOND = 1_000_000_000
+_MAX_SKEW = 60 * _SECOND
+_MAX_TTL = 7 * 86400 * _SECOND
+_ZERO_TIME = _wire.parse_rfc3339("0001-01-01T00:00:00Z")  # Go's zero time, never a sign-in
 _PERSON, _AGENT = b"person", b"agent"
 _METHODS = {_PERSON: (b"oidc", b"local-socket"), _AGENT: (b"agent-token",)}
+_CEILING = {_PERSON: "D", _AGENT: "C"}
+
+
+@dataclass(frozen=True)
+class Answerer:
+    """Who answered, as the broker signed it."""
+
+    kind: str  # "person" or "agent"
+    issuer: str  # an OpenID Connect issuer, "local", or an agent token's issuer
+    subject: str  # their subject there
+    max_level: str  # the highest level they could answer, "A" to "D"
+
+
+@dataclass(frozen=True)
+class Verified:
+    """An answer that passed every check: the agent may act on it. signature
+    is the answer's token, the same for every delivery of the one answer; an
+    agent that remembers it acts on the answer at most once. Times are the
+    strings the broker signed."""
+
+    blocker_id: str
+    customer: str
+    level: str
+    option: str
+    text: str
+    answered_by: str
+    answerer: Answerer
+    sign_in_method: str
+    sign_in_at: str
+    answered_at: str
+    expires_at: str
+    key_id: str
+    signature: str
+
+
+def check_answer(blocker_id: str, copy: dict, answer: dict, now, keys: Keys) -> Verified:
+    """Check answer, the answer object of wait_for_answer's output, to blocker
+    blocker_id whose broker's copy is copy, at the agent's time now (an aware
+    datetime, or nanoseconds since the epoch), trusting keys only.
+
+    Return it only when every step of SPEC.md's "Checking an answer" passes;
+    otherwise raise AnswerRefused naming the first that fails. The signature
+    is checked over blocker_id, the copy's customer and the fingerprint
+    computed from the copy, never the ones the token carries. The caller
+    checks separately that the copy is what it raised (check_raised).
+    """
+    now_ns = _ns(now)
+    fp = check_blocker(blocker_id, copy)
+    a, tk = _parse(answer)
+    pub = keys.lookup(tk["key_id"].decode("ascii"))
+    level = a["level"]
+    if pub is None:
+        raise _refuse(UNKNOWN_KEY, "key " + tk["key_id"].decode("ascii"))
+    if tk["blocker_id"] != blocker_id.encode("utf-8") or tk["customer"] != copy["customer"].encode("utf-8"):
+        raise _refuse(OTHER_BLOCKER, "the answer names another blocker or customer")
+    if tk["fingerprint"] != fp:
+        raise _refuse(CHANGED_BLOCKER, "the answer is to another version of the blocker")
+    try:
+        pub.verify(tk["signature"], _signed_bytes(blocker_id, copy["customer"], fp, a, tk))
+    except InvalidSignature:
+        raise _refuse(BAD_SIGNATURE, "key " + tk["key_id"].decode("ascii")) from None
+    kind, max_level = tk["kind"], tk["max_level"].decode("ascii")
+    if level != copy["level"] or not _may_answer(kind, max_level, level):
+        raise _refuse(NOT_ALLOWED, f"a {kind.decode()} up to level {max_level}, at level {level} "
+                                   f"of a level {copy['level']} blocker")
+    _check_rules(copy, a, tk)
+    if tk["answered_at"] - now_ns > _MAX_SKEW:
+        raise _refuse(NOT_YET_VALID, "answered at " + a["answered_at"])
+    if now_ns >= tk["expires_at"]:
+        raise _refuse(EXPIRED, "at " + a["expires_at"])
+    return Verified(
+        blocker_id=blocker_id, customer=copy["customer"], level=level, option=a["option"], text=a["text"],
+        answered_by=a["answered_by"],
+        answerer=Answerer(kind=kind.decode(), issuer=tk["issuer"].decode(), subject=tk["subject"].decode(),
+                          max_level=max_level),
+        sign_in_method=tk["method"].decode(), sign_in_at=tk["sign_in_raw"].decode(),
+        answered_at=a["answered_at"], expires_at=a["expires_at"],
+        key_id=tk["key_id"].decode("ascii"), signature=a["signature"])
+
+
+def _ns(now) -> int:
+    if isinstance(now, int) and not isinstance(now, bool):
+        return now
+    if isinstance(now, datetime.datetime) and now.tzinfo is not None:
+        return (now - _EPOCH) // datetime.timedelta(microseconds=1) * 1000
+    raise TypeError("now must be an aware datetime or nanoseconds since the epoch")
+
+
+_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
 
 def _parse(answer) -> tuple[dict, dict]:
@@ -287,3 +385,37 @@ def _utf8(b: bytes) -> str | None:
     except UnicodeDecodeError:
         return None
 
+
+def _signed_bytes(blocker_id: str, customer: str, fp: bytes, a: dict, tk: dict) -> bytes:
+    """The bytes SPEC.md says the broker signs, built from the agent's own
+    blocker id, customer and fingerprint."""
+    out = bytearray()
+    for s in ("dispatchyard answer signature v1", tk["key_id"], blocker_id, customer, fp, a["level"],
+              a["option"], a["text"], a["answered_by"], tk["kind"], tk["issuer"], tk["subject"],
+              tk["max_level"], tk["method"], tk["sign_in_raw"], a["answered_at"], a["expires_at"]):
+        _wire.put_str(out, s)
+    return bytes(out)
+
+
+def _may_answer(kind: bytes, up_to: str, level: str) -> bool:
+    """The level limits of phase 1, fixed in the broker's code: level D is
+    only a person's, level C a person's or a manager agent's, and levels A
+    and B a person's until the broker's rules and judgment model answer
+    them. The answerer's highest level must be no higher than its kind may
+    hold, and at least the level. Levels compare as letters."""
+    kind_may = kind == _PERSON or (kind == _AGENT and level == "C")
+    return kind_may and up_to <= _CEILING[kind] and level <= up_to
+
+
+def _check_rules(copy: dict, a: dict, tk: dict) -> None:
+    """The rules the broker signs by, so an answer it should never have
+    signed is refused all the same."""
+    if tk["method"] not in _METHODS[tk["kind"]]:
+        raise _refuse(INVALID, f"a {tk['kind'].decode()} may not sign in by {tk['method'].decode()}")
+    if tk["sign_in_at"] == _ZERO_TIME or tk["sign_in_at"] - tk["answered_at"] > _MAX_SKEW:
+        raise _refuse(INVALID, "the sign-in is after the answer")
+    if a["option"] and a["option"] not in (copy.get("options") or []):
+        raise _refuse(INVALID, "the option is not one the blocker offers")
+    ttl = tk["expires_at"] - tk["answered_at"]
+    if ttl < _SECOND or ttl > _MAX_TTL:
+        raise _refuse(INVALID, f"the answer holds for {ttl // _SECOND}s")

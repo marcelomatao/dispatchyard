@@ -2,21 +2,25 @@
 
 import base64
 import copy
+import datetime
 import unittest
 
 import fixtures
-from dispatchyard import AnswerRefused
-from dispatchyard._wire import url_b64decode
-from dispatchyard.verify import _parse
+from dispatchyard import AnswerRefused, Keys, parse_key
+from dispatchyard._wire import parse_rfc3339, url_b64decode
+from dispatchyard.verify import check_answer
 
 FIXTURES = fixtures.load()
 GOOD = FIXTURES["cases"][0]
 assert GOOD["verdict"] == "accept"
 
 
-def verdict(answer=None):
+def verdict(answer=None, now=None, case=GOOD):
+    c = copy.deepcopy(case)
+    keys = Keys(parse_key(k["id"], k["public_key"]) for k in c["trusted_keys"])
     try:
-        _parse(copy.deepcopy(GOOD["answer"]) if answer is None else answer)
+        check_answer(c["blocker_id"], c["blocker"], c["answer"] if answer is None else answer,
+                     parse_rfc3339(c["now"]) if now is None else now, keys)
     except AnswerRefused as e:
         return e.verdict
     return "accept"
@@ -79,6 +83,24 @@ class Token(unittest.TestCase):
                 self.assertEqual(verdict(a), "malformed")
         with self.subTest("not an object"):
             self.assertEqual(verdict(["no"]), "malformed")
+
+    def test_now_as_a_datetime(self):
+        now = datetime.datetime(2026, 12, 18, 11, 1, tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
+        self.assertEqual(verdict(now=now), "accept")
+        with self.assertRaises(TypeError):
+            verdict(now=datetime.datetime(2026, 12, 18, 10, 1))
+
+    def test_the_verified_answer_holds_the_signed_fields(self):
+        c = GOOD
+        keys = Keys(parse_key(k["id"], k["public_key"]) for k in c["trusted_keys"])
+        v = check_answer(c["blocker_id"], c["blocker"], c["answer"], parse_rfc3339(c["now"]), keys)
+        self.assertEqual(v.answerer.kind, "person")
+        self.assertEqual(v.answerer.issuer, "https://id.example.com")
+        self.assertEqual(v.answerer.max_level, "D")
+        self.assertEqual(v.sign_in_method, "oidc")
+        self.assertEqual(v.sign_in_at, "2026-12-18T09:50:00Z")
+        self.assertEqual(v.key_id, c["trusted_keys"][0]["id"])
+        self.assertEqual(v.customer, "acme")
 
 
 if __name__ == "__main__":
