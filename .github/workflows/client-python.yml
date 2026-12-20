@@ -1,0 +1,49 @@
+# The Python client (clients/python, P1-24): its unit tests and every case of
+# the shared client fixtures, on the oldest Python it supports and the newest
+# stable one. The harness layers are Go only and do not run these.
+name: client-python
+
+on:
+  pull_request:
+    paths:
+      - clients/python/**
+      - testdata/clients/**
+      - internal/blocker/answer/SPEC.md
+      - .github/workflows/client-python.yml
+  push:
+    branches: [main]
+    paths:
+      - clients/python/**
+      - testdata/clients/**
+      - internal/blocker/answer/SPEC.md
+      - .github/workflows/client-python.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.x"]
+    defaults:
+      run:
+        working-directory: clients/python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the pinned dependencies, checking every hash
+        run: python -m pip install --require-hashes --no-deps -r requirements.txt
+      - name: Unit tests and the shared client fixtures
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
