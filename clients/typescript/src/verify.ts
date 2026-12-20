@@ -155,3 +155,99 @@ function checkCopyForm(b: unknown): [Record<string, unknown>, bigint[]] {
   });
   return [b, seen];
 }
+
+const MARKER = /\[masked:[a-z0-9-]+\]/g;
+
+/** What an agent sent to raise_blocker: the content its copy must be. */
+export interface Raised {
+  question: string;
+  holds_up: string;
+  level: string;
+  options?: string[];
+  evidence?: { seen_at: string; text: string; source?: string }[];
+}
+
+/** Check that the broker's copy of a blocker is what the agent raised, apart
+ * from the secrets the broker masked, and refuse it as changed_blocker
+ * otherwise. Call checkBlocker on the copy first.
+ *
+ * The copy must have the same level, the same options and evidence in the
+ * same order, each evidence time the same instant, and each text the same
+ * except where a marker [masked:<kind>] stands for one or more characters
+ * of what was raised. The agent cannot tell from a marker what it hid, so
+ * this catches a copy that says something else, not a broker that masks too
+ * much. */
+export function checkRaised(raised: Raised, copy: BlockerCopy): void {
+  const rOpts = raised.options ?? [];
+  const bOpts = (copy.options ?? []) as string[];
+  const rEv = raised.evidence ?? [];
+  const bEv = (copy.evidence ?? []) as Record<string, unknown>[];
+  if (raised.level !== copy.level) {
+    throw refuse("changed_blocker", "the copy's level is not the level raised");
+  }
+  if (!matchesMasked(raised.question, copy.question)) {
+    throw refuse("changed_blocker", "the copy's question is not the question raised");
+  }
+  if (!matchesMasked(raised.holds_up, copy.holds_up)) {
+    throw refuse("changed_blocker", "the copy's holds_up is not what was raised");
+  }
+  if (rOpts.length !== bOpts.length) {
+    throw refuse("changed_blocker", "the copy has another number of options");
+  }
+  if (rEv.length !== bEv.length) {
+    throw refuse("changed_blocker", "the copy has another number of evidence items");
+  }
+  rOpts.forEach((r, i) => {
+    if (!matchesMasked(r, bOpts[i])) {
+      throw refuse("changed_blocker", `the copy's option ${i} is not the option raised`);
+    }
+  });
+  rEv.forEach((r, i) => {
+    const b = bEv[i]!;
+    const at = parseRfc3339(r.seen_at);
+    if (at === null) {
+      throw refuse("changed_blocker", `evidence ${i} was raised with a time that is not RFC 3339`);
+    }
+    if (at !== parseRfc3339(b.seen_at)) {
+      throw refuse("changed_blocker", `the copy's evidence ${i} was seen at another time`);
+    }
+    if (!matchesMasked(r.text, b.text)) {
+      throw refuse("changed_blocker", `the copy's evidence ${i} text is not what was raised`);
+    }
+    const rSrc = r.source || "";
+    const bSrc = (b.source as string) || "";
+    if ((rSrc === "") !== (bSrc === "") || !matchesMasked(rSrc, bSrc)) {
+      throw refuse("changed_blocker", `the copy's evidence ${i} source is not what was raised`);
+    }
+  });
+}
+
+/** Whether recorded is raised with zero or more parts of one or more
+ * characters each replaced by a marker. Each marker stands for any text, so
+ * taking each literal part at its leftmost place after the one before finds
+ * a match whenever there is one. Indexes count UTF-16 units; a part begins
+ * with a whole character, so a match never starts inside a pair. */
+export function matchesMasked(raised: unknown, recorded: unknown): boolean {
+  if (typeof raised !== "string" || typeof recorded !== "string") {
+    return false;
+  }
+  const parts = recorded.split(MARKER);
+  if (parts.length === 1) {
+    return raised === recorded;
+  }
+  const first = parts[0]!;
+  if (!raised.startsWith(first)) {
+    return false;
+  }
+  let pos = first.length;
+  for (const p of parts.slice(1, -1)) {
+    // The marker before p stands for at least one character.
+    const i = raised.indexOf(p, pos + 1);
+    if (i < 0) {
+      return false;
+    }
+    pos = i + p.length;
+  }
+  const last = parts.at(-1)!;
+  return raised.length - last.length >= pos + 1 && raised.endsWith(last);
+}
