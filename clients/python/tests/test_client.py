@@ -30,16 +30,17 @@ def client(broker, **kw):
     return c.connect()
 
 
-def heartbeat(c):
-    return c._call("heartbeat", {"session_id": "s1"}, repeat=True)
-
-
 class Calls(unittest.TestCase):
-    def test_a_call_returns_the_structured_result(self):
+    def test_register_heartbeat_answer(self):
         b = FakeBroker(handler)
         c = client(b)
-        self.assertEqual(c._call("heartbeat", {"session_id": "s1"}, repeat=True)["session_id"], "s1")
-        self.assertEqual(b.calls, [("heartbeat", {"session_id": "s1"})])
+        s = c.register("deploy bot")
+        self.assertEqual((s.session_id, s.heartbeat_seconds), ("s1", 30))
+        self.assertEqual(c.heartbeat("s1", doing="testing").stale_at, "2026-12-18T10:01:00Z")
+        self.assertTrue(c.answer("blk_1", "the tests pass", option="yes").accepted)
+        self.assertEqual(b.calls, [("register", {"label": "deploy bot"}),
+                                   ("heartbeat", {"session_id": "s1", "doing": "testing"}),
+                                   ("answer", {"blocker_id": "blk_1", "reason": "the tests pass", "option": "yes"})])
 
     def test_refusals_are_tool_errors(self):
         c = client(FakeBroker(handler))
@@ -63,37 +64,39 @@ class Calls(unittest.TestCase):
         c = client(FakeBroker(handler))
         c.close()
         with self.assertRaises(ClientClosed):
-            c._call("register", {}, repeat=False)
+            c.register()
 
 
 class Reconnecting(unittest.TestCase):
-    def test_a_repeatable_call_is_asked_again(self):
+    def test_heartbeat_is_asked_again(self):
         for when in ("before", "after"):
             with self.subTest(when):
                 b = FakeBroker(handler)
                 c = client(b)
                 b.drops = [when]
-                self.assertEqual(heartbeat(c)["session_id"], "s1")
+                self.assertEqual(c.heartbeat("s1").session_id, "s1")
                 self.assertEqual(b.dials, 2)
 
-    def test_another_call_reports_the_lost_connection(self):
-        for when in ("before", "after"):
-            with self.subTest(when=when):
-                b = FakeBroker(handler)
-                c = client(b)
-                b.drops = [when]
-                with self.assertRaises(ConnectionLost):
-                    c._call("register", {}, repeat=False)
-                # The next call reconnects.
-                self.assertEqual(heartbeat(c)["session_id"], "s1")
-                self.assertEqual(b.dials, 2)
+    def test_register_and_answer_report_the_lost_connection(self):
+        for tool, call in (("register", lambda c: c.register()),
+                           ("answer", lambda c: c.answer("blk_1", "why", text="go"))):
+            for when in ("before", "after"):
+                with self.subTest(tool=tool, when=when):
+                    b = FakeBroker(handler)
+                    c = client(b)
+                    b.drops = [when]
+                    with self.assertRaises(ConnectionLost):
+                        call(c)
+                    # The next call reconnects.
+                    self.assertEqual(c.heartbeat("s1").session_id, "s1")
+                    self.assertEqual(b.dials, 2)
 
     def test_reconnects_with_backoff(self):
         b = FakeBroker(handler)
         c = client(b, backoff=Backoff(initial=0.1, most=0.3))
         b.drops = ["before"]
         b.dial_failures = 4
-        self.assertEqual(heartbeat(c)["session_id"], "s1")
+        self.assertEqual(c.heartbeat("s1").session_id, "s1")
         self.assertEqual(c.slept, [0.1, 0.2, 0.3, 0.3])
         self.assertEqual(b.dials, 6)
 

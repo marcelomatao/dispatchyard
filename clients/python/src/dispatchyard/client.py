@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from . import _mcp
 from .errors import (
-    ClientClosed, ConnectionLost, ProtocolError, RPCError, ToolError, TransportError,
+    ClientClosed, ConnectionLost, DispatchyardError, ProtocolError, RPCError, ToolError, TransportError,
 )
 from .verify import Key, Keys
 
@@ -20,6 +20,29 @@ class Backoff:
 
     initial: float = 0.1
     most: float = 10.0
+
+
+@dataclass(frozen=True)
+class Session:
+    """An agent's session with the broker."""
+
+    session_id: str
+    heartbeat_seconds: int  # how often to call heartbeat
+    stale_at: str  # when the session is marked stale unless a heartbeat comes
+
+
+@dataclass(frozen=True)
+class Heartbeat:
+    session_id: str
+    stale_at: str
+
+
+@dataclass(frozen=True)
+class AnswerResult:
+    """The broker's decision on a manager agent's answer."""
+
+    blocker_id: str
+    accepted: bool
 
 
 class Client:
@@ -132,6 +155,40 @@ class Client:
                 continue
             return _decode(tool, res)
 
+    def register(self, label: str | None = None) -> Session:
+        """Start a session. It is not made again after a dropped connection,
+        which raises ConnectionLost: calling again starts another session."""
+        out = self._call("register", {"label": label} if label else {}, repeat=False)
+        try:
+            return Session(_s(out, "session_id"), _i(out, "heartbeat_seconds"), _s(out, "stale_at"))
+        except DispatchyardError as e:
+            raise ProtocolError(f"dispatchyard: register: {e}") from None
+
+    def heartbeat(self, session_id: str, doing: str | None = None) -> Heartbeat:
+        """Tell the broker the session is alive; doing says what the agent is
+        doing, in a few words. It is made again after a dropped connection."""
+        args = {"session_id": session_id}
+        if doing:
+            args["doing"] = doing
+        out = self._call("heartbeat", args, repeat=True)
+        return Heartbeat(_s(out, "session_id"), _s(out, "stale_at"))
+
+    def answer(self, blocker_id: str, reason: str, *, option: str | None = None,
+               text: str | None = None) -> AnswerResult:
+        """Answer a blocker as a manager agent, within the level and scope an
+        admin delegated to it. It is not made again after a dropped
+        connection, which raises ConnectionLost."""
+        args = {"blocker_id": blocker_id, "reason": reason}
+        if option:
+            args["option"] = option
+        if text:
+            args["text"] = text
+        out = self._call("answer", args, repeat=False)
+        accepted = out.get("accepted")
+        if not isinstance(accepted, bool):
+            raise ProtocolError("dispatchyard: answer: the result has no accepted")
+        return AnswerResult(_s(out, "blocker_id"), accepted)
+
 
 def _decode(tool: str, res) -> dict:
     """The structured result of a tools/call result, or the tool's refusal."""
@@ -147,3 +204,16 @@ def _decode(tool: str, res) -> dict:
         raise ProtocolError(f"dispatchyard: {tool}: the result has no structured content")
     return out
 
+
+def _s(out: dict, field: str) -> str:
+    v = out.get(field)
+    if not isinstance(v, str) or not v:
+        raise ProtocolError(f"dispatchyard: the result has no {field}")
+    return v
+
+
+def _i(out: dict, field: str) -> int:
+    v = out.get(field)
+    if not isinstance(v, int) or isinstance(v, bool):
+        raise ProtocolError(f"dispatchyard: the result has no {field}")
+    return v
