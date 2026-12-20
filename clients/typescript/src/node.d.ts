@@ -34,6 +34,7 @@ declare function clearTimeout(handle: unknown): void;
 
 interface AbortSignal {
   readonly aborted: boolean;
+  throwIfAborted(): void;
   readonly reason: unknown;
   addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
   removeEventListener(type: "abort", listener: () => void): void;
@@ -45,4 +46,25 @@ declare var AbortSignal: {
 declare class AbortController {
   readonly signal: AbortSignal;
   abort(reason?: unknown): void;
+}
+
+interface NodeEmitter {
+  on(event: string, listener: (...args: any[]) => void): this;
+  once(event: string, listener: (...args: any[]) => void): this;
+}
+
+declare module "node:child_process" {
+  interface Writable extends NodeEmitter {
+    write(chunk: string, callback?: (err?: Error | null) => void): boolean;
+    end(): void;
+    readonly destroyed: boolean;
+  }
+  interface ChildProcess extends NodeEmitter {
+    readonly stdin: Writable;
+    readonly stdout: NodeEmitter;
+    readonly exitCode: number | null;
+    kill(signal?: string): boolean;
+  }
+  function spawn(command: string, args: readonly string[],
+    options: { stdio: ["pipe", "pipe", "ignore" | "inherit" | "pipe"] }): ChildProcess;
 }
