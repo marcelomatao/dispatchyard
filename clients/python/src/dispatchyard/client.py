@@ -1,15 +1,17 @@
 """An agent's connection to a broker over MCP, which checks every answer
 before handing it to the agent."""
 
+import datetime
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from . import _mcp
+from . import _mcp, _wire
 from .errors import (
-    ClientClosed, ConnectionLost, DispatchyardError, ProtocolError, RPCError, ToolError, TransportError,
+    AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, ProtocolError, RPCError,
+    ToolError, TransportError,
 )
-from .verify import Key, Keys
+from .verify import Key, Keys, Verified, check_answer, check_blocker, check_raised
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,30 @@ class AnswerResult:
 
     blocker_id: str
     accepted: bool
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """One thing the agent saw that its question rests on. seen_at is an
+    aware datetime or an RFC 3339 string, kept as given to the
+    nanosecond."""
+
+    seen_at: datetime.datetime | str
+    text: str
+    source: str | None = None
+
+
+@dataclass
+class Blocker:
+    """A blocker the agent raised: its id, what it raised (the arguments of
+    raise_blocker, without the session and deadline), and the broker's copy
+    of it, checked against what was raised. Every answer is checked against
+    that copy. It is plain data: an agent that keeps it can wait for the
+    answer again after a restart."""
+
+    id: str
+    raised: dict
+    copy: dict | None = field(default=None)
 
 
 class Client:
@@ -188,6 +214,119 @@ class Client:
         if not isinstance(accepted, bool):
             raise ProtocolError("dispatchyard: answer: the result has no accepted")
         return AnswerResult(_s(out, "blocker_id"), accepted)
+
+
+    def raise_blocker(self, session_id: str, question: str, holds_up: str, level: str, *,
+                      options: list[str] | None = None, evidence: list[Evidence] | None = None,
+                      deadline: datetime.datetime | str | None = None) -> Blocker:
+        """Raise a blocker, then read the broker's copy of it and check that
+        the copy is what was raised (AnswerRefused otherwise, whose blocker
+        attribute still holds the id). It is not made again after a dropped
+        connection, which raises ConnectionLost: calling again raises
+        another blocker."""
+        raised = {"question": question, "holds_up": holds_up, "level": level}
+        if options:
+            raised["options"] = list(options)
+        if evidence:
+            raised["evidence"] = [_evidence(e) for e in evidence]
+        args = dict(raised, session_id=session_id)
+        if deadline is not None:
+            args["deadline"] = _rfc3339(deadline)
+        b = Blocker(id=_s(self._call("raise_blocker", args, repeat=False), "blocker_id"), raised=raised)
+        try:
+            self._read_copy(b)
+        except AnswerRefused as e:
+            e.blocker = b
+            raise
+        return b
+
+    def wait_for_answer(self, blocker: Blocker, timeout: float | None = None) -> Verified:
+        """Wait for the answer to blocker and return it once it has passed
+        every check against the blocker's copy: signed by a trusted key, for
+        this blocker and the content raised, by an answerer who may answer
+        its level, and not expired. An answer that fails a check is never
+        returned: AnswerRefused names the check. BlockerExpired means the
+        blocker's deadline passed with no answer; TimeoutError that timeout
+        seconds passed first. A dropped connection is reconnected and the
+        wait asked again: the broker sends the one answer, the same each
+        time.
+
+        A Blocker with no copy, such as one kept from before a restart
+        without it, has its copy read and checked against what was raised
+        first."""
+        end = None if timeout is None else time.monotonic() + timeout
+        out = self._read_copy(blocker) if blocker.copy is None else {"state": "pending"}
+        while True:
+            state = out.get("state")
+            if state == "answered":
+                if not isinstance(out.get("answer"), dict):
+                    raise ProtocolError(f"dispatchyard: wait_for_answer {blocker.id}: answered with no answer")
+                return check_answer(blocker.id, blocker.copy, out["answer"], self._clock(), self._keys)
+            if state == "expired":
+                raise BlockerExpired(f"dispatchyard: blocker {blocker.id}: its deadline passed with no answer")
+            if state != "pending":
+                raise ProtocolError(f"dispatchyard: wait_for_answer {blocker.id}: state {state!r}")
+            wait = None
+            if end is not None:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError(f"dispatchyard: no answer to blocker {blocker.id} in {timeout} s")
+                wait = max(1, int(left))
+            start = time.monotonic()
+            out = self._wait(blocker.id, wait)
+            # A wait is a long poll; one that comes back pending at once is
+            # not asked again at once.
+            if out.get("state") == "pending" and time.monotonic() - start < 1:
+                self._sleep(self._backoff.initial)
+
+    def _read_copy(self, b: Blocker) -> dict:
+        """Read the broker's copy of b, check that it is consistent and what
+        was raised, and keep it in b. Return the call's result."""
+        if not b.raised.get("question"):
+            raise ValueError("dispatchyard: a blocker with no copy needs what was raised to check one")
+        out = self._wait(b.id, 1)
+        if not isinstance(out.get("blocker"), dict):
+            raise ProtocolError(f"dispatchyard: wait_for_answer {b.id}: no copy of the blocker")
+        check_blocker(b.id, out["blocker"])
+        check_raised(b.raised, out["blocker"])
+        b.copy = out["blocker"]
+        return out
+
+    def _wait(self, blocker_id: str, timeout_seconds: int | None) -> dict:
+        """Call wait_for_answer with version 2's output. It is made again
+        after a dropped connection."""
+        args = {"blocker_id": blocker_id, "output_version": "v2"}
+        if timeout_seconds:
+            args["timeout_seconds"] = timeout_seconds
+        out = self._call("wait_for_answer", args, repeat=True)
+        if out.get("blocker_id") != blocker_id:
+            raise ProtocolError(f"dispatchyard: wait_for_answer {blocker_id}: the result is about another blocker")
+        return out
+
+
+def _evidence(e) -> dict:
+    if not isinstance(e, Evidence):
+        e = Evidence(**e)
+    out = {"seen_at": _rfc3339(e.seen_at), "text": e.text}
+    if e.source:
+        out["source"] = e.source
+    return out
+
+
+def _rfc3339(t) -> str:
+    """t as RFC 3339: a string is checked and kept as it is; an aware
+    datetime is written in UTC."""
+    if isinstance(t, str):
+        if _wire.parse_rfc3339(t) is None:
+            raise ValueError(f"dispatchyard: {t!r} is not an RFC 3339 time")
+        return t
+    if isinstance(t, datetime.datetime) and t.tzinfo is not None:
+        u = t.astimezone(datetime.timezone.utc)
+        s = f"{u.year:04d}-{u.month:02d}-{u.day:02d}T{u.hour:02d}:{u.minute:02d}:{u.second:02d}"
+        if u.microsecond:
+            s += "." + f"{u.microsecond:06d}".rstrip("0")
+        return s + "Z"
+    raise TypeError("dispatchyard: a time must be an aware datetime or an RFC 3339 string")
 
 
 def _decode(tool: str, res) -> dict:
