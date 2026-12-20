@@ -14,6 +14,42 @@ export function stdB64Decode(s: unknown): Uint8Array | null {
   return raw.toString("base64") === s ? new Uint8Array(raw) : null;
 }
 
+/** A growing byte string in SPEC.md's encodings. */
+export class Encoder {
+  #parts: Uint8Array[] = [];
+
+  /** str(s): its length in bytes as 4 bytes big-endian, then its bytes. */
+  str(s: string | Uint8Array): this {
+    const b = typeof s === "string" ? Buffer.from(s, "utf8") : s;
+    return this.count(b.length).bytes(b);
+  }
+
+  count(n: number): this {
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(n, 0);
+    return this.bytes(b);
+  }
+
+  /** time(t): whole seconds since the epoch as 8 bytes big-endian two's
+   * complement, then the nanoseconds within that second as 4 bytes. */
+  time(ns: bigint): this {
+    const secs = ns >= 0n || ns % SECOND === 0n ? ns / SECOND : ns / SECOND - 1n;
+    const b = Buffer.alloc(12);
+    b.writeBigInt64BE(secs, 0);
+    b.writeUInt32BE(Number(ns - secs * SECOND), 8);
+    return this.bytes(b);
+  }
+
+  bytes(b: Uint8Array): this {
+    this.#parts.push(b);
+    return this;
+  }
+
+  done(): Uint8Array {
+    return Buffer.concat(this.#parts);
+  }
+}
+
 export const SECOND = 1_000_000_000n;
 
 /** Whether s is text of 1 to most characters (code points) that UTF-8 can
