@@ -42,8 +42,9 @@ const keycloakBinEnv = "DISPATCHYARD_TEST_KEYCLOAK_BIN"
 // keycloakRealm is the realm keycloak-realm.json holds.
 const keycloakRealm = "dispatchyard"
 
-// keycloakRealmFile is the name the realm is imported from.
-const keycloakRealmFile = "dispatchyard-e2e-realm.json"
+// keycloakRealmFile is the name the realm is imported from, which Keycloak
+// requires to be the realm's name followed by -realm.json.
+const keycloakRealmFile = keycloakRealm + "-realm.json"
 
 // keycloak is a running Keycloak with the test realm.
 type keycloak struct {
@@ -118,12 +119,17 @@ func startKeycloak(t *testing.T, dir string, ca *testCA, addr string, values, se
 		cancel()
 		t.Fatal(err)
 	}
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		_ = cmd.Wait()
+	}()
 	t.Cleanup(func() {
 		if bin == "" {
 			_ = exec.CommandContext(context.Background(), "docker", "rm", "--force", name).Run()
 		}
 		cancel()
-		_ = cmd.Wait()
+		<-exited
 		if t.Failed() {
 			t.Logf("Keycloak's log:\n%s", out.String())
 		}
@@ -144,6 +150,8 @@ func startKeycloak(t *testing.T, dir string, ca *testCA, addr string, values, se
 			return kc
 		}
 		select {
+		case <-exited:
+			t.Fatalf("Keycloak exited before it served the realm at %s:\n%s", kc.issuer, out.String())
 		case <-waitCtx.Done():
 			t.Fatalf("Keycloak did not serve the realm at %s within three minutes:\n%s", kc.issuer, out.String())
 		case <-tick.C:
