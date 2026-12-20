@@ -1,3 +1,188 @@
 # Helm chart
 
-The Helm chart for cluster mode: broker servers on Postgres and a node agent on every machine.
+The chart in [`dispatchyard/`](dispatchyard) runs Dispatchyard's broker in cluster mode: one replica on
+Postgres, serving only over TLS, with sign-in for people and access tokens for agents. The node agent, which
+runs on every machine, comes in phase 2.
+
+It is not published to any chart repository yet: install it from this folder.
+
+## What the chart refuses
+
+The chart does not render, so `helm install` stops before anything is made, without:
+
+- a TLS Secret (`tls.secretName`) and `publicURL`, a lower-case https address with no path;
+- sign-in for people: `oidc.issuer` (https), `oidc.clientID` and `oidc.clientSecret.secretName`;
+- the agents' tokens: `agents.authServers` and at least one agent in `agents.registered`, the agents file;
+- at least one role mapping in `roles.groups`;
+- Postgres: `postgres.host`, the app and owner password Secrets, and `postgres.sslmode` set to
+  `verify-full`, unless `postgres.allowInsecureSSLModeForTests` is true;
+- the keys Secret (`keys.secretName`) and the checkpoint key's id (`keys.checkpointKeyID`);
+- the network policy's Postgres and issuer peers (`networkPolicy.postgres.to`, `networkPolicy.issuers.to`).
+
+`values.schema.json` also refuses an unknown value, a wrong type, and Postgres names other than plain
+lower-case names.
+
+## Before installing
+
+### Kubernetes
+
+The broker refuses a key file that its group or others may read. A Secret volume's files belong to root, or
+are made group-readable by `fsGroup`, so the chart names the pod's user, 65532, as their owner with the Secret
+volume's `defaultUser` field ([KEP-5936](https://kep.k8s.io/5936)), `keys.fileOwner`. That field is alpha in
+Kubernetes 1.37, behind the `AtomicWriteVolumeUserFields` feature gate, which the chart's install test turns
+on, and beta, on by default, from 1.38. On a cluster without it, the broker stops at start with a message
+about the master key's mode. See "Not supported yet".
+
+The data volume's root must be writable by user 65532 without `fsGroup`, since `fsGroup` would make the key
+files group-readable.
+
+### The namespace
+
+Label it for the restricted Pod Security Standard. The chart's pods meet it, and the API server then refuses
+any pod that does not:
+
+```bash
+kubectl create namespace dispatchyard
+kubectl label namespace dispatchyard \
+  pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest
+```
+
+### Postgres
+
+Make two roles, the database and the schema, as a superuser, before the first install. The owner role owns
+the tables and runs `dispatchyard migrate`; the app role is the one the broker connects as, which may only read
+and append to the log:
+
+```sql
+CREATE ROLE dispatchyard_owner LOGIN PASSWORD '...';
+CREATE ROLE dispatchyard_app LOGIN PASSWORD '...';
+CREATE DATABASE dispatchyard OWNER dispatchyard_owner;
+\connect dispatchyard
+CREATE SCHEMA dispatchyard AUTHORIZATION dispatchyard_owner;
+```
+
+The server must offer TLS with a certificate for `postgres.host`: the chart connects with
+`sslmode=verify-full`. Put the CA certificate that signed it in a Secret named by `postgres.caSecret.name`, or
+leave that empty if the image's CA certificates cover it.
+
+### Keys
+
+The broker never makes the keys that every broker of the cluster shares or that others must already trust.
+Make them once and keep a copy somewhere safe: losing the master key makes every sealed field unreadable.
+
+```bash
+head -c 32 /dev/urandom > master.key         # wraps the customers' keys
+head -c 32 /dev/urandom > answer.key         # signs answers; clients trust it by its id
+dispatchyard keys checkpoint --out cp1.key   # signs checkpoints; keep cp1.pub for log verify
+kubectl -n dispatchyard create secret generic dispatchyard-keys \
+  --from-file=master.key --from-file=answer.key --from-file=cp1.key
+```
+
+Then set `keys.secretName: dispatchyard-keys` and `keys.checkpointKeyID: cp1`.
+
+### The other Secrets
+
+The client secret and the passwords reach the pods as environment variables, exactly as stored, so store
+them with no line break at the end (`--from-literal`, or a file written with `printf %s`):
+
+```bash
+kubectl -n dispatchyard create secret tls dispatchyard-tls --cert broker.crt --key broker.key
+kubectl -n dispatchyard create secret generic dispatchyard-oidc --from-literal=client-secret='...'
+kubectl -n dispatchyard create secret generic dispatchyard-postgres-app --from-literal=password='...'
+kubectl -n dispatchyard create secret generic dispatchyard-postgres-owner --from-literal=password='...'
+```
+
+Register `https://<publicURL's host>/auth/callback` as the redirect URL at the sign-in provider. If the
+provider or the agents' token issuers use a private CA, put its certificates in a ConfigMap named by
+`trustedCA.configMapName`; the broker then trusts those in place of the image's own.
+
+## Install
+
+Every value is documented in [`values.yaml`](dispatchyard/values.yaml). A minimal set:
+
+```yaml
+image:
+  digest: sha256:...   # there is no release yet: pin the image you built or pulled
+publicURL: https://dispatchyard.example.com
+tls: {secretName: dispatchyard-tls}
+oidc:
+  issuer: https://id.example.com
+  clientID: dispatchyard
+  clientSecret: {secretName: dispatchyard-oidc}
+roles:
+  groups:
+    - {group: dy-admins, roles: [admin]}
+agents:
+  authServers: [https://id.example.com]
+  registered:
+    - {name: build-bot, issuer: https://id.example.com, client_id: build-bot, owner: ops, customer: acme}
+postgres:
+  host: postgres.example.com
+  caSecret: {name: dispatchyard-postgres-ca}
+  app: {passwordSecret: {name: dispatchyard-postgres-app}}
+  owner: {passwordSecret: {name: dispatchyard-postgres-owner}}
+keys: {secretName: dispatchyard-keys, checkpointKeyID: cp1}
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress}}
+  postgres:
+    to: [{ipBlock: {cidr: 192.0.2.10/32}}]
+  issuers:
+    to: [{ipBlock: {cidr: 198.51.100.0/24}}]
+```
+
+```bash
+helm install dispatchyard deploy/helm/dispatchyard -n dispatchyard -f my-values.yaml --wait
+```
+
+What it makes:
+
+- a Job, run by Helm before the install, that runs `dispatchyard migrate` as the owner role, with a
+  NetworkPolicy of its own; both are deleted once it succeeds;
+- the broker's Deployment, one replica with the `Recreate` strategy, since only one broker may write the data
+  volume;
+- one Service port, the HTTPS listener: the board, the admin API (gRPC and JSON under `/v1/`), `/events/v1`,
+  the MCP endpoint and the answer key set at `/.well-known/dispatchyard-answer-keys`;
+- a PersistentVolumeClaim for `keys_dir` and `checkpoint_dir`, kept when the release is uninstalled;
+- a ConfigMap with the settings file, the roles file and the agents file, none of which holds a secret;
+- NetworkPolicies: every pod of the release is denied all traffic but what is listed. The broker takes only
+  its HTTPS port, from `networkPolicy.ingressFrom` (empty: no one), and reaches only DNS, Postgres and the
+  issuers.
+
+The Postgres URL in the settings names no password: each pod gets its role's password as `PGPASSWORD`. The
+owner's password reaches only the migrate Job. The probes call `/v1/health` over HTTPS, which answers without
+sign-in.
+
+## Upgrade
+
+```bash
+helm upgrade dispatchyard deploy/helm/dispatchyard -n dispatchyard -f my-values.yaml --wait
+```
+
+Helm runs the migrate Job again first, so the schema is at the new release's version before the new broker
+starts; on an up-to-date schema it changes nothing. If it fails, the upgrade stops, the old broker keeps
+running, and the Job stays for its log (`kubectl -n dispatchyard logs job/dispatchyard-migrate`). With
+`migrate.enabled: false`, run `dispatchyard migrate` as the owner role yourself before each upgrade.
+
+## Tests
+
+- [`tests/test-render.sh`](tests/test-render.sh): `helm lint` and `helm template` on every value set in
+  `tests/`. Each good set renders and has the settings, pod security, probes, policies and migrate Job the
+  chart promises; each bad set fails with the message its `# expect:` line gives.
+- [`tests/test-install.sh`](tests/test-install.sh): installs the chart on a throwaway kind cluster, with
+  Postgres over TLS and Dex, into a namespace that enforces the restricted level. It checks that the broker
+  answers over TLS, sends people to sign in, refuses an MCP call with no token with 401, and runs as 65532 on
+  a read-only root filesystem, then upgrades, which runs migrate again, and uninstalls.
+
+The `chart` workflow runs both on changes to `deploy/`, `cmd/`, `internal/config/`, `internal/server/` and
+itself, and nightly, with Helm and kind checked against their pinned SHA-256.
+
+## Not supported yet
+
+- **More than one replica.** The wrapped keys and checkpoints are files on one volume (P2-21).
+- **The node agent.** It comes in phase 2.
+- **Clusters without KEP-5936's `defaultUser`:** Kubernetes before 1.37, and 1.37 without the feature gate.
+  The broker cannot read its key files there. How the broker should take keys from a Secret volume on any
+  cluster is an open decision.
+- **Storage that needs `fsGroup`** for user 65532 to write the data volume, for the same reason.
+- **A published chart or image.** Releases come later; set `image.tag` or `image.digest`.
