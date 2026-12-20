@@ -1,0 +1,13 @@
+apiVersion: v2
+name: dispatchyard
+description: >-
+  Dispatchyard's broker in cluster mode: one replica on Postgres, serving only
+  over TLS, with sign-in for people and access tokens for agents.
+type: application
+version: 0.1.0
+# The broker's release this chart was written for. There is no release yet, so
+# set image.tag or image.digest when installing; a release sets this.
+appVersion: "0.0.0"
+home: https://github.com/marcelomatao/dispatchyard
+sources:
+  - https://github.com/marcelomatao/dispatchyard

@@ -1,0 +1,132 @@
+{{/* The chart's name, cut to fit a label. */}}
+{{- define "dispatchyard.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/* The release's full name, the base of every object's name. */}}
+{{- define "dispatchyard.fullname" -}}
+{{- if .Values.fullnameOverride -}}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default .Chart.Name .Values.nameOverride -}}
+{{- if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The labels that select the broker's pods. */}}
+{{- define "dispatchyard.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "dispatchyard.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+{{- end -}}
+
+{{/* The labels every object carries. */}}
+{{- define "dispatchyard.labels" -}}
+{{ include "dispatchyard.selectorLabels" . }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
+{{- end -}}
+
+{{/*
+The checks that make the chart refuse to render. Cluster mode never runs
+without TLS, sign-in for people, agents' tokens or a Postgres connection
+that checks the server, so neither does the chart. Each message names the
+value to set and why.
+*/}}
+{{- define "dispatchyard.check" -}}
+{{- $v := .Values -}}
+{{- if not $v.tls.secretName -}}
+{{- fail "tls.secretName is not set: cluster mode serves only over TLS; name a kubernetes.io/tls Secret for publicURL's host" -}}
+{{- end -}}
+{{- if not $v.publicURL -}}
+{{- fail "publicURL is not set: sign-in sends people back to it; set it to the https address people reach the broker at" -}}
+{{- end -}}
+{{- if or (not (hasPrefix "https://" $v.publicURL)) (contains "/" (trimPrefix "https://" $v.publicURL)) (ne (lower $v.publicURL) $v.publicURL) -}}
+{{- fail "publicURL must be a lower-case https URL with no path, such as https://dispatchyard.example.com" -}}
+{{- end -}}
+{{- if not $v.oidc.issuer -}}
+{{- fail "oidc.issuer is not set: cluster mode needs sign-in for people; set the https issuer URL of the OpenID Connect provider" -}}
+{{- end -}}
+{{- if not (hasPrefix "https://" $v.oidc.issuer) -}}
+{{- fail "oidc.issuer must be an https URL: sign-in over http lets tokens be read and changed on the way" -}}
+{{- end -}}
+{{- if not $v.oidc.clientID -}}
+{{- fail "oidc.clientID is not set: cluster mode needs sign-in for people; set the broker's client id at the provider" -}}
+{{- end -}}
+{{- if not $v.oidc.clientSecret.secretName -}}
+{{- fail "oidc.clientSecret.secretName is not set: cluster mode needs sign-in for people; name the Secret that holds the broker's client secret" -}}
+{{- end -}}
+{{- if not $v.roles.groups -}}
+{{- fail "roles.groups is empty: map at least one of the provider's groups to a role, or no one signed in can do anything" -}}
+{{- end -}}
+{{- if not $v.agents.authServers -}}
+{{- fail "agents.authServers is empty: cluster mode serves the MCP endpoint only behind agents' access tokens; list the issuers of those tokens" -}}
+{{- end -}}
+{{- if not $v.agents.registered -}}
+{{- fail "agents.registered is empty: cluster mode needs an agents file; register at least one agent" -}}
+{{- end -}}
+{{- if not $v.postgres.host -}}
+{{- fail "postgres.host is not set: cluster mode keeps its log in Postgres" -}}
+{{- end -}}
+{{- if and (ne $v.postgres.sslmode "verify-full") (not $v.postgres.allowInsecureSSLModeForTests) -}}
+{{- fail (printf "postgres.sslmode is %q: the chart requires verify-full, which checks the server's certificate and name, so the log and the password never cross the network unprotected" $v.postgres.sslmode) -}}
+{{- end -}}
+{{- if not $v.postgres.app.passwordSecret.name -}}
+{{- fail "postgres.app.passwordSecret.name is not set: name the Secret that holds the app role's password" -}}
+{{- end -}}
+{{- if not $v.postgres.owner.passwordSecret.name -}}
+{{- fail "postgres.owner.passwordSecret.name is not set: name the Secret that holds the owner role's password, which migrate runs as" -}}
+{{- end -}}
+{{- if not $v.keys.secretName -}}
+{{- fail "keys.secretName is not set: name the Secret that holds master.key, answer.key and the checkpoint key" -}}
+{{- end -}}
+{{- if not $v.keys.checkpointKeyID -}}
+{{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A Postgres URL for the role user, with no password: the password comes from
+PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
+*/}}
+{{- define "dispatchyard.postgresDSN" -}}
+{{- $p := .root.Values.postgres -}}
+{{- $q := printf "sslmode=%s" $p.sslmode -}}
+{{- if $p.caSecret.name -}}
+{{- $q = printf "%s&sslrootcert=/etc/dispatchyard/postgres-ca/ca.crt" $q -}}
+{{- end -}}
+{{- printf "postgres://%s@%s:%d/%s?%s" .user $p.host (int $p.port) $p.database $q -}}
+{{- end -}}
+
+{{/* The broker's settings file, encoded as JSON. */}}
+{{- define "dispatchyard.settings" -}}
+{{- $v := .Values -}}
+{{- $s := dict
+  "mode" "cluster"
+  "listen" (printf ":%d" (int $v.server.port))
+  "public_url" $v.publicURL
+  "tls_cert_file" "/etc/dispatchyard/tls/tls.crt"
+  "tls_key_file" "/etc/dispatchyard/tls/tls.key"
+  "oidc_issuer" $v.oidc.issuer
+  "oidc_client_id" $v.oidc.clientID
+  "roles_file" "/etc/dispatchyard/settings/roles.json"
+  "mcp_resource" (printf "%s%s" $v.publicURL $v.agents.mcpPath)
+  "agent_auth_servers" (join " " $v.agents.authServers)
+  "agents_file" "/etc/dispatchyard/settings/agents.json"
+  "postgres_dsn" (include "dispatchyard.postgresDSN" (dict "root" . "user" $v.postgres.app.user))
+  "postgres_schema" $v.postgres.schema
+  "master_key_file" "/etc/dispatchyard/keys/master.key"
+  "answer_key_file" "/etc/dispatchyard/keys/answer.key"
+  "checkpoint_key_file" (printf "/etc/dispatchyard/keys/%s.key" $v.keys.checkpointKeyID)
+  "keys_dir" "/var/lib/dispatchyard/keys"
+  "checkpoint_dir" "/var/lib/dispatchyard/checkpoints"
+-}}
+{{- if $v.oidc.groupsScope -}}
+{{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}
+{{- end -}}
+{{- toJson $s -}}
+{{- end -}}

@@ -1,0 +1,3 @@
+# expect: postgres.sslmode is "require": the chart requires verify-full
+postgres:
+  sslmode: require

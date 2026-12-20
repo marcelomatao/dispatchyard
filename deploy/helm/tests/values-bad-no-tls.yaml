@@ -1,0 +1,3 @@
+# expect: tls.secretName is not set: cluster mode serves only over TLS
+tls:
+  secretName: ""

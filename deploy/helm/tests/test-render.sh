@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# test-render.sh: lint and render the Dispatchyard chart with helm alone.
+#
+#   deploy/helm/tests/test-render.sh        (HELM names the helm binary; default: helm)
+#
+# Every good value set renders: values-good.yaml alone, and each
+# values-good-*.yaml laid over it. Every bad value set, values-bad-*.yaml
+# laid over values-good.yaml, fails to render, with the message its
+# "# expect: " line gives. The chart's own defaults fail too, since they
+# name no TLS Secret. It needs helm and jq, and no cluster.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+chart="$here/../dispatchyard"
+helm="${HELM:-helm}"
+good="$here/values-good.yaml"
+failed=0
+
+pass() { echo "ok   $*"; }
+fail() { echo "FAIL $*"; failed=1; }
+
+# render prints the manifests the chart renders with the given -f files.
+render() {
+	local args=()
+	for f in "$@"; do args+=(-f "$f"); done
+	"$helm" template t "$chart" --namespace dy "${args[@]}"
+}
+
+# settings prints the broker's settings file from the rendered ConfigMap.
+settings() {
+	render "$@" | awk '/^  dispatchyard.json: \|-$/ { getline; sub(/^ +/, ""); print; exit }'
+}
+
+# expect_json checks that the jq filter $2 holds on the settings of value set $1.
+expect_json() {
+	local name="$1" filter="$2"
+	shift 2
+	if settings "$@" | jq -e "$filter" >/dev/null; then
+		pass "$name: settings have $filter"
+	else
+		fail "$name: settings do not have $filter:"
+		settings "$@" || true
+	fi
+}
+
+if out="$("$helm" lint --strict "$chart" -f "$good" 2>&1)"; then
+	pass "helm lint --strict with values-good.yaml"
+else
+	fail "helm lint --strict with values-good.yaml: $out"
+fi
+
+if out="$("$helm" template t "$chart" 2>&1)"; then
+	fail "the chart's defaults rendered, though they name no TLS Secret"
+elif grep -qF "tls.secretName is not set" <<<"$out"; then
+	pass "the chart's defaults are refused: no TLS Secret"
+else
+	fail "the chart's defaults are refused, but not for the missing TLS Secret: $out"
+fi
+
+for f in "$good" "$here"/values-good-*.yaml; do
+	[ -e "$f" ] || continue
+	name="$(basename "$f")"
+	sets=("$good")
+	[ "$f" = "$good" ] || sets+=("$f")
+	if out="$(render "${sets[@]}" 2>&1)"; then
+		pass "$name renders"
+	else
+		fail "$name does not render: $out"
+		continue
+	fi
+	expect_json "$name" '.mode == "cluster"' "${sets[@]}"
+	expect_json "$name" '.mcp_resource == .public_url + "/mcp"' "${sets[@]}"
+	# The DSN names a user and no password: that comes from PGPASSWORD.
+	expect_json "$name" '.postgres_dsn | test("^postgres://[a-z_]+@")' "${sets[@]}"
+	expect_json "$name" 'has("oidc_client_secret") or has("oidc_client_secret_file") | not' "${sets[@]}"
+done
+
+expect_json values-good.yaml '.postgres_dsn | test("[?]sslmode=verify-full&sslrootcert=")' "$good"
+expect_json values-good.yaml '.checkpoint_key_file == "/etc/dispatchyard/keys/cp1.key"' "$good"
+
+for f in "$here"/values-bad-*.yaml; do
+	name="$(basename "$f")"
+	want="$(sed -n 's/^# expect: //p' "$f")"
+	if [ -z "$want" ]; then
+		fail "$name has no '# expect: ' line"
+		continue
+	fi
+	if out="$(render "$good" "$f" 2>&1)"; then
+		fail "$name rendered; want a refusal: $want"
+	elif grep -qF -- "$want" <<<"$out"; then
+		pass "$name is refused: $want"
+	else
+		fail "$name is refused, but not with \"$want\": $out"
+	fi
+done
+
+if [ "$failed" -ne 0 ]; then
+	echo "test-render: FAILED"
+	exit 1
+fi
+echo "test-render: all passed"

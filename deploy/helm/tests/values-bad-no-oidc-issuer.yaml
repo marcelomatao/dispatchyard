@@ -1,0 +1,3 @@
+# expect: oidc.issuer is not set: cluster mode needs sign-in for people
+oidc:
+  issuer: ""

@@ -1,0 +1,3 @@
+# expect: agents.authServers is empty
+agents:
+  authServers: []

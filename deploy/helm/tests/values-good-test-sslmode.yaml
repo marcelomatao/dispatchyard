@@ -1,0 +1,5 @@
+# For tests only: a Postgres without verify-full, which the chart allows
+# only when allowInsecureSSLModeForTests says so.
+postgres:
+  sslmode: disable
+  allowInsecureSSLModeForTests: true

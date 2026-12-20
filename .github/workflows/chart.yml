@@ -1,0 +1,52 @@
+# The Helm chart's tests (P1-28): lint and render every value set, good and
+# bad. They run on changes to the chart, the binary or what it reads from its
+# settings, and nightly.
+name: chart
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "cmd/**"
+      - "internal/config/**"
+      - "internal/server/**"
+      - ".github/workflows/chart.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/**"
+      - "cmd/**"
+      - "internal/config/**"
+      - "internal/server/**"
+      - ".github/workflows/chart.yml"
+  schedule:
+    - cron: "41 3 * * *" # 03:41 UTC every night
+
+permissions:
+  contents: read
+
+env:
+  # Helm v4.3.3, released 2026-12-06: the newest v4 release at least 7 days
+  # old on 2026-12-20.
+  HELM_VERSION: v4.3.3
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Helm, checked against its published SHA-256
+        run: |
+          base="https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/helm.tar.gz" "$base"
+          curl -fsSLo "$RUNNER_TEMP/helm.sha256sum" "$base.sha256sum"
+          echo "published: $(cat "$RUNNER_TEMP/helm.sha256sum")"
+          echo "$(awk '{print $1}' "$RUNNER_TEMP/helm.sha256sum")  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+      - run: helm version
+      - name: Lint and render every value set
+        run: deploy/helm/tests/test-render.sh
