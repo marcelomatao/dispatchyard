@@ -103,10 +103,16 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
 2. **Agent tokens are not finished (P1-05).** **Medium.** See "Agent tokens today":
    no lifetime ceiling, no revocation, and scope-less providers are refused pending
    the decision. Covered by P1-05.
-3. **Only Go agents check answers.** **Medium.** The Python and TypeScript clients
-   are not built (`clients/` holds only READMEs), so an agent in either language
-   that reads `wait_for_answer` itself must check the signature on its own. The
-   shared fixtures exist (`testdata/clients/answers.json`). Covered by P1-24, P1-25.
+3. **Only Go agents check answers.** **Medium.** *Fixed since this check:* Python
+   and TypeScript agents now check answers too. The Python client
+   (`clients/python`, P1-24) and the TypeScript client (`clients/typescript`,
+   P1-25) check every answer as SPEC.md says, against keys the agent pins, before
+   `wait_for_answer` returns it, and refuse a forged, moved, changed, expired or
+   too-low answer with the fixtures' verdict. Each reaches every verdict of the
+   shared fixtures (`testdata/clients/answers.json`) and runs against a real local
+   broker in its own CI job (`client-python.yml`, `client-typescript.yml`). **Still
+   open:** an agent that reads `wait_for_answer` without one of the clients must
+   still check the signature on its own.
 4. **In local mode, every process of the owner's account is both agent and
    operator.** **High under the design's assumption that any agent may be broken.**
    The admin socket gives the owner's processes the local owner role, which answers
