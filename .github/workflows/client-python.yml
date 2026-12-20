@@ -1,6 +1,7 @@
 # The Python client (clients/python, P1-24): its unit tests and every case of
-# the shared client fixtures, on the oldest Python it supports and the newest
-# stable one. The harness layers are Go only and do not run these.
+# the shared client fixtures, then its integration tests against a real local
+# broker built from this commit, on the oldest Python it supports and the
+# newest stable one. The harness layers are Go only and do not run these.
 name: client-python
 
 on:
@@ -47,3 +48,14 @@ jobs:
         run: python -m pip install --require-hashes --no-deps -r requirements.txt
       - name: Unit tests and the shared client fixtures
         run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.sum
+      - name: Build the broker
+        working-directory: .
+        run: go build -o "$RUNNER_TEMP/dispatchyard" ./cmd/dispatchyard
+      - name: Integration tests against a real local broker
+        env:
+          DISPATCHYARD_BIN: ${{ runner.temp }}/dispatchyard
+        run: PYTHONPATH=src python -m unittest discover -s tests/integration -v
