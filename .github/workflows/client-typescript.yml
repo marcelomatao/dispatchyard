@@ -1,0 +1,52 @@
+# The TypeScript client (clients/typescript, P1-25): a strict type check, its
+# unit tests and every case of the shared client fixtures, on Node 22, the
+# oldest it supports, and the newest LTS release. The harness layers are Go
+# only and do not run these.
+name: client-typescript
+
+on:
+  pull_request:
+    paths:
+      - clients/typescript/**
+      - testdata/clients/**
+      - internal/blocker/answer/SPEC.md
+      - .github/workflows/client-typescript.yml
+  push:
+    branches: [main]
+    paths:
+      - clients/typescript/**
+      - testdata/clients/**
+      - internal/blocker/answer/SPEC.md
+      - .github/workflows/client-typescript.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-typescript-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "lts/*"]
+    defaults:
+      run:
+        working-directory: clients/typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install TypeScript from the lock file, running no install scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Type check
+        run: npx --no-install tsc --noEmit
+      - name: Unit tests and the shared client fixtures
+        run: npm test
