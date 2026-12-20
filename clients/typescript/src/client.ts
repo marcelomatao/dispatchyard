@@ -5,6 +5,20 @@ import { ClientClosed, ConnectionLost, ProtocolError, RPCError, ToolError, Trans
 import { initialize, type Connection, type Endpoint, type Message } from "./mcp.ts";
 import { Keys, type Key } from "./verify.ts";
 
+/** An agent's session with the broker. */
+export interface Session {
+  sessionId: string;
+  heartbeatSeconds: number; // how often to call heartbeat
+  staleAt: string; // when the session is marked stale unless a heartbeat comes
+}
+
+/** The broker's decision on a manager agent's answer. */
+export interface AnswerResult {
+  blockerId: string;
+  accepted: boolean;
+}
+
+
 /** How reconnecting is paced after a dropped connection: the first wait is
  * initialMs, each next one doubles, up to maxMs. */
 export interface Backoff {
@@ -176,6 +190,40 @@ export class Client {
       return opts.full ? (res as Message) : out;
     }
   }
+
+  /** Start a session. It is not made again after a dropped connection,
+   * which throws ConnectionLost: calling again starts another session. */
+  async register(label?: string, opts: CallOptions = {}): Promise<Session> {
+    const out = await this.call("register", label ? { label } : {}, false, opts);
+    const hb = out.heartbeat_seconds;
+    if (typeof hb !== "number" || !Number.isInteger(hb)) {
+      throw new ProtocolError("dispatchyard: register: the result has no heartbeat_seconds");
+    }
+    return { sessionId: str(out, "session_id"), heartbeatSeconds: hb, staleAt: str(out, "stale_at") };
+  }
+
+  /** Tell the broker the session is alive; doing says what the agent is
+   * doing, in a few words. It is made again after a dropped connection. */
+  async heartbeat(sessionId: string, doing?: string, opts: CallOptions = {}): Promise<{ sessionId: string; staleAt: string }> {
+    const out = await this.call("heartbeat", doing ? { session_id: sessionId, doing } : { session_id: sessionId }, true, opts);
+    return { sessionId: str(out, "session_id"), staleAt: str(out, "stale_at") };
+  }
+
+  /** Answer a blocker as a manager agent, within the level and scope an
+   * admin delegated to it. It is not made again after a dropped connection,
+   * which throws ConnectionLost. */
+  async answer(input: { blockerId: string; reason: string; option?: string; text?: string },
+    opts: CallOptions = {}): Promise<AnswerResult> {
+    const args: Message = { blocker_id: input.blockerId, reason: input.reason };
+    if (input.option) args.option = input.option;
+    if (input.text) args.text = input.text;
+    const out = await this.call("answer", args, false, opts);
+    if (typeof out.accepted !== "boolean") {
+      throw new ProtocolError("dispatchyard: answer: the result has no accepted");
+    }
+    return { blockerId: str(out, "blocker_id"), accepted: out.accepted };
+  }
+
 }
 
 /** The structured result of a tools/call result, or the tool's refusal. */
@@ -196,3 +244,11 @@ function decodeResult(tool: string, res: unknown): Message {
   return out as Message;
 }
 
+/** A non-empty string field of a result. */
+export function str(out: Message, field: string): string {
+  const v = out[field];
+  if (typeof v !== "string" || v === "") {
+    throw new ProtocolError(`dispatchyard: the result has no ${field}`);
+  }
+  return v;
+}
