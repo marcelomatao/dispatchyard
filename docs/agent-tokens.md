@@ -104,11 +104,11 @@ The agents file lists every agent:
 {
   "agents": [
     {
-      "name": "antarez-builder",
+      "name": "build-bot",
       "issuer": "https://login.example.com/realms/agents",
-      "client_id": "antarez-builder",
+      "client_id": "build-bot",
       "owner": "ada@example.com",
-      "customer": "antarez"
+      "customer": "acme"
     }
   ]
 }
@@ -188,7 +188,7 @@ audience mapper that puts the broker's resource URL in `aud`:
 
 ```json
 {
-  "clientId": "antarez-builder",
+  "clientId": "build-bot",
   "enabled": true,
   "protocol": "openid-connect",
   "publicClient": false,
@@ -255,11 +255,11 @@ which keeps no shared secret at all.
 {
   "agents": [
     {
-      "name": "antarez-builder",
+      "name": "build-bot",
       "issuer": "https://login.example.com/realms/agents",
-      "client_id": "antarez-builder",
+      "client_id": "build-bot",
       "owner": "ada@example.com",
-      "customer": "antarez"
+      "customer": "acme"
     }
   ]
 }
@@ -276,7 +276,7 @@ The token endpoint is in the realm's metadata, as `token_endpoint`:
 
 ```bash
 curl --fail --silent \
-  --user "antarez-builder:$CLIENT_SECRET" \
+  --user "build-bot:$CLIENT_SECRET" \
   --data grant_type=client_credentials \
   --data scope=dispatchyard:agent \
   https://login.example.com/realms/agents/protocol/openid-connect/token
@@ -290,7 +290,7 @@ the broker checks:
 - `iss`: `https://login.example.com/realms/agents`;
 - `aud`: `https://dispatchyard.example.com/mcp`;
 - `scope`: `dispatchyard:agent`, with any other scopes the client has;
-- `azp` and `client_id`: `antarez-builder`;
+- `azp` and `client_id`: `build-bot`;
 - `exp`: `access.token.lifespan` seconds ahead.
 
 It also carries `typ: Bearer` in its claims. That is Keycloak's own claim, not the
