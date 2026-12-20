@@ -2,9 +2,6 @@
 # command line, pinned by digest, from the chart workflow.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
-# The chart names the pod's user as the owner of its Secret volumes' files
-# (KEP-5936), which Kubernetes 1.37 has as an alpha feature, off by default.
-featureGates:
-  AtomicWriteVolumeUserFields: true
+# No feature gates: the chart must install on a cluster as it comes.
 nodes:
   - role: control-plane

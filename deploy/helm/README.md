@@ -26,15 +26,15 @@ lower-case names.
 
 ### Kubernetes
 
-The broker refuses a key file that its group or others may read. A Secret volume's files belong to root, or
-are made group-readable by `fsGroup`, so the chart names the pod's user, 65532, as their owner with the Secret
-volume's `defaultUser` field ([KEP-5936](https://kep.k8s.io/5936)), `keys.fileOwner`. That field is alpha in
-Kubernetes 1.37, behind the `AtomicWriteVolumeUserFields` feature gate, which the chart's install test turns
-on, and beta, on by default, from 1.38. On a cluster without it, the broker stops at start with a message
-about the master key's mode. See "Not supported yet".
+The chart needs no feature gate and no particular Kubernetes version for its keys. The broker refuses a key
+file that its group or others may read, and a Secret volume's files belong to root and are readable by
+everyone in the pod. So an init container, `copy-keys`, running as the broker's user 65532, copies each key
+from the keys Secret into an in-memory `emptyDir` with mode 0400 (`dispatchyard keys install`), and the broker
+reads those copies. The copies live only as long as the pod. A key changed in the Secret takes effect when
+the pod restarts.
 
-The data volume's root must be writable by user 65532 without `fsGroup`, since `fsGroup` would make the key
-files group-readable.
+The data volume's root must be writable by user 65532. Avoid `fsGroup` where you can: a recursive ownership
+change can make the customers' key files in `keys_dir` group-readable, which the broker refuses.
 
 ### The namespace
 
@@ -181,8 +181,6 @@ itself, and nightly, with Helm and kind checked against their pinned SHA-256.
 
 - **More than one replica.** The wrapped keys and checkpoints are files on one volume (P2-21).
 - **The node agent.** It comes in phase 2.
-- **Clusters without KEP-5936's `defaultUser`:** Kubernetes before 1.37, and 1.37 without the feature gate.
-  The broker cannot read its key files there. How the broker should take keys from a Secret volume on any
-  cluster is an open decision.
-- **Storage that needs `fsGroup`** for user 65532 to write the data volume, for the same reason.
+- **Storage that needs `fsGroup`** for user 65532 to write the data volume: `fsGroup` can make the
+  customers' key files in `keys_dir` group-readable, which the broker refuses.
 - **A published chart or image.** Releases come later; set `image.tag` or `image.digest`.

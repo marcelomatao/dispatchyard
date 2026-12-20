@@ -137,8 +137,7 @@
       "type": "object",
       "properties": {
         "secretName": {"$ref": "#/definitions/name"},
-        "checkpointKeyID": {"type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]*)?$"},
-        "fileOwner": {"type": ["integer", "null"], "minimum": 1}
+        "checkpointKeyID": {"type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9._-]*)?$"}
       },
       "additionalProperties": false
     },

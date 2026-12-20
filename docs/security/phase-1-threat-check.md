@@ -202,9 +202,10 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     Standard, which the install test proves by installing into a namespace that
     enforces it and checking in the container runtime that the broker runs as
     65532:65532 on a read-only root filesystem. Helm, kind and every image the test
-    uses are pinned by SHA-256 or digest. **Still open:** the chart reads its key
-    files only where Secret volumes support `defaultUser` (KEP-5936: Kubernetes 1.38,
-    or 1.37 behind a feature gate); see `deploy/helm/README.md`.
+    uses are pinned by SHA-256 or digest. The keys reach the broker on any
+    Kubernetes version: an init container, as the broker's user, copies them from
+    the Secret into an in-memory folder with mode 0400, which the install test
+    checks on a cluster with no feature gate.
 19. **Links in agent text are not marked.** **Low.** They are shown as plain text and
     never clickable, which is what P1-16 asks; the design also asks that they be
     marked as links so people notice them. Not planned.

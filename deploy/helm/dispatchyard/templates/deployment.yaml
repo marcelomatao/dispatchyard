@@ -1,6 +1,5 @@
 {{- include "dispatchyard.check" . -}}
 {{- $fullname := include "dispatchyard.fullname" . -}}
-{{- $owner := .Values.keys.fileOwner -}}
 # The broker: one replica, since only one broker may write checkpoint_dir
 # and keys_dir. Recreate stops the old pod before the new one starts.
 apiVersion: apps/v1
@@ -51,6 +50,24 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      # The broker refuses key files others may read, and a Secret volume's
+      # files belong to root and are readable by all. So this init container,
+      # as the broker's user, copies the keys into an in-memory folder,
+      # owner-only (mode 0400), which the broker reads. It works on any
+      # Kubernetes version and needs no fsGroup.
+      initContainers:
+        - name: copy-keys
+          image: {{ include "dispatchyard.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [keys, install, --from, /etc/dispatchyard/keys-secret, --to, /etc/dispatchyard/keys]
+          securityContext:
+            {{- include "dispatchyard.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: keys-secret, mountPath: /etc/dispatchyard/keys-secret, readOnly: true}
+            - {name: keys, mountPath: /etc/dispatchyard/keys}
       containers:
         - name: broker
           image: {{ include "dispatchyard.image" . | quote }}
@@ -114,19 +131,12 @@ spec:
           secret:
             secretName: {{ .Values.tls.secretName | quote }}
             items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
-            {{- if kindIs "invalid" $owner }}
             defaultMode: 0444
-            {{- else }}
-            defaultMode: 0400
-            defaultUser: {{ $owner }}
-            {{- end }}
-        - name: keys
+        # The keys as the operator stored them; only copy-keys reads them.
+        - name: keys-secret
           secret:
             secretName: {{ .Values.keys.secretName | quote }}
-            defaultMode: 0400
-            {{- if not (kindIs "invalid" $owner) }}
-            defaultUser: {{ $owner }}
-            {{- end }}
+            defaultMode: 0444
             items:
               - {key: master.key, path: master.key}
               - {key: answer.key, path: answer.key}
@@ -148,6 +158,11 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ default $fullname .Values.persistence.existingClaim | quote }}
+        # The owner-only copies of the keys, in memory, for this pod only.
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
         - name: tmp
           emptyDir:
             medium: Memory

@@ -103,14 +103,10 @@ keys:
   secretName: ""
   # The checkpoint key's id: the file name before .key. Required.
   checkpointKeyID: ""
-  # The broker refuses a key file that its group or others may read, and a
-  # Secret volume's files belong to root, or are made group-readable by
-  # fsGroup. So the keys volume names the pod's user as its files' owner,
-  # with the Secret volume's defaultUser field (KEP-5936: beta from
-  # Kubernetes 1.38, alpha behind the AtomicWriteVolumeUserFields feature gate
-  # in 1.37). Where the cluster drops that field, the broker stops with a
-  # message about the key's mode. null leaves the field out.
-  fileOwner: 65532
+  # The broker refuses a key file others may read, and a Secret volume's
+  # files belong to root and are readable by all, so an init container
+  # copies the keys, as the broker's user, into an in-memory folder with
+  # mode 0400 before the broker starts. That works on any Kubernetes version.
 
 # A ConfigMap holding the CA certificates (PEM) the broker trusts for the
 # sign-in provider and the agents' token issuers, in place of the image's own.
@@ -161,8 +157,9 @@ persistence:
   # Empty uses the cluster's default storage class.
   storageClassName: ""
   # The broker's user, 65532, must be able to write the volume's root. Set
-  # fsGroup only if your storage needs it: it makes the key files above
-  # group-readable, which the broker refuses.
+  # fsGroup only if your storage needs it: a recursive ownership change can
+  # make the customers' key files in keys_dir group-readable, which the
+  # broker refuses.
   fsGroup: null
 
 # NetworkPolicies: the release's pods get no traffic but what is listed here.

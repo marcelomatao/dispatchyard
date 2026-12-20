@@ -235,6 +235,19 @@ check_runtime() {
 	jq -e '.info.runtimeSpec.root.readonly == true' <<<"$spec" >/dev/null ||
 		{ echo "the broker's root filesystem is writable"; return 1; }
 	echo "the broker runs as 65532:65532 on a read-only root filesystem"
+
+	# copy-keys ran as the broker's user and left each key owner-only,
+	# with no feature gate on the cluster.
+	local pod uid code modes
+	pod="$(k -n dy get pods -l app.kubernetes.io/component=server -o jsonpath='{.items[0].metadata.name}')"
+	code="$(k -n dy get pod "$pod" -o jsonpath='{.status.initContainerStatuses[?(@.name=="copy-keys")].state.terminated.exitCode}')"
+	[ "$code" = 0 ] || { echo "copy-keys did not finish with exit 0 (got '$code')"; return 1; }
+	uid="$(k -n dy get pod "$pod" -o jsonpath='{.metadata.uid}')"
+	modes="$(docker exec "$node" sh -c "stat -c '%n %a %u' /var/lib/kubelet/pods/$uid/volumes/kubernetes.io~empty-dir/keys/*" |
+		awk '{ n = $1; sub(/.*\//, "", n); print n, $2, $3 }' | sort)"
+	echo "copied keys: $modes"
+	[ "$modes" = "$(printf 'answer.key 400 65532\ncp1.key 400 65532\nmaster.key 400 65532')" ] ||
+		{ echo "the copied keys are not answer.key, cp1.key and master.key, mode 400, owned by 65532"; return 1; }
 }
 
 step "the broker answers over TLS and refuses what it should"

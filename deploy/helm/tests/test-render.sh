@@ -99,10 +99,22 @@ for re in '^  replicas: 1$' '^    type: Recreate$' \
 	'^              drop: \[ALL\]$' '^              type: RuntimeDefault$' '^          type: RuntimeDefault$' \
 	'^              memory: 512Mi$' '^          args: \[server, --config, /etc/dispatchyard/settings/dispatchyard.json\]$' \
 	'^            httpGet: \{path: /v1/health, port: https, scheme: HTTPS\}$' \
-	'^            defaultUser: 65532$' '^              - \{key: "cp1.key", path: "cp1.key"\}$' \
+	'^              - \{key: "cp1.key", path: "cp1.key"\}$' \
+	'^        - name: copy-keys$' \
+	'^          args: \[keys, install, --from, /etc/dispatchyard/keys-secret, --to, /etc/dispatchyard/keys\]$' \
+	'^            - \{name: keys-secret, mountPath: /etc/dispatchyard/keys-secret, readOnly: true\}$' \
+	'^            - \{name: keys, mountPath: /etc/dispatchyard/keys, readOnly: true\}$' \
+	'^            sizeLimit: 1Mi$' \
 	'^          image: "dispatchyard:ci"$' '^              value: /etc/dispatchyard/trusted-ca/ca.crt$'; do
 	expect_line values-good.yaml deployment.yaml "$re" "$here/values-good-trusted-ca.yaml"
 done
+# No field that needs a newer Kubernetes, and no fsGroup, which would make
+# the copied keys readable by the group.
+if render "$good" | grep -E '^ *(defaultUser|fsGroup):' >/dev/null; then
+	fail "values-good.yaml: the pod uses defaultUser or fsGroup"
+else
+	pass "values-good.yaml: no defaultUser and no fsGroup"
+fi
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'
