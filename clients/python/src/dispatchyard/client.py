@@ -168,7 +168,13 @@ class Client:
         params = {"name": tool, "arguments": args}
         if meta:
             params["_meta"] = meta
+        wait = None
         while True:
+            if wait is not None:
+                # A call that keeps failing on fresh connections, such as one
+                # behind a broker answering 503, is not asked again at once.
+                self._sleep(wait)
+                wait = min(2 * wait, self._backoff.most)
             conn = self._session()
             try:
                 res = conn.request("tools/call", params)
@@ -181,6 +187,7 @@ class Client:
                 if not repeat:
                     raise ConnectionLost(f"dispatchyard: {tool}: the connection dropped before the result "
                                          "came; the broker may or may not have acted on the call") from e
+                wait = wait or self._backoff.initial
                 continue
             out = _decode(tool, res)
             return res if full else out

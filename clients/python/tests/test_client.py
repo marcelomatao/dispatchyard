@@ -97,8 +97,15 @@ class Reconnecting(unittest.TestCase):
         b.drops = ["before"]
         b.dial_failures = 4
         self.assertEqual(c.heartbeat("s1").session_id, "s1")
-        self.assertEqual(c.slept, [0.1, 0.2, 0.3, 0.3])
+        self.assertEqual(c.slept, [0.1, 0.1, 0.2, 0.3, 0.3])
         self.assertEqual(b.dials, 6)
+
+    def test_a_call_that_keeps_failing_backs_off_too(self):
+        b = FakeBroker(handler)
+        c = client(b, backoff=Backoff(initial=0.1, most=1))
+        b.drops = ["before"] * 4
+        self.assertEqual(c.heartbeat("s1").session_id, "s1")
+        self.assertEqual(c.slept, [0.1, 0.2, 0.4, 0.8])
 
 
 if __name__ == "__main__":
