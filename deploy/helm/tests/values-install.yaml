@@ -1,0 +1,62 @@
+# The values test-install.sh installs the chart with on kind: Postgres and
+# Dex in the namespace dy-deps, with certificates from the test's own CA.
+fullnameOverride: dispatchyard
+image:
+  repository: dispatchyard
+  tag: ci
+  pullPolicy: Never
+publicURL: https://dispatchyard.dy.svc
+tls:
+  secretName: dispatchyard-tls
+oidc:
+  issuer: https://dex.dy-deps.svc:5556/dex
+  clientID: dispatchyard
+  clientSecret:
+    secretName: dispatchyard-oidc
+roles:
+  groups:
+    - group: dy-viewers
+      roles: [viewer]
+agents:
+  authServers: [https://dex.dy-deps.svc:5556/dex]
+  registered:
+    - name: build-bot
+      issuer: https://dex.dy-deps.svc:5556/dex
+      client_id: build-bot
+      owner: ops
+      customer: acme
+postgres:
+  host: postgres.dy-deps.svc
+  caSecret:
+    name: dispatchyard-test-ca
+  app:
+    passwordSecret:
+      name: dispatchyard-postgres-app
+  owner:
+    passwordSecret:
+      name: dispatchyard-postgres-owner
+keys:
+  secretName: dispatchyard-keys
+  checkpointKeyID: cp1
+trustedCA:
+  configMapName: dispatchyard-test-ca
+persistence:
+  size: 64Mi
+networkPolicy:
+  postgres:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: dy-deps
+        podSelector:
+          matchLabels:
+            app: postgres
+  issuers:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: dy-deps
+        podSelector:
+          matchLabels:
+            app: dex
+    ports: [5556]

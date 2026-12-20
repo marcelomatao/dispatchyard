@@ -1,6 +1,6 @@
 # The Helm chart's tests (P1-28): lint and render every value set, good and
-# bad. They run on changes to the chart, the binary or what it reads from its
-# settings, and nightly.
+# bad, and install the chart on a throwaway kind cluster. They run on changes
+# to the chart, the binary or what it reads from its settings, and nightly.
 name: chart
 
 on:
@@ -32,6 +32,19 @@ env:
   # 2026-12-20.
   HELM_VERSION: v4.3.3
   HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  # kind v0.33.0, released 2026-08-26: the newest release on 2026-12-20. The
+  # SHA-256 is the one its release publishes, kind-linux-amd64.sha256sum. A
+  # downloaded kind rather than helm/kind-action: one pinned binary checked by
+  # its sum, and no third-party action's own downloads to trust.
+  KIND_VERSION: v0.33.0
+  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+  # The node image kind v0.33.0 names for Kubernetes 1.37.0, by digest.
+  KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+  # The Dex the e2e tests pin (test/e2e/dex_test.go), and Postgres 18, the
+  # version the layers job tests against, by its image index's digest read
+  # from Docker Hub on 2026-12-20.
+  DEX_IMAGE: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+  POSTGRES_IMAGE: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 
 jobs:
   render:
@@ -46,3 +59,34 @@ jobs:
       - run: helm version
       - name: Lint and render every value set
         run: deploy/helm/tests/test-render.sh
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: dispatchyard:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Install Helm and kind by their pinned SHA-256
+        run: deploy/helm/tests/install-tools.sh helm kind
+      - name: Build the linux/amd64 binary where GoReleaser puts it
+        # As the image job in ci.yml does: the Dockerfile copies
+        # $TARGETPLATFORM/dispatchyard from its context.
+        run: |
+          mkdir -p "$RUNNER_TEMP/image/linux/amd64"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -X main.version=ci" \
+            -o "$RUNNER_TEMP/image/linux/amd64/dispatchyard" ./cmd/dispatchyard
+      - name: Build the image, locally only
+        run: |
+          docker build --platform linux/amd64 -f deploy/container/Dockerfile \
+            -t "$IMAGE" "$RUNNER_TEMP/image"
+      - name: Install the chart on kind and check the broker
+        env:
+          BINARY: ${{ runner.temp }}/image/linux/amd64/dispatchyard
+        run: deploy/helm/tests/test-install.sh

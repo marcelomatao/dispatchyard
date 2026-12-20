@@ -1,0 +1,16 @@
+Dispatchyard's broker is installed as {{ include "dispatchyard.fullname" . }} in {{ .Release.Namespace }}: one
+replica, serving only over TLS on the Service's port {{ .Values.service.port }}.
+
+  Board:         {{ .Values.publicURL }}/board
+  MCP endpoint:  {{ .Values.publicURL }}{{ .Values.agents.mcpPath }}
+  Health:        {{ .Values.publicURL }}/v1/health
+
+Sign-in sends people back to {{ .Values.publicURL }}/auth/callback: register it with the provider.
+{{- if not .Values.networkPolicy.ingressFrom }}
+
+No one can reach the broker yet: networkPolicy.ingressFrom is empty. List the
+ingress controller or load balancer and the agents' namespaces there.
+{{- end }}
+
+The data volume is kept when the release is uninstalled: it holds the
+customers' wrapped keys, without which sealed fields cannot be read.
