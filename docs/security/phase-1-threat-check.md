@@ -42,9 +42,13 @@ test (`-tags=integration`) and `E:` an end-to-end test (`-tags=e2e`, in
 
 ## Agent tokens today
 
-Plan task P1-05 is not finished: its worked example with a real provider waits on a
-decision about providers that put no scope claim in client-credentials tokens. What
-the MCP endpoint enforces on `main` now (`identity/agent`):
+Plan task P1-05 is built: agents get tokens from the team's own provider with
+client credentials, and the provider tested end to end is Keycloak (E:
+`TestE2EAgentTokensFromKeycloak`, set up as `docs/agent-tokens.md` shows). Keycloak
+meets every check below with the broker unchanged. Dex cannot be used for agent
+tokens: it puts no scope in client-credentials tokens, so each would get
+`403 insufficient_scope`, and the scope check stays as it is. What the MCP endpoint
+enforces on `main` now (`identity/agent`):
 
 - **Enforced:** the token only in the `Authorization` header; a JWT signed with an
   asymmetric key, with a `kid`, from the key set of one of `agent_auth_servers`
@@ -53,11 +57,14 @@ the MCP endpoint enforces on `main` now (`identity/agent`):
   present, `at+jwt` or `JWT`; at most 16 KiB; the client (`client_id`, else `azp`,
   else `sub`) registered at that issuer in `agents_file`; the scope
   `dispatchyard:agent` in `scope` or `scp`. The header is removed before the tools
-  run, and tokens are never logged.
+  run, and tokens are never logged. Against Keycloak's real tokens, E:
+  `TestE2EAgentTokensFromKeycloak` shows a registered client with the scope let in,
+  and `403 insufficient_scope` without the scope, `401` for another audience, `403`
+  for a client not in `agents_file` and `401` once expired.
 - **Not enforced:** a ceiling on a token's lifetime (any future `exp` is taken);
   revocation (a stolen token works until it expires); sender-constrained tokens
-  (DPoP or mTLS). A provider that issues client-credentials tokens without a scope
-  claim cannot be used at all: every such token gets `403 insufficient_scope`.
+  (DPoP or mTLS). The provider sets the lifetime; `docs/agent-tokens.md` asks for
+  minutes, not days.
 
 ## Controls the table relies on
 
@@ -100,9 +107,13 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
    checkpoint folder, or read the key, can rewrite the checkpoints too; copying
    them off the server to a write-once store is P2-19. Cluster mode serves no
    metrics page yet, so there the failures are only logged.
-2. **Agent tokens are not finished (P1-05).** **Medium.** See "Agent tokens today":
-   no lifetime ceiling, no revocation, and scope-less providers are refused pending
-   the decision. Covered by P1-05.
+2. **Agent tokens have no lifetime ceiling, revocation or sender constraint.**
+   **Medium.** P1-05 is built and tested with Keycloak (see "Agent tokens today").
+   A token works until its own `exp`, however far off; a stolen one cannot be
+   revoked at the broker; and it is not bound to the agent that got it (no DPoP or
+   mTLS). Providers without a scope claim in client-credentials tokens, such as Dex,
+   stay refused by design. Not part of P1-05; not planned without the maintainer's
+   word.
 3. **Only Go agents check answers.** **Medium.** *Fixed since this check:* Python
    and TypeScript agents now check answers too. The Python client
    (`clients/python`, P1-24) and the TypeScript client (`clients/typescript`,
