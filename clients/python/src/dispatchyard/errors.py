@@ -42,3 +42,47 @@ class AnswerRefused(DispatchyardError):
 class BadKey(DispatchyardError, ValueError):
     """A key the agent is told to trust that is not an Ed25519 public key
     under its own id."""
+
+
+class ConnectionLost(DispatchyardError):
+    """A call that is not safe to make twice (register, raise_blocker,
+    answer) whose connection dropped before its result came: the broker
+    may or may not have acted on it. The client reconnects for the next
+    call."""
+
+
+class ClientClosed(DispatchyardError):
+    """A call on a closed client."""
+
+
+class BlockerExpired(DispatchyardError):
+    """The blocker's deadline passed with no answer."""
+
+
+class ProtocolError(DispatchyardError):
+    """A message or result that is not what MCP or the tool's schema says."""
+
+
+class ToolError(DispatchyardError):
+    """The broker's refusal of a tool call: it was reached and said no, and
+    calling again the same way will not help."""
+
+    def __init__(self, tool: str, message: str):
+        self.tool = tool
+        self.message = message
+        super().__init__(f"dispatchyard: {tool}: {message}")
+
+
+class TransportError(DispatchyardError):
+    """A connection that failed or dropped. Transports raise it; the client
+    reconnects, and turns it into ConnectionLost for a call it may not
+    repeat."""
+
+
+class RPCError(DispatchyardError):
+    """A JSON-RPC error response."""
+
+    def __init__(self, code: int, message: str):
+        self.code = code
+        self.message = message
+        super().__init__(f"dispatchyard: JSON-RPC error {code}: {message}")
