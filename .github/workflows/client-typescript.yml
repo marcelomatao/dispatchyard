@@ -1,7 +1,8 @@
 # The TypeScript client (clients/typescript, P1-25): a strict type check, its
-# unit tests and every case of the shared client fixtures, on Node 22, the
-# oldest it supports, and the newest LTS release. The harness layers are Go
-# only and do not run these.
+# unit tests and every case of the shared client fixtures, then its
+# integration tests against a real local broker built from this commit, on
+# Node 22, the oldest it supports, and the newest LTS release. The harness
+# layers are Go only and do not run these.
 name: client-typescript
 
 on:
@@ -50,3 +51,14 @@ jobs:
         run: npx --no-install tsc --noEmit
       - name: Unit tests and the shared client fixtures
         run: npm test
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: go.sum
+      - name: Build the broker
+        working-directory: .
+        run: go build -o "$RUNNER_TEMP/dispatchyard" ./cmd/dispatchyard
+      - name: Integration tests against a real local broker
+        env:
+          DISPATCHYARD_BIN: ${{ runner.temp }}/dispatchyard
+        run: npm run test:integration
