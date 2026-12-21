@@ -63,7 +63,9 @@ jobs:
       DISPATCHYARD_TEST_POSTGRES_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
     services:
       postgres:
-        image: postgres:18-alpine
+        # Pinned by its image index's digest, read from Docker Hub on 2026-12-21;
+        # the same Postgres the chart workflow tests against.
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_PASSWORD: test
         ports: ["5432:5432"]

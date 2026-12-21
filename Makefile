@@ -18,7 +18,8 @@
 DOCKER   ?= docker
 PG_NAME  ?= dy-pg
 PG_PORT  ?= 55432
-PG_IMAGE ?= postgres:18-alpine
+# Pinned by digest, the same Postgres as CI (read from Docker Hub on 2026-12-21).
+PG_IMAGE ?= postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 PG_DSN    = postgres://postgres:test@127.0.0.1:$(PG_PORT)/postgres?sslmode=disable
 PG_EXPORT = export DISPATCHYARD_TEST_POSTGRES_DSN='$(PG_DSN)'
 PG_RUNNING = $(DOCKER) ps -q --filter 'name=^$(PG_NAME)$$'
