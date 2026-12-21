@@ -1,5 +1,11 @@
 # Phase 1 threat check
 
+> **Status:** Dispatchyard is a pre-release preview with no release and no outside
+> security review yet. This page lists what is known to be open. For any broker that
+> people reach over a network, item 12 matters most: anyone can keep everyone from
+> signing in. In local mode, item 4 applies: every program of the owner's account
+> acts as the operator.
+
 Checked: 2026-12-18, against `main` at `4d76e7b`, plus the one fix made by this
 check (below). Plan task P1-34.
 

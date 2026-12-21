@@ -18,6 +18,8 @@ It runs as one Go binary: on a laptop with a single data file, or on a cluster w
 
 Pre-release preview. There is no release yet, and Dispatchyard is not ready for production use. No outside security review has been done; the known open items are listed in [docs/security/phase-1-threat-check.md](docs/security/phase-1-threat-check.md).
 
+**Local mode trusts one user.** On a laptop, any program that runs as the user who owns the broker's sockets acts as that user, the operator, and can answer any blocker, level D included. Run an agent you do not trust as another operating system user, which cannot reach the sockets, or use cluster mode, where agents sign in with their own tokens.
+
 What exists today: the event log with its hash chain and signed checkpoints, on SQLite (local mode) and Postgres (cluster mode); the MCP server with the blockers tools; the live board with sign-in for people; signed answers; the admin API and the command line; the event stream for outside tools; the Go SDK and the Python and TypeScript clients; and a first Helm chart. Leases, the node agent, rules and learning come in later phases.
 
 ```bash
