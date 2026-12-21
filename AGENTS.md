@@ -89,6 +89,10 @@ contributor agreement (see `CONTRIBUTING.md`).
 tasks describe, in order; check with the maintainer before building anything beyond
 them or an issue. Passing a phase's gate is the maintainer's call.
 
+The plan and its task ids (such as `Refs P1-21` in commit messages) are the
+maintainer's own and are not published. To propose work or report a bug, open an
+issue; outside pull requests wait until `CONTRIBUTING.md` says they are open.
+
 Project skills:
 
 | Skill | Use it when |
