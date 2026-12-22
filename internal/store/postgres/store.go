@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/leader"
 )
 
 // customerSetting is the transaction setting that names the customer whose
@@ -24,6 +25,7 @@ type Store struct {
 	pool   *pgxpool.Pool
 	schema string // the schema name as given
 	events string // the events table, quoted
+	leader string // the leader table, quoted
 
 	l    *listener
 	stop context.CancelFunc
@@ -53,6 +55,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, schema string) (*Store, error)
 		pool:   pool,
 		schema: schema,
 		events: q + ".events",
+		leader: q + ".leader",
 		l:      newListener(pool.Config().ConnConfig, schema),
 		stop:   stop,
 		done:   make(chan struct{}),
@@ -73,6 +76,18 @@ func (s *Store) Close() {
 // Append implements eventlog.Store, in one transaction: lock the customer's
 // log, check its head is after, insert the batch and notify waiters.
 func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []eventlog.Event) error {
+	return s.append(ctx, after, events, nil)
+}
+
+// AppendFenced implements leader.FencedAppender: it appends as Append
+// does, in a transaction that first checks f's lease is held at f's term
+// and has not run out, or returns leader.ErrFenced. The check holds the
+// lease's row, so a broker taking the lease waits for the append to end.
+func (s *Store) AppendFenced(ctx context.Context, after eventlog.Anchor, events []eventlog.Event, f leader.Fence) error {
+	return s.append(ctx, after, events, &f)
+}
+
+func (s *Store) append(ctx context.Context, after eventlog.Anchor, events []eventlog.Event, f *leader.Fence) error {
 	if err := eventlog.CheckBatch(after, events); err != nil {
 		return err
 	}
@@ -85,6 +100,17 @@ func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []even
 		cols.add(e)
 	}
 	err := s.inTx(ctx, c, func(tx pgx.Tx) error {
+		if f != nil {
+			var held bool
+			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+s.leader+" WHERE name = $1 AND term = $2"+
+				" AND expires_at > now() FOR SHARE)", f.Name, int64(f.Term)).Scan(&held) //nolint:gosec // terms stay far below 2^63
+			if err != nil {
+				return err
+			}
+			if !held {
+				return leader.ErrFenced
+			}
+		}
 		// Writers to one customer queue here; the primary key catches any that do not.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", s.schema+"/"+string(c)); err != nil {
 			return err
@@ -108,7 +134,7 @@ func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []even
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return fmt.Errorf("%w: %s already has seq %d", eventlog.ErrConflict, c, events[0].Seq)
 	}
-	if err != nil && !errors.Is(err, eventlog.ErrConflict) {
+	if err != nil && !errors.Is(err, eventlog.ErrConflict) && !errors.Is(err, leader.ErrFenced) {
 		return fmt.Errorf("postgres: append to %s: %w", c, err)
 	}
 	return err

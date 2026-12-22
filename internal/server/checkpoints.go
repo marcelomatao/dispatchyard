@@ -54,6 +54,14 @@ type checkpointDeps struct {
 	logger  *slog.Logger
 }
 
+// check reports a configuration start would refuse.
+func (c Checkpoints) check() error {
+	if c.Signer != nil && c.Store == nil {
+		return errors.New("server: a checkpoint key with no checkpoint store")
+	}
+	return nil
+}
+
 // start takes the checkpoints of the logs in d.log until stop is called;
 // stop ends it, then takes a final checkpoint of each log that moved on
 // and returns. Call stop only once nothing more is appended to the log,
