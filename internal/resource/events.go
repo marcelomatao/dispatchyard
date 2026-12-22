@@ -77,6 +77,9 @@ type Account struct {
 // MachineReported checks m and returns the event that records it, by
 // actor at at.
 func MachineReported(c eventlog.CustomerID, actor string, m Machine, at time.Time) (eventlog.Event, error) {
+	if err := m.check(); err != nil {
+		return eventlog.Event{}, err
+	}
 	m.GPUs = slices.Clone(m.GPUs)
 	if m.GPUs == nil {
 		m.GPUs = []GPU{}
@@ -88,6 +91,9 @@ func MachineReported(c eventlog.CustomerID, actor string, m Machine, at time.Tim
 // AccountReported checks a and returns the event that records it, by
 // actor at at.
 func AccountReported(c eventlog.CustomerID, actor string, a Account, at time.Time) (eventlog.Event, error) {
+	if err := a.check(); err != nil {
+		return eventlog.Event{}, err
+	}
 	a.Quotas = slices.Clone(a.Quotas)
 	for i := range a.Quotas {
 		a.Quotas[i].ResetsAt = a.Quotas[i].ResetsAt.UTC()
