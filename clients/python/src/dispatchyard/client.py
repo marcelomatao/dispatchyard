@@ -1,6 +1,7 @@
 """An agent's connection to a broker over MCP, which checks every answer
 before handing it to the agent."""
 
+import contextlib
 import datetime
 import threading
 import time
@@ -8,8 +9,8 @@ from dataclasses import dataclass, field
 
 from . import _mcp, _subscribe, _wire
 from .errors import (
-    AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, ProtocolError, RPCError,
-    ToolError, TransportError,
+    AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, LeaseQueued, ProtocolError,
+    RPCError, ToolError, TransportError,
 )
 from .verify import Key, Keys, Verified, check_answer, check_blocker, check_raised
 
@@ -37,6 +38,17 @@ class Session:
 class Heartbeat:
     session_id: str
     stale_at: str
+
+
+@dataclass(frozen=True)
+class Lease:
+    """A lease as the broker holds it. state is requested, queued, granted,
+    running, released or taken_back; reason is why it waits, was taken back
+    or was released."""
+
+    lease_id: str
+    state: str
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -210,6 +222,54 @@ class Client:
         out = self._call("heartbeat", args, repeat=True)
         return Heartbeat(_s(out, "session_id"), _s(out, "stale_at"))
 
+    def request_lease(self, session_id: str, kind: str, repo: str, command: str, *,
+                      estimate: dict | None = None) -> Lease:
+        """Ask for room for one step: its kind (build, test, render or
+        model_call), repository and command, and, if known, what it needs
+        (memory_bytes, disk_bytes, cpu_millis, tokens). It is not made again
+        after a dropped connection, which raises ConnectionLost: calling
+        again asks for a second lease."""
+        args = {"session_id": session_id, "kind": kind, "repo": repo, "command": command}
+        if estimate:
+            args["estimate"] = estimate
+        return _lease("request_lease", self._call("request_lease", args, repeat=False))
+
+    def release(self, lease_id: str, *, used: dict | None = None) -> Lease:
+        """Hand back a lease's room, with what its step used, if known. It is
+        not made again after a dropped connection, which raises
+        ConnectionLost."""
+        args: dict = {"lease_id": lease_id}
+        if used:
+            args["used"] = used
+        return _lease("release", self._call("release", args, repeat=False))
+
+    @contextlib.contextmanager
+    def lease(self, session_id: str, kind: str, repo: str, command: str, *, estimate: dict | None = None):
+        """Hold a lease for the length of a with block, and always release
+        it, however the block ends. When the broker queues the lease, it is
+        given up and LeaseQueued is raised before the block runs. An
+        exception from the block is raised as it is, even if the release
+        fails too; otherwise a failed release is raised."""
+        held = self.request_lease(session_id, kind, repo, command, estimate=estimate)
+        if held.state not in ("granted", "running"):
+            with contextlib.suppress(DispatchyardError):
+                self.release(held.lease_id)
+            raise LeaseQueued(held.lease_id, held.reason)
+        try:
+            yield held
+        except BaseException:
+            with contextlib.suppress(DispatchyardError):
+                self.release(held.lease_id)
+            raise
+        self.release(held.lease_id)
+
+    def with_lease(self, session_id: str, kind: str, repo: str, command: str, step, *,
+                   estimate: dict | None = None):
+        """Run step(lease) under a lease, as lease does, and return what it
+        returns."""
+        with self.lease(session_id, kind, repo, command, estimate=estimate) as held:
+            return step(held)
+
     def answer(self, blocker_id: str, reason: str, *, option: str | None = None,
                text: str | None = None) -> AnswerResult:
         """Answer a blocker as a manager agent, within the level and scope an
@@ -371,6 +431,16 @@ def _decode(tool: str, res) -> dict:
     if not isinstance(out, dict):
         raise ProtocolError(f"dispatchyard: {tool}: the result has no structured content")
     return out
+
+
+def _lease(tool: str, out: dict) -> Lease:
+    try:
+        reason = out.get("reason", "")
+        if not isinstance(reason, str):
+            raise ProtocolError("dispatchyard: the result has no reason")
+        return Lease(_s(out, "lease_id"), _s(out, "state"), reason)
+    except DispatchyardError as e:
+        raise ProtocolError(f"dispatchyard: {tool}: {e}") from None
 
 
 def _s(out: dict, field: str) -> str:

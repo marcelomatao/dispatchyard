@@ -10,7 +10,9 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import { join } from "node:path";
 
-import { AnswerRefused, Client, keyId, parseKey, socket, stdio, ToolError, type Endpoint, type Key } from "../../src/index.ts";
+import {
+  AnswerRefused, Client, keyId, LeaseQueued, parseKey, socket, stdio, ToolError, type Endpoint, type Key,
+} from "../../src/index.ts";
 
 const BIN = process.env.DISPATCHYARD_BIN ?? "";
 const cp = childProcess as any;
@@ -132,6 +134,22 @@ test("the socket, with subscribe", opts, async (t: any) => {
   assert.deepEqual([events[0].kind, events.at(-1).kind], ["blocker", "answer"]);
   const positions = events.map((e) => e.position);
   assert.deepEqual(positions, [...new Set(positions)].sort((x, y) => x - y));
+});
+
+test("a queued lease is given up", opts, async (t: any) => {
+  // No machine has reported its room to a fresh broker, so the lease is
+  // queued: the step never runs, and the lease is released.
+  const b = await broker(t);
+  const c = await connect(t, socket(b.mcp), b.key);
+  const s = await c.register("typescript lease test");
+  let ran = false;
+  const err = await c.withLease({ sessionId: s.sessionId, kind: "test", repo: "dispatchyard", command: "make check" },
+    () => { ran = true; }).then(() => null, (e: Error) => e);
+  assert.ok(err instanceof LeaseQueued, String(err));
+  const queued = err as LeaseQueued;
+  assert.equal(ran, false);
+  assert.match(queued.reason, /no machine/);
+  await assert.rejects(c.release(queued.leaseId), ToolError);
 });
 
 test("subscribe over stdio is refused by the broker", opts, async (t: any) => {

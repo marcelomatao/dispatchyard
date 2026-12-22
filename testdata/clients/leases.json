@@ -1,0 +1,76 @@
+{
+  "about": "Cases every client's lease helper must handle the same way. See README.md, section leases.json.",
+  "results": {
+    "ok": "the helper returns what the step returned",
+    "step_error": "the helper raises the step's own error, unchanged",
+    "queued": "the helper raises its queued error, with the lease's id and reason, and the step never runs",
+    "request_error": "the helper raises the broker's refusal of request_lease, and the step never runs",
+    "release_error": "the helper raises the broker's refusal of release"
+  },
+  "cases": [
+    {
+      "name": "granted, and the step succeeds",
+      "request_lease": {"result": {"lease_id": "lse_ok", "state": "granted"}},
+      "step": "succeeds",
+      "release": {"result": {"lease_id": "lse_ok", "state": "released", "reason": "released"}},
+      "step_runs": true,
+      "released": "lse_ok",
+      "result": "ok"
+    },
+    {
+      "name": "granted, and the step fails",
+      "request_lease": {"result": {"lease_id": "lse_fails", "state": "granted"}},
+      "step": "fails",
+      "release": {"result": {"lease_id": "lse_fails", "state": "released", "reason": "released"}},
+      "step_runs": true,
+      "released": "lse_fails",
+      "result": "step_error"
+    },
+    {
+      "name": "granted, and the step throws",
+      "request_lease": {"result": {"lease_id": "lse_throws", "state": "granted"}},
+      "step": "throws",
+      "release": {"result": {"lease_id": "lse_throws", "state": "released", "reason": "released"}},
+      "step_runs": true,
+      "released": "lse_throws",
+      "result": "step_error"
+    },
+    {
+      "name": "queued: the lease is given up and the step does not run",
+      "request_lease": {"result": {"lease_id": "lse_queued", "state": "queued", "reason": "every machine is tight"}},
+      "step": "succeeds",
+      "release": {"result": {"lease_id": "lse_queued", "state": "released", "reason": "released"}},
+      "step_runs": false,
+      "released": "lse_queued",
+      "result": "queued",
+      "reason": "every machine is tight"
+    },
+    {
+      "name": "the broker refuses the request",
+      "request_lease": {"error": "build-bot has no live session"},
+      "step": "succeeds",
+      "release": {"error": "release must not be called"},
+      "step_runs": false,
+      "released": "",
+      "result": "request_error"
+    },
+    {
+      "name": "the step succeeds and the broker refuses the release",
+      "request_lease": {"result": {"lease_id": "lse_gone", "state": "granted"}},
+      "step": "succeeds",
+      "release": {"error": "lease lse_gone is released"},
+      "step_runs": true,
+      "released": "lse_gone",
+      "result": "release_error"
+    },
+    {
+      "name": "the step fails and the broker refuses the release: the step's error wins",
+      "request_lease": {"result": {"lease_id": "lse_both", "state": "granted"}},
+      "step": "fails",
+      "release": {"error": "lease lse_both is released"},
+      "step_runs": true,
+      "released": "lse_both",
+      "result": "step_error"
+    }
+  ]
+}

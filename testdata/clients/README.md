@@ -92,9 +92,24 @@ Times need care in Python: `datetime` keeps six digits of a fraction, so read th
 nanoseconds of an evidence time from the string. A client compares answer times as
 the exact strings it received and puts them in the signed bytes unchanged.
 
+## `leases.json`
+
+The cases every client's lease helper (hold a lease for the length of a step and
+always release it) must handle the same way. Each case says what a fake broker answers
+`request_lease` and `release` with (`result`, the tool's structured result, or
+`error`, a refusal with that message), what the step does (`succeeds`, `fails` with an
+error the test makes, or `throws`: a panic in Go, an exception in Python and
+TypeScript), and what must follow: whether the step ran (`step_runs`), the one
+`release` call's `lease_id` (`released`, empty for none), and the helper's `result`,
+from the meanings listed in the file. A queued case also names the `reason` the
+helper's error must carry. The helper asks for the lease once, with the step's
+`session_id`, `kind`, `repo` and `command`.
+
+The file is written by hand; it holds no keys.
+
 ## Changing the fixtures
 
-The file is written by
+`answers.json` is written by
 `go test ./internal/blocker/answer -run TestClientFixturesFileIsCurrent -update`,
 from `internal/blocker/answer/testdata/vectors.json` and the extra cases in
 `internal/blocker/answer/clients_cases_test.go`. The broker's own `answer.Verify`

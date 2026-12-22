@@ -31,6 +31,7 @@ type realBroker struct {
 	sock    string
 	answers *answer.Service
 	signer  *answer.Signer
+	log     *sqlite.Store
 }
 
 func newRealBroker(t *testing.T) *realBroker {
@@ -80,7 +81,7 @@ func newRealBroker(t *testing.T) *realBroker {
 		}
 	})
 	return &realBroker{sock: sock, answers: answer.NewService(db, keys, signer, answer.ServiceOptions{}),
-		signer: signer}
+		signer: signer, log: db}
 }
 
 // answer records ana's answer to blocker id, as the board does.

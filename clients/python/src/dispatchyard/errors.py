@@ -59,6 +59,16 @@ class BlockerExpired(DispatchyardError):
     """The blocker's deadline passed with no answer."""
 
 
+class LeaseQueued(DispatchyardError):
+    """The broker had no room for a step: its lease was given up, and the
+    step did not run."""
+
+    def __init__(self, lease_id: str, reason: str):
+        self.lease_id = lease_id
+        self.reason = reason
+        super().__init__(f"dispatchyard: lease {lease_id} was queued ({reason}) and given up; the step did not run")
+
+
 class ProtocolError(DispatchyardError):
     """A message or result that is not what MCP or the tool's schema says."""
 

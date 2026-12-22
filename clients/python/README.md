@@ -64,22 +64,26 @@ if answer.option == "deploy":
 c.answer(blocker_id, "the tests pass", option="deploy")   # a manager agent's answer, over https
 
 c.subscribe(["blocker", "answer"], handle_event, after=last_position, stop=stop_event)
+
+with c.lease(s.session_id, "test", "app", "make check"):   # room for one heavy step
+    run_tests()
 ```
 
 - **`raise_blocker`** reads the broker's copy of the blocker at once and checks it is what was raised, apart from secrets the broker masks (`[masked:<kind>]`). Every answer is checked against that copy. A `Blocker` is plain data (`id`, `raised`, `copy`): keep it to wait again after a restart.
 - **`wait_for_answer`** returns a `Verified` answer: the option or text, who answered and how they signed in, and `signature`, the same for every delivery of the one answer; remember it to act on an answer at most once. A refused answer raises `AnswerRefused`, whose `verdict` names the check: `malformed`, `unknown_key`, `other_blocker`, `changed_blocker`, `bad_signature`, `not_allowed`, `invalid`, `not_yet_valid` or `expired`. `BlockerExpired` means the deadline passed with no answer; `timeout=` bounds the wait.
 - **Evidence times** and deadlines are aware `datetime`s, or RFC 3339 strings kept as given, to the nanosecond.
+- **Leases.** `lease` asks for a lease before a heavy step, holds it for the `with` block and always releases it, however the block ends. A queued lease is given up at once and raises `LeaseQueued` (`lease_id`, `reason`) before the block runs. An exception from the block is raised as it is, even if the release fails too. `with_lease(..., step)` does the same around a function and returns its result; `request_lease` and `release` are the plain calls.
 - **Events** from `subscribe` are the broker's word and are not signed: act on an answer only through `wait_for_answer`. `subscribe` runs until `stop` is set, the handler raises, or the client is closed.
 
 ## Reconnecting
 
-After a dropped connection the client reconnects with backoff. `heartbeat` and `wait_for_answer` are asked again. `register`, `raise_blocker` and `answer` raise `ConnectionLost`, since the broker may have acted on them. `subscribe` resumes after the last event it delivered. A broker's refusal of a call is a `ToolError`.
+After a dropped connection the client reconnects with backoff. `heartbeat` and `wait_for_answer` are asked again. `register`, `raise_blocker`, `answer`, `request_lease` and `release` raise `ConnectionLost`, since the broker may have acted on them. `subscribe` resumes after the last event it delivered. A broker's refusal of a call is a `ToolError`.
 
 ## Tests
 
 ```bash
 cd clients/python
-PYTHONPATH=src python -m unittest discover -s tests -v       # unit tests and every shared fixture case
+PYTHONPATH=src python -m unittest discover -s tests -v       # unit tests and every shared fixture case, answers and leases
 go build -o /tmp/dispatchyard ../../cmd/dispatchyard
 DISPATCHYARD_BIN=/tmp/dispatchyard PYTHONPATH=src python -m unittest discover -s tests/integration -v
 ```

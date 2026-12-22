@@ -2,7 +2,8 @@
 // before handing it to the agent.
 
 import {
-  AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, ProtocolError, RPCError, ToolError, TransportError,
+  AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, LeaseQueued, ProtocolError, RPCError, ToolError,
+  TransportError,
 } from "./errors.ts";
 import { initialize, type Connection, type Endpoint, type Message } from "./mcp.ts";
 import { eventOf, KINDS, META_AFTER, positionOf, Router, type Event, type EventKind, type Queue } from "./subscribe.ts";
@@ -16,6 +17,34 @@ export interface Session {
   sessionId: string;
   heartbeatSeconds: number; // how often to call heartbeat
   staleAt: string; // when the session is marked stale unless a heartbeat comes
+}
+
+/** How much of each thing a step needs or used; a field left out is not
+ * known. */
+export interface Amounts {
+  memoryBytes?: number;
+  diskBytes?: number;
+  cpuMillis?: number;
+  tokens?: number;
+}
+
+/** A request for room for one step: its kind (build, test, render or
+ * model_call), repository and command, and, if known, what it needs. */
+export interface RequestLeaseInput {
+  sessionId: string;
+  kind: string;
+  repo: string;
+  command: string;
+  estimate?: Amounts;
+}
+
+/** A lease as the broker holds it. state is requested, queued, granted,
+ * running, released or taken_back; reason is why it waits, was taken back
+ * or was released. */
+export interface Lease {
+  leaseId: string;
+  state: string;
+  reason: string;
 }
 
 /** The broker's decision on a manager agent's answer. */
@@ -243,6 +272,45 @@ export class Client {
     return { sessionId: str(out, "session_id"), staleAt: str(out, "stale_at") };
   }
 
+  /** Ask for a lease. It is not made again after a dropped connection,
+   * which throws ConnectionLost: calling again asks for a second lease. */
+  async requestLease(input: RequestLeaseInput, opts: CallOptions = {}): Promise<Lease> {
+    const args: Message = { session_id: input.sessionId, kind: input.kind, repo: input.repo, command: input.command };
+    if (input.estimate) args.estimate = amounts(input.estimate);
+    return leaseOf("request_lease", await this.call("request_lease", args, false, opts));
+  }
+
+  /** Hand back a lease's room, with what its step used, if known. It is not
+   * made again after a dropped connection, which throws ConnectionLost. */
+  async release(leaseId: string, used?: Amounts, opts: CallOptions = {}): Promise<Lease> {
+    const args: Message = { lease_id: leaseId };
+    if (used) args.used = amounts(used);
+    return leaseOf("release", await this.call("release", args, false, opts));
+  }
+
+  /** Hold a lease for the length of step, and always release it, however
+   * step ends. When the broker queues the lease, it is given up and
+   * LeaseQueued is thrown without running step. A failing step's error is
+   * thrown as it is, even if the release fails too; otherwise a failed
+   * release is thrown. The release is sent even after opts.signal aborts. */
+  async withLease<T>(input: RequestLeaseInput, step: (lease: Lease) => T | Promise<T>,
+    opts: CallOptions = {}): Promise<T> {
+    const held = await this.requestLease(input, opts);
+    if (held.state !== "granted" && held.state !== "running") {
+      await this.release(held.leaseId).catch(() => undefined);
+      throw new LeaseQueued(held.leaseId, held.reason);
+    }
+    let out: T;
+    try {
+      out = await step(held);
+    } catch (e) {
+      await this.release(held.leaseId).catch(() => undefined);
+      throw e;
+    }
+    await this.release(held.leaseId);
+    return out;
+  }
+
   /** Answer a blocker as a manager agent, within the level and scope an
    * admin delegated to it. It is not made again after a dropped connection,
    * which throws ConnectionLost. */
@@ -459,6 +527,24 @@ function decodeResult(tool: string, res: unknown): Message {
 }
 
 /** A non-empty string field of a result. */
+function amounts(a: Amounts): Message {
+  const out: Message = {};
+  if (a.memoryBytes !== undefined) out.memory_bytes = a.memoryBytes;
+  if (a.diskBytes !== undefined) out.disk_bytes = a.diskBytes;
+  if (a.cpuMillis !== undefined) out.cpu_millis = a.cpuMillis;
+  if (a.tokens !== undefined) out.tokens = a.tokens;
+  return out;
+}
+
+function leaseOf(tool: string, out: Message): Lease {
+  const reason = out.reason ?? "";
+  if (typeof reason !== "string" || typeof out.lease_id !== "string" || !out.lease_id ||
+    typeof out.state !== "string" || !out.state) {
+    throw new ProtocolError(`dispatchyard: ${tool}: the result is not a lease`);
+  }
+  return { leaseId: out.lease_id, state: out.state, reason };
+}
+
 export function str(out: Message, field: string): string {
   const v = out[field];
   if (typeof v !== "string" || v === "") {
