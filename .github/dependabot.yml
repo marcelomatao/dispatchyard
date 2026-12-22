@@ -16,6 +16,10 @@ updates:
       # One pull request for the OpenTelemetry modules, which move together.
       opentelemetry:
         patterns: ["go.opentelemetry.io/*"]
+      # One for the AWS SDK's modules, which release almost daily and move
+      # together (phase 2 library review, 2026-12-22).
+      aws-sdk:
+        patterns: ["github.com/aws/aws-sdk-go-v2*", "github.com/aws/smithy-go"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
