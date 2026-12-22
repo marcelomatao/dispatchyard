@@ -23,6 +23,11 @@ type RunnerOptions struct {
 	// Taken and Failed, when set, are called once for each checkpoint taken
 	// and each that could not be, such as to count them in metrics.
 	Taken, Failed func()
+	// Copy, when set, is called for each customer after its checkpoint is
+	// due or taken, such as to copy its checkpoints to a locked bucket
+	// (LockedCopy.Sync). A failure is logged and counted as Failed, and the
+	// next call tries again.
+	Copy func(context.Context, eventlog.CustomerID) error
 }
 
 // Runner takes the checkpoints of many customers' logs as its Checkpointer's
@@ -95,6 +100,12 @@ func (r *Runner) each(ctx context.Context, what string,
 			r.fail(ctx, what+" checkpoint of a customer's log", err, "customer", string(c))
 		case ok && r.opts.Taken != nil:
 			r.opts.Taken()
+		}
+		if r.opts.Copy == nil {
+			continue
+		}
+		if err := r.opts.Copy(ctx, c); err != nil {
+			r.fail(ctx, "copy a customer's checkpoints", err, "customer", string(c))
 		}
 	}
 }
