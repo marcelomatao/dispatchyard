@@ -27,8 +27,10 @@ func (s *Service) Start(ctx context.Context, c eventlog.CustomerID, actor, id st
 }
 
 // Release hands back the room of h's own lease id, with what its step
-// used, if known. A lease that is not h's agent's gives ErrNoLease.
-func (s *Service) Release(ctx context.Context, h Holder, id string, used Amounts) (Lease, error) {
+// used and the size of the change it made, as far as the agent knows
+// them. The change is recorded as the agent's claim, in an event of its
+// own. A lease that is not h's agent's gives ErrNoLease.
+func (s *Service) Release(ctx context.Context, h Holder, id string, used Amounts, change Change) (Lease, error) {
 	var out Lease
 	_, err := s.logs.append(ctx, h.Customer, func(v *View) ([]eventlog.Event, error) {
 		l, ok := v.Lease(id)
@@ -38,7 +40,12 @@ func (s *Service) Release(ctx context.Context, h Holder, id string, used Amounts
 		if !l.State.CanMoveTo(Released) {
 			return nil, fmt.Errorf("%w: lease %s is %s", ErrMove, id, l.State)
 		}
-		return []eventlog.Event{released(h.Customer, "agent:"+h.Agent, id, ReasonReleased, used, s.clock())}, nil
+		now, actor := s.clock(), "agent:"+h.Agent
+		events := []eventlog.Event{released(h.Customer, actor, id, ReasonReleased, used, now)}
+		if change.Known() {
+			events = append(events, changeClaimed(h.Customer, actor, id, change, now))
+		}
+		return events, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
 		return Lease{}, fmt.Errorf("lease: release: %w", err)

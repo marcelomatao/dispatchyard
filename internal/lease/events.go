@@ -39,6 +39,11 @@ const (
 	// TypeKept: {"lease_id"}, the owner's answer that the step goes on and
 	// the lease is still held.
 	TypeKept = "dev.dispatchyard.lease.kept"
+	// TypeChangeClaimed: {"lease_id", "change": {"commits",
+	// "lines_added", "lines_removed", "files"}}, the size of the change
+	// the step made, as its agent says at release. A count left out is
+	// unknown.
+	TypeChangeClaimed = "dev.dispatchyard.lease.change_claimed"
 )
 
 // The reasons a lease is released.
@@ -67,6 +72,21 @@ type Step struct {
 	Kind    string `json:"kind"`
 	Repo    string `json:"repo"`
 	Command string `json:"command"`
+}
+
+// Change is the size of the change a step made, from the commits made
+// under its lease, as its agent claims it. A nil count is unknown, never
+// zero.
+type Change struct {
+	Commits      *uint64 `json:"commits,omitempty"`
+	LinesAdded   *uint64 `json:"lines_added,omitempty"`
+	LinesRemoved *uint64 `json:"lines_removed,omitempty"`
+	Files        *uint64 `json:"files,omitempty"`
+}
+
+// Known reports whether c holds any count.
+func (c Change) Known() bool {
+	return c.Commits != nil || c.LinesAdded != nil || c.LinesRemoved != nil || c.Files != nil
 }
 
 // Amounts are how much of each thing a step needs or used. Zero is not
@@ -152,6 +172,15 @@ func ownerAsked(c eventlog.CustomerID, id, reason string, at time.Time) eventlog
 
 func kept(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event {
 	return newEvent(c, actor, TypeKept, id, at, startedData{LeaseID: id})
+}
+
+type changeData struct {
+	LeaseID string `json:"lease_id"`
+	Change  Change `json:"change"`
+}
+
+func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeChangeClaimed, id, at, changeData{LeaseID: id, Change: ch})
 }
 
 func newEvent(c eventlog.CustomerID, actor, typ, subject string, at time.Time, data any) eventlog.Event {

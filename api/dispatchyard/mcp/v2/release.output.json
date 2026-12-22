@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:release:output:v2",
+  "type": "object",
+  "description": "The lease, released.",
+  "properties": {
+    "lease_id": {
+      "type": "string",
+      "description": "The lease's id, from request_lease.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "state": {
+      "type": "string",
+      "description": "Where the lease is: requested, queued, granted, running, released or taken_back.",
+      "enum": [
+        "requested",
+        "queued",
+        "granted",
+        "running",
+        "released",
+        "taken_back"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the lease waits, was taken back or was released; may be empty.",
+      "maxLength": 512
+    },
+    "change": {
+      "type": "object",
+      "description": "The size of the change the step made, from the commits made under the lease: the agent's own claim, which the broker records as it is. A count the agent could not read is left out, and stays unknown.",
+      "properties": {
+        "commits": {
+          "type": "integer",
+          "description": "How many commits were made under the lease.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lines_added": {
+          "type": "integer",
+          "description": "Lines added by those commits.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lines_removed": {
+          "type": "integer",
+          "description": "Lines removed by those commits.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "files": {
+          "type": "integer",
+          "description": "Files those commits touched.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "lease_id",
+    "state"
+  ]
+}

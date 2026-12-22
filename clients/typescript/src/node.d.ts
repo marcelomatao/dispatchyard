@@ -67,6 +67,8 @@ declare module "node:child_process" {
   }
   function spawn(command: string, args: readonly string[],
     options: { stdio: ["pipe", "pipe", "ignore" | "inherit" | "pipe"] }): ChildProcess;
+  function execFile(file: string, args: readonly string[], options: { timeout: number; encoding: "utf8" },
+    callback: (err: Error | null, stdout: string, stderr: string) => void): unknown;
 }
 
 interface NodeIncomingMessage extends NodeEmitter {

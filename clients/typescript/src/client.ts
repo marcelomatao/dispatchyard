@@ -5,6 +5,7 @@ import {
   AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, LeaseQueued, ProtocolError, RPCError, ToolError,
   TransportError,
 } from "./errors.ts";
+import { changeSince, head, type Change } from "./change.ts";
 import { initialize, type Connection, type Endpoint, type Message } from "./mcp.ts";
 import { eventOf, KINDS, META_AFTER, positionOf, Router, type Event, type EventKind, type Queue } from "./subscribe.ts";
 import {
@@ -36,6 +37,10 @@ export interface RequestLeaseInput {
   repo: string;
   command: string;
   estimate?: Amounts;
+  /** The step's working copy, which is not sent. When it is set, withLease
+   * reads from git the size of the change made by the commits under the
+   * lease and sends it with the release. */
+  dir?: string;
 }
 
 /** A lease as the broker holds it. state is requested, queued, granted,
@@ -280,11 +285,14 @@ export class Client {
     return leaseOf("request_lease", await this.call("request_lease", args, false, opts));
   }
 
-  /** Hand back a lease's room, with what its step used, if known. It is not
-   * made again after a dropped connection, which throws ConnectionLost. */
-  async release(leaseId: string, used?: Amounts, opts: CallOptions = {}): Promise<Lease> {
+  /** Hand back a lease's room, with what its step used and the size of the
+   * change it made, as far as the agent knows them. It is not made again
+   * after a dropped connection, which throws ConnectionLost. */
+  async release(leaseId: string, used?: Amounts, opts: CallOptions & { change?: Change | null } = {}): Promise<Lease> {
     const args: Message = { lease_id: leaseId };
     if (used) args.used = amounts(used);
+    const change = opts.change ? changeArgs(opts.change) : {};
+    if (Object.keys(change).length > 0) args.change = change;
     return leaseOf("release", await this.call("release", args, false, opts));
   }
 
@@ -292,7 +300,9 @@ export class Client {
    * step ends. When the broker queues the lease, it is given up and
    * LeaseQueued is thrown without running step. A failing step's error is
    * thrown as it is, even if the release fails too; otherwise a failed
-   * release is thrown. The release is sent even after opts.signal aborts. */
+   * release is thrown. The release is sent even after opts.signal aborts.
+   * With input.dir, the release carries the change made by the commits
+   * under the lease, each count git could not give left out. */
   async withLease<T>(input: RequestLeaseInput, step: (lease: Lease) => T | Promise<T>,
     opts: CallOptions = {}): Promise<T> {
     const held = await this.requestLease(input, opts);
@@ -300,14 +310,16 @@ export class Client {
       await this.release(held.leaseId).catch(() => undefined);
       throw new LeaseQueued(held.leaseId, held.reason);
     }
+    const base = input.dir ? await head(input.dir) : "";
+    const changed = async () => (input.dir ? changeSince(input.dir, base) : null);
     let out: T;
     try {
       out = await step(held);
     } catch (e) {
-      await this.release(held.leaseId).catch(() => undefined);
+      await changed().then((change) => this.release(held.leaseId, undefined, { change })).catch(() => undefined);
       throw e;
     }
-    await this.release(held.leaseId);
+    await this.release(held.leaseId, undefined, { change: await changed() });
     return out;
   }
 
@@ -533,6 +545,15 @@ function amounts(a: Amounts): Message {
   if (a.diskBytes !== undefined) out.disk_bytes = a.diskBytes;
   if (a.cpuMillis !== undefined) out.cpu_millis = a.cpuMillis;
   if (a.tokens !== undefined) out.tokens = a.tokens;
+  return out;
+}
+
+function changeArgs(c: Change): Message {
+  const out: Message = {};
+  if (c.commits !== undefined) out.commits = c.commits;
+  if (c.linesAdded !== undefined) out.lines_added = c.linesAdded;
+  if (c.linesRemoved !== undefined) out.lines_removed = c.linesRemoved;
+  if (c.files !== undefined) out.files = c.files;
   return out;
 }
 

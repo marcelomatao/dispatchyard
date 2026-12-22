@@ -107,6 +107,27 @@ helper's error must carry. The helper asks for the lease once, with the step's
 
 The file is written by hand; it holds no keys.
 
+## `changes.json`
+
+The repositories every client's lease helper must measure the same way when it is
+given the step's working copy. For each case, a client's test makes a repository
+with one commit holding `README.md` of two lines (or, with `not_a_repository`, an
+empty folder), runs a step under a lease that makes the case's `steps` in order, and
+checks the `change` its release sends: exactly those counts, a count left out of the
+case left out of the release, and `null` for a release with no `change` at all.
+
+| Step | What it does |
+| --- | --- |
+| `{"write": path, "lines": n}` | writes the file with `n` lines, `line 1` to `line n` |
+| `{"binary": path}` | writes the 256 byte values in order |
+| `{"delete": path}` | removes the file |
+| `{"commit": message}` | commits every change |
+| `{"rewrite": message}` | starts a new history (`git checkout --orphan`) and commits every file in it |
+
+Commits are counted from the commit the working copy was on when the lease was
+granted to the one it is on at release; files and lines come from
+`git diff --numstat --no-renames` between the two.
+
 ## Changing the fixtures
 
 `answers.json` is written by

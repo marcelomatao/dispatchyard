@@ -5,6 +5,9 @@ package dispatchyard_test
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -48,10 +51,28 @@ func TestIntegrationWithLeaseOverTheSocket(t *testing.T) {
 			Disk: resource.Amount{Total: 500 << 30, Free: 400 << 30}}); err != nil {
 		t.Fatal(err)
 	}
+	// The step commits once in its repository, then fails: the release
+	// still goes, with the commit's size.
+	in.Dir = t.TempDir()
+	repo := func(args ...string) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", in.Dir, "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.invalid",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	repo("init", "-q")
+	repo("commit", "-q", "--allow-empty", "-m", "start")
 	stepFailed := errors.New("the tests failed")
 	var held dispatchyard.Lease
 	err = c.WithLease(ctx, in, func(_ context.Context, l dispatchyard.Lease) error {
 		held = l
+		if err := os.WriteFile(filepath.Join(in.Dir, "a.txt"), []byte("one\ntwo\n"), 0o600); err != nil {
+			return err
+		}
+		repo("add", "-A")
+		repo("commit", "-q", "-m", "add a")
 		return stepFailed
 	})
 	if !errors.Is(err, stepFailed) || held.State != "granted" {
@@ -69,5 +90,11 @@ func TestIntegrationWithLeaseOverTheSocket(t *testing.T) {
 		if l.State != lease.Released || l.Reason != lease.ReasonReleased {
 			t.Errorf("lease %s is %s (%s), want released by its agent", l.ID, l.State, l.Reason)
 		}
+	}
+	if c := got[1].Change; c == nil || *c.Commits != 1 || *c.LinesAdded != 2 || *c.LinesRemoved != 0 || *c.Files != 1 {
+		t.Errorf("the broker recorded change %+v, want one commit of two lines in one file", c)
+	}
+	if got[0].Change != nil {
+		t.Errorf("the queued lease has change %+v, want none", got[0].Change)
 	}
 }

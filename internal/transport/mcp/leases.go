@@ -36,12 +36,17 @@ type requestLeaseIn struct {
 type releaseIn struct {
 	LeaseID string    `json:"lease_id"`
 	Used    amountsIn `json:"used,omitzero"`
+	// Change is version 2's: the size of the change the step made.
+	Change *lease.Change `json:"change,omitempty"`
 }
 
 type leaseOut struct {
 	LeaseID string `json:"lease_id"`
 	State   string `json:"state"`
 	Reason  string `json:"reason,omitempty"`
+	// Change is the change recorded with a release, given back only to a
+	// caller that sent one, since version 1's output has no such field.
+	Change *lease.Change `json:"change,omitempty"`
 }
 
 func leaseOf(l lease.Lease) leaseOut {
@@ -84,7 +89,11 @@ func (ts *tools) release() mcp.ToolHandlerFor[releaseIn, leaseOut] {
 		return refuseAll[releaseIn, leaseOut](noLog("release"))
 	}
 	return asCaller(func(ctx context.Context, c Caller, in releaseIn) (leaseOut, error) {
-		l, err := ts.leases.Release(ctx, leaseHolder(c, ""), in.LeaseID, in.Used.amounts())
+		var change lease.Change
+		if in.Change != nil {
+			change = *in.Change
+		}
+		l, err := ts.leases.Release(ctx, leaseHolder(c, ""), in.LeaseID, in.Used.amounts(), change)
 		switch {
 		case errors.Is(err, lease.ErrNoLease):
 			return leaseOut{}, fmt.Errorf("no lease %s of this agent", in.LeaseID)
@@ -93,6 +102,10 @@ func (ts *tools) release() mcp.ToolHandlerFor[releaseIn, leaseOut] {
 		case err != nil:
 			return leaseOut{}, ts.failed(ctx, "release", err)
 		}
-		return leaseOf(l), nil
+		out := leaseOf(l)
+		if in.Change != nil {
+			out.Change = l.Change
+		}
+		return out, nil
 	})
 }
