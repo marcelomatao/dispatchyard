@@ -78,6 +78,10 @@ var webRoutes = []webRoute{
 		allowed: readers,
 	},
 	{
+		pattern: "GET /board/machines", method: http.MethodGet, path: "/board/machines", status: http.StatusSeeOther,
+		allowed: readers,
+	},
+	{
 		pattern: "GET /board/measures", method: http.MethodGet, path: "/board/measures", status: http.StatusSeeOther,
 		allowed: readers,
 	},

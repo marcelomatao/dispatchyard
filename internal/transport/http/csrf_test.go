@@ -141,6 +141,7 @@ func TestGetRoutesChangeNothing(t *testing.T) {
 		"GET /board/blockers/{id}":        {"/board/blockers/" + id + q, "/board/blockers/" + answered + q},
 		"GET /board/blockers/{id}/answer": {"/board/blockers/" + id + "/answer" + q + "&option=yes&token=" + everyone.session.FormToken},
 		"GET /board/agents":               {"/board/agents" + q},
+		"GET /board/machines":             {"/board/machines" + q},
 		"GET /board/measures":             {"/board/measures" + q},
 		"GET /board/events":               {"/board/events" + q},
 		"GET " + livePath:                 {livePath + q + "&view=blockers"},

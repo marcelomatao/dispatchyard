@@ -16,6 +16,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
@@ -44,13 +45,14 @@ func (c *testClock) Advance(d time.Duration) {
 // world is one broker's services on one log in memory, with customers
 // "local" and "acme" configured, and the board on them.
 type world struct {
-	clock    *testClock
-	store    *memory.Store
-	keys     *sealing.Keyring
-	board    Board
-	sessions *agentsession.Service
-	blockers *blocker.Service
-	answers  *answer.Service
+	clock     *testClock
+	store     *memory.Store
+	keys      *sealing.Keyring
+	board     Board
+	sessions  *agentsession.Service
+	resources *resource.Service
+	blockers  *blocker.Service
+	answers   *answer.Service
 }
 
 func newWorld(t *testing.T) *world {
@@ -73,9 +75,10 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.sessions = agentsession.New(store, agentsession.Options{Clock: w.clock.Now})
+	w.resources = resource.NewService(store, w.clock.Now)
 	w.blockers = blocker.NewService(store, keys, blocker.Options{Clock: w.clock.Now})
 	w.answers = answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: w.clock.Now})
-	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Events: store,
+	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Resources: w.resources, Events: store,
 		Clock: w.clock.Now,
 	}
 	return w

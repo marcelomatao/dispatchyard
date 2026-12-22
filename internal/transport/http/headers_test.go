@@ -85,6 +85,7 @@ func TestEveryWebResponseCarriesTheSecurityHeaders(t *testing.T) {
 			form: url.Values{"option": {"yes"}, "token": {anOperatorNow.session.FormToken}}, status: http.StatusForbidden,
 		},
 		{name: "agents", who: aViewerNow, method: http.MethodGet, target: "/board/agents" + q, status: http.StatusOK},
+		{name: "machines", who: aViewerNow, method: http.MethodGet, target: "/board/machines" + q, status: http.StatusOK},
 		{name: "events", who: aViewerNow, method: http.MethodGet, target: "/board/events" + q, status: http.StatusOK},
 		{name: "measures", who: aViewerNow, method: http.MethodGet, target: "/board/measures" + q, status: http.StatusOK},
 		{name: "the live route, not live", who: aViewerNow, method: http.MethodGet, target: livePath + q + "&view=agents", status: http.StatusServiceUnavailable},
