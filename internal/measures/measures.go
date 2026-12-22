@@ -81,12 +81,23 @@ type Measure struct {
 	HasValue bool
 	Value    float64
 	Unit     Unit
-	// Count is how many of what Of names the value stands on.
+	// Count is how many of what Of names the value stands on. Of is in the
+	// plural, and OfOne in the singular, for a count of one.
 	Count int
 	Of    string
+	OfOne string
 	// FedBy names the events that will feed a measure the log has none of
 	// yet; it is empty for a measure the log records.
 	FedBy string
+}
+
+// Basis is how many items the value stands on, as a reader says it:
+// "1 blocker answered", "2 blockers answered".
+func (m Measure) Basis() string {
+	if m.Count == 1 {
+		return "1 " + m.OfOne
+	}
+	return fmt.Sprintf("%d %s", m.Count, m.Of)
 }
 
 // Log is what Compute reads of an eventlog.Store.
@@ -158,19 +169,19 @@ func (t *tally) add(e eventlog.Event) {
 func (t *tally) measures() []Measure {
 	ms := []Measure{
 		{Key: CoordinationCalls, Name: "Model calls an hour spent on coordination", Direction: Down,
-			Unit: PerHour, Of: "model calls", FedBy: "model calls recorded by the model-account plugins"},
+			Unit: PerHour, Of: "model calls", OfOne: "model call", FedBy: "model calls recorded by the model-account plugins"},
 		{Key: BlockedTime, Name: "Median time an agent sits blocked", Direction: Down,
-			Unit: Seconds, Of: "blockers answered"},
+			Unit: Seconds, Of: "blockers answered", OfOne: "blocker answered"},
 		{Key: AnsweredWithoutPerson, Name: "Share of blockers answered without a person", Direction: Up,
-			Unit: Share, Of: "answers"},
+			Unit: Share, Of: "answers", OfOne: "answer"},
 		{Key: AnswersReversed, Name: "Share of answers later reversed", Direction: Down,
-			Unit: Share, Of: "answers", FedBy: "answer-reversed events, when a person overrides an answer"},
+			Unit: Share, Of: "answers", OfOne: "answer", FedBy: "answer-reversed events, when a person overrides an answer"},
 		{Key: SessionsKilledForMemory, Name: "Agent sessions killed for memory", Direction: Zero,
-			Unit: Count, Of: "sessions ended", FedBy: "session-ended events with their reason, from the node agent"},
+			Unit: Count, Of: "sessions ended", OfOne: "session ended", FedBy: "session-ended events with their reason, from the node agent"},
 		{Key: QuotaUnused, Name: "Model quota left unused at reset", Direction: Down,
-			Unit: Share, Of: "quota resets", FedBy: "model accounts' quota and reset events"},
+			Unit: Share, Of: "quota resets", OfOne: "quota reset", FedBy: "model accounts' quota and reset events"},
 		{Key: MachineUseQueued, Name: "Machine use while work is queued", Direction: Up,
-			Unit: Share, Of: "machine readings", FedBy: "machine use from the node agent, beside the lease queue"},
+			Unit: Share, Of: "machine readings", OfOne: "machine reading", FedBy: "machine use from the node agent, beside the lease queue"},
 	}
 	for i := range ms {
 		ms[i].Window = t.window
