@@ -1,0 +1,3 @@
+# expect: agents.registered is empty: cluster mode needs an agents file
+agents:
+  registered: []

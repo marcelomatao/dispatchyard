@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
@@ -83,7 +86,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "events")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "events", "measures")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
@@ -94,19 +97,24 @@ func parsePages(names ...string) map[string]*template.Template {
 	return out
 }
 
-// view is what every page renders: its title, who is signed in, the
-// customer it is about, if one, and the page's own data.
+// view is what every page renders: its title, who is signed in and their
+// session's form token, which the page's sign-out form posts, the customer
+// it is about, if one, the page's own data, and the live route that keeps
+// it up to date, if any.
 type view struct {
-	Title    string
-	Who      string
-	Customer eventlog.CustomerID
-	Page     any
+	Title     string
+	Who       string
+	FormToken string
+	Customer  eventlog.CustomerID
+	Page      any
+	Live      string
 }
 
 // board serves the board's pages from Board's services.
 type board struct {
 	Board
-	log *slog.Logger
+	log    *slog.Logger
+	stream *EventStream // runs the live route, or nil
 }
 
 func newBoard(b Board) *board {
@@ -159,12 +167,15 @@ func (b *board) customerOf(w http.ResponseWriter, r *http.Request) (eventlog.Cus
 	return c, true
 }
 
-// render renders the page name with v and the signed-in person, and sends
-// it with status. A page that does not render is logged and answered 500,
-// with nothing of it sent.
+// render renders the page name with v, the signed-in person and their
+// form token, and sends it with status. A page that does not render is
+// logged and answered 500, with nothing of it sent.
 func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	if id, ok := role.FromContext(r.Context()); ok {
 		v.Who = id.Name
+	}
+	if s, ok := oidc.SessionFrom(r.Context()); ok {
+		v.FormToken = s.FormToken
 	}
 	var buf bytes.Buffer
 	if err := pages[name].ExecuteTemplate(&buf, "layout", v); err != nil {
@@ -180,6 +191,16 @@ func (b *board) render(w http.ResponseWriter, r *http.Request, status int, name 
 	_, _ = buf.WriteTo(w)
 }
 
+// renderSection renders section, a template of the page name, with data:
+// the part of the page the live route sends again as it changes.
+func renderSection(name, section string, data any) (string, error) {
+	var buf bytes.Buffer
+	if err := pages[name].ExecuteTemplate(&buf, section, data); err != nil {
+		return "", fmt.Errorf("render %s of %s: %w", section, name, err)
+	}
+	return buf.String(), nil
+}
+
 // fail answers with status and msg on the board's error page.
 func (b *board) fail(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	b.render(w, r, status, "error", view{Title: http.StatusText(status), Page: msg})
@@ -193,7 +214,8 @@ func (b *board) internal(w http.ResponseWriter, r *http.Request, what string, er
 }
 
 // staticHandler serves the board's style sheet and script, and no
-// directory listing.
+// directory listing. A file it does not have is answered 404 before the
+// file server sees it, which would drop the response's Cache-Control.
 func staticHandler() http.Handler {
 	sub, err := fs.Sub(staticFiles, "web")
 	if err != nil {
@@ -201,7 +223,8 @@ func staticHandler() http.Handler {
 	}
 	files := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/") {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if fi, err := fs.Stat(sub, name); strings.HasSuffix(r.URL.Path, "/") || err != nil || fi.IsDir() {
 			http.NotFound(w, r)
 			return
 		}

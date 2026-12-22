@@ -20,8 +20,9 @@ func TestBoardPagesAreUnderAStrictPolicy(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /board = %d:\n%s", rec.Code, rec.Body)
 	}
-	want := "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; " +
-		"form-action 'self'; base-uri 'none'"
+	want := "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+		"frame-ancestors 'none'; form-action 'self'; base-uri 'none'; " +
+		"require-trusted-types-for 'script'; trusted-types board"
 	if got := rec.Header().Get("Content-Security-Policy"); got != want {
 		t.Errorf("Content-Security-Policy = %q, want %q", got, want)
 	}

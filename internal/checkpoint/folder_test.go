@@ -163,3 +163,34 @@ func TestFolderStoreKeepsUnsafeCustomerIDsInsideItsFolder(t *testing.T) {
 		t.Errorf("list = %v, %v; want the one checkpoint", list, err)
 	}
 }
+
+// Latest reads only the newest file, so a broker that looks every few
+// seconds does not read its whole history each time: a damaged older file
+// fails List, which Verify uses, but not Latest. A damaged newest file
+// fails both.
+func TestFolderStoreLatestReadsOnlyTheNewestFile(t *testing.T) {
+	dir := t.TempDir()
+	s := newTestFolderStore(t, dir)
+	for _, seq := range []uint64{3, 7, 12} {
+		if err := s.Append(t.Context(), rawCheckpoint(seq)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	customerDir := s.customerDir(acme)
+	if err := os.WriteFile(filepath.Join(customerDir, fileName(3)), []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(t.Context(), acme); !errors.Is(err, ErrMalformed) {
+		t.Errorf("list: err = %v, want ErrMalformed", err)
+	}
+	latest, ok, err := s.Latest(t.Context(), acme)
+	if err != nil || !ok || latest.Anchor != testAnchor(12) {
+		t.Errorf("latest = %+v, %v, %v; want the checkpoint at seq 12", latest.Anchor, ok, err)
+	}
+	if err := os.WriteFile(filepath.Join(customerDir, fileName(12)), rawCheckpoint(7).MarshalBinary(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Latest(t.Context(), acme); !errors.Is(err, ErrMalformed) {
+		t.Errorf("latest of a file that disagrees with its name: err = %v, want ErrMalformed", err)
+	}
+}

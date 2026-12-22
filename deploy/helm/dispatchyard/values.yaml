@@ -1,0 +1,198 @@
+# Values of the Dispatchyard chart. Nothing here is secret: every password,
+# key and client secret comes from a Secret you make, named below. The chart
+# refuses to render without TLS, sign-in for people, the agents' token
+# settings and a Postgres connection checked with sslmode=verify-full.
+
+# The address people reach the broker at, https with no path, such as
+# https://dispatchyard.example.com. Sign-in sends them back to its
+# /auth/callback, so register that URL with the provider. Required.
+publicURL: ""
+
+image:
+  repository: ghcr.io/marcelomatao/dispatchyard
+  # Empty uses the chart's appVersion. There is no release yet, so set a tag
+  # or, better, a digest.
+  tag: ""
+  # The image's digest, sha256:..., which pins it whatever the tag says.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+tls:
+  # A kubernetes.io/tls Secret (tls.crt, tls.key) for publicURL's host. The
+  # broker serves TLS 1.3 itself. Required.
+  secretName: ""
+
+oidc:
+  # The https issuer URL of the OpenID Connect provider people sign in with.
+  # Required.
+  issuer: ""
+  # The broker's client id at that provider. Required.
+  clientID: ""
+  clientSecret:
+    # A Secret holding the broker's client secret at the provider. Required.
+    secretName: ""
+    key: client-secret
+  # One more scope to ask for, which some providers need before they send the
+  # groups claim roles are mapped from, such as "groups" for Dex. Optional.
+  groupsScope: ""
+
+roles:
+  # Maps the provider's groups to roles: viewer, operator (with max_level),
+  # admin, auditor. At least one entry is required, or no one signed in can do
+  # anything. For example:
+  #   - group: dy-admins
+  #     roles: [admin]
+  #   - group: dy-operators
+  #     roles: [operator]
+  #     max_level: B
+  groups: []
+
+agents:
+  # The MCP endpoint's path. mcp_resource, the audience agents' tokens must
+  # name, is publicURL followed by this path.
+  mcpPath: /mcp
+  # The https issuer URLs of the authorization servers that issue agents'
+  # access tokens. Required.
+  authServers: []
+  # The registered agents, the agents file. At least one is required. Each:
+  #   - name: build-bot
+  #     issuer: https://id.example.com   # one of authServers
+  #     client_id: build-bot
+  #     owner: ops
+  #     customer: acme
+  registered: []
+
+postgres:
+  # The Postgres server's host name and port. host is required.
+  host: ""
+  port: 5432
+  database: dispatchyard
+  # The schema the log's tables are in. It must exist and belong to the
+  # owner role before the first install.
+  schema: dispatchyard
+  # How the connection checks the server. The chart requires verify-full,
+  # which checks the server's certificate and host name.
+  sslmode: verify-full
+  # For tests only: allow an sslmode other than verify-full.
+  allowInsecureSSLModeForTests: false
+  # A Secret holding the CA certificate (PEM) the server's certificate is
+  # checked against. Empty uses the image's CA certificates.
+  caSecret:
+    name: ""
+    key: ca.crt
+  # The app role the broker connects as: it may only read and append to the
+  # log. Its password comes from a Secret. Required.
+  app:
+    user: dispatchyard_app
+    passwordSecret:
+      name: ""
+      key: password
+  # The role that owns the tables, which `dispatchyard migrate` runs as before
+  # the broker starts. Its password comes from a Secret. Required.
+  owner:
+    user: dispatchyard_owner
+    passwordSecret:
+      name: ""
+      key: password
+
+keys:
+  # A Secret holding the keys the operator made (see the README): master.key
+  # and answer.key, 32 random bytes each, and the checkpoint key
+  # <checkpointKeyID>.key, made with `dispatchyard keys checkpoint`. Required.
+  secretName: ""
+  # The checkpoint key's id: the file name before .key. Required.
+  checkpointKeyID: ""
+  # The broker refuses a key file others may read, and a Secret volume's
+  # files belong to root and are readable by all, so an init container
+  # copies the keys, as the broker's user, into an in-memory folder with
+  # mode 0400 before the broker starts. That works on any Kubernetes version.
+
+# A ConfigMap holding the CA certificates (PEM) the broker trusts for the
+# sign-in provider and the agents' token issuers, in place of the image's own.
+# Empty keeps the image's CA certificates.
+trustedCA:
+  configMapName: ""
+  key: ca.crt
+
+server:
+  # The port the broker listens on inside the pod.
+  port: 8443
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# One Service port, the broker's HTTPS listener: the board, the admin API
+# (gRPC and JSON), /events/v1, the MCP endpoint and the answer key set.
+service:
+  type: ClusterIP
+  port: 443
+
+# `dispatchyard migrate`, run as the owner role in a Job before every install
+# and upgrade (a Helm hook), so the schema is at the version the broker reads
+# before it starts. The owner's password is only ever in that Job, never in
+# the broker's pod. The Job and its network policy are deleted once it
+# succeeds; a failed Job stays for its log, and the install or upgrade stops.
+migrate:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
+# (the signed checkpoints), which the broker writes. It must persist, and
+# only one broker may use it, so the chart runs one replica.
+persistence:
+  # An existing claim to use instead of the one the chart makes.
+  existingClaim: ""
+  size: 1Gi
+  # Empty uses the cluster's default storage class.
+  storageClassName: ""
+  # The broker's user, 65532, must be able to write the volume's root. Set
+  # fsGroup only if your storage needs it: a recursive ownership change can
+  # make the customers' key files in keys_dir group-readable, which the
+  # broker refuses.
+  fsGroup: null
+
+# NetworkPolicies: the release's pods get no traffic but what is listed here.
+# Each list holds NetworkPolicy peers (podSelector, namespaceSelector,
+# ipBlock). An empty list allows nothing; it never means everyone.
+networkPolicy:
+  # Who may reach the broker's HTTPS port: the people's ingress controller or
+  # load balancer, and the agents. Empty lets no one in.
+  ingressFrom: []
+  # The cluster's DNS, port 53 over UDP and TCP.
+  dns:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            k8s-app: kube-dns
+  # The Postgres server. Required. ports defaults to postgres.port; give the
+  # pod's port when a Service in front of it maps another.
+  postgres:
+    to: []
+    ports: []
+  # The sign-in provider and the agents' token issuers, which the broker
+  # calls for their keys and metadata. Required.
+  issuers:
+    to: []
+    ports: [443]
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+nameOverride: ""
+fullnameOverride: ""

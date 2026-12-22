@@ -32,6 +32,7 @@ func TestParseCursorRefuses(t *testing.T) {
 		"an empty position":     "acme:",
 		"a negative position":   "acme:-1",
 		"a signed position":     "acme:+1",
+		"a leading zero":        "acme:01",
 		"not a number":          "acme:two",
 		"too big":               "acme:18446744073709551616",
 		"a repeat":              "acme:1,acme:2",

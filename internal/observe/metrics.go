@@ -70,3 +70,43 @@ func NewRegistry() *prometheus.Registry {
 func MetricsHandler(g prometheus.Gatherer) http.Handler {
 	return promhttp.HandlerFor(g, promhttp.HandlerOpts{Timeout: scrapeTimeout})
 }
+
+// Checkpoints counts the signed checkpoints a broker takes of its logs, and
+// those it could not take. A nil *Checkpoints counts nothing.
+type Checkpoints struct {
+	taken, failed prometheus.Counter
+}
+
+// NewCheckpoints registers the checkpoint metrics on reg.
+func NewCheckpoints(reg prometheus.Registerer) (*Checkpoints, error) {
+	c := &Checkpoints{
+		taken: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "dispatchyard_checkpoints_total",
+			Help: "Signed checkpoints of customers' logs taken.",
+		}),
+		failed: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "dispatchyard_checkpoint_errors_total",
+			Help: "Checkpoints of customers' logs that could not be taken or written; each is logged.",
+		}),
+	}
+	for _, m := range []prometheus.Collector{c.taken, c.failed} {
+		if err := reg.Register(m); err != nil {
+			return nil, fmt.Errorf("register checkpoint metrics: %w", err)
+		}
+	}
+	return c, nil
+}
+
+// Taken counts one checkpoint taken.
+func (c *Checkpoints) Taken() {
+	if c != nil {
+		c.taken.Inc()
+	}
+}
+
+// Failed counts one checkpoint that could not be taken.
+func (c *Checkpoints) Failed() {
+	if c != nil {
+		c.failed.Inc()
+	}
+}

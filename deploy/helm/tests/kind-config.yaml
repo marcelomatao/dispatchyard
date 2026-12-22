@@ -1,0 +1,7 @@
+# The throwaway cluster of test-install.sh. The node image is given on the
+# command line, pinned by digest, from the chart workflow.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# No feature gates: the chart must install on a cluster as it comes.
+nodes:
+  - role: control-plane

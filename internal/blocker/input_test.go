@@ -169,6 +169,7 @@ func TestCheckRefuses(t *testing.T) {
 		{"missing seen at", func(in *Input) { in.Evidence[0].SeenAt = "" }},
 		{"seen at not a date-time", func(in *Input) { in.Evidence[0].SeenAt = "yesterday" }},
 		{"seen at with no zone", func(in *Input) { in.Evidence[0].SeenAt = "2026-12-18T09:00:00" }},
+		{"seen at before year 0 in UTC", func(in *Input) { in.Evidence[0].SeenAt = "0000-01-01T00:00:00+00:01" }},
 		{"empty deadline", func(in *Input) { in.Deadline = ptr("") }},
 		{"deadline not a date-time", func(in *Input) { in.Deadline = ptr("tomorrow") }},
 		{"empty level", func(in *Input) { in.Level = "" }},

@@ -209,6 +209,8 @@ func (s *Settings) fields() map[string]*string {
 		"roles_file":         &s.RolesFile,
 
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,
+		"checkpoint_key_file":     &s.CheckpointKeyFile,
+		"checkpoint_dir":          &s.CheckpointDir,
 		secretKey:                 (*string)(&s.OIDCClientSecret),
 	}
 }

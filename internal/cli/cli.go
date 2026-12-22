@@ -23,6 +23,7 @@ Commands:
   agents     list a customer's agents
   customers  create and list customers
   log        verify that event logs are unbroken hash chains
+  keys       make a key the cluster's brokers sign checkpoints of the log with
   version    print the version
 
 Run "dispatchyard <command> --help" for a command's flags.
@@ -80,6 +81,17 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 			return runLogVerify(ctx, "log verify", args[2:], stdout, stderr)
 		}
 		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags.\n", "log verify")
+		return 2
+	}
+	if args[0] == "keys" {
+		if len(args) >= 2 && args[1] == "checkpoint" {
+			return runKeysCheckpoint(args[2:], stdout, stderr)
+		}
+		if len(args) >= 2 && args[1] == "install" {
+			return runKeysInstall(args[2:], stdout, stderr)
+		}
+		printf(stderr, keysUsage+"\nRun \"dispatchyard keys checkpoint --help\" for its flags, or see "+
+			"\"dispatchyard keys install --help\".\n")
 		return 2
 	}
 	if calls, ok := callGroups[args[0]]; ok {

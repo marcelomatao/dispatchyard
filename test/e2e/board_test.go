@@ -9,6 +9,8 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -164,10 +166,46 @@ func startChrome(t *testing.T) context.Context {
 		// certificates a CA made for the test signs.
 		chromedp.IgnoreCertErrors,
 		chromedp.Flag("no-proxy-server", true),
+		// Ubuntu 24.04, as on the CI runners, stops unprivileged user
+		// namespaces, so Chrome's sandbox cannot start there. The browser
+		// only loads this test's own pages, which hold the test's own text.
+		chromedp.NoSandbox,
 	)
 	if bin := os.Getenv(chromeBinEnv); bin != "" {
 		opts = append(opts, chromedp.ExecPath(bin))
 	}
+	// A busy CI runner can take more than chromedp's default 30s to bring
+	// Chrome up, and a start can hang there once in a while, so the test
+	// waits longer and tries a second time before it gives up.
+	opts = append(opts, chromedp.StartTimeout(chromeStartTimeout))
+	var ctx context.Context
+	var err error
+	for range chromeStarts {
+		if ctx, err = tryChrome(t, opts); err == nil || !errors.Is(err, chromedp.ErrStartTimeout) {
+			break
+		}
+		t.Logf("Chrome did not start in time, trying again: %v", err)
+	}
+	if err != nil {
+		if os.Getenv("CI") == "true" {
+			t.Fatalf("no browser to drive the board with: CI needs Google Chrome: %v", err)
+		}
+		t.Skipf("no browser to drive the board with: install Chrome, or set %s to one: %v", chromeBinEnv, err)
+	}
+	return ctx
+}
+
+// chromeStartTimeout is how long one start of Chrome may take, and
+// chromeStarts how many times startChrome tries.
+const (
+	chromeStartTimeout = 90 * time.Second
+	chromeStarts       = 2
+)
+
+// tryChrome starts Chrome once with opts. The test's cleanup closes it,
+// whether it started or not.
+func tryChrome(t *testing.T, opts []chromedp.ExecAllocatorOption) (context.Context, error) {
+	t.Helper()
 	// t.Context ends before the cleanup, which closes the browser.
 	actx, cancelAlloc := chromedp.NewExecAllocator(context.WithoutCancel(t.Context()), opts...)
 	ctx, cancel := chromedp.NewContext(actx)
@@ -175,13 +213,7 @@ func startChrome(t *testing.T) context.Context {
 		cancel()
 		cancelAlloc()
 	})
-	if err := chromedp.Do(ctx); err != nil {
-		if os.Getenv("CI") == "true" {
-			t.Fatalf("no browser to drive the board with: CI needs Google Chrome: %v", err)
-		}
-		t.Skipf("no browser to drive the board with: install Chrome, or set %s to one: %v", chromeBinEnv, err)
-	}
-	return ctx
+	return ctx, chromedp.Do(ctx)
 }
 
 // consoleOf collects the messages of the browser's console from now on;
@@ -297,32 +329,15 @@ func (as *agentAS) token(t *testing.T, resource string) string {
 // blocker in its session, in order, and returns their ids.
 func (as *agentAS) raise(t *testing.T, ca *testCA, resource string, blockers ...map[string]any) []string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stepTimeout)
-	defer cancel()
-	client := &http.Client{Transport: bearerToken{
-		token: as.token(t, resource),
-		next:  &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca.pool, MinVersion: tls.VersionTLS12}},
-	}}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "build-bot", Version: "test"}, nil).
-		Connect(ctx, &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: client}, nil)
-	if err != nil {
-		t.Fatalf("connect to %s: %v", resource, err)
-	}
-	defer cs.Close()
-	call := func(name string, args map[string]any, out any) {
-		t.Helper()
-		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-		if err != nil || res.IsError {
-			t.Fatalf("%s = (%+v, %v)", name, res, err)
-		}
-		b, err := json.Marshal(res.StructuredContent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(b, out); err != nil {
-			t.Fatalf("%s's result %s: %v", name, b, err)
-		}
-	}
+	return as.raiseVia(t, ca, resource, "", blockers...)
+}
+
+// raiseVia is raise over connections to the address via, when it is set,
+// whatever address resource names.
+func (as *agentAS) raiseVia(t *testing.T, ca *testCA, resource, via string, blockers ...map[string]any) []string {
+	t.Helper()
+	call, stop := as.connectVia(t, ca, resource, via)
+	defer stop()
 	var reg struct {
 		SessionID string `json:"session_id"`
 	}
@@ -337,6 +352,56 @@ func (as *agentAS) raise(t *testing.T, ca *testCA, resource string, blockers ...
 		ids = append(ids, out.BlockerID)
 	}
 	return ids
+}
+
+// mcpCall calls an MCP tool with args and decodes its result into out, or
+// fails the test.
+type mcpCall func(name string, args map[string]any, out any)
+
+// connectVia connects build-bot to the MCP endpoint resource, over
+// connections to the address via when it is set, and returns a func that
+// calls its tools and one that ends the connection.
+func (as *agentAS) connectVia(t *testing.T, ca *testCA, resource, via string) (mcpCall, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: ca.pool, MinVersion: tls.VersionTLS12}}
+	if via != "" {
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, via)
+		}
+	}
+	client := &http.Client{Transport: bearerToken{token: as.token(t, resource), next: transport}}
+	connectCtx, connected := context.WithTimeout(ctx, stepTimeout)
+	defer connected()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "build-bot", Version: "test"}, nil).
+		Connect(connectCtx, &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: client}, nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("connect to %s: %v", resource, err)
+	}
+	stop := func() {
+		_ = cs.Close()
+		cancel()
+		transport.CloseIdleConnections()
+	}
+	call := func(name string, args map[string]any, out any) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+		defer cancel()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s = (%+v, %v)", name, res, err)
+		}
+		b, err := json.Marshal(res.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, out); err != nil {
+			t.Fatalf("%s's result %s: %v", name, b, err)
+		}
+	}
+	return call, stop
 }
 
 // bearerToken adds an Authorization header to every request.

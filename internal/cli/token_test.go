@@ -114,15 +114,24 @@ func TestTokenLoadMissing(t *testing.T) {
 	}
 }
 
-// The token lives in the user's config folder, which XDG_CONFIG_HOME sets.
+// The token lives in the user's config folder: where XDG_CONFIG_HOME says
+// on Linux, and under HOME on macOS, which ignores XDG_CONFIG_HOME.
 func TestTokenPath(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(config, dir) {
+		t.Fatalf("os.UserConfigDir() = %q, not under the test's folder %q", config, dir)
+	}
 	got, err := tokenPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(dir, "dispatchyard", "token.json"); got != want {
+	if want := filepath.Join(config, "dispatchyard", "token.json"); got != want {
 		t.Errorf("tokenPath() = %q, want %q", got, want)
 	}
 }

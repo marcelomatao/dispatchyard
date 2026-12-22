@@ -192,6 +192,10 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE }}
+          # Trivy itself, pinned: the action would otherwise fetch the newest
+          # release. v0.77.0 is from 2026-12-01, well after the March 2026
+          # compromise of earlier Trivy releases and action tags.
+          version: v0.77.0
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true

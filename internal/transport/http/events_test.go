@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -502,5 +503,25 @@ func TestEventsBoundsTheStreamsOpenPerCaller(t *testing.T) {
 			t.Fatal("no room for ana after the first stream ended")
 		}
 		runtime.Gosched()
+	}
+}
+
+// drain takes the events ready at once, and no more than maxBatch, so a
+// burst makes one batch without waiting for more.
+func TestDrainTakesWhatIsReady(t *testing.T) {
+	read := func(e eventlog.Event) streamed { return streamed{event: e, id: strconv.FormatUint(e.Seq, 10)} }
+	events := make(chan eventlog.Event, maxBatch+5)
+	for seq := range uint64(maxBatch + 5) {
+		events <- eventlog.Event{Seq: seq + 2}
+	}
+	batch := drain(events, []streamed{read(eventlog.Event{Seq: 1})}, read)
+	if len(batch) != maxBatch || batch[0].id != "1" || batch[maxBatch-1].id != strconv.Itoa(maxBatch) {
+		t.Errorf("drain took %d events, %+v first; want %d from 1", len(batch), batch[0], maxBatch)
+	}
+	if len(events) != 6 {
+		t.Errorf("%d events left, want the 6 past the batch", len(events))
+	}
+	if batch := drain(make(chan eventlog.Event), nil, read); len(batch) != 0 {
+		t.Errorf("drain of nothing ready = %v", batch)
 	}
 }

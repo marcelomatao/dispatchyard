@@ -63,6 +63,9 @@ type Config struct {
 	// Sessions configures agents' sessions on the MCP socket: the log they
 	// are recorded in, in the local customer, and their sweeper.
 	Sessions AgentSessions
+	// Checkpoints configures the signed checkpoints of Sessions.Store's
+	// logs, counted on the metrics page.
+	Checkpoints Checkpoints
 	// Authenticator checks every admin API call. It is required.
 	Authenticator grpctransport.Authenticator
 	// Logger receives the server's own log lines and one per request. Nil
@@ -145,6 +148,20 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	counted, err := observe.NewCheckpoints(reg)
+	if err != nil {
+		return err
+	}
+	stopCheckpoints, err := cfg.Checkpoints.start(ctx, checkpointDeps{
+		log: cfg.Sessions.Store, clock: cfg.Sessions.Clock, customers: backend.Customers,
+		metrics: counted, logger: log,
+	})
+	if err != nil {
+		return err
+	}
+	// Deferred before the sweeper, so it runs after it and after the
+	// listeners close: the final checkpoints then cover every event.
+	defer stopCheckpoints()
 
 	lis, err := listen(ctx, cfg, log)
 	if err != nil {

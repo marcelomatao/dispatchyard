@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/checkpoint"
 )
 
 // clusterSettings writes a cluster settings file whose provider is at
@@ -27,6 +29,10 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"owner": "ops", "customer": "acme"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The operator's checkpoint key, as dispatchyard keys checkpoint makes it.
+	if _, err := checkpoint.GenerateKey(dir, "checkpoint"); err != nil {
+		t.Fatal(err)
+	}
 	settings := filepath.Join(dir, "dispatchyard.json")
 	body := `{
 		"mode": "cluster",
@@ -45,7 +51,9 @@ func clusterSettings(t *testing.T, issuer string) string {
 		"postgres_schema": "dispatchyard",
 		"master_key_file": "` + filepath.Join(dir, "master.key") + `",
 		"answer_key_file": "` + filepath.Join(dir, "answer.key") + `",
-		"keys_dir": "` + filepath.Join(dir, "keys") + `"
+		"keys_dir": "` + filepath.Join(dir, "keys") + `",
+		"checkpoint_key_file": "` + filepath.Join(dir, "checkpoint.key") + `",
+		"checkpoint_dir": "` + filepath.Join(dir, "checkpoints") + `"
 	}`
 	if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

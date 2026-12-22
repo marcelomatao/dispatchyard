@@ -2,10 +2,13 @@ package httptransport
 
 import (
 	"cmp"
+	"context"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // sessionsShown is how many sessions the agents page shows, the most
@@ -27,9 +30,7 @@ type agentsPage struct {
 	Older int
 }
 
-// agents lists a customer's agents, with how many of their sessions are
-// live and stale, and their sessions, the most recently seen first, each
-// with what it last said it was doing.
+// agents lists a customer's agents and their sessions (see listAgents).
 func (b *board) agents(w http.ResponseWriter, r *http.Request) {
 	c, ok := b.customerOf(w, r)
 	if !ok {
@@ -39,14 +40,30 @@ func (b *board) agents(w http.ResponseWriter, r *http.Request) {
 		b.fail(w, r, http.StatusServiceUnavailable, "Not available: this broker keeps no agent sessions.")
 		return
 	}
-	var out agentsPage
-	var sessions []agentsession.Session
-	err := b.Sessions.Read(r.Context(), c, func(v *agentsession.View) {
-		out.Agents, sessions = v.Agents(), v.Sessions()
-	})
+	live, err := b.liveURL(r.Context(), c, url.Values{"view": {liveAgents}})
+	if err != nil {
+		b.internal(w, r, "agent sessions not followed", err)
+		return
+	}
+	out, err := b.listAgents(r.Context(), c)
 	if err != nil {
 		b.internal(w, r, "agent sessions not read", err)
 		return
+	}
+	b.render(w, r, http.StatusOK, "agents", view{Title: "Agents", Customer: c, Page: out, Live: live})
+}
+
+// listAgents returns customer c's agents, with how many of their sessions
+// are live and stale, and their sessions, the most recently seen first,
+// each with what it last said it was doing.
+func (b *board) listAgents(ctx context.Context, c eventlog.CustomerID) (agentsPage, error) {
+	var out agentsPage
+	var sessions []agentsession.Session
+	err := b.Sessions.Read(ctx, c, func(v *agentsession.View) {
+		out.Agents, sessions = v.Agents(), v.Sessions()
+	})
+	if err != nil {
+		return agentsPage{}, err
 	}
 	slices.SortStableFunc(sessions, func(x, y agentsession.Session) int {
 		return cmp.Or(y.LastSeen.Compare(x.LastSeen), cmp.Compare(x.ID, y.ID))
@@ -60,5 +77,5 @@ func (b *board) agents(w http.ResponseWriter, r *http.Request) {
 			Registered: stampOf(s.RegisteredAt), LastSeen: stampOf(s.LastSeen),
 		})
 	}
-	b.render(w, r, http.StatusOK, "agents", view{Title: "Agents", Customer: c, Page: out})
+	return out, nil
 }

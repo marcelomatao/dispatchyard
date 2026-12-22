@@ -1,0 +1,3 @@
+# expect: oidc.issuer must be an https URL
+oidc:
+  issuer: http://id.example.com

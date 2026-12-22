@@ -1,0 +1,108 @@
+{{- include "dispatchyard.check" . -}}
+{{- if .Values.migrate.enabled }}
+{{- $fullname := include "dispatchyard.fullname" . -}}
+{{- $hook := "pre-install,pre-upgrade" -}}
+# The migrate Job's network policy: out, only DNS and Postgres; in, nothing.
+# A hook too, so it exists before the Job on the first install.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-migrate
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: {{ $hook }}
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: migrate
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "dispatchyard.egressDNSAndPostgres" . | nindent 4 }}
+---
+# Brings the schema to this release's version as the owner role, and grants
+# the app role what the broker needs, before the broker starts.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-migrate
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: {{ $hook }}
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "dispatchyard.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "dispatchyard.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - migrate
+            - --postgres-schema
+            - {{ .Values.postgres.schema | quote }}
+            - --app-role
+            - {{ .Values.postgres.app.user | quote }}
+          env:
+            # The owner's URL, with no password: the driver reads PGPASSWORD.
+            - name: DISPATCHYARD_POSTGRES_DSN
+              value: {{ include "dispatchyard.postgresDSN" (dict "root" . "user" .Values.postgres.owner.user) | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgres.owner.passwordSecret.name | quote }}
+                  key: {{ .Values.postgres.owner.passwordSecret.key | quote }}
+          securityContext:
+            {{- include "dispatchyard.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          {{- if .Values.postgres.caSecret.name }}
+          volumeMounts:
+            - {name: postgres-ca, mountPath: /etc/dispatchyard/postgres-ca, readOnly: true}
+          {{- end }}
+      {{- if .Values.postgres.caSecret.name }}
+      volumes:
+        - name: postgres-ca
+          secret:
+            secretName: {{ .Values.postgres.caSecret.name | quote }}
+            defaultMode: 0444
+            items: [{key: {{ .Values.postgres.caSecret.key | quote }}, path: ca.crt}]
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,4 @@
+# expect: networkPolicy.issuers.to is empty
+networkPolicy:
+  issuers:
+    to: []

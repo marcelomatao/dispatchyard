@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
@@ -32,6 +33,9 @@ type runningCluster struct {
 	idpKey *rsa.PrivateKey
 	// roots trusts the server's certificate.
 	roots *x509.CertPool
+	// stop stops the server and returns what RunCluster did; the test's
+	// cleanup calls it too, so it may be called before.
+	stop func() error
 }
 
 func startCluster(t *testing.T) *runningCluster {
@@ -41,6 +45,13 @@ func startCluster(t *testing.T) *runningCluster {
 
 // startClusterWith starts a cluster whose agents' sessions are as given.
 func startClusterWith(t *testing.T, sessions AgentSessions) *runningCluster {
+	t.Helper()
+	return startClusterWithCheckpoints(t, sessions, Checkpoints{})
+}
+
+// startClusterWithCheckpoints starts a cluster whose agents' sessions and
+// checkpoints are as given.
+func startClusterWithCheckpoints(t *testing.T, sessions AgentSessions, checkpoints Checkpoints) *runningCluster {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -65,10 +76,11 @@ func startClusterWith(t *testing.T, sessions AgentSessions) *runningCluster {
 				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
 				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
 			},
-			Roles:    viewersMapping(t),
-			Agents:   as.agentConfig("https://" + listen + "/mcp"),
-			Sessions: sessions,
-			Ready:    func(addr string) { ready <- addr },
+			Roles:       viewersMapping(t),
+			Agents:      as.agentConfig("https://" + listen + "/mcp"),
+			Sessions:    sessions,
+			Checkpoints: checkpoints,
+			Ready:       func(addr string) { ready <- addr },
 		})
 	}()
 	var addr string
@@ -77,9 +89,12 @@ func startClusterWith(t *testing.T, sessions AgentSessions) *runningCluster {
 	case err := <-result:
 		t.Fatalf("RunCluster returned before ready: %v", err)
 	}
-	t.Cleanup(func() {
+	stop := sync.OnceValue(func() error {
 		cancel()
-		if err := <-result; err != nil {
+		return <-result
+	})
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
 			t.Errorf("RunCluster: %v", err)
 		}
 	})
@@ -94,6 +109,7 @@ func startClusterWith(t *testing.T, sessions AgentSessions) *runningCluster {
 	t.Cleanup(client.CloseIdleConnections)
 	return &runningCluster{
 		base: "https://" + addr, client: client, issuer: provider.URL, as: as, idpKey: key, roots: roots,
+		stop: stop,
 	}
 }
 

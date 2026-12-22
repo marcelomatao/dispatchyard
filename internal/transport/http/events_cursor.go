@@ -47,7 +47,8 @@ func (c cursor) String() string {
 
 // parseCursor reads a cursor in the form String writes, and refuses any
 // other: each customer once, escaped as String escapes it, with a whole
-// position, at most maxStreamCustomers of them.
+// position in decimal with no leading zero, at most maxStreamCustomers of
+// them.
 func parseCursor(s string) (cursor, error) {
 	if s == "" || len(s) > maxCursorBytes {
 		return nil, errCursor
@@ -59,7 +60,7 @@ func parseCursor(s string) (cursor, error) {
 	c := make(cursor, len(entries))
 	for _, entry := range entries {
 		raw, num, ok := strings.Cut(entry, ":")
-		if !ok || raw == "" || num == "" || num[0] == '+' {
+		if !ok || raw == "" || num == "" || num[0] == '+' || num[0] == '0' && num != "0" {
 			return nil, errCursor
 		}
 		name, err := url.PathUnescape(raw)

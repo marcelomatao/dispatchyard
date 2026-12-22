@@ -3,6 +3,7 @@ package oidc
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -142,7 +143,7 @@ func TestLogout(t *testing.T) {
 	if resp := ta.get(LogoutPath, sc); resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("GET %s = %d, want 405: signing out takes a POST", LogoutPath, resp.StatusCode)
 	}
-	resp := ta.do(http.MethodPost, LogoutPath, sc)
+	resp := ta.postForm(LogoutPath, url.Values{"token": {ta.formToken(sc)}}, sc)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Body, msgSignedOut) {
 		t.Fatalf("POST %s = %d:\n%s", LogoutPath, resp.StatusCode, resp.Body)
 	}
@@ -157,6 +158,64 @@ func TestLogout(t *testing.T) {
 	}
 	if resp := ta.do(http.MethodPost, LogoutPath); resp.StatusCode != http.StatusOK {
 		t.Errorf("POST %s with no session = %d, want 200", LogoutPath, resp.StatusCode)
+	}
+}
+
+// postForm posts form to target on the broker's mux with cookies.
+func (ta *testAuth) postForm(target string, form url.Values, cookies ...*http.Cookie) reply {
+	req := httptest.NewRequestWithContext(ta.t.Context(), http.MethodPost, testPublicURL+target,
+		strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	ta.mux.ServeHTTP(rec, req)
+	return reply{StatusCode: rec.Code, Header: rec.Header(), Body: rec.Body.String()}
+}
+
+// formToken returns the form token of the session sc names, or fails.
+func (ta *testAuth) formToken(sc *http.Cookie) string {
+	ta.t.Helper()
+	s, err := ta.store.Session(ta.t.Context(), storeKey(sc.Value))
+	if err != nil || s.FormToken == "" {
+		ta.t.Fatalf("the session has no form token: %+v, %v", s, err)
+	}
+	return s.FormToken
+}
+
+// A sign-out post without the session's form token, as another site's
+// page could make, ends nothing: the session lives on and its cookie
+// stays.
+func TestLogoutRefusesAPostWithoutTheFormToken(t *testing.T) {
+	ta := newTestAuth(t)
+	ta.guard(ta.auth.RequireSignIn)
+	sc := ta.signIn()
+	token := ta.formToken(sc)
+	for name, form := range map[string]url.Values{
+		"no token":       {},
+		"an empty token": {"token": {""}},
+		"another token":  {"token": {newID()}},
+		"a longer token": {"token": {token + "x"}},
+	} {
+		resp := ta.postForm(LogoutPath, form, sc)
+		if resp.StatusCode != http.StatusForbidden || strings.Contains(resp.Body, msgSignedOut) {
+			t.Errorf("%s: POST %s = %d:\n%s", name, LogoutPath, resp.StatusCode, resp.Body)
+		}
+		for _, c := range resp.Cookies() {
+			if c.Name == sessionCookie {
+				t.Errorf("%s: the refusal sets the session cookie: %+v", name, c)
+			}
+		}
+		if resp := ta.get("/board/", sc); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: GET with the session after a refused sign-out = %d, want 200", name, resp.StatusCode)
+		}
+	}
+	if resp := ta.do(http.MethodPost, LogoutPath+"?token="+url.QueryEscape(token), sc); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("POST %s with the token in the address = %d, want 403", LogoutPath, resp.StatusCode)
+	}
+	if resp := ta.postForm(LogoutPath, url.Values{"token": {token}}, sc); resp.StatusCode != http.StatusOK {
+		t.Errorf("POST %s with the token = %d, want 200", LogoutPath, resp.StatusCode)
 	}
 }
 

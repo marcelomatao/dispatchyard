@@ -1,0 +1,3 @@
+# The operator runs dispatchyard migrate themselves.
+migrate:
+  enabled: false

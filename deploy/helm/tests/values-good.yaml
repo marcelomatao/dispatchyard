@@ -1,0 +1,55 @@
+# A complete, valid value set: every required value, with example.com names.
+# The bad sets in values-bad-*.yaml each change one thing in it.
+image:
+  repository: dispatchyard
+  tag: ci
+publicURL: https://dispatchyard.example.com
+tls:
+  secretName: dispatchyard-tls
+oidc:
+  issuer: https://id.example.com
+  clientID: dispatchyard
+  clientSecret:
+    secretName: dispatchyard-oidc
+  groupsScope: groups
+roles:
+  groups:
+    - group: dy-admins
+      roles: [admin]
+    - group: dy-operators
+      roles: [operator]
+      max_level: B
+agents:
+  authServers: [https://id.example.com]
+  registered:
+    - name: build-bot
+      issuer: https://id.example.com
+      client_id: build-bot
+      owner: ops
+      customer: acme
+postgres:
+  host: postgres.example.com
+  caSecret:
+    name: dispatchyard-postgres-ca
+  app:
+    passwordSecret:
+      name: dispatchyard-postgres-app
+  owner:
+    passwordSecret:
+      name: dispatchyard-postgres-owner
+keys:
+  secretName: dispatchyard-keys
+  checkpointKeyID: cp1
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress
+  postgres:
+    to:
+      - ipBlock:
+          cidr: 192.0.2.10/32
+  issuers:
+    to:
+      - ipBlock:
+          cidr: 198.51.100.0/24

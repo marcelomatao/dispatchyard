@@ -52,6 +52,24 @@ type Send func(ctx context.Context, kind string, e eventlog.Event) error
 func Follow(ctx context.Context, log eventlog.Store, customer eventlog.CustomerID, pos uint64, kinds []string,
 	lim Limits, send Send,
 ) (uint64, error) {
+	wants := func(kind string) bool { return slices.Contains(kinds, kind) }
+	return followMatching(ctx, log, customer, pos, wants, lim, send)
+}
+
+// FollowAll is Follow for every event of customer's log, whatever its
+// kind; an event of none is sent with the kind "". It is for a follower
+// that shows no event's data, such as the board's timeline, which shows
+// every event by its clear fields: Data keeps to the kinds' events.
+func FollowAll(ctx context.Context, log eventlog.Store, customer eventlog.CustomerID, pos uint64,
+	lim Limits, send Send,
+) (uint64, error) {
+	return followMatching(ctx, log, customer, pos, func(string) bool { return true }, lim, send)
+}
+
+// followMatching is Follow for the events whose kind wants.
+func followMatching(ctx context.Context, log eventlog.Store, customer eventlog.CustomerID, pos uint64,
+	wants func(kind string) bool, lim Limits, send Send,
+) (uint64, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, lim.Wait)
 	defer cancel()
 	sent, read := 0, 0
@@ -66,7 +84,7 @@ func Follow(ctx context.Context, log eventlog.Store, customer eventlog.CustomerI
 					customer, pos, e.Seq, e.Customer)
 			}
 			pos, read = e.Seq, read+1
-			if kind := KindOf(e.Type); slices.Contains(kinds, kind) {
+			if kind := KindOf(e.Type); wants(kind) {
 				if err := send(ctx, kind, e); err != nil {
 					return pos, err
 				}

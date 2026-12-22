@@ -1,0 +1,5 @@
+# expect: match pattern
+# A role name that would not fit in the Postgres URL as written.
+postgres:
+  app:
+    user: "app@evil"

@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+# test-install.sh: install the Dispatchyard chart on a throwaway kind cluster
+# and check that the broker is ready and refuses what it should.
+#
+#   IMAGE=dispatchyard:ci BINARY=path/to/dispatchyard \
+#   KIND_NODE_IMAGE=kindest/node:...@sha256:... DEX_IMAGE=... POSTGRES_IMAGE=... \
+#   deploy/helm/tests/test-install.sh
+#
+# It needs docker, kind, helm and openssl on the PATH, and makes everything
+# else: a CA for the test, Postgres with TLS and Dex in the namespace
+# dy-deps, the broker's keys with the binary, then installs the chart into
+# the namespace dy, which enforces the restricted Pod Security Standard. It
+# checks the health endpoint over TLS, that the board sends people to sign
+# in, that an MCP call with no token gets 401, and that the broker runs as
+# 65532 on a read-only root filesystem; then upgrades, which runs migrate
+# again, and uninstalls. Every password and secret is random, made here.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+chart="$here/../dispatchyard"
+: "${IMAGE:?}" "${BINARY:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
+cluster=dy-chart
+node="$cluster-control-plane"
+work="$(mktemp -d)"
+issuer=https://dex.dy-deps.svc:5556/dex
+
+k() { docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"; }
+step() { echo "── $* ──"; }
+
+diagnose() {
+	step "diagnostics"
+	k get all,pvc,networkpolicy,secret,configmap -A -o wide || true
+	k get events -A --sort-by=.lastTimestamp | tail -60 || true
+	for ns in dy dy-deps; do
+		k -n "$ns" describe pods || true
+		for p in $(k -n "$ns" get pods -o name 2>/dev/null); do
+			echo "── log of $ns/$p ──"
+			k -n "$ns" logs --all-containers "$p" --tail 200 || true
+		done
+	done
+}
+
+finish() {
+	local code=$?
+	[ "$code" -eq 0 ] || diagnose
+	kind delete cluster --name "$cluster" >/dev/null 2>&1 || true
+	rm -rf "$work"
+	exit "$code"
+}
+trap finish EXIT
+
+step "a CA and certificates for Postgres, Dex and the broker"
+openssl ecparam -name prime256v1 -genkey -noout -out "$work/ca.key"
+openssl req -x509 -new -key "$work/ca.key" -sha256 -days 1 -subj "/CN=dispatchyard chart test CA" \
+	-addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" -out "$work/ca.crt"
+for pair in postgres:postgres.dy-deps.svc dex:dex.dy-deps.svc broker:dispatchyard.dy.svc; do
+	name="${pair%%:*}" host="${pair#*:}"
+	openssl ecparam -name prime256v1 -genkey -noout -out "$work/$name.key"
+	openssl req -new -key "$work/$name.key" -subj "/CN=$host" -out "$work/$name.csr"
+	printf 'subjectAltName=DNS:%s,DNS:%s.cluster.local\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature\nbasicConstraints=CA:FALSE\n' \
+		"$host" "$host" >"$work/$name.ext"
+	openssl x509 -req -in "$work/$name.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial \
+		-days 1 -sha256 -extfile "$work/$name.ext" -out "$work/$name.crt" 2>/dev/null
+done
+
+step "the operator's keys, made as the README says"
+head -c 32 /dev/urandom >"$work/master.key"
+head -c 32 /dev/urandom >"$work/answer.key"
+"$BINARY" keys checkpoint --out "$work/cp1.key"
+# With no line break at the end: a Secret made from a file keeps it, and
+# the client secret and passwords reach the pods as variables, as they are.
+for f in client-secret app-password owner-password; do
+	openssl rand -hex 24 | tr -d '\n' >"$work/$f"
+done
+chmod -R a+rX "$work"
+
+step "a kind cluster"
+kind create cluster --name "$cluster" --image "$KIND_NODE_IMAGE" --config "$here/kind-config.yaml" --wait 180s
+kind load docker-image "$IMAGE" --name "$cluster"
+docker cp "$work/." "$node:/work"
+
+step "Postgres with TLS, and Dex, in dy-deps"
+k create namespace dy-deps
+k -n dy-deps create secret tls postgres-tls --cert /work/postgres.crt --key /work/postgres.key
+k -n dy-deps create secret tls dex-tls --cert /work/dex.crt --key /work/dex.key
+# The roles migrate expects: an owner, which owns the schema, and the app role.
+k -n dy-deps create secret generic postgres-init --from-literal=init.sql="$(
+	printf "CREATE ROLE dispatchyard_owner LOGIN PASSWORD '%s';\n" "$(cat "$work/owner-password")"
+	printf "CREATE ROLE dispatchyard_app LOGIN PASSWORD '%s';\n" "$(cat "$work/app-password")"
+	printf 'CREATE DATABASE dispatchyard OWNER dispatchyard_owner;\n'
+	printf '\\connect dispatchyard\nCREATE SCHEMA dispatchyard AUTHORIZATION dispatchyard_owner;\n'
+)"
+k -n dy-deps create secret generic dex-config --from-literal=config.yaml="$(
+	cat <<EOF
+issuer: $issuer
+storage: {type: memory}
+web:
+  https: 0.0.0.0:5556
+  tlsCert: /etc/dex/tls/tls.crt
+  tlsKey: /etc/dex/tls/tls.key
+oauth2: {skipApprovalScreen: true, responseTypes: [code]}
+staticClients:
+  - id: dispatchyard
+    name: Dispatchyard chart test
+    secret: $(cat "$work/client-secret")
+    redirectURIs: [https://dispatchyard.dy.svc/auth/callback]
+connectors:
+  - {type: mockCallback, id: mock, name: Test person}
+EOF
+)"
+k apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata: {name: postgres, namespace: dy-deps, labels: {app: postgres}}
+spec:
+  securityContext: {fsGroup: 70}
+  containers:
+    - name: postgres
+      image: $POSTGRES_IMAGE
+      args: [-c, ssl=on, -c, ssl_cert_file=/tls/tls.crt, -c, ssl_key_file=/tls/tls.key]
+      env: [{name: POSTGRES_PASSWORD, value: "$(openssl rand -hex 24)"}]
+      ports: [{containerPort: 5432}]
+      readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, dispatchyard]}, periodSeconds: 2}
+      volumeMounts:
+        - {name: tls, mountPath: /tls, readOnly: true}
+        - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+  volumes:
+    - {name: tls, secret: {secretName: postgres-tls, defaultMode: 0440}}
+    - {name: init, secret: {secretName: postgres-init}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: dy-deps}
+spec: {selector: {app: postgres}, ports: [{port: 5432}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: dex, namespace: dy-deps, labels: {app: dex}}
+spec:
+  containers:
+    - name: dex
+      image: $DEX_IMAGE
+      command: [/usr/local/bin/dex, serve, /etc/dex/config/config.yaml]
+      ports: [{containerPort: 5556}]
+      readinessProbe:
+        httpGet: {path: /dex/.well-known/openid-configuration, port: 5556, scheme: HTTPS}
+        periodSeconds: 2
+      volumeMounts:
+        - {name: tls, mountPath: /etc/dex/tls, readOnly: true}
+        - {name: config, mountPath: /etc/dex/config, readOnly: true}
+  volumes:
+    - {name: tls, secret: {secretName: dex-tls}}
+    - {name: config, secret: {secretName: dex-config}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dex, namespace: dy-deps}
+spec: {selector: {app: dex}, ports: [{port: 5556}]}
+EOF
+k -n dy-deps wait --for=condition=Ready pod/postgres pod/dex --timeout=300s
+
+step "the broker's namespace, restricted, and its Secrets"
+k create namespace dy
+k label namespace dy pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest
+k -n dy create secret tls dispatchyard-tls --cert /work/broker.crt --key /work/broker.key
+k -n dy create secret generic dispatchyard-oidc --from-file=client-secret=/work/client-secret
+k -n dy create secret generic dispatchyard-postgres-app --from-file=password=/work/app-password
+k -n dy create secret generic dispatchyard-postgres-owner --from-file=password=/work/owner-password
+k -n dy create secret generic dispatchyard-test-ca --from-file=ca.crt=/work/ca.crt
+k -n dy create configmap dispatchyard-test-ca --from-file=ca.crt=/work/ca.crt
+k -n dy create secret generic dispatchyard-keys --from-file=master.key=/work/master.key \
+	--from-file=answer.key=/work/answer.key --from-file=cp1.key=/work/cp1.key
+
+step "the namespace refuses a pod below the restricted level"
+if out="$(k -n dy run pss-probe --image="$IMAGE" --restart=Never --dry-run=server 2>&1)"; then
+	echo "a pod with no security context was admitted to dy: $out"
+	exit 1
+fi
+grep -F 'violates PodSecurity "restricted' <<<"$out"
+
+step "the chart refuses to install without TLS or sign-in"
+for unset in tls.secretName oidc.issuer oidc.clientSecret.secretName; do
+	if out="$(helm install refused "$chart" -n dy -f "$here/values-install.yaml" --set "$unset=" 2>&1)"; then
+		echo "the chart installed with $unset unset"
+		exit 1
+	fi
+	grep -F "$unset is not set" <<<"$out"
+done
+
+step "helm install"
+helm install dispatchyard "$chart" -n dy -f "$here/values-install.yaml" --wait --timeout 5m
+
+stop_forward() { docker exec "$node" pkill -f 'kubectl.* port-forward' || true; }
+
+# check_broker checks the running broker over TLS through a port-forward
+# inside the node, whose Host header is the broker's public host.
+check_broker() {
+	docker exec -d "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf -n dy \
+		port-forward svc/dispatchyard 443:443
+	local curl=(docker exec "$node" curl -sS --max-time 10 --cacert /work/ca.crt
+		--resolve dispatchyard.dy.svc:443:127.0.0.1)
+	local health=""
+	for _ in $(seq 1 30); do
+		health="$("${curl[@]}" -f https://dispatchyard.dy.svc/v1/health 2>/dev/null)" && break
+		sleep 1
+	done
+	echo "health: $health"
+	[ "$health" = '{"status":"STATUS_SERVING"}' ] || { echo "no healthy answer over TLS"; stop_forward; return 1; }
+
+	local board
+	board="$("${curl[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' https://dispatchyard.dy.svc/board)"
+	echo "board: $board"
+	case "$board" in
+	"303 https://dispatchyard.dy.svc/auth/login?"*) ;;
+	*) echo "the board did not send an unsigned-in person to sign in"; stop_forward; return 1 ;;
+	esac
+
+	local mcp
+	mcp="$("${curl[@]}" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+		-H 'Accept: application/json, text/event-stream' \
+		--data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' https://dispatchyard.dy.svc/mcp)"
+	echo "mcp without a token: $mcp"
+	stop_forward
+	[ "$mcp" = 401 ] || { echo "an MCP call with no token was not refused with 401"; return 1; }
+}
+
+# check_runtime checks, in the container runtime, that the broker runs as
+# 65532 on a read-only root filesystem.
+check_runtime() {
+	local id spec
+	id="$(docker exec "$node" crictl ps --name broker --state Running -q | head -1)"
+	spec="$(docker exec "$node" crictl inspect "$id")"
+	jq -e '.info.runtimeSpec.process.user.uid == 65532 and .info.runtimeSpec.process.user.gid == 65532' \
+		<<<"$spec" >/dev/null || { echo "the broker does not run as 65532:65532"; return 1; }
+	jq -e '.info.runtimeSpec.root.readonly == true' <<<"$spec" >/dev/null ||
+		{ echo "the broker's root filesystem is writable"; return 1; }
+	echo "the broker runs as 65532:65532 on a read-only root filesystem"
+
+	# copy-keys ran as the broker's user and left each key owner-only,
+	# with no feature gate on the cluster.
+	local pod uid code modes
+	pod="$(k -n dy get pods -l app.kubernetes.io/component=server -o jsonpath='{.items[0].metadata.name}')"
+	code="$(k -n dy get pod "$pod" -o jsonpath='{.status.initContainerStatuses[?(@.name=="copy-keys")].state.terminated.exitCode}')"
+	[ "$code" = 0 ] || { echo "copy-keys did not finish with exit 0 (got '$code')"; return 1; }
+	uid="$(k -n dy get pod "$pod" -o jsonpath='{.metadata.uid}')"
+	modes="$(docker exec "$node" sh -c "stat -c '%n %a %u' /var/lib/kubelet/pods/$uid/volumes/kubernetes.io~empty-dir/keys/*" |
+		awk '{ n = $1; sub(/.*\//, "", n); print n, $2, $3 }' | sort)"
+	echo "copied keys: $modes"
+	[ "$modes" = "$(printf 'answer.key 400 65532\ncp1.key 400 65532\nmaster.key 400 65532')" ] ||
+		{ echo "the copied keys are not answer.key, cp1.key and master.key, mode 400, owned by 65532"; return 1; }
+}
+
+step "the broker answers over TLS and refuses what it should"
+check_broker
+check_runtime
+if k -n dy get jobs -o name | grep -F migrate; then
+	echo "the migrate Job was not deleted after it succeeded"
+	exit 1
+fi
+
+step "helm upgrade runs migrate again"
+helm upgrade dispatchyard "$chart" -n dy -f "$here/values-install.yaml" --set podAnnotations.upgraded=yes \
+	--wait --timeout 5m
+k -n dy rollout status deploy/dispatchyard --timeout=120s
+check_broker
+# Each run of the migrate Job made one pod, and its events outlive the Job.
+runs="$(k -n dy get events --field-selector involvedObject.kind=Job,involvedObject.name=dispatchyard-migrate,reason=SuccessfulCreate -o name | wc -l)"
+echo "migrate Job runs: $runs"
+[ "$runs" -ge 2 ] || { echo "the migrate Job did not run on both install and upgrade"; exit 1; }
+
+step "helm uninstall keeps the data volume"
+helm uninstall dispatchyard -n dy --wait --timeout 2m
+k -n dy get pvc dispatchyard
+# The broker stops on SIGTERM, letting running requests finish.
+k -n dy wait --for=delete pod -l app.kubernetes.io/instance=dispatchyard --timeout=90s
+if k -n dy get pods -o name | grep .; then
+	echo "pods are left after uninstall"
+	exit 1
+fi
+echo "test-install: all passed"

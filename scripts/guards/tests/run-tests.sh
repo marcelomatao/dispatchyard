@@ -173,6 +173,47 @@ printf 'package a\n\nfunc Sub() {}\n' > a/sub.go && git add -A && git commit -q 
 EXPECT_TEXT="no test change in the same package"
 expect "a --no-verify commit is refused at the push" refuse git push -q origin main
 
+echo "secret-scan.sh (pre-commit hook, pre-push, CI)"
+new_repo secrets
+# A token in the shape of a GitHub personal access token, made at run time so
+# no secret-shaped string sits in this file; it was never a real token.
+token="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 36)"
+nogl="$TMP/nogitleaks" && mkdir -p "$nogl"
+for t in git bash sed grep cat head printf mkdir dirname; do ln -sf "$(command -v "$t")" "$nogl/$t"; done
+printf 'url = "https://example.invalid"\n' > clean.toml
+EXPECT_TEXT="secret scan did NOT run"
+PATH="$nogl" expect "without gitleaks the guard says so and lets the commit through" pass \
+  scripts/guards/secret-scan.sh --staged
+EXPECT_TEXT="no secret scan ran"
+CI=true PATH="$nogl" expect "without gitleaks under CI=true the guard fails" refuse \
+  scripts/guards/secret-scan.sh --all
+if command -v gitleaks >/dev/null; then
+  expect "a commit with no secret is accepted" pass commit -m "config: add the address"
+  printf 'token = "%s"\n' "$token" > leak.toml
+  EXPECT_TEXT="gitleaks found what looks like a secret"
+  expect "a commit with a token in it is refused" refuse commit -m "config: add the token"
+  out="$(scripts/guards/secret-scan.sh --staged 2>&1)"
+  if grep -qF "$token" <<< "$out"; then bad "the finding names no secret" "$out"; else ok "the finding names no secret"; fi
+  git commit -q --no-verify -m "config: add the token"
+  EXPECT_TEXT="gitleaks found what looks like a secret"
+  expect "a token committed with --no-verify is caught by the history scan" refuse \
+    scripts/guards/secret-scan.sh --all
+  git init -q --bare "$TMP/secrets-remote.git" && git remote add origin "$TMP/secrets-remote.git"
+  EXPECT_TEXT="gitleaks found what looks like a secret"
+  HARNESS_ALLOW_RED_PUSH=1 expect "and refused at the push" refuse git push -q origin main
+  mkdir -p fixtures && git mv leak.toml fixtures/leak.toml
+  git commit -q --no-verify -m "config: move the token to fixtures"
+  expect "a token moved away is still caught in the history" refuse scripts/guards/secret-scan.sh --all
+
+  new_repo secrets-allowed
+  mkdir -p fixtures && printf 'token = "%s"\n' "$token" > fixtures/leak.toml
+  printf "[extend]\nuseDefault = true\n\n[[allowlists]]\npaths = [ '''^fixtures/''' ]\n" > .gitleaks.toml
+  expect "a path the project's .gitleaks.toml allows is accepted" pass commit -m "fixtures: add a fake token"
+  expect "and passes the history scan" pass scripts/guards/secret-scan.sh --all
+else
+  echo "  skip  gitleaks is not installed: the scans themselves were not tested"
+fi
+
 echo
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

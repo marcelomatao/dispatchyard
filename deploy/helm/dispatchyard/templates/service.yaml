@@ -1,0 +1,20 @@
+{{- include "dispatchyard.check" . -}}
+# One port, the broker's HTTPS listener.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dispatchyard.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "dispatchyard.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports:
+    - name: https
+      port: {{ .Values.service.port }}
+      targetPort: https
+      protocol: TCP

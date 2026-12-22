@@ -1,0 +1,4 @@
+# The sign-in provider and agents' token issuers are checked against a
+# CA bundle of the operator's own.
+trustedCA:
+  configMapName: dispatchyard-trusted-ca

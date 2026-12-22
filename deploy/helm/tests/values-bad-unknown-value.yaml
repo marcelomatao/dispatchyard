@@ -1,0 +1,4 @@
+# expect: postgress
+# A misspelt value is refused, not ignored.
+postgress:
+  host: postgres.example.com

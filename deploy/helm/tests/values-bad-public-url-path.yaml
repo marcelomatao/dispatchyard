@@ -1,0 +1,2 @@
+# expect: publicURL must be a lower-case https URL with no path
+publicURL: https://dispatchyard.example.com/broker

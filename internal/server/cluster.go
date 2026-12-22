@@ -43,6 +43,9 @@ type ClusterConfig struct {
 	// each in its agent's customer, and their sweeper, which sweeps the
 	// customers of the registered agents.
 	Sessions AgentSessions
+	// Checkpoints configures the signed checkpoints of Sessions.Store's
+	// logs.
+	Checkpoints Checkpoints
 	// Version is the running binary's version.
 	Version string
 	// Logger receives the server's log lines. Nil discards them. Build it
@@ -53,7 +56,8 @@ type ClusterConfig struct {
 	Ready func(addr string)
 }
 
-// RunCluster serves the pages people use in cluster mode, the admin API,
+// RunCluster serves the pages people use in cluster mode, kept up to date
+// by the board's live route, the admin API,
 // over gRPC and as JSON under /v1/, the event stream at /events/v1, with
 // the admin API's sign-in, and the MCP tools to agents, over
 // HTTPS, TLS 1.3 only, on cfg.Listen until ctx is done, then stops, letting
@@ -119,14 +123,16 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	}
 
 	// The event stream signs its callers in as the admin API does, by
-	// their ID tokens.
+	// their ID tokens. The board's live route runs on it too, for people
+	// signed in to the pages, so its streams share the bound on each
+	// person's open streams and end at shutdown.
 	events := httptransport.NewEventsHandler(httptransport.EventsOptions{
 		Log: cfg.Sessions.Store, Customers: admin.customers, Logger: log,
 	})
 	bearer := httptransport.Caller{Auth: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles}}
 	mux := http.NewServeMux()
 	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, boardOf(backend, cfg.Sessions.Store, log),
-		httptransport.WithEvents(bearer, events)))
+		httptransport.WithEvents(bearer, events), httptransport.WithLive(events)))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}
@@ -136,6 +142,15 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 	// TLS handshake errors and the like go to the JSON log, not stderr.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
+	stopCheckpoints, err := cfg.Checkpoints.start(ctx, checkpointDeps{
+		log: cfg.Sessions.Store, clock: cfg.Sessions.Clock, customers: backend.Customers, logger: log,
+	})
+	if err != nil {
+		return errors.Join(err, stopAdmin())
+	}
+	// Deferred before the sweeper, so it runs after it and after the
+	// listener closes: the final checkpoints then cover every event.
+	defer stopCheckpoints()
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp", cfg.Listen)
 	if err != nil {

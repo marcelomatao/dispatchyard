@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dispatchyard"
+version = "0.0.0"
+description = "Python client for the Dispatchyard broker, checking every answer before an agent acts on it"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+# Pinned with hashes in requirements.txt, which is what CI installs.
+dependencies = ["cryptography==51.0.1"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -14,9 +14,17 @@ Agents connect through the Model Context Protocol (MCP), so any runtime that spe
 
 It runs as one Go binary: on a laptop with a single data file, or on a cluster with broker servers on Postgres and a small node agent on every machine.
 
+![Dispatchyard in the middle, connected to agents, people and other tools on one side, and to machines, model providers, a secrets vault and a sign-in provider on the other](docs/images/overview.png)
+
+*The full design. The connections to machines, model providers and the secrets vault are planned; [Status](#status) lists what exists today.*
+
 ## Status
 
-Early build. The binary and its three commands (`server`, `node`, `ctl`) exist, and the foundations are being built test first. Nothing here is ready to use yet.
+Pre-release preview. There is no release yet, and Dispatchyard is not ready for production use. No outside security review has been done; the known open items are listed in [docs/security/phase-1-threat-check.md](docs/security/phase-1-threat-check.md).
+
+**Local mode trusts one user.** On a laptop, any program that runs as the user who owns the broker's sockets acts as that user, the operator, and can answer any blocker, level D included. Run an agent you do not trust as another operating system user, which cannot reach the sockets, or use cluster mode, where agents sign in with their own tokens.
+
+What exists today: the event log with its hash chain and signed checkpoints, on SQLite (local mode) and Postgres (cluster mode); the MCP server with the blockers tools; the live board with sign-in for people; signed answers; the admin API and the command line; the event stream for outside tools; the Go SDK and the Python and TypeScript clients; and a first Helm chart. Leases, the node agent, rules and learning come in later phases.
 
 ```bash
 go build ./cmd/dispatchyard
@@ -45,7 +53,7 @@ There is no seed data yet: nothing in the code reads stored data so far.
 
 ## Releases
 
-Each version tag publishes archives for Linux and macOS on amd64 and arm64, an SPDX
+No version has been released yet. Once one is, each version tag publishes archives for Linux and macOS on amd64 and arm64, an SPDX
 components list (SBOM) per archive, the admin API's OpenAPI file, and a multi-arch image
 at `ghcr.io/marcelomatao/dispatchyard`. `checksums.txt` lists every file and is signed
 with [Sigstore](https://www.sigstore.dev/) by the release workflow; the image is signed

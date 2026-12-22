@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// Cluster mode keeps its log in a Postgres schema and seals blockers with
-// a master key from a file and customers' keys in a folder: all three are
+// Cluster mode keeps its log in a Postgres schema, seals blockers with a
+// master key from a file and customers' keys in a folder, and signs
+// checkpoints of the log with a key from a file into a folder: all are
 // required there, and have no effect in local mode, which keeps all of it
 // in data_dir.
 func TestValidateClusterStoreSettings(t *testing.T) {
@@ -39,6 +40,20 @@ func TestValidateClusterStoreSettings(t *testing.T) {
 			[]string{"keys_dir is not set"}},
 		{"no answer key file", with(goodCluster(), func(s *Settings) { s.AnswerKeyFile = "" }),
 			[]string{"answer_key_file is not set"}},
+		{"no checkpoint key file", with(goodCluster(), func(s *Settings) { s.CheckpointKeyFile = "" }),
+			[]string{"checkpoint_key_file is not set"}},
+		{"a checkpoint key file not named ID.key", with(goodCluster(), func(s *Settings) {
+			s.CheckpointKeyFile = "/etc/dy/checkpoint.pem"
+		}), []string{"checkpoint_key_file", ".key"}},
+		{"a checkpoint key file named only .key", with(goodCluster(), func(s *Settings) {
+			s.CheckpointKeyFile = "/etc/dy/.key"
+		}), []string{"checkpoint_key_file", ".key"}},
+		{"no checkpoint folder", with(goodCluster(), func(s *Settings) { s.CheckpointDir = "" }),
+			[]string{"checkpoint_dir is not set"}},
+		{"local with a checkpoint key file", with(goodLocal(), func(s *Settings) { s.CheckpointKeyFile = "/k.key" }),
+			[]string{"checkpoint_key_file", "no effect in local mode"}},
+		{"local with a checkpoint folder", with(goodLocal(), func(s *Settings) { s.CheckpointDir = "/c" }),
+			[]string{"checkpoint_dir", "no effect in local mode"}},
 		{"local with an answer key file", with(goodLocal(), func(s *Settings) { s.AnswerKeyFile = "/k" }),
 			[]string{"answer_key_file", "no effect in local mode"}},
 		{"local with a schema", with(goodLocal(), func(s *Settings) { s.PostgresSchema = "dy" }),
@@ -69,9 +84,10 @@ func TestLoadReadsTheClusterStoreSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.PostgresSchema != "dispatchyard" || s.MasterKeyFile != "/etc/dy/master.key" || s.KeysDir != "/var/lib/dy/keys" ||
-		s.AnswerKeyFile != "/etc/dy/answer.key" {
-		t.Errorf("Load() = schema %q, master key %q, keys %q, answer key %q",
-			s.PostgresSchema, s.MasterKeyFile, s.KeysDir, s.AnswerKeyFile)
+		s.AnswerKeyFile != "/etc/dy/answer.key" || s.CheckpointKeyFile != "/etc/dy/checkpoint.key" ||
+		s.CheckpointDir != "/var/lib/dy/checkpoints" {
+		t.Errorf("Load() = schema %q, master key %q, keys %q, answer key %q, checkpoint key %q, checkpoints %q",
+			s.PostgresSchema, s.MasterKeyFile, s.KeysDir, s.AnswerKeyFile, s.CheckpointKeyFile, s.CheckpointDir)
 	}
 }
 

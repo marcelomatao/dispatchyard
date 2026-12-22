@@ -165,7 +165,13 @@ func parseTime(field, s string, most int) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, invalidf("%s is not an RFC 3339 date-time", field)
 	}
-	return t.UTC(), nil
+	// The blocker keeps its times in UTC, as RFC 3339, which has four
+	// digits for the year: an offset can carry a time past them.
+	t = t.UTC()
+	if y := t.Year(); y < 0 || y > 9999 {
+		return time.Time{}, invalidf("%s is outside the years 0000 to 9999 in UTC", field)
+	}
+	return t, nil
 }
 
 // validSessionID reports whether id matches the schema's ^[A-Za-z0-9_-]+$

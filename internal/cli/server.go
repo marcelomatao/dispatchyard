@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/checkpoint"
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
@@ -48,8 +49,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 	dataDir := fs.String("data-dir", "",
 		"`folder` of the local-mode event log, events.db, where agents' sessions and "+
 			"blockers are recorded, of the keys blockers are sealed with, master.key and "+
-			"keys/, and of the key answers are signed with, answer.key, made on the first "+
-			"start for this user only; made with mode 0700 when "+
+			"keys/, of the key answers are signed with, answer.key, and of the signed "+
+			"checkpoints of the log, checkpoints/, with the key they are signed with, "+
+			"checkpoint.key, whose public half, checkpoint.pub, log verify --checkpoint-key "+
+			"takes; made on the first start for this user only; made with mode 0700 when "+
 			"missing (empty: register, heartbeat, raise_blocker and wait_for_answer are not available). "+
 			"Settings with data_dir set it too")
 	configPath := fs.String("config", "",
@@ -98,6 +101,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			return 1
 		}
 		var sessions server.AgentSessions
+		var checkpoints server.Checkpoints
 		if store == nil {
 			log.WarnContext(ctx, "no --data-dir: the broker keeps no event log, so the MCP tools "+
 				"register, heartbeat, raise_blocker and wait_for_answer are not available")
@@ -117,6 +121,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				return 1
 			}
 			log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", sessions.Signer.KeyID())
+			if checkpoints, err = openLocalCheckpoints(*dataDir); err != nil {
+				log.ErrorContext(ctx, "open the key that signs checkpoints of the log", "err", err)
+				return 1
+			}
 		}
 		err = server.Run(ctx, server.Config{
 			GRPCAddr:      *grpcAddr,
@@ -126,6 +134,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			MCPSocketPath: *mcpSocket,
 			Version:       version,
 			Sessions:      sessions,
+			Checkpoints:   checkpoints,
 			Authenticator: owner,
 			Logger:        log,
 		})
@@ -205,6 +214,54 @@ func openLocalAnswerKey(dir string) (*answer.Signer, error) {
 	return s, err
 }
 
+// localCheckpointKeyID is the id of local mode's checkpoint key, so its
+// files are checkpoint.key and checkpoint.pub.
+const localCheckpointKeyID = "checkpoint"
+
+// openLocalCheckpoints returns the checkpoints of local mode, in dir: the
+// key that signs them, checkpoint.key (mode 0600) with its public half,
+// checkpoint.pub, beside it, made on the first start and refused when group
+// or others may use it, and the folder they are written to, checkpoints/
+// (mode 0700). Kept beside the log, they catch a log changed behind the
+// broker's back by a program that knows nothing of them; whoever owns the
+// data dir can change both. It returns nothing for an empty dir.
+func openLocalCheckpoints(dir string) (server.Checkpoints, error) {
+	if dir == "" {
+		return server.Checkpoints{}, nil
+	}
+	signer, err := checkpoint.LoadSigner(dir, localCheckpointKeyID)
+	if errors.Is(err, fs.ErrNotExist) {
+		signer, err = checkpoint.GenerateKey(dir, localCheckpointKeyID)
+	}
+	if err != nil {
+		return server.Checkpoints{}, err
+	}
+	store, err := checkpoint.NewFolderStore(filepath.Join(dir, "checkpoints"))
+	if err != nil {
+		return server.Checkpoints{}, err
+	}
+	return server.Checkpoints{Signer: signer, Store: store}, nil
+}
+
+// openClusterCheckpoints returns the checkpoints of cluster mode: the key
+// in checkpoint_key_file, ID.key, which must exist, readable by its owner
+// only, since whoever verifies the log trusts its public half already, so
+// a broker never makes its own; and the folder checkpoint_dir, made for its
+// owner only when missing.
+func openClusterCheckpoints(s config.Settings) (server.Checkpoints, error) {
+	dir, file := filepath.Split(s.CheckpointKeyFile)
+	signer, err := checkpoint.LoadSigner(dir, strings.TrimSuffix(file, ".key"))
+	if err != nil {
+		return server.Checkpoints{}, fmt.Errorf("open the key that signs checkpoints: %w; "+
+			"make one with dispatchyard keys checkpoint", err)
+	}
+	store, err := checkpoint.NewFolderStore(s.CheckpointDir)
+	if err != nil {
+		return server.Checkpoints{}, err
+	}
+	return server.Checkpoints{Signer: signer, Store: store}, nil
+}
+
 // localFlags are the server flags of local mode only.
 var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket", "data-dir"}
 
@@ -234,6 +291,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 2
 	}
 	log := observe.NewLogger(stderr, nil)
+	checkpoints, err := openClusterCheckpoints(s)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
 	sessions, closeSessions, err := openClusterSessions(ctx, s)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
@@ -251,9 +313,10 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 			AuthorizationServers: s.AuthServers(),
 			Agents:               agents,
 		},
-		Sessions: sessions,
-		Version:  version,
-		Logger:   log,
+		Sessions:    sessions,
+		Checkpoints: checkpoints,
+		Version:     version,
+		Logger:      log,
 	})
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)

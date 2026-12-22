@@ -1,0 +1,19 @@
+{{define "content"}}
+{{with .Page}}
+<p>Read from this customer's event log over the last {{.Days}} days. A measure with nothing in its window has no value, which is not zero.</p>
+<table id="measures">
+<thead><tr><th>Measure</th><th>Value</th><th>Based on</th><th>Window</th><th>Should go</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr id="measure-{{.Key}}">
+<td>{{.Name}}</td>
+<td>{{.Value}}</td>
+<td>{{if .FedBy}}not recorded yet: fed by {{.FedBy}}{{else}}{{.Basis}}{{end}}</td>
+<td>{{with .From}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}} to {{with .To}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{if eq .Direction "zero"}}stay at zero{{else}}{{.Direction}}{{end}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{end}}
+{{end}}

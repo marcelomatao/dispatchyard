@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# pre-push: every commit being published passes check-commit.sh, and the pushed
-# tip passes every test layer, in order (scripts/guards/test-layers.sh).
+# pre-push: every commit being published passes check-commit.sh and the secret
+# scan (secret-scan.sh), and the pushed tip passes every test layer, in order
+# (scripts/guards/test-layers.sh).
 # One deliberate red push: HARNESS_ALLOW_RED_PUSH=1 git push ... (say why in the PR).
 root="$(git rev-parse --show-toplevel)" || exit 0
 guards="$root/scripts/guards"
-[ -x "$guards/check-commit.sh" ] && [ -x "$guards/test-layers.sh" ] \
+[ -x "$guards/check-commit.sh" ] && [ -x "$guards/test-layers.sh" ] && [ -x "$guards/secret-scan.sh" ] \
   || { echo "GUARD ERROR: scripts/guards is missing; the push was NOT checked" >&2; exit 0; }
 
 zero=0000000000000000000000000000000000000000
@@ -21,6 +22,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   for c in $commits; do
     "$guards/check-commit.sh" --commit "$c" || refused=1
   done
+  if [ -n "$commits" ]; then
+    first="$(printf '%s\n' "$commits" | head -1)"
+    if git cat-file -e "$first^" 2>/dev/null; then
+      "$guards/secret-scan.sh" --range "$first^" "$local_sha" || refused=1
+    else
+      "$guards/secret-scan.sh" --all || refused=1   # the first push of a new history
+    fi
+  fi
 
   if [ "${HARNESS_ALLOW_RED_PUSH:-0}" = 1 ]; then
     echo "NOTE: test layers SKIPPED for ${local_sha:0:7} by HARNESS_ALLOW_RED_PUSH=1; say why in the pull request" >&2

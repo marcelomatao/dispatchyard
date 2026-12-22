@@ -214,3 +214,35 @@ func TestStart(t *testing.T) {
 		t.Errorf("Start past the head = %v, want a refusal", err)
 	}
 }
+
+// FollowAll sends every event of the customer's log, those of no kind
+// with the kind "", and keeps Follow's limits.
+func TestFollowAllSendsEveryEvent(t *testing.T) {
+	store := mixedLog(t)
+	appendTo(t, store, "acme", "dev.dispatchyard.customer.opened")
+	var got []sent
+	pos, err := FollowAll(t.Context(), store, "acme", 1, testLimits, func(_ context.Context, kind string, e eventlog.Event) error {
+		got = append(got, sent{kind: kind, seq: e.Seq, c: e.Customer})
+		return nil
+	})
+	if err != nil || pos != 6 || !slices.Equal(seqs(got), []uint64{2, 3, 4, 5, 6}) {
+		t.Fatalf("sent %v, returned %d, %v; want 2 to 6", seqs(got), pos, err)
+	}
+	for _, s := range got {
+		if s.c != "acme" || s.kind != KindOf(typeAt(t, store, s.seq)) {
+			t.Errorf("sent %+v", s)
+		}
+	}
+	if got[4].kind != "" {
+		t.Errorf("the event of no kind was sent as %q", got[4].kind)
+	}
+	got = nil
+	pos, err = FollowAll(t.Context(), store, "acme", 0, Limits{Page: 2, MaxEvents: 2, MaxScan: 1000, Wait: time.Minute},
+		func(_ context.Context, kind string, e eventlog.Event) error {
+			got = append(got, sent{kind: kind, seq: e.Seq, c: e.Customer})
+			return nil
+		})
+	if err != nil || pos != 2 || !slices.Equal(seqs(got), []uint64{1, 2}) {
+		t.Errorf("MaxEvents 2: sent %v, returned %d, %v; want 1 and 2", seqs(got), pos, err)
+	}
+}

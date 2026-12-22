@@ -69,8 +69,10 @@ func parse(a Answer) (token, error) {
 	if !ok || len(a.Signature) > maxTokenLen {
 		return tk, refuse(Malformed, "signature is not a dya1 token of at most 4096 characters")
 	}
+	// Go's base64 decoders skip CR and LF even in strict mode; a token
+	// has one written form, so those are refused first.
 	payload, err := base64.RawURLEncoding.Strict().DecodeString(b64)
-	if err != nil {
+	if err != nil || strings.ContainsAny(b64, "\r\n") {
 		return tk, refuse(Malformed, "signature is not unpadded base64url")
 	}
 	var f [11]string

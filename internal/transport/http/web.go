@@ -37,8 +37,11 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/blockers/{id}/answer":  role.Answer,
 		"POST /board/blockers/{id}/answer": role.Answer,
 		"GET /board/agents":                role.Read,
+		"GET /board/measures":              role.Read, // from the log's clear fields
 		// The timeline shows events' clear fields, never their data.
 		"GET /board/events": role.Read,
+		// The live route sends again the sections of the pages above.
+		"GET " + livePath:   role.Read,
 		"GET " + EventsPath: role.Events, // an API route: a bearer token, not the cookie
 	}
 }
@@ -54,16 +57,37 @@ func WithEvents(c Caller, events http.Handler) WebOption {
 	return func(g *guardedMux) { g.api, g.events = c, events }
 }
 
+// WithLive keeps the board's pages up to date as the log moves: they
+// follow it through the live route, which runs on s, so its streams count
+// toward s's bound on each person's open streams and end when s closes.
+// Without this option the pages do not follow the log and the route
+// answers 503.
+func WithLive(s *EventStream) WebOption {
+	return func(g *guardedMux) { g.live = s }
+}
+
 // NewWebHandler returns the pages people use in cluster mode: the sign-in
 // routes, the board, which reads and changes b's services, and the event
 // stream (see WithEvents). Each route needs the permission webPermissions
 // gives it: a page but a public one needs a signed-in person whose groups
 // give, through roles, a role that allows it, and the stream a caller named
 // by their bearer token with such a role. Requests that change something
-// are refused when a browser sends them from another site.
+// are refused when a browser sends them from another site. Every response
+// carries the security headers, its errors and redirects included.
 func NewWebHandler(s SignIn, roles role.Mapping, b Board, opts ...WebOption) http.Handler {
 	h, _ := newWebMux(s, roles, b, opts...)
-	return http.NewCrossOriginProtection().Handler(h)
+	return withSecurityHeaders(http.NewCrossOriginProtection().Handler(h))
+}
+
+// withSecurityHeaders sets on every response, before next writes it, the
+// headers pageHeaders sets on a page but its type: the pages' policy, no
+// sniffing, no referrer and no caching. A handler may set its own
+// Cache-Control, as the static files do.
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		securityHeaders(w.Header())
+		next.ServeHTTP(w, r)
+	})
 }
 
 // newWebMux returns the pages' routes and the patterns registered, for the
@@ -77,6 +101,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	}
 	s.Register(r)
 	bd := newBoard(b)
+	bd.stream = r.live
 	r.Handle("GET /static/", staticHandler())
 	r.HandleFunc("GET /board", bd.home)
 	r.HandleFunc("GET /board/blockers", bd.blockers)
@@ -85,6 +110,8 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("POST /board/blockers/{id}/answer", bd.answer)
 	r.HandleFunc("GET /board/agents", bd.agents)
 	r.HandleFunc("GET /board/events", bd.events)
+	r.HandleFunc("GET "+livePath, bd.live)
+	r.HandleFunc("GET /board/measures", bd.measuresOf)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	r.registerAPI()
 	return r.mux, r.patterns
@@ -119,6 +146,7 @@ type guardedMux struct {
 	roles    role.Mapping
 	api      Caller       // names the callers of API routes
 	events   http.Handler // the event stream, or nil
+	live     *EventStream // what the board's live route runs on, or nil
 	patterns []string
 }
 
@@ -182,7 +210,7 @@ func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.
 			pageHeaders(w)
 			w.WriteHeader(http.StatusForbidden)
 			// The status is sent; a failed write cannot be reported.
-			_ = noRolePage.Execute(w, id.Name)
+			_ = noRolePage.Execute(w, struct{ Who, FormToken string }{id.Name, s.FormToken})
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(role.NewContext(r.Context(), id)))
@@ -199,15 +227,26 @@ func displayName(s oidc.Session) string {
 
 // pagePolicy is the content security policy of every page: the broker's
 // own script and style sheet and nothing else, no inline script or style,
-// forms posted only to the broker, no base element and no framing.
-const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; " +
-	"frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+// connections (the live route's stream) only to the broker, forms posted
+// only to the broker, no base element and no framing. It requires Trusted
+// Types, with one policy, the board's: a script can put a string into a
+// sink that parses HTML or loads code only through it, and board.js passes
+// it only the sections the broker rendered.
+const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+	"frame-ancestors 'none'; form-action 'self'; base-uri 'none'; " +
+	"require-trusted-types-for 'script'; trusted-types board"
 
 // pageHeaders sets the headers of every page: HTML, never cached, sent to
 // no other site as a referrer, and under pagePolicy.
 func pageHeaders(w http.ResponseWriter) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	securityHeaders(w.Header())
+}
+
+// securityHeaders sets in h what every response of the web handler
+// carries: not cached, not sniffed, sent to no other site as a referrer,
+// and under pagePolicy.
+func securityHeaders(h http.Header) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -215,11 +254,13 @@ func pageHeaders(w http.ResponseWriter) {
 }
 
 // noRolePage tells a signed-in person their groups give no role that opens
-// the page, and lets them sign out to try another account.
+// the page, and lets them sign out, with their session's form token, to
+// try another account.
 var noRolePage = template.Must(template.New("no-role").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Dispatchyard</title></head>
-<body><p>signed in as {{.}}, with no role that opens this page.
+<body><p>signed in as {{.Who}}, with no role that opens this page.
 Ask an admin to add you to a group that gives one.</p>
-<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+<form method="post" action="/auth/logout"><input type="hidden" name="token" value="{{.FormToken}}">
+<button type="submit">Sign out</button></form>
 </body></html>
 `))

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -174,7 +175,7 @@ func (h *EventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plainError(w, err.Error(), code)
 		return
 	}
-	h.stream(w, r, req)
+	h.run(w, r, h.apiSource(req))
 }
 
 // parse checks r's query and cursor against what the caller may see, and
@@ -200,7 +201,7 @@ func (h *EventStream) parse(r *http.Request) (streamRequest, int, error) {
 	if err != nil {
 		return streamRequest{}, code, err
 	}
-	from, code, err := h.start(r, customers)
+	from, code, err := streamStart(r, h.opts.Log, customers)
 	if err != nil {
 		return streamRequest{}, code, err
 	}
@@ -244,11 +245,11 @@ func (h *EventStream) customers(ctx context.Context, named []string) ([]eventlog
 	return out, 0, nil
 }
 
-// start returns the position to follow each customer after: those of the
+// streamStart returns the position to follow each customer after: those of the
 // cursor in Last-Event-ID, or else in after=, with a customer the cursor
 // does not name from the start of its log; with neither, each customer's
-// head.
-func (h *EventStream) start(r *http.Request, customers []eventlog.CustomerID) (cursor, int, error) {
+// head in log.
+func streamStart(r *http.Request, log eventlog.Store, customers []eventlog.CustomerID) (cursor, int, error) {
 	raw := r.Header.Get("Last-Event-ID")
 	if raw == "" {
 		raw = r.URL.Query().Get("after")
@@ -273,7 +274,7 @@ func (h *EventStream) start(r *http.Request, customers []eventlog.CustomerID) (c
 			pos := given[c]
 			after = &pos
 		}
-		pos, err := feed.Start(r.Context(), h.opts.Log, c, after)
+		pos, err := feed.Start(r.Context(), log, c, after)
 		var refused *feed.Refusal
 		switch {
 		case errors.As(err, &refused):
@@ -286,9 +287,56 @@ func (h *EventStream) start(r *http.Request, customers []eventlog.CustomerID) (c
 	return from, 0, nil
 }
 
-// stream sends req's events to w until the client goes, the store fails or
-// h closes.
-func (h *EventStream) stream(w http.ResponseWriter, r *http.Request, req streamRequest) {
+// maxBatch is how many events a stream reads before it sends what they
+// make: those ready at once, so a burst is rendered once where a source
+// renders a view.
+const maxBatch = 100
+
+// streamed is one event a stream read, with the stream's id after it.
+type streamed struct {
+	event eventlog.Event
+	id    string
+}
+
+// streamSource is what one stream follows and sends.
+type streamSource struct {
+	// from is the position to follow each customer after.
+	from cursor
+	// follow is one call of feed.Follow or feed.FollowAll for c after pos.
+	follow func(ctx context.Context, c eventlog.CustomerID, pos uint64, send feed.Send) (uint64, error)
+	// messages returns the server-sent messages to send for events read,
+	// in order, or "" for none.
+	messages func(ctx context.Context, read []streamed) (string, error)
+	// tick, when set, returns messages to send at a heartbeat, before its
+	// comment, with id the stream's id then; "" for none.
+	tick func(ctx context.Context, id string) (string, error)
+}
+
+// apiSource is the event stream's source for req: each event as one
+// CloudEvent.
+func (h *EventStream) apiSource(req streamRequest) streamSource {
+	return streamSource{
+		from: req.from,
+		follow: func(ctx context.Context, c eventlog.CustomerID, pos uint64, send feed.Send) (uint64, error) {
+			return feed.Follow(ctx, h.opts.Log, c, pos, req.kinds, streamLimits, send)
+		},
+		messages: func(_ context.Context, read []streamed) (string, error) {
+			var out strings.Builder
+			for _, s := range read {
+				b, err := json.Marshal(feed.CloudEventOf(s.event))
+				if err != nil {
+					return "", fmt.Errorf("encode an event: %w", err)
+				}
+				out.WriteString("id: " + s.id + "\ndata: " + string(b) + "\n\n")
+			}
+			return out.String(), nil
+		},
+	}
+}
+
+// run sends src's messages to w until the client goes, the store or src
+// fails, or h closes.
+func (h *EventStream) run(w http.ResponseWriter, r *http.Request, src streamSource) {
 	rc := http.NewResponseController(w)
 	// A stream outlives the server's read and write timeouts, which are
 	// for ordinary requests; a write that fails ends it.
@@ -305,38 +353,37 @@ func (h *EventStream) stream(w http.ResponseWriter, r *http.Request, req streamR
 
 	ctx, cancel := context.WithCancel(r.Context())
 	events := make(chan eventlog.Event)
-	failed := make(chan error, len(req.from)) // one slot per follower, so none blocks
+	failed := make(chan error, len(src.from)) // one slot per follower, so none blocks
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel() // runs before wg.Wait
-	for c, pos := range req.from {
-		wg.Go(func() { failed <- follow(ctx, h.opts.Log, c, pos, req.kinds, events) })
+	for c, pos := range src.from {
+		wg.Go(func() { failed <- followInto(ctx, c, pos, src.follow, events) })
 	}
 
 	ticks, stop := h.opts.ticker(h.opts.Heartbeat)
 	defer stop()
-	at := maps.Clone(req.from)
+	at := maps.Clone(src.from)
 	// The first message is the cursor alone, so a client that loses the
 	// connection before any event resumes where the stream started.
 	if err := write(rc, w, "id: "+at.String()+"\n\n"); err != nil {
 		return
 	}
+	read := func(e eventlog.Event) streamed {
+		at[e.Customer] = e.Seq
+		return streamed{event: e, id: at.String()}
+	}
 	for {
+		var msg string
+		var err error
 		select {
 		case e := <-events:
-			at[e.Customer] = e.Seq
-			b, err := json.Marshal(feed.CloudEventOf(e))
-			if err != nil {
-				h.log.ErrorContext(ctx, "event stream: encode an event", "err", err)
-				return
-			}
-			if err := write(rc, w, "id: "+at.String()+"\ndata: "+string(b)+"\n\n"); err != nil {
-				return
-			}
+			msg, err = src.messages(ctx, drain(events, []streamed{read(e)}, read))
 		case <-ticks:
-			if err := write(rc, w, ": heartbeat\n\n"); err != nil {
-				return
+			if src.tick != nil {
+				msg, err = src.tick(ctx, at.String())
 			}
+			msg += ": heartbeat\n\n"
 		case err := <-failed:
 			if ctx.Err() == nil {
 				h.log.ErrorContext(ctx, "event stream failed", "err", err)
@@ -347,12 +394,36 @@ func (h *EventStream) stream(w http.ResponseWriter, r *http.Request, req streamR
 		case <-h.closed:
 			return
 		}
+		if err != nil {
+			h.log.ErrorContext(ctx, "event stream failed", "err", err)
+			return
+		}
+		if msg != "" {
+			if err := write(rc, w, msg); err != nil {
+				return
+			}
+		}
 	}
 }
 
-// follow hands events, in order, the events of kinds in c's log after pos,
-// until ctx ends or the store fails, and returns why it stopped.
-func follow(ctx context.Context, log eventlog.Store, c eventlog.CustomerID, pos uint64, kinds []string,
+// drain adds to batch, through read, the events ready on events at once,
+// up to maxBatch in all.
+func drain(events <-chan eventlog.Event, batch []streamed, read func(eventlog.Event) streamed) []streamed {
+	for len(batch) < maxBatch {
+		select {
+		case e := <-events:
+			batch = append(batch, read(e))
+		default:
+			return batch
+		}
+	}
+	return batch
+}
+
+// followInto hands events, in order, what follow reads of c's log after
+// pos, until ctx ends or the store fails, and returns why it stopped.
+func followInto(ctx context.Context, c eventlog.CustomerID, pos uint64,
+	follow func(context.Context, eventlog.CustomerID, uint64, feed.Send) (uint64, error),
 	events chan<- eventlog.Event,
 ) error {
 	send := func(ctx context.Context, _ string, e eventlog.Event) error {
@@ -365,7 +436,7 @@ func follow(ctx context.Context, log eventlog.Store, c eventlog.CustomerID, pos 
 	}
 	for {
 		var err error
-		if pos, err = feed.Follow(ctx, log, c, pos, kinds, streamLimits, send); err != nil {
+		if pos, err = follow(ctx, c, pos, send); err != nil {
 			return err
 		}
 	}

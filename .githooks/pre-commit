@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# pre-commit: no secret in the staged change (scripts/guards/secret-scan.sh, with gitleaks).
+root="$(git rev-parse --show-toplevel)" || exit 0
+guard="$root/scripts/guards/secret-scan.sh"
+[ -x "$guard" ] || { echo "GUARD ERROR: $guard is missing; the commit was NOT scanned for secrets" >&2; exit 0; }
+exec "$guard" --staged
