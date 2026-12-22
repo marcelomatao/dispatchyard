@@ -20,6 +20,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 // serverName is the name the broker gives clients at initialization.
@@ -47,6 +48,9 @@ type ServerOptions struct {
 	// Keys seal the blockers agents raise, with each customer's key. Nil
 	// runs without them: raise_blocker answers that it is not available.
 	Keys blocker.Keys
+	// LeasePolicy is what request_lease's admission decides by. One with no
+	// floors means lease.DefaultPolicy.
+	LeasePolicy lease.Policy
 	// Signer signs the answers recorded through the tools' answer service
 	// with the broker's key. Nil records none; wait_for_answer still reads
 	// the answers recorded elsewhere.

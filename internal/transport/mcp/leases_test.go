@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -64,5 +65,27 @@ func TestLeaseToolsRefuseWhatTheyCannotServe(t *testing.T) {
 	_, err := callAs(t, failing.release(), &buildBot, releaseIn{LeaseID: "lse_x"})
 	if err == nil || !strings.Contains(err.Error(), "could not record") || strings.Contains(err.Error(), "/var/lib") {
 		t.Errorf("release on a failing log: %v", err)
+	}
+}
+
+// request_lease decides by the policy the server was given.
+func TestRequestLeaseDecidesByTheServersPolicy(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	p := lease.DefaultPolicy()
+	p.Floors["test"] = lease.Amounts{}
+	ts := newToolSet(ServerOptions{Log: store, Clock: clock.Now, LeasePolicy: p})
+	if err := resource.NewService(store, clock.Now).ReportMachine(t.Context(), "acme", "node:m", resource.Machine{
+		Name: "m", Memory: resource.Amount{Total: 100, Free: 100}, Disk: resource.Amount{Total: 100, Free: 100},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Under the default floors a test needs 4 GiB; under this policy, none.
+	got, err := callAs(t, ts.requestLease(), &buildBot, requestLeaseIn{SessionID: reg.SessionID, Kind: "test", Repo: "r", Command: "c"})
+	if err != nil || got.State != string(lease.Granted) {
+		t.Errorf("request_lease = %+v, %v; want granted under the server's policy", got, err)
 	}
 }

@@ -65,3 +65,14 @@ func TestBandsDoNotFlap(t *testing.T) {
 		t.Error("a machine that reports nothing is tight")
 	}
 }
+
+func TestKinds(t *testing.T) {
+	k := Kinds()
+	if len(k) != 4 || k[0] != "build" || k[3] != "model_call" {
+		t.Errorf("Kinds() = %v", k)
+	}
+	k[0] = "changed"
+	if Kinds()[0] != "build" {
+		t.Error("changing what Kinds returned changed the kinds")
+	}
+}

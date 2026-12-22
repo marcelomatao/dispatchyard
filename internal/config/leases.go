@@ -1,0 +1,89 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+)
+
+// floorEntry is one kind's floor in the lease policy file.
+type floorEntry struct {
+	MemoryBytes uint64 `json:"memory_bytes"`
+	DiskBytes   uint64 `json:"disk_bytes"`
+}
+
+// leasePolicyFile is the JSON form of the lease policy file. Absent keys
+// keep lease.DefaultPolicy's values.
+type leasePolicyFile struct {
+	Floors            map[string]floorEntry `json:"floors"`
+	TightAtPercent    *int                  `json:"tight_at_percent"`
+	EasedAtPercent    *int                  `json:"eased_at_percent"`
+	LeasesPerAgent    *int                  `json:"leases_per_agent"`
+	LeasesPerCustomer *int                  `json:"leases_per_customer"`
+}
+
+// LoadLeasePolicy reads what admission decides by from the JSON file at
+// path, or returns lease.DefaultPolicy when path is empty. The file is an
+// object with any of the keys "floors" (by kind of step, "build", "test",
+// "render" or "model_call", an object with "memory_bytes" and
+// "disk_bytes"), "tight_at_percent" and "eased_at_percent" (the bands of a
+// machine's use, eased below tight), "leases_per_agent" and
+// "leases_per_customer". A key left out keeps its default. Keys and kinds
+// match exactly, and anything unknown is an error, which wraps ErrInvalid.
+func LoadLeasePolicy(path string) (lease.Policy, error) {
+	p := lease.DefaultPolicy()
+	if path == "" {
+		return p, nil
+	}
+	b, err := readSmallFile(path)
+	if err != nil {
+		return lease.Policy{}, err
+	}
+	where := "lease_policy_file " + path
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(b, &top); err != nil {
+		return lease.Policy{}, fmt.Errorf("%w: %s: %w", ErrInvalid, where, err)
+	}
+	var probs problems
+	checkKeys(&probs, where, top, []string{"floors", "tight_at_percent", "eased_at_percent",
+		"leases_per_agent", "leases_per_customer"})
+	if len(probs) > 0 {
+		return lease.Policy{}, errors.Join(probs...)
+	}
+	var f leasePolicyFile
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		return lease.Policy{}, fmt.Errorf("%w: %s: %w", ErrInvalid, where, err)
+	}
+	for kind, fl := range f.Floors {
+		if !slices.Contains(lease.Kinds(), kind) {
+			probs.invalidf("%s: floors: unknown kind %q; the kinds are %v", where, kind, lease.Kinds())
+			continue
+		}
+		p.Floors[kind] = lease.Amounts{MemoryBytes: fl.MemoryBytes, DiskBytes: fl.DiskBytes}
+	}
+	if f.TightAtPercent != nil {
+		p.EnterTight = float64(*f.TightAtPercent) / 100
+	}
+	if f.EasedAtPercent != nil {
+		p.LeaveTight = float64(*f.EasedAtPercent) / 100
+	}
+	if f.LeasesPerAgent != nil {
+		p.PerAgent = *f.LeasesPerAgent
+	}
+	if f.LeasesPerCustomer != nil {
+		p.PerCustomer = *f.LeasesPerCustomer
+	}
+	if len(probs) > 0 {
+		return lease.Policy{}, errors.Join(probs...)
+	}
+	if err := p.Check(); err != nil {
+		return lease.Policy{}, fmt.Errorf("%w: %s: %w", ErrInvalid, where, err)
+	}
+	return p, nil
+}

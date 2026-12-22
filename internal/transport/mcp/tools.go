@@ -51,7 +51,7 @@ func newToolSet(opts ServerOptions) *tools {
 		ts.sessions = agentsession.New(opts.Log, agentsession.Options{
 			Clock: opts.Clock, HeartbeatEvery: opts.HeartbeatEvery, MissedBeats: opts.MissedBeats,
 		})
-		ts.leases = lease.NewService(opts.Log, lease.Options{Clock: opts.Clock})
+		ts.leases = lease.NewService(opts.Log, lease.Options{Clock: opts.Clock, Policy: opts.LeasePolicy})
 		if opts.Keys != nil {
 			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
 			ts.answers = answer.NewService(opts.Log, opts.Keys, opts.Signer, answer.ServiceOptions{Clock: opts.Clock})
