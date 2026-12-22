@@ -138,6 +138,11 @@ type Settings struct {
 	// many leases may hold room at once (see LoadLeasePolicy). Empty keeps
 	// the defaults, in either mode.
 	LeasePolicyFile string `json:"lease_policy_file"`
+	// CheckpointCopyFile is the JSON file of the object store bucket the
+	// signed checkpoints are also copied to, each locked so that no one can
+	// overwrite or delete it before its lock ends (see LoadCheckpointCopy).
+	// Empty copies them nowhere.
+	CheckpointCopyFile string `json:"checkpoint_copy_file"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
