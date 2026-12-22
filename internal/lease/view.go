@@ -42,6 +42,9 @@ type Lease struct {
 	// the session heartbeats again; AskedAt is when it was last asked.
 	Asked   string    `json:"asked"`
 	AskedAt time.Time `json:"asked_at"`
+	// Change is the size of the change its step made, as its agent
+	// claimed it at release; nil if it claimed none.
+	Change *Change `json:"change,omitempty"`
 }
 
 // View is one customer's leases, built from the log, with the agents'
@@ -142,6 +145,16 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l.Asked, l.AskedAt = d.Reason, e.Time
+	case TypeChangeClaimed:
+		var d changeData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		l, ok := v.leases[d.LeaseID]
+		if !ok || l.State != Released || l.Change != nil {
+			return fmt.Errorf("lease: a change claimed for lease %q, which is not released or has one", d.LeaseID)
+		}
+		l.Change = &d.Change
 	case TypeKept:
 		var d startedData
 		l, err := v.held(e, &d, &d.LeaseID)

@@ -28,11 +28,11 @@ func TestServiceMovesALease(t *testing.T) {
 		t.Fatalf("start: %+v, %v", l, err)
 	}
 	used := Amounts{MemoryBytes: 3 << 30}
-	if l, err = svc.Release(ctx, h, l.ID, used); err != nil || l.State != Released ||
+	if l, err = svc.Release(ctx, h, l.ID, used, Change{}); err != nil || l.State != Released ||
 		l.Reason != ReasonReleased || l.Used != used {
 		t.Fatalf("release: %+v, %v", l, err)
 	}
-	if _, err := svc.Release(ctx, h, l.ID, Amounts{}); !errors.Is(err, ErrMove) {
+	if _, err := svc.Release(ctx, h, l.ID, Amounts{}, Change{}); !errors.Is(err, ErrMove) {
 		t.Errorf("a second release: %v, want ErrMove", err)
 	}
 }
@@ -61,7 +61,7 @@ func TestServiceRefusesMoves(t *testing.T) {
 	// Only the agent that holds a lease releases it.
 	other := h
 	other.Agent = "docs-bot"
-	if _, err := svc.Release(ctx, other, l.ID, Amounts{}); !errors.Is(err, ErrNoLease) {
+	if _, err := svc.Release(ctx, other, l.ID, Amounts{}, Change{}); !errors.Is(err, ErrNoLease) {
 		t.Errorf("another agent's release: %v, want ErrNoLease", err)
 	}
 	var got Lease

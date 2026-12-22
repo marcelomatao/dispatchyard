@@ -89,3 +89,28 @@ func TestRequestLeaseDecidesByTheServersPolicy(t *testing.T) {
 		t.Errorf("request_lease = %+v, %v; want granted under the server's policy", got, err)
 	}
 }
+
+// A release that says the size of its change gets the recorded change
+// back; one that does not, as version 1 agents, gets version 1's result.
+func TestReleaseTakesTheChangeSize(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	ts := newTools(store, clock)
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := requestLeaseIn{SessionID: reg.SessionID, Kind: "test", Repo: "dispatchyard", Command: "make check"}
+	for name, change := range map[string]*lease.Change{"version 1": nil, "version 2": {Commits: new(uint64)}} {
+		got, err := callAs(t, ts.requestLease(), &buildBot, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := callAs(t, ts.release(), &buildBot, releaseIn{LeaseID: got.LeaseID, Change: change})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (out.Change != nil) != (change != nil) || (change != nil && *out.Change.Commits != 0) {
+			t.Errorf("%s: release gave back change %+v, want %+v", name, out.Change, change)
+		}
+	}
+}

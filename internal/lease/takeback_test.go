@@ -74,12 +74,12 @@ func TestTakeBackFromATightMachine(t *testing.T) {
 	if got := lease(t, svc, ls[1].ID); got.State != TakenBack {
 		t.Errorf("an hour on, the taken back lease is %s; want it held until someone releases it", got.State)
 	}
-	if _, err := svc.Release(t.Context(), h, ls[1].ID, Amounts{}); err != nil {
+	if _, err := svc.Release(t.Context(), h, ls[1].ID, Amounts{}, Change{}); err != nil {
 		t.Fatal(err)
 	}
 	takeBack(t, svc, 1)
 	report(t, store, clock, "builder-1", 50)
-	if _, err := svc.Release(t.Context(), h, ls[0].ID, Amounts{}); err != nil {
+	if _, err := svc.Release(t.Context(), h, ls[0].ID, Amounts{}, Change{}); err != nil {
 		t.Fatal(err)
 	}
 	takeBack(t, svc, 0)
