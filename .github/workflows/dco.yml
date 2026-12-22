@@ -10,6 +10,11 @@ permissions:
 
 jobs:
   dco:
+    # Dependabot signs off with a different address than the one it commits with,
+    # and it certifies nothing. GitHub sets the pull request's author, so a
+    # commit cannot claim to be Dependabot. A skipped job satisfies the required
+    # check.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
