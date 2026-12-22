@@ -14,6 +14,10 @@ Agents connect through the Model Context Protocol (MCP), so any runtime that spe
 
 It runs as one Go binary: on a laptop with a single data file, or on a cluster with broker servers on Postgres and a small node agent on every machine.
 
+![Dispatchyard in the middle, connected to agents, people and other tools on one side, and to machines, model providers, a secrets vault and a sign-in provider on the other](docs/images/overview.png)
+
+*The full design. The connections to machines, model providers and the secrets vault are planned; [Status](#status) lists what exists today.*
+
 ## Status
 
 Pre-release preview. There is no release yet, and Dispatchyard is not ready for production use. No outside security review has been done; the known open items are listed in [docs/security/phase-1-threat-check.md](docs/security/phase-1-threat-check.md).
