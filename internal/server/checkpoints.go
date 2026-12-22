@@ -32,6 +32,10 @@ type Checkpoints struct {
 	Signer *checkpoint.Signer
 	// Store keeps them. It is required with a Signer.
 	Store checkpoint.Store
+	// Copy, when set, is the locked bucket every checkpoint is copied to
+	// after it is taken, so that whoever can change the log and the store
+	// cannot change every copy.
+	Copy *checkpoint.LockedCopy
 	// Policy says when a log's checkpoint is due. The zero Policy means a
 	// checkpoint every thousand events or five minutes.
 	Policy checkpoint.Policy
@@ -84,10 +88,17 @@ func (c Checkpoints) start(ctx context.Context, d checkpointDeps) (stop func(), 
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
-	runner, err := checkpoint.NewRunner(cp, checkpoint.RunnerOptions{
+	opts := checkpoint.RunnerOptions{
 		Customers: checkpointedLogs(d.customers), Logger: log,
 		Taken: d.metrics.Taken, Failed: d.metrics.Failed,
-	})
+	}
+	if c.Copy != nil {
+		opts.Copy = func(ctx context.Context, customer eventlog.CustomerID) error {
+			_, err := c.Copy.Sync(ctx, c.Store, customer)
+			return err
+		}
+	}
+	runner, err := checkpoint.NewRunner(cp, opts)
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
