@@ -73,3 +73,12 @@ func TestSweeperLapsesGrants(t *testing.T) {
 		t.Errorf("the lease after the sweep: %s (%s), want released as lapsed", got.State, got.Reason)
 	}
 }
+
+// The MCP tools decide leases by the sessions' policy.
+func TestMCPOptionsCarryTheLeasePolicy(t *testing.T) {
+	p := lease.DefaultPolicy()
+	p.PerAgent = 1
+	if got := (AgentSessions{Policy: p}).mcpOptions("test", nil).LeasePolicy; got.PerAgent != 1 {
+		t.Errorf("the MCP options decide by %+v, want the sessions' policy", got)
+	}
+}
