@@ -154,7 +154,7 @@ func TestAdminBackend(t *testing.T) {
 // the log for its timeline: none without a log, and the same with one.
 func TestBoardServices(t *testing.T) {
 	none := boardOf(grpctransport.Backend{}, nil, nil)
-	if none.Customers != nil || none.Sessions != nil || none.Blockers != nil || none.Events != nil {
+	if none.Customers != nil || none.Sessions != nil || none.Blockers != nil || none.Events != nil || none.Resources != nil {
 		t.Errorf("with no log: %+v, want no services", none)
 	}
 	store := memory.New()
@@ -165,8 +165,8 @@ func TestBoardServices(t *testing.T) {
 	backend.FreshSignIn = time.Hour
 	all := boardOf(backend, store, nil)
 	if all.Customers != backend.Customers || all.Sessions != backend.Sessions || all.Blockers != backend.Blockers ||
-		all.Events != store || all.FreshSignIn != time.Hour {
-		t.Errorf("with a log and keys: %+v, want the admin calls' services and the log", all)
+		all.Events != store || all.FreshSignIn != time.Hour || all.Resources == nil {
+		t.Errorf("with a log and keys: %+v, want the admin calls' services, the log and the machines", all)
 	}
 }
 

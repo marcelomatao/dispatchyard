@@ -8,6 +8,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
 )
@@ -50,10 +51,14 @@ func (a AgentSessions) adminBackend(configured []eventlog.CustomerID,
 
 // boardOf returns what the board's pages read and change: the admin
 // calls' services in b, so both see and record the same, and store, the
-// log its timeline reads. log receives what goes wrong on a page.
+// log its timeline and the machines' room are read from. log receives what goes wrong on a page.
 func boardOf(b grpctransport.Backend, store eventlog.Store, log *slog.Logger) httptransport.Board {
-	return httptransport.Board{
+	board := httptransport.Board{
 		Customers: b.Customers, Blockers: b.Blockers, Sessions: b.Sessions, Events: store,
 		FreshSignIn: b.FreshSignIn, Clock: b.Clock, Logger: log,
 	}
+	if store != nil {
+		board.Resources = resource.NewService(store, b.Clock)
+	}
+	return board
 }
