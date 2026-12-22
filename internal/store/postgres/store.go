@@ -24,6 +24,7 @@ type Store struct {
 	pool   *pgxpool.Pool
 	schema string // the schema name as given
 	events string // the events table, quoted
+	leader string // the leader table, quoted
 
 	l    *listener
 	stop context.CancelFunc
@@ -53,6 +54,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, schema string) (*Store, error)
 		pool:   pool,
 		schema: schema,
 		events: q + ".events",
+		leader: q + ".leader",
 		l:      newListener(pool.Config().ConnConfig, schema),
 		stop:   stop,
 		done:   make(chan struct{}),
