@@ -16,6 +16,9 @@ import (
 // The kinds of step a lease may be for.
 var kinds = []string{"build", "test", "render", "model_call"}
 
+// Kinds returns the kinds of step a lease may be for.
+func Kinds() []string { return slices.Clone(kinds) }
+
 // The longest repo and command, in characters, as the MCP schemas allow.
 const (
 	MaxRepo    = 256

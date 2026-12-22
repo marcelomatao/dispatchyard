@@ -133,6 +133,11 @@ type Settings struct {
 	// roles in cluster mode (see LoadRoles). It is required there: without
 	// it no one signed in could do anything.
 	RolesFile string `json:"roles_file"`
+	// LeasePolicyFile is the JSON file of what admission decides by: the
+	// floors of each kind of step, the bands of a machine's use and how
+	// many leases may hold room at once (see LoadLeasePolicy). Empty keeps
+	// the defaults, in either mode.
+	LeasePolicyFile string `json:"lease_policy_file"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker

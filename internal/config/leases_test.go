@@ -1,0 +1,58 @@
+package config
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+)
+
+func TestLoadLeasePolicy(t *testing.T) {
+	p, err := LoadLeasePolicy("")
+	if err != nil || p.EnterTight != lease.DefaultPolicy().EnterTight {
+		t.Fatalf("no file: %+v, %v; want the default policy", p, err)
+	}
+	p, err = LoadLeasePolicy(writeFile(t, `{"floors": {"test": {"memory_bytes": 2147483648, "disk_bytes": 1073741824}},
+		"tight_at_percent": 85, "eased_at_percent": 70, "leases_per_agent": 2}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := lease.DefaultPolicy()
+	if p.Floors["test"] != (lease.Amounts{MemoryBytes: 2 << 30, DiskBytes: 1 << 30}) || p.Floors["build"] != def.Floors["build"] ||
+		p.EnterTight != 0.85 || p.LeaveTight != 0.70 || p.PerAgent != 2 || p.PerCustomer != def.PerCustomer {
+		t.Errorf("policy = %+v; want the file's values over the defaults", p)
+	}
+}
+
+func TestLoadLeasePolicyRefuses(t *testing.T) {
+	for name, file := range map[string]string{
+		"not JSON":             `{`,
+		"an unknown key":       `{"floor": {}}`,
+		"a key in other case":  `{"Floors": {}}`,
+		"an unknown kind":      `{"floors": {"deploy": {"memory_bytes": 1}}}`,
+		"an unknown floor key": `{"floors": {"test": {"memory": 1}}}`,
+		"eased above tight":    `{"tight_at_percent": 70, "eased_at_percent": 80}`,
+		"tight past full":      `{"tight_at_percent": 110}`,
+		"no lease per agent":   `{"leases_per_agent": 0}`,
+		"a negative floor":     `{"floors": {"test": {"memory_bytes": -1}}}`,
+	} {
+		if _, err := LoadLeasePolicy(writeFile(t, file)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: error = %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
+// lease_policy_file is a setting of either mode, from the file or the
+// environment.
+func TestLeasePolicyFileIsASetting(t *testing.T) {
+	path := writeFile(t, `{"mode": "local", "data_dir": "/var/lib/dy", "lease_policy_file": "/etc/dy/leases.json"}`)
+	s, err := Load(path, nil)
+	if err != nil || s.LeasePolicyFile != "/etc/dy/leases.json" {
+		t.Errorf("from the file: %q, %v", s.LeasePolicyFile, err)
+	}
+	s, err = Load("", []string{"DISPATCHYARD_MODE=local", "DISPATCHYARD_DATA_DIR=/var/lib/dy",
+		"DISPATCHYARD_LEASE_POLICY_FILE=/etc/dy/other.json"})
+	if err != nil || s.LeasePolicyFile != "/etc/dy/other.json" {
+		t.Errorf("from the environment: %q, %v", s.LeasePolicyFile, err)
+	}
+}
