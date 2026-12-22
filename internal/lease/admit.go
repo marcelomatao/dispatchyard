@@ -1,0 +1,114 @@
+package lease
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/marcelomatao/dispatchyard/internal/resource"
+)
+
+// decision is admission's answer for a lease: the machine or model account
+// to grant it on, or, when neither is set, why it waits.
+type decision struct {
+	machine, account, reason string
+}
+
+// admit decides, in code alone, whether lease l can be granted now and
+// where: within the policy's limits on leases per agent and per customer,
+// a model call on an account with every quota left, any other step on a
+// machine that is not tight and keeps its step's size free in memory and
+// disk without reaching the tight line. It never calls a model.
+func (v *View) admit(l Lease) decision {
+	agent, customer := 0, 0
+	for _, o := range v.leases {
+		if o.ID != l.ID && o.State.HoldsRoom() {
+			customer++
+			if o.Agent == l.Agent {
+				agent++
+			}
+		}
+	}
+	switch {
+	case agent >= v.policy.PerAgent:
+		return decision{reason: fmt.Sprintf("%s holds %d leases, its most at once", l.Agent, agent)}
+	case customer >= v.policy.PerCustomer:
+		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
+	}
+	if l.Step.Kind == "model_call" {
+		return v.admitCall()
+	}
+	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate))
+}
+
+// admitCall picks the model account whose scarcest quota has the most
+// left, among those with every quota left.
+func (v *View) admitCall() decision {
+	best, bestLeft := "", -1.0
+	for _, a := range v.resources.Accounts() {
+		left := math.Inf(1)
+		for _, q := range a.Quotas {
+			left = min(left, float64(q.Room())/float64(q.Limit))
+		}
+		if left > 0 && left > bestLeft {
+			best, bestLeft = a.Name, left
+		}
+	}
+	if best == "" {
+		return decision{reason: "no model account has quota left"}
+	}
+	return decision{account: best}
+}
+
+// admitStep picks the machine with the most memory left after the step,
+// among those not tight that have size free and stay below the tight line
+// with it.
+func (v *View) admitStep(size Amounts) decision {
+	machines := v.resources.Machines()
+	if len(machines) == 0 {
+		return decision{reason: "no machine has reported its room"}
+	}
+	best, bestLeft, anyEased := "", uint64(0), false
+	for _, m := range machines {
+		if v.tight[m.Name] {
+			continue
+		}
+		anyEased = true
+		mem, disk := v.free(m)
+		if mem < size.MemoryBytes || disk < size.DiskBytes {
+			continue
+		}
+		mem, disk = mem-size.MemoryBytes, disk-size.DiskBytes
+		if fraction(m.Memory.Total-mem, m.Memory.Total) >= v.policy.EnterTight ||
+			fraction(m.Disk.Total-disk, m.Disk.Total) >= v.policy.EnterTight {
+			continue
+		}
+		if best == "" || mem > bestLeft {
+			best, bestLeft = m.Name, mem
+		}
+	}
+	switch {
+	case best != "":
+		return decision{machine: best}
+	case !anyEased:
+		return decision{reason: "every machine is tight"}
+	}
+	return decision{reason: fmt.Sprintf("no machine has %.1f GiB of memory and %.1f GiB of disk free",
+		float64(size.MemoryBytes)/gib, float64(size.DiskBytes)/gib)}
+}
+
+// free is the memory and disk machine m has free for a new step: what it
+// last reported, less the size of each lease on it whose use the report
+// cannot hold yet, because its step had not started, or was granted after
+// the report.
+func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
+	mem, disk = m.Memory.Free, m.Disk.Free
+	for _, l := range v.leases {
+		if l.Machine != m.Name || !l.State.HoldsRoom() || (l.State != Granted && !l.GrantedAt.After(m.ReportedAt)) {
+			continue
+		}
+		s := v.policy.size(l.Step.Kind, l.Estimate)
+		mem -= min(mem, s.MemoryBytes)
+		disk -= min(disk, s.DiskBytes)
+	}
+	return mem, disk
+}
