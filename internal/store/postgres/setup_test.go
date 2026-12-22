@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -20,10 +21,11 @@ func TestIntegrationSetupIsIdempotent(t *testing.T) {
 func TestIntegrationSetupRefusesOtherVersion(t *testing.T) {
 	f := newFixture(t)
 	f.setup(t)
-	f.exec(t, f.super, "UPDATE "+ident(f.schema)+".schema_version SET version = 2")
+	newer := strconv.Itoa(Version + 1)
+	f.exec(t, f.super, "INSERT INTO "+ident(f.schema)+".schema_version VALUES ("+newer+")")
 	err := Setup(t.Context(), f.connect(t, f.owner), f.schema, f.app)
-	if err == nil || !strings.Contains(err.Error(), "version 2") {
-		t.Fatalf("setup over version 2: got %v, want a version error", err)
+	if err == nil || !strings.Contains(err.Error(), "version "+newer) {
+		t.Fatalf("setup over version %s: got %v, want a version error", newer, err)
 	}
 }
 
@@ -51,5 +53,38 @@ func TestIntegrationAppRoleCannotChangeEvents(t *testing.T) {
 		if !strings.Contains(err.Error(), why) {
 			t.Fatalf("%s: got %v, want %q", sql, err, why)
 		}
+	}
+}
+
+// The app role starts, reads, touches and ends sessions, and nothing more
+// on their table: changing or dropping the table needs the owner.
+func TestIntegrationAppRoleKeepsSessions(t *testing.T) {
+	f := newFixture(t)
+	f.setup(t)
+	app := f.connect(t, f.app)
+	sessions := ident(f.schema) + ".sessions"
+	key := strings.Repeat("ab", 32)
+	for _, sql := range []string{
+		"INSERT INTO " + sessions + " VALUES ('" + key + "', 'sub', 'https://id.example.test', '', false, '{}', now(), now(), now(), now(), 'f')",
+		"SELECT count(*) FROM " + sessions,
+		"UPDATE " + sessions + " SET last_seen = now()",
+		"DELETE FROM " + sessions,
+	} {
+		f.exec(t, app, sql)
+	}
+	for sql, why := range map[string]string{
+		"TRUNCATE " + sessions:                         "permission denied",
+		"DROP TABLE " + sessions:                       "must be owner",
+		"ALTER TABLE " + sessions + " DROP COLUMN key": "must be owner",
+	} {
+		_, err := app.Exec(t.Context(), sql)
+		wantRefused(t, sql, err)
+		if !strings.Contains(err.Error(), why) {
+			t.Fatalf("%s: got %v, want %q", sql, err, why)
+		}
+	}
+	// A key that is not a SHA-256 in hex, such as a cookie's own value, is refused.
+	if _, err := app.Exec(t.Context(), "INSERT INTO "+sessions+" VALUES ('raw-cookie-value', 'sub', 'iss', '', false, '{}', now(), now(), now(), now(), 'f')"); err == nil {
+		t.Error("the sessions table took a key that is not 64 hex digits")
 	}
 }

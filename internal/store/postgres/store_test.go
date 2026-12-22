@@ -23,10 +23,10 @@ func TestIntegrationConformance(t *testing.T) {
 func TestIntegrationNewRefusesOtherVersion(t *testing.T) {
 	f := newFixture(t)
 	f.setup(t)
-	f.exec(t, f.super, "UPDATE "+ident(f.schema)+".schema_version SET version = 2")
+	f.exec(t, f.super, "INSERT INTO "+ident(f.schema)+".schema_version VALUES ($1)", Version+1)
 	if s, err := New(t.Context(), f.pool(t, f.app), f.schema); err == nil {
 		s.Close()
-		t.Fatal("New on a schema at version 2 succeeded")
+		t.Fatalf("New on a schema at version %d succeeded", Version+1)
 	}
 }
 
