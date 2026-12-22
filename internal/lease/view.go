@@ -11,6 +11,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
@@ -33,34 +34,51 @@ type Lease struct {
 	// Used is what the step used, as given at release.
 	Used        Amounts   `json:"used"`
 	RequestedAt time.Time `json:"requested_at"`
+	// GrantedAt is when it was granted, if it was.
+	GrantedAt time.Time `json:"granted_at"`
 	// MovedAt is when it last moved.
 	MovedAt time.Time `json:"moved_at"`
 }
 
-// View is one customer's leases, built from the log, and the agents'
-// sessions they are for. Make one with NewView. It is a views.View: it
-// changes only by Apply.
+// View is one customer's leases, built from the log, with the agents'
+// sessions they are for and the machines and model accounts they hold,
+// and which machines are tight under its policy. Make one with NewView.
+// It is a views.View: it changes only by Apply.
 type View struct {
-	leases   map[string]*Lease
-	sessions *agentsession.View
+	policy    Policy
+	leases    map[string]*Lease
+	sessions  *agentsession.View
+	resources *resource.View
+	tight     map[string]bool
 }
 
 var _ views.View = (*View)(nil)
 
 // NewView returns an empty view.
-func NewView() *View {
-	return &View{leases: make(map[string]*Lease), sessions: agentsession.NewView()}
+func NewView() *View { return newView(DefaultPolicy()) }
+
+func newView(p Policy) *View {
+	return &View{policy: p, leases: make(map[string]*Lease), sessions: agentsession.NewView(),
+		resources: resource.NewView(), tight: make(map[string]bool)}
 }
 
 // Apply changes the view by one event. The agent sessions' events go to
-// the sessions' own view, and other kinds leave it as it was. An event of
+// the sessions' own view, and the reports of machines and accounts to the
+// resources' own, which also moves a machine between its bands; other
+// kinds leave it as it was. An event of
 // its own that it cannot read, that names a lease it does not hold, or
 // that moves a lease in a way a lease cannot move, is an error: the log
 // disagrees with itself.
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
-	default:
-		return v.sessions.Apply(e)
+	case resource.TypeMachineReported, resource.TypeAccountReported:
+		if err := v.resources.Apply(e); err != nil {
+			return err
+		}
+		if m, ok := v.resources.Machine(e.Subject); ok && e.Type == resource.TypeMachineReported {
+			v.tight[m.Name] = v.policy.tight(v.tight[m.Name], m.Memory.Total-m.Memory.Free, m.Memory.Total,
+				m.Disk.Total-m.Disk.Free, m.Disk.Total)
+		}
 	case TypeRequested:
 		var d requestedData
 		if err := decode(e, &d); err != nil {
@@ -90,7 +108,7 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: the grant of lease %q holds %q and %q, want one of a machine or an account",
 				d.LeaseID, d.Machine, d.Account)
 		}
-		l.Machine, l.Account, l.LapsesAt, l.Reason = d.Machine, d.Account, d.LapsesAt, ""
+		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
 	case TypeStarted:
 		var d startedData
 		if _, err := v.move(e, &d, &d.LeaseID, Running); err != nil {
@@ -113,6 +131,8 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l.Reason = d.Reason
+	default:
+		return v.sessions.Apply(e)
 	}
 	return nil
 }
@@ -179,12 +199,17 @@ func (v *View) Lapsed(now time.Time) []Lease {
 	return out
 }
 
+// Tight reports whether the machine called name is tight.
+func (v *View) Tight(name string) bool { return v.tight[name] }
+
 // Session returns the agent session with the given id.
 func (v *View) Session(id string) (agentsession.Session, bool) { return v.sessions.Session(id) }
 
 type snapshot struct {
-	Sessions json.RawMessage `json:"sessions"`
-	Leases   []Lease         `json:"leases"`
+	Sessions  json.RawMessage `json:"sessions"`
+	Resources json.RawMessage `json:"resources"`
+	Tight     []string        `json:"tight"`
+	Leases    []Lease         `json:"leases"`
 }
 
 // Snapshot returns the whole state.
@@ -193,7 +218,18 @@ func (v *View) Snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(snapshot{Sessions: sessions, Leases: v.Leases()})
+	resources, err := v.resources.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	var tight []string
+	for name, t := range v.tight {
+		if t {
+			tight = append(tight, name)
+		}
+	}
+	slices.Sort(tight)
+	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases()})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -206,6 +242,14 @@ func (v *View) Restore(b []byte) error {
 	if err := sessions.Restore(snap.Sessions); err != nil {
 		return fmt.Errorf("lease: restore: %w", err)
 	}
+	resources := resource.NewView()
+	if err := resources.Restore(snap.Resources); err != nil {
+		return fmt.Errorf("lease: restore: %w", err)
+	}
+	tight := make(map[string]bool, len(snap.Tight))
+	for _, name := range snap.Tight {
+		tight[name] = true
+	}
 	leases := make(map[string]*Lease, len(snap.Leases))
 	for _, l := range snap.Leases {
 		if _, ok := leases[l.ID]; ok {
@@ -216,6 +260,6 @@ func (v *View) Restore(b []byte) error {
 		}
 		leases[l.ID] = &l
 	}
-	v.leases, v.sessions = leases, sessions
+	v.leases, v.sessions, v.resources, v.tight = leases, sessions, resources, tight
 	return nil
 }

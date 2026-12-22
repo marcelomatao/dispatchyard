@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// A lease's life through the service: queued, granted, started and
-// released by its agent, with what the step used.
+// A lease's life through the service: queued at its request while no
+// machine has reported, granted, started and released by its agent, with
+// what the step used.
 func TestServiceMovesALease(t *testing.T) {
 	svc, clock, h := newTestService(t, Options{})
 	ctx := t.Context()
@@ -15,8 +16,8 @@ func TestServiceMovesALease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l, err = svc.Queue(ctx, acme, l.ID, "no machine has room"); err != nil || l.State != Queued || l.Reason != "no machine has room" {
-		t.Fatalf("queue: %+v, %v", l, err)
+	if l.State != Queued || l.Reason != "no machine has reported its room" {
+		t.Fatalf("request: %+v, want queued", l)
 	}
 	clock.Advance(time.Minute)
 	if l, err = svc.Grant(ctx, acme, l.ID, "builder-1", ""); err != nil || l.State != Granted ||
@@ -54,8 +55,8 @@ func TestServiceRefusesMoves(t *testing.T) {
 	if _, err := svc.Grant(ctx, acme, l.ID, "", ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a grant of nothing: %v, want ErrInvalid", err)
 	}
-	if _, err := svc.Queue(ctx, acme, "lse_nowhere", "x"); !errors.Is(err, ErrNoLease) {
-		t.Errorf("queueing a lease that does not exist: %v, want ErrNoLease", err)
+	if _, err := svc.Grant(ctx, acme, "lse_nowhere", "builder-1", ""); !errors.Is(err, ErrNoLease) {
+		t.Errorf("granting a lease that does not exist: %v, want ErrNoLease", err)
 	}
 	// Only the agent that holds a lease releases it.
 	other := h
@@ -64,8 +65,8 @@ func TestServiceRefusesMoves(t *testing.T) {
 		t.Errorf("another agent's release: %v, want ErrNoLease", err)
 	}
 	var got Lease
-	if err := svc.Read(ctx, acme, func(v *View) { got, _ = v.Lease(l.ID) }); err != nil || got.State != Requested {
-		t.Errorf("after the refused moves the lease is %+v, %v; want still requested", got, err)
+	if err := svc.Read(ctx, acme, func(v *View) { got, _ = v.Lease(l.ID) }); err != nil || got.State != Queued {
+		t.Errorf("after the refused moves the lease is %+v, %v; want still queued", got, err)
 	}
 }
 

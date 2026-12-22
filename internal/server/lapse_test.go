@@ -50,6 +50,10 @@ func TestSweeperLapsesGrants(t *testing.T) {
 	if _, err := leases.Grant(ctx, acme, l.ID, "builder-1", ""); err != nil {
 		t.Fatal(err)
 	}
+	head, err := store.Head(ctx, acme)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	ticks := make(chan time.Time)
 	stop := AgentSessions{Store: store, Clock: clock.Now, Ticks: ticks}.startSweeper(ctx, []eventlog.CustomerID{acme}, nil)
@@ -58,7 +62,7 @@ func TestSweeperLapsesGrants(t *testing.T) {
 	ticks <- clock.Now()
 	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err := store.Wait(wait, acme, 3); err != nil {
+	if err := store.Wait(wait, acme, head.Seq); err != nil {
 		t.Fatalf("no event after the sweep: %v", err)
 	}
 	var got lease.Lease

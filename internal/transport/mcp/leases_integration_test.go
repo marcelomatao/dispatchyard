@@ -32,7 +32,7 @@ func TestIntegrationSocketAgentRequestsAndReleasesALease(t *testing.T) {
 		"session_id": reg.SessionID, "kind": "build", "repo": "dispatchyard", "command": "make build",
 		"estimate": map[string]any{"memory_bytes": 2 << 30},
 	}, &got)
-	if got.State != "requested" {
+	if got.State != "queued" || got.Reason == "" {
 		t.Errorf("request_lease = %+v", got)
 	}
 	// The schema refuses what the tool would never take.

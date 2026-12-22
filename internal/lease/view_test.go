@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 func applyAll(t *testing.T, v *View, events []eventlog.Event) {
@@ -93,7 +94,7 @@ func TestViewBuildsALease(t *testing.T) {
 	want := Lease{
 		ID: "l1", SessionID: "s1", Agent: "build-bot", Owner: "ops", Step: testStep(), Estimate: est,
 		State: Released, Reason: ReasonReleased, Machine: "builder-1", LapsesAt: t0.Add(3 * time.Minute),
-		Used: Amounts{MemoryBytes: 6 << 30}, RequestedAt: t0, MovedAt: t0.Add(time.Hour),
+		Used: Amounts{MemoryBytes: 6 << 30}, RequestedAt: t0, GrantedAt: t0.Add(2 * time.Minute), MovedAt: t0.Add(time.Hour),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("l1 = %+v\nwant %+v", got, want)
@@ -164,5 +165,43 @@ func TestViewSnapshotRestores(t *testing.T) {
 		if err := NewView().Restore([]byte(snap)); err == nil {
 			t.Errorf("a snapshot with %s was restored", name)
 		}
+	}
+}
+
+// The view follows each machine's reports and moves it between its bands
+// under its policy, and the snapshot keeps which machines are tight.
+func TestViewFollowsTheBands(t *testing.T) {
+	report := func(free uint64, at time.Time) eventlog.Event {
+		e, err := resource.MachineReported(acme, "node:builder-1", resource.Machine{
+			Name: "builder-1", Memory: resource.Amount{Total: 100, Free: free}, Disk: resource.Amount{Total: 100, Free: 100},
+		}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	v := NewView()
+	applyAll(t, v, []eventlog.Event{report(50, t0), report(9, t0.Add(time.Second))})
+	if !v.Tight("builder-1") {
+		t.Fatal("builder-1 at 91% used is not tight")
+	}
+	applyAll(t, v, []eventlog.Event{report(15, t0.Add(2*time.Second))})
+	if !v.Tight("builder-1") {
+		t.Error("builder-1 eased at 85% used, above the leaving line")
+	}
+	b, err := v.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewView()
+	if err := c.Restore(b); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Tight("builder-1") {
+		t.Error("the restored view lost that builder-1 is tight")
+	}
+	applyAll(t, c, []eventlog.Event{report(25, t0.Add(3*time.Second))})
+	if c.Tight("builder-1") || c.Tight("nowhere") {
+		t.Error("builder-1 at 75% used is still tight, or a machine that never reported is")
 	}
 }
