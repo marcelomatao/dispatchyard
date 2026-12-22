@@ -1,0 +1,39 @@
+{
+  "about": "Repositories every client's lease helper must measure the same way. See README.md, section changes.json.",
+  "cases": [
+    {
+      "name": "two commits under the lease",
+      "steps": [
+        {"write": "a.txt", "lines": 3}, {"commit": "first"},
+        {"write": "a.txt", "lines": 5}, {"write": "b.txt", "lines": 1}, {"commit": "second"}
+      ],
+      "change": {"commits": 2, "lines_added": 6, "lines_removed": 0, "files": 2}
+    },
+    {
+      "name": "lines removed",
+      "steps": [{"delete": "README.md"}, {"commit": "drop the readme"}],
+      "change": {"commits": 1, "lines_added": 0, "lines_removed": 2, "files": 1}
+    },
+    {
+      "name": "no commits: work left uncommitted is not counted",
+      "steps": [{"write": "a.txt", "lines": 4}],
+      "change": {"commits": 0, "lines_added": 0, "lines_removed": 0, "files": 0}
+    },
+    {
+      "name": "a binary file: its lines are unknown, so both line counts are missing",
+      "steps": [{"binary": "logo.bin"}, {"write": "a.txt", "lines": 1}, {"commit": "add a logo"}],
+      "change": {"commits": 1, "files": 2}
+    },
+    {
+      "name": "history rewritten under the lease: nothing can be counted",
+      "steps": [{"write": "a.txt", "lines": 1}, {"rewrite": "start again"}],
+      "change": null
+    },
+    {
+      "name": "not a git repository",
+      "not_a_repository": true,
+      "steps": [],
+      "change": null
+    }
+  ]
+}

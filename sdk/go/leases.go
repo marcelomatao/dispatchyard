@@ -24,6 +24,10 @@ type RequestLeaseInput struct {
 	Repo      string   `json:"repo"`
 	Command   string   `json:"command"`
 	Estimate  *Amounts `json:"estimate,omitempty"`
+	// Dir, which is not sent, is the working copy of the step's repository.
+	// When it is set, WithLease reads from git the size of the change made
+	// by the commits under the lease and sends it with the release.
+	Dir string `json:"-"`
 }
 
 // Lease is a lease as the broker holds it.
@@ -50,6 +54,9 @@ func (c *Client) RequestLease(ctx context.Context, in RequestLeaseInput) (Lease,
 type ReleaseInput struct {
 	LeaseID string   `json:"lease_id"`
 	Used    *Amounts `json:"used,omitempty"`
+	// Change is the size of the change the step made, as far as the agent
+	// knows it; a broker before version 2 of release refuses it.
+	Change *Change `json:"change,omitempty"`
 }
 
 // Release hands back a lease's room. It is not made again after a dropped
@@ -80,18 +87,27 @@ const releaseWait = 30 * time.Second
 // the broker queues it, WithLease gives it up and returns a *QueuedError
 // without running step. A failing step's error is returned as it is, even
 // if the release fails too; otherwise a failed release is the error. The
-// release is sent even after ctx ends.
+// release is sent even after ctx ends. With in.Dir set, the release
+// carries the change made by the commits under the lease, each count git
+// could not give left out.
 func (c *Client) WithLease(ctx context.Context, in RequestLeaseInput,
 	step func(ctx context.Context, l Lease) error) (err error) {
 	l, err := c.RequestLease(ctx, in)
 	if err != nil {
 		return err
 	}
-	ran := false
+	ran, base := false, ""
+	if in.Dir != "" {
+		base = head(ctx, in.Dir)
+	}
 	defer func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseWait)
 		defer cancel()
-		_, rerr := c.Release(rctx, ReleaseInput{LeaseID: l.ID})
+		rel := ReleaseInput{LeaseID: l.ID}
+		if ran {
+			rel.Change = changeSince(rctx, in.Dir, base)
+		}
+		_, rerr := c.Release(rctx, rel)
 		switch {
 		case !ran && err == nil:
 			err = &QueuedError{Lease: l}
