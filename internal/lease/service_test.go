@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -14,30 +17,43 @@ type testClock struct{ now time.Time }
 func (c *testClock) Now() time.Time          { return c.now }
 func (c *testClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
 
-func newTestService(t *testing.T) (*Service, *testClock) {
+// newTestService returns a service on a new log, its clock, and build-bot
+// with a live session in it.
+func newTestService(t *testing.T, opts Options) (*Service, *testClock, Holder) {
 	t.Helper()
 	clock := &testClock{now: t0}
-	return NewService(newStore(), Options{Clock: clock.Now}), clock
+	opts.Clock = clock.Now
+	store := memory.New()
+	return NewService(store, opts), clock, session(t, store, clock, "build-bot")
 }
 
-func newStore() *memory.Store { return memory.New() }
+// session registers a session of agent in store, and returns it as a holder.
+func session(t *testing.T, store *memory.Store, clock *testClock, agent string) Holder {
+	t.Helper()
+	s, err := agentsession.New(store, agentsession.Options{Clock: clock.Now}).Register(t.Context(),
+		agentsession.Agent{Customer: acme, Name: agent, Owner: "ops"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Holder{Customer: acme, SessionID: s.ID, Agent: agent, Owner: "ops"}
+}
 
 func TestRequestOpensALease(t *testing.T) {
-	svc, _ := newTestService(t)
+	svc, _, h := newTestService(t, Options{})
 	est := Amounts{MemoryBytes: 8 << 30, CPUMillis: 2000}
-	l, err := svc.Request(t.Context(), buildBot(), testStep(), est)
+	l, err := svc.Request(t.Context(), h, testStep(), est)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(l.ID, "lse_") || l.State != Requested || l.Agent != "build-bot" || l.Owner != "ops" ||
-		l.SessionID != "s1" || l.Step != testStep() || l.Estimate != est || !l.RequestedAt.Equal(t0) {
+		l.SessionID != h.SessionID || l.Step != testStep() || l.Estimate != est || !l.RequestedAt.Equal(t0) {
 		t.Errorf("lease = %+v", l)
 	}
 	var got Lease
 	if err := svc.Read(t.Context(), acme, func(v *View) { got, _ = v.Lease(l.ID) }); err != nil || got != l {
 		t.Errorf("read back %+v, %v; want %+v", got, err, l)
 	}
-	other, err := svc.Request(t.Context(), buildBot(), testStep(), Amounts{})
+	other, err := svc.Request(t.Context(), h, testStep(), Amounts{})
 	if err != nil || other.ID == l.ID {
 		t.Errorf("a second request: %+v, %v; want a lease of its own", other, err)
 	}
@@ -46,9 +62,9 @@ func TestRequestOpensALease(t *testing.T) {
 // The step's text comes from the agent: it is checked, and known secret
 // shapes in it are masked before it is stored.
 func TestRequestChecksAndMasksTheStep(t *testing.T) {
-	svc, _ := newTestService(t)
+	svc, _, h := newTestService(t, Options{})
 	secret := "ghp_" + strings.Repeat("a", 36)
-	l, err := svc.Request(t.Context(), buildBot(), Step{Kind: "build", Repo: "dispatchyard",
+	l, err := svc.Request(t.Context(), h, Step{Kind: "build", Repo: "dispatchyard",
 		Command: "GITHUB_TOKEN=" + secret + " make build"}, Amounts{})
 	if err != nil {
 		t.Fatal(err)
@@ -65,11 +81,38 @@ func TestRequestChecksAndMasksTheStep(t *testing.T) {
 		"a command in bad UTF-8": {Kind: "test", Repo: "r", Command: "\xff"},
 	}
 	for name, step := range bad {
-		if _, err := svc.Request(t.Context(), buildBot(), step, Amounts{}); !errors.Is(err, ErrInvalid) {
+		if _, err := svc.Request(t.Context(), h, step, Amounts{}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: error = %v, want ErrInvalid", name, err)
 		}
 	}
 	if _, err := svc.Request(t.Context(), Holder{Customer: acme, Agent: "a"}, testStep(), Amounts{}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("no session: error = %v, want ErrInvalid", err)
+	}
+}
+
+// A lease is for a live session of the caller's own agent.
+func TestRequestNeedsALiveSessionOfTheAgent(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	svc := NewService(store, Options{Clock: clock.Now})
+	h := session(t, store, clock, "build-bot")
+	other := h
+	other.Agent = "docs-bot"
+	if _, err := svc.Request(t.Context(), other, testStep(), Amounts{}); !errors.Is(err, ErrNoSession) {
+		t.Errorf("another agent's session: %v, want ErrNoSession", err)
+	}
+	none := h
+	none.SessionID = "nowhere"
+	if _, err := svc.Request(t.Context(), none, testStep(), Amounts{}); !errors.Is(err, ErrNoSession) {
+		t.Errorf("no such session: %v, want ErrNoSession", err)
+	}
+	clock.Advance(time.Hour)
+	if _, err := agentsession.NewSweeper(store, agentsession.SweeperOptions{
+		Clock: clock.Now, Customers: []eventlog.CustomerID{acme},
+	}).Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Request(t.Context(), h, testStep(), Amounts{}); !errors.Is(err, ErrStaleSession) {
+		t.Errorf("a stale session: %v, want ErrStaleSession", err)
 	}
 }

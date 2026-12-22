@@ -26,6 +26,12 @@ var (
 	// ErrNoLease is returned for a lease that does not exist or is not the
 	// caller's own; the two are not told apart.
 	ErrNoLease = errors.New("lease: no such lease")
+	// ErrNoSession is returned for a session that does not exist or is not
+	// the caller's agent's; the two are not told apart.
+	ErrNoSession = errors.New("lease: no such session of this agent")
+	// ErrStaleSession is returned for a session of the caller's agent
+	// whose heartbeats stopped.
+	ErrStaleSession = errors.New("lease: the session is stale")
 	// ErrMove is returned for a move the lease cannot make from its state.
 	ErrMove = errors.New("lease: the lease cannot make that move")
 	// ErrInvalid is returned for a caller or an input that cannot be taken.
@@ -65,7 +71,8 @@ func NewService(store eventlog.Store, opts Options) *Service {
 }
 
 // Request opens a lease for h's step, with the step's own estimate, and
-// returns it, requested. The repo and command are text from the agent:
+// returns it, requested. The session must be a live one of h's agent
+// (ErrNoSession, ErrStaleSession). The repo and command are text from the agent:
 // known secret shapes in them are masked before they are stored.
 func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amounts) (Lease, error) {
 	if h.Customer == "" || h.SessionID == "" || h.Agent == "" {
@@ -83,7 +90,13 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 	step.Repo, step.Command = mask.Mask(step.Repo), mask.Mask(step.Command)
 	id := "lse_" + rand.Text()
 	var out Lease
-	_, err := s.logs.append(ctx, h.Customer, func(*View) ([]eventlog.Event, error) {
+	_, err := s.logs.append(ctx, h.Customer, func(v *View) ([]eventlog.Event, error) {
+		switch sess, ok := v.Session(h.SessionID); {
+		case !ok || sess.Agent != h.Agent:
+			return nil, ErrNoSession
+		case sess.Stale:
+			return nil, ErrStaleSession
+		}
 		return []eventlog.Event{requested(h, id, step, estimate, s.clock())}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {

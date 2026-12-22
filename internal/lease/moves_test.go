@@ -9,9 +9,9 @@ import (
 // A lease's life through the service: queued, granted, started and
 // released by its agent, with what the step used.
 func TestServiceMovesALease(t *testing.T) {
-	svc, clock := newTestService(t)
+	svc, clock, h := newTestService(t, Options{})
 	ctx := t.Context()
-	l, err := svc.Request(ctx, buildBot(), testStep(), Amounts{})
+	l, err := svc.Request(ctx, h, testStep(), Amounts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,11 +27,11 @@ func TestServiceMovesALease(t *testing.T) {
 		t.Fatalf("start: %+v, %v", l, err)
 	}
 	used := Amounts{MemoryBytes: 3 << 30}
-	if l, err = svc.Release(ctx, buildBot(), l.ID, used); err != nil || l.State != Released ||
+	if l, err = svc.Release(ctx, h, l.ID, used); err != nil || l.State != Released ||
 		l.Reason != ReasonReleased || l.Used != used {
 		t.Fatalf("release: %+v, %v", l, err)
 	}
-	if _, err := svc.Release(ctx, buildBot(), l.ID, Amounts{}); !errors.Is(err, ErrMove) {
+	if _, err := svc.Release(ctx, h, l.ID, Amounts{}); !errors.Is(err, ErrMove) {
 		t.Errorf("a second release: %v, want ErrMove", err)
 	}
 }
@@ -39,9 +39,9 @@ func TestServiceMovesALease(t *testing.T) {
 // The service refuses every move a lease cannot make, and nothing is
 // recorded for it.
 func TestServiceRefusesMoves(t *testing.T) {
-	svc, _ := newTestService(t)
+	svc, _, h := newTestService(t, Options{})
 	ctx := t.Context()
-	l, err := svc.Request(ctx, buildBot(), testStep(), Amounts{})
+	l, err := svc.Request(ctx, h, testStep(), Amounts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestServiceRefusesMoves(t *testing.T) {
 		t.Errorf("queueing a lease that does not exist: %v, want ErrNoLease", err)
 	}
 	// Only the agent that holds a lease releases it.
-	other := buildBot()
+	other := h
 	other.Agent = "docs-bot"
 	if _, err := svc.Release(ctx, other, l.ID, Amounts{}); !errors.Is(err, ErrNoLease) {
 		t.Errorf("another agent's release: %v, want ErrNoLease", err)
@@ -72,11 +72,10 @@ func TestServiceRefusesMoves(t *testing.T) {
 // A grant whose step does not start in time lapses: the broker releases
 // it, and a grant whose step started does not lapse.
 func TestServiceLapsesGrants(t *testing.T) {
-	clock := &testClock{now: t0}
-	svc := NewService(newStore(), Options{Clock: clock.Now, GrantLapse: time.Minute})
+	svc, clock, h := newTestService(t, Options{GrantLapse: time.Minute})
 	ctx := t.Context()
-	idle, _ := svc.Request(ctx, buildBot(), testStep(), Amounts{})
-	busy, _ := svc.Request(ctx, buildBot(), testStep(), Amounts{})
+	idle, _ := svc.Request(ctx, h, testStep(), Amounts{})
+	busy, _ := svc.Request(ctx, h, testStep(), Amounts{})
 	for _, id := range []string{idle.ID, busy.ID} {
 		if _, err := svc.Grant(ctx, acme, id, "builder-1", ""); err != nil {
 			t.Fatal(err)
