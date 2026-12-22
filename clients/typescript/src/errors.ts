@@ -61,6 +61,19 @@ export class BlockerExpired extends DispatchyardError {
   override name = "BlockerExpired";
 }
 
+/** The broker had no room for a step: its lease was given up, and the step
+ * did not run. */
+export class LeaseQueued extends DispatchyardError {
+  override name = "LeaseQueued";
+  readonly leaseId: string;
+  readonly reason: string;
+  constructor(leaseId: string, reason: string) {
+    super(`dispatchyard: lease ${leaseId} was queued (${reason}) and given up; the step did not run`);
+    this.leaseId = leaseId;
+    this.reason = reason;
+  }
+}
+
 /** A message or result that is not what MCP or the tool's schema says. */
 export class ProtocolError extends DispatchyardError {
   override name = "ProtocolError";

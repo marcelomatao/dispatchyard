@@ -63,17 +63,21 @@ if (answer.option === "deploy") { /* ... */ }
 await c.answer({ blockerId, reason: "the tests pass", option: "deploy" });   // a manager agent's answer, over https
 
 await c.subscribe(["blocker", "answer"], handleEvent, { after: lastPosition, signal });
+
+await c.withLease({ sessionId: s.sessionId, kind: "test", repo: "app", command: "make check" },
+  () => runTests());                          // room for one heavy step
 ```
 
 - **`raiseBlocker`** reads the broker's copy of the blocker at once and checks it is what was raised, apart from secrets the broker masks (`[masked:<kind>]`). Every answer is checked against that copy. A `Blocker` is plain data (`id`, `raised`, `copy`): keep it, as JSON, to wait again after a restart.
 - **`waitForAnswer`** resolves to a `Verified` answer: the option or text, who answered and how they signed in, and `signature`, the same for every delivery of the one answer; remember it to act on an answer at most once. A refused answer rejects with `AnswerRefused`, whose `verdict` names the check: `malformed`, `unknown_key`, `other_blocker`, `changed_blocker`, `bad_signature`, `not_allowed`, `invalid`, `not_yet_valid` or `expired`. `BlockerExpired` means the deadline passed with no answer.
 - **Every call** takes `{ signal }`, an `AbortSignal` that stops it, a reconnect or a wait. `AbortSignal.timeout(ms)` does not keep Node running on its own; a call in flight does.
 - **Evidence times** and deadlines are `Date`s, or RFC 3339 strings kept as given, to the nanosecond.
+- **Leases.** `withLease` asks for a lease before a heavy step, runs the step while the lease is granted, and always releases it, however the step ends, even after its signal aborts. A queued lease is given up at once and rejects with `LeaseQueued` (`leaseId`, `reason`) without running the step. A failing step's error is thrown as it is, even if the release fails too. `requestLease` and `release` are the plain calls.
 - **Events** from `subscribe` are the broker's word and are not signed: act on an answer only through `waitForAnswer`. `subscribe` runs until its signal stops it, the handler throws, or the client is closed.
 
 ## Reconnecting
 
-After a dropped connection the client reconnects with backoff. `heartbeat` and `waitForAnswer` are asked again. `register`, `raiseBlocker` and `answer` reject with `ConnectionLost`, since the broker may have acted on them. `subscribe` resumes after the last event it delivered. A broker's refusal of a call is a `ToolError`.
+After a dropped connection the client reconnects with backoff. `heartbeat` and `waitForAnswer` are asked again. `register`, `raiseBlocker`, `answer`, `requestLease` and `release` reject with `ConnectionLost`, since the broker may have acted on them. `subscribe` resumes after the last event it delivered. A broker's refusal of a call is a `ToolError`.
 
 ## Tests
 
