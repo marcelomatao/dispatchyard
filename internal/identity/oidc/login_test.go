@@ -127,9 +127,9 @@ func TestLoginRedirectsToTheProvider(t *testing.T) {
 	if c.Value == q.Get("state") {
 		t.Error("the login cookie holds the state sent to the provider")
 	}
-	l, err := ta.store.TakeLogin(t.Context(), storeKey(c.Value))
+	l, err := ta.auth.logins.open(c.Value, ta.clock.Now())
 	if err != nil {
-		t.Fatalf("no sign-in under way is stored under the cookie: %v", err)
+		t.Fatalf("the login cookie does not hold the sign-in under way: %v", err)
 	}
 	if l.State != q.Get("state") || l.Nonce != q.Get("nonce") || l.ReturnTo != "/board/blockers?level=C" {
 		t.Errorf("stored sign-in = %+v, does not match the request", l)
@@ -176,19 +176,21 @@ func TestLoginRefusesABadMaxAge(t *testing.T) {
 	}
 }
 
-func TestLoginWhenTheStoreIsFull(t *testing.T) {
+// TestLoginHoldsNothingOnTheServer checks that sign-ins started and never
+// finished, however many, keep no one out: each starts with nothing kept
+// on the server, and a person can still sign in after them.
+func TestLoginHoldsNothingOnTheServer(t *testing.T) {
 	ta := newTestAuth(t)
 	ta.store.maxEntries = 1
-	if resp := ta.get("/auth/login"); resp.StatusCode != http.StatusFound {
-		t.Fatalf("first GET /auth/login = %d, want 302", resp.StatusCode)
+	for i := range 50 {
+		if resp := ta.get(LoginPath); resp.StatusCode != http.StatusFound {
+			t.Fatalf("GET %s number %d = %d, want 302", LoginPath, i+1, resp.StatusCode)
+		}
 	}
-	resp := ta.get("/auth/login")
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("GET /auth/login with the store full = %d, want 503", resp.StatusCode)
+	if n := len(ta.store.sessions); n != 0 {
+		t.Errorf("the store holds %d entries after sign-ins that never finished, want 0", n)
 	}
-	if len(resp.Cookies()) != 0 {
-		t.Errorf("a refused sign-in sets cookies: %v", resp.Cookies())
-	}
+	ta.signIn()
 }
 
 // TestSafeReturn checks that the page to return to after signing in can only

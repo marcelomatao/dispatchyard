@@ -222,7 +222,16 @@ func TestCallbackRefuses(t *testing.T) {
 				q.Set("code", "<b>made-up</b>")
 				return c
 			},
-			wantStatus: http.StatusBadGateway,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "a changed login cookie",
+			edit: func(_ *testAuth, _ url.Values, c *http.Cookie) *http.Cookie {
+				b := []byte(c.Value)
+				b[len(b)/2] ^= 'A' ^ 'B'
+				return &http.Cookie{Name: c.Name, Value: string(b)}
+			},
+			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "the token endpoint fails",
@@ -370,8 +379,41 @@ func TestCallbackWorksOnce(t *testing.T) {
 	if resp := ta.get(u.RequestURI(), login); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("tampered callback = %d, want 400", resp.StatusCode)
 	}
-	if resp := ta.get(callback, login); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("the genuine callback after a tampered one = %d, want 400", resp.StatusCode)
+	// A forged callback cannot end the person's own sign-in.
+	if resp := ta.get(callback, login); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("the genuine callback after a tampered one = %d, want 303", resp.StatusCode)
+	}
+}
+
+// TestCallbackOnAnotherBroker checks that a sign-in started on one broker
+// finishes on another with the same login key, as behind a load balancer,
+// and not on one with another key, as after a restart with no key set.
+func TestCallbackOnAnotherBroker(t *testing.T) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	first, second := newTestAuth(t), newTestAuth(t)
+	for _, ta := range []*testAuth{first, second} {
+		s, err := newLoginSealer(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ta.auth.logins = s
+	}
+	// Both brokers trust the first one's provider.
+	second.auth.oauth, second.auth.verifier = first.auth.oauth, first.auth.verifier
+	second.auth.client = first.auth.client
+
+	callback, login := first.startLogin(LoginPath)
+	if resp := second.get(callback, login); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("callback on the other broker = %d, want 303:\n%s", resp.StatusCode, resp.Body)
+	}
+
+	restarted := newTestAuth(t)
+	restarted.auth.oauth, restarted.auth.verifier = first.auth.oauth, first.auth.verifier
+	restarted.auth.client = first.auth.client
+	callback, login = first.startLogin(LoginPath)
+	if resp := restarted.get(callback, login); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("callback on a broker with another key = %d, want 400", resp.StatusCode)
 	}
 }
 

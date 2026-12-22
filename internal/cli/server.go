@@ -296,6 +296,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
 	}
+	signIn, err := signInConfig(s)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
 	sessions, closeSessions, err := openClusterSessions(ctx, s)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
@@ -306,7 +311,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		Listen:      s.Listen,
 		TLSCertFile: s.TLSCertFile,
 		TLSKeyFile:  s.TLSKeyFile,
-		SignIn:      signInConfig(s),
+		SignIn:      signIn,
 		Roles:       roles,
 		Agents: agent.Config{
 			Resource:             s.MCPResource,
@@ -326,14 +331,21 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 }
 
 // signInConfig is people's sign-in as the cluster settings s configure it.
-func signInConfig(s config.Settings) oidc.Config {
+// Its login key is derived from the master key, so every broker of the
+// cluster finishes the sign-ins that another started.
+func signInConfig(s config.Settings) (oidc.Config, error) {
+	master, err := sealing.LoadMasterKey(s.MasterKeyFile)
+	if err != nil {
+		return oidc.Config{}, fmt.Errorf("open the key for sign-in: %w", err)
+	}
 	return oidc.Config{
 		Issuer:       s.OIDCIssuer,
 		ClientID:     s.OIDCClientID,
 		ClientSecret: s.OIDCClientSecret.Reveal(),
 		PublicURL:    s.PublicURL,
 		GroupsScope:  s.OIDCGroupsScope,
-	}
+		LoginKey:     master.Derive("sign-in under way"),
+	}, nil
 }
 
 // openClusterSessions opens what agents' sessions need in cluster mode, as
