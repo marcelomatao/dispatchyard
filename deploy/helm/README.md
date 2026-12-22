@@ -33,6 +33,10 @@ from the keys Secret into an in-memory `emptyDir` with mode 0400 (`dispatchyard 
 reads those copies. The copies live only as long as the pod. A key changed in the Secret takes effect when
 the pod restarts.
 
+The install test proves this on Kubernetes 1.37, on a kind cluster with no feature gates: the copied keys
+are mode 0400 and owned by 65532, and the broker reads them. Other Kubernetes versions have not been tested.
+The chart relies only on init containers and in-memory `emptyDir` volumes, which are long-stable features.
+
 The data volume's root must be writable by user 65532. Avoid `fsGroup` where you can: a recursive ownership
 change can make the customers' key files in `keys_dir` group-readable, which the broker refuses.
 
