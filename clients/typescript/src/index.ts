@@ -3,6 +3,7 @@ export {
   Client, type Amounts, type AnswerResult, type Backoff, type Blocker, type CallOptions, type ClientOptions,
   type Evidence, type Lease, type RaiseBlockerInput, type RequestLeaseInput, type Session,
 } from "./client.ts";
+export type { Change } from "./change.ts";
 export {
   AnswerRefused, BadKey, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, LeaseQueued, ProtocolError,
   ToolError, VERDICTS, type Verdict,
