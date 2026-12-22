@@ -62,7 +62,7 @@ func (b *board) measuresOf(w http.ResponseWriter, r *http.Request) {
 	for _, m := range ms {
 		row := measureRow{
 			Key: m.Key, Name: m.Name, FedBy: m.FedBy, HasValue: m.HasValue,
-			Basis: fmt.Sprintf("%d %s", m.Count, m.Of), Direction: m.Direction.String(),
+			Basis: m.Basis(), Direction: m.Direction.String(),
 			From: stampOf(m.Window.From), To: stampOf(m.Window.To),
 		}
 		switch {
