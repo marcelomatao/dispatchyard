@@ -1,0 +1,148 @@
+package lease
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+)
+
+// The event types, one per move, with the JSON data each carries (schema
+// version 1). Times are RFC 3339 in UTC.
+const (
+	// TypeRequested opens a lease: {"lease_id", "session_id", "agent",
+	// "owner", "step": {"kind", "repo", "command"}, "estimate":
+	// {"memory_bytes", "disk_bytes", "cpu_millis", "tokens"}}. The step's
+	// text is masked.
+	TypeRequested = "dev.dispatchyard.lease.requested"
+	// TypeQueued: {"lease_id", "reason"}, why there is no room yet.
+	TypeQueued = "dev.dispatchyard.lease.queued"
+	// TypeGranted: {"lease_id", "machine", "account", "lapses_at"}, the
+	// machine or model account held (one of them is empty), and when the
+	// grant lapses unless the step starts.
+	TypeGranted = "dev.dispatchyard.lease.granted"
+	// TypeStarted: {"lease_id"}, the step started under the grant.
+	TypeStarted = "dev.dispatchyard.lease.started"
+	// TypeReleased: {"lease_id", "reason", "used": {"memory_bytes",
+	// "disk_bytes", "cpu_millis", "tokens"}}, with reason "released" by
+	// the agent or "lapsed" by the broker, and what the step used, if
+	// known.
+	TypeReleased = "dev.dispatchyard.lease.released"
+	// TypeTakenBack: {"lease_id", "reason"}, why the owner is asked to hold
+	// or stop the step.
+	TypeTakenBack = "dev.dispatchyard.lease.taken_back"
+)
+
+// The reasons a lease is released.
+const (
+	ReasonReleased = "released"
+	ReasonLapsed   = "lapsed"
+)
+
+// schemaVersion is the version of the events' data.
+const schemaVersion = 1
+
+const (
+	source = "/leases"
+	// brokerActor is the actor of the moves the broker makes by itself.
+	brokerActor = "broker"
+)
+
+// Step is the step a lease is for.
+type Step struct {
+	// Kind is build, test, render or model_call.
+	Kind    string `json:"kind"`
+	Repo    string `json:"repo"`
+	Command string `json:"command"`
+}
+
+// Amounts are how much of each thing a step needs or used. Zero is not
+// known.
+type Amounts struct {
+	MemoryBytes uint64 `json:"memory_bytes"`
+	DiskBytes   uint64 `json:"disk_bytes"`
+	CPUMillis   uint64 `json:"cpu_millis"`
+	Tokens      uint64 `json:"tokens"`
+}
+
+// Holder is the agent session a lease is for, and the person it belongs
+// to.
+type Holder struct {
+	Customer  eventlog.CustomerID
+	SessionID string
+	Agent     string
+	Owner     string
+}
+
+type requestedData struct {
+	LeaseID   string  `json:"lease_id"`
+	SessionID string  `json:"session_id"`
+	Agent     string  `json:"agent"`
+	Owner     string  `json:"owner"`
+	Step      Step    `json:"step"`
+	Estimate  Amounts `json:"estimate"`
+}
+
+type reasonData struct {
+	LeaseID string `json:"lease_id"`
+	Reason  string `json:"reason"`
+}
+
+type grantedData struct {
+	LeaseID  string    `json:"lease_id"`
+	Machine  string    `json:"machine"`
+	Account  string    `json:"account"`
+	LapsesAt time.Time `json:"lapses_at"`
+}
+
+type startedData struct {
+	LeaseID string `json:"lease_id"`
+}
+
+type releasedData struct {
+	LeaseID string  `json:"lease_id"`
+	Reason  string  `json:"reason"`
+	Used    Amounts `json:"used"`
+}
+
+func requested(h Holder, id string, step Step, estimate Amounts, at time.Time) eventlog.Event {
+	return newEvent(h.Customer, "agent:"+h.Agent, TypeRequested, id, at, requestedData{
+		LeaseID: id, SessionID: h.SessionID, Agent: h.Agent, Owner: h.Owner, Step: step, Estimate: estimate,
+	})
+}
+
+func queued(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Event {
+	return newEvent(c, brokerActor, TypeQueued, id, at, reasonData{LeaseID: id, Reason: reason})
+}
+
+func granted(c eventlog.CustomerID, id, machine, account string, lapsesAt, at time.Time) eventlog.Event {
+	return newEvent(c, brokerActor, TypeGranted, id, at, grantedData{
+		LeaseID: id, Machine: machine, Account: account, LapsesAt: lapsesAt.UTC(),
+	})
+}
+
+func started(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeStarted, id, at, startedData{LeaseID: id})
+}
+
+func released(c eventlog.CustomerID, actor, id, reason string, used Amounts, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeReleased, id, at, releasedData{LeaseID: id, Reason: reason, Used: used})
+}
+
+func takenBack(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Event {
+	return newEvent(c, brokerActor, TypeTakenBack, id, at, reasonData{LeaseID: id, Reason: reason})
+}
+
+func newEvent(c eventlog.CustomerID, actor, typ, subject string, at time.Time, data any) eventlog.Event {
+	b, err := json.Marshal(data)
+	if err != nil {
+		// The data types above are plain structs that always marshal.
+		panic("lease: marshal event data: " + err.Error())
+	}
+	return eventlog.Event{
+		ID: rand.Text(), Source: source, Type: typ, Subject: subject, Time: at.UTC(),
+		DataContentType: "application/json", Data: b,
+		Customer: c, Actor: actor, SchemaVersion: schemaVersion,
+	}
+}
