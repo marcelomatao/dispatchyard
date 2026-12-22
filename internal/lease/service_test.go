@@ -17,8 +17,10 @@ func (c *testClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
 func newTestService(t *testing.T) (*Service, *testClock) {
 	t.Helper()
 	clock := &testClock{now: t0}
-	return NewService(memory.New(), Options{Clock: clock.Now}), clock
+	return NewService(newStore(), Options{Clock: clock.Now}), clock
 }
+
+func newStore() *memory.Store { return memory.New() }
 
 func TestRequestOpensALease(t *testing.T) {
 	svc, _ := newTestService(t)

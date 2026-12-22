@@ -22,13 +22,26 @@ const (
 	MaxCommand = 1024
 )
 
-// ErrInvalid is returned for a caller or an input that cannot be taken.
-var ErrInvalid = errors.New("lease: invalid input")
+var (
+	// ErrNoLease is returned for a lease that does not exist or is not the
+	// caller's own; the two are not told apart.
+	ErrNoLease = errors.New("lease: no such lease")
+	// ErrMove is returned for a move the lease cannot make from its state.
+	ErrMove = errors.New("lease: the lease cannot make that move")
+	// ErrInvalid is returned for a caller or an input that cannot be taken.
+	ErrInvalid = errors.New("lease: invalid input")
+)
+
+// DefaultGrantLapse is how long a grant waits for its step to start.
+const DefaultGrantLapse = 5 * time.Minute
 
 // Options configure NewService.
 type Options struct {
 	// Clock gives the time of every move. Nil means time.Now.
 	Clock func() time.Time
+	// GrantLapse is how long a grant waits for its step to start before
+	// it lapses; zero means DefaultGrantLapse.
+	GrantLapse time.Duration
 }
 
 // Service makes the moves of leases, as events in each customer's log. It
@@ -36,13 +49,17 @@ type Options struct {
 type Service struct {
 	logs  *logs
 	clock func() time.Time
+	lapse time.Duration
 }
 
 // NewService returns a Service on store.
 func NewService(store eventlog.Store, opts Options) *Service {
-	s := &Service{logs: newLogs(store), clock: opts.Clock}
+	s := &Service{logs: newLogs(store), clock: opts.Clock, lapse: opts.GrantLapse}
 	if s.clock == nil {
 		s.clock = time.Now
+	}
+	if s.lapse <= 0 {
+		s.lapse = DefaultGrantLapse
 	}
 	return s
 }
