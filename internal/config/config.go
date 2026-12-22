@@ -143,6 +143,16 @@ type Settings struct {
 	// overwrite or delete it before its lock ends (see LoadCheckpointCopy).
 	// Empty copies them nowhere.
 	CheckpointCopyFile string `json:"checkpoint_copy_file"`
+	// MachineListen is the host:port the broker serves machines on in
+	// cluster mode, over TLS 1.3 with the cluster's certificate: node
+	// agents join there with a one-time code and then use their own
+	// certificates. MachineCACertFile and MachineCAKeyFile are the PEM
+	// files of the CA that issues those certificates, as `dispatchyard
+	// keys machine-ca` makes them, the key readable by its owner only. Set
+	// all three, or none, and no machine can join.
+	MachineListen     string `json:"machine_listen"`
+	MachineCACertFile string `json:"machine_ca_cert_file"`
+	MachineCAKeyFile  string `json:"machine_ca_key_file"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -197,6 +207,8 @@ func (s Settings) checkLocal(p *problems) {
 		{"oidc_client_secret_file", s.OIDCClientSecretFile},
 		{"oidc_client_secret", string(s.OIDCClientSecret)},
 		{"roles_file", s.RolesFile},
+		{"machine_listen", s.MachineListen}, {"machine_ca_cert_file", s.MachineCACertFile},
+		{"machine_ca_key_file", s.MachineCAKeyFile},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -263,6 +275,33 @@ func (s Settings) checkCluster(p *problems) {
 			"cluster mode keeps its log in Postgres")
 	}
 	s.checkAgents(p)
+	s.checkMachines(p)
+}
+
+// checkMachines checks the settings machine_listen, machine_ca_cert_file
+// and machine_ca_key_file: all three or none.
+func (s Settings) checkMachines(p *problems) {
+	set := 0
+	for _, v := range []string{s.MachineListen, s.MachineCACertFile, s.MachineCAKeyFile} {
+		if v != "" {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return
+	case set < 3:
+		p.invalidf("machine_listen, machine_ca_cert_file and machine_ca_key_file go together: " +
+			"set all three for machines to join, or none")
+	}
+	if s.MachineListen == "" {
+		return
+	}
+	if _, _, err := net.SplitHostPort(s.MachineListen); err != nil {
+		p.invalidf("machine_listen %q is not a host:port, such as \":8444\"", s.MachineListen)
+	} else if s.MachineListen == s.Listen {
+		p.invalidf("machine_listen is listen: machines are served on a port of their own")
+	}
 }
 
 // checkCheckpoints checks the settings checkpoint_key_file and checkpoint_dir.
