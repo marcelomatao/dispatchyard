@@ -5,7 +5,9 @@
 // the room back (released). A grant that does not start in time lapses
 // into released. When a machine gets tight, a lease is taken back: its
 // owner is asked to hold or stop, and releases it; the broker never stops
-// the step. The package knows no transport.
+// the step. A lease's session keeps it alive with its heartbeats: when
+// they stop, its owner is asked what happened, and the lease is held until
+// the owner answers. The package knows no transport.
 package lease
 
 import "slices"

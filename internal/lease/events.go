@@ -32,12 +32,24 @@ const (
 	// TypeTakenBack: {"lease_id", "reason"}, why the owner is asked to hold
 	// or stop the step.
 	TypeTakenBack = "dev.dispatchyard.lease.taken_back"
+	// TypeOwnerAsked: {"lease_id", "reason"}, what the owner is asked
+	// about: the lease's session stopped its heartbeats. The lease stays
+	// where it was; only the owner releases or keeps it.
+	TypeOwnerAsked = "dev.dispatchyard.lease.owner_asked"
+	// TypeKept: {"lease_id"}, the owner's answer that the step goes on and
+	// the lease is still held.
+	TypeKept = "dev.dispatchyard.lease.kept"
 )
 
 // The reasons a lease is released.
 const (
 	ReasonReleased = "released"
 	ReasonLapsed   = "lapsed"
+	// ReasonOwner is a lease its owner released, on being asked.
+	ReasonOwner = "released by its owner"
+	// ReasonSilent is what the owner is asked about when the session
+	// holding a lease stops its heartbeats.
+	ReasonSilent = "its agent's heartbeats stopped"
 )
 
 // schemaVersion is the version of the events' data.
@@ -132,6 +144,14 @@ func released(c eventlog.CustomerID, actor, id, reason string, used Amounts, at 
 
 func takenBack(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Event {
 	return newEvent(c, brokerActor, TypeTakenBack, id, at, reasonData{LeaseID: id, Reason: reason})
+}
+
+func ownerAsked(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Event {
+	return newEvent(c, brokerActor, TypeOwnerAsked, id, at, reasonData{LeaseID: id, Reason: reason})
+}
+
+func kept(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeKept, id, at, startedData{LeaseID: id})
 }
 
 func newEvent(c eventlog.CustomerID, actor, typ, subject string, at time.Time, data any) eventlog.Event {

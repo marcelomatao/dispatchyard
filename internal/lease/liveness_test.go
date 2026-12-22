@@ -1,0 +1,133 @@
+package lease
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+)
+
+// running returns a service on a new log, its clock, the log, build-bot's
+// holder and a lease of it that is running on builder-1.
+func running(t *testing.T) (*Service, *testClock, *memory.Store, Holder, Lease) {
+	t.Helper()
+	clock := &testClock{now: t0}
+	store := memory.New()
+	h := session(t, store, clock, "build-bot")
+	svc := NewService(store, Options{Clock: clock.Now})
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Grant(t.Context(), acme, l.ID, "builder-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = svc.Start(t.Context(), acme, "node:builder-1", l.ID); err != nil {
+		t.Fatal(err)
+	}
+	return svc, clock, store, h, l
+}
+
+// silence lets build-bot's heartbeats stop until its session is marked
+// stale.
+func silence(t *testing.T, store *memory.Store, clock *testClock) {
+	t.Helper()
+	clock.Advance(time.Hour)
+	n, err := agentsession.NewSweeper(store, agentsession.SweeperOptions{Clock: clock.Now,
+		Customers: []eventlog.CustomerID{acme}}).Sweep(t.Context())
+	if err != nil || n != 1 {
+		t.Fatalf("sweep: marked %d, %v; want one session stale", n, err)
+	}
+}
+
+func lease(t *testing.T, svc *Service, id string) Lease {
+	t.Helper()
+	var l Lease
+	if err := svc.Read(t.Context(), acme, func(v *View) { l, _ = v.Lease(id) }); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func ask(t *testing.T, svc *Service, want int) {
+	t.Helper()
+	if n, err := svc.AskOwners(t.Context(), acme); err != nil || n != want {
+		t.Errorf("asked %d owners, %v; want %d", n, err, want)
+	}
+}
+
+// Heartbeats keep a lease. When they stop, the owner is asked, once for
+// each silence, and the lease is held as it was however long it lasts.
+func TestASilentAgentsOwnerIsAsked(t *testing.T) {
+	svc, clock, store, h, l := running(t)
+	ask(t, svc, 0)
+	silence(t, store, clock)
+	ask(t, svc, 1)
+	ask(t, svc, 0)
+	clock.Advance(30 * 24 * time.Hour)
+	ask(t, svc, 0)
+	got := lease(t, svc, l.ID)
+	if got.State != Running || got.Asked != ReasonSilent || !got.AskedAt.Equal(t0.Add(time.Hour)) {
+		t.Errorf("after a month of silence the lease is %+v; want it running, its owner asked", got)
+	}
+	// A heartbeat answers the question; the next silence asks again.
+	if _, err := agentsession.New(store, agentsession.Options{Clock: clock.Now}).Heartbeat(t.Context(),
+		agentsession.Agent{Customer: acme, Name: h.Agent, Owner: h.Owner}, h.SessionID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := lease(t, svc, l.ID); got.Asked != "" {
+		t.Errorf("after a heartbeat the owner is still asked: %+v", got)
+	}
+	ask(t, svc, 0)
+	silence(t, store, clock)
+	ask(t, svc, 1)
+}
+
+// The owner answers: keep, which holds the lease and asks no more for
+// this silence, or release.
+func TestTheOwnerAnswers(t *testing.T) {
+	svc, clock, store, _, l := running(t)
+	if _, err := svc.Keep(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("keep before anyone was asked: %v, want ErrMove", err)
+	}
+	silence(t, store, clock)
+	ask(t, svc, 1)
+	if _, err := svc.Keep(t.Context(), acme, "", l.ID); !errors.Is(err, ErrInvalid) {
+		t.Errorf("keep by no one: %v, want ErrInvalid", err)
+	}
+	got, err := svc.Keep(t.Context(), acme, "user:ana", l.ID)
+	if err != nil || got.State != Running || got.Asked != "" {
+		t.Errorf("keep = %+v, %v; want it running, no longer asked", got, err)
+	}
+	ask(t, svc, 0)
+	got, err = svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID)
+	if err != nil || got.State != Released || got.Reason != ReasonOwner {
+		t.Errorf("release = %+v, %v; want it released by its owner", got, err)
+	}
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("a second release: %v, want ErrMove", err)
+	}
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", "lse_none"); !errors.Is(err, ErrNoLease) {
+		t.Errorf("release of no lease: %v, want ErrNoLease", err)
+	}
+	ask(t, svc, 0)
+}
+
+// An ask or a keep for a lease that holds no room is the log disagreeing
+// with itself.
+func TestViewRefusesAnswersForLeasesThatHoldNoRoom(t *testing.T) {
+	for name, e := range map[string]eventlog.Event{
+		"asked":  ownerAsked(acme, "lse_1", ReasonSilent, t0.Add(time.Minute)),
+		"kept":   kept(acme, "user:ana", "lse_1", t0.Add(time.Minute)),
+		"absent": kept(acme, "user:ana", "lse_2", t0.Add(time.Minute)),
+	} {
+		v := NewView()
+		applyAll(t, v, path("lse_1", Queued))
+		if err := v.Apply(e); err == nil {
+			t.Errorf("%s: the view took it", name)
+		}
+	}
+}
