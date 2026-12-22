@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,5 +188,26 @@ func TestComputeReportsAReadError(t *testing.T) {
 	l.blocked("acme", "b1", t0, time.Minute, "person:ana")
 	if _, err := Compute(t.Context(), failingLog{Store: l.store}, "acme", window); !errors.Is(err, errRead) {
 		t.Errorf("Compute = %v, want the read error", err)
+	}
+}
+
+// A measure's basis names one item in the singular and any other count in
+// the plural, for every measure.
+func TestBasisCountsOneInTheSingular(t *testing.T) {
+	for key, m := range compute(t, newLog(t), "acme", window) {
+		m.Count = 1
+		one := m.Basis()
+		m.Count = 2
+		two := m.Basis()
+		if !strings.HasPrefix(one, "1 ") || one == "1 "+m.Of {
+			t.Errorf("%s with one item = %q, want 1 and the singular of %q", key, one, m.Of)
+		}
+		if two != "2 "+m.Of {
+			t.Errorf("%s with two items = %q, want %q", key, two, "2 "+m.Of)
+		}
+		m.Count = 0
+		if zero := m.Basis(); zero != "0 "+m.Of {
+			t.Errorf("%s with none = %q, want %q", key, zero, "0 "+m.Of)
+		}
 	}
 }

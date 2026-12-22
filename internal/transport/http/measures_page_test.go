@@ -84,6 +84,26 @@ func TestMeasuresPage(t *testing.T) {
 	}
 }
 
+// One answered blocker is counted as one blocker, not one "blockers".
+func TestMeasuresPageCountsOneInTheSingular(t *testing.T) {
+	w := newWorld(t)
+	only := w.raiseSimple(t, "C", "Ship it?", 0)
+	w.clock.Advance(10 * time.Minute)
+	w.answerAs(t, only)
+	w.clock.Advance(time.Minute)
+
+	p := w.okPage(t, aViewerNow, "/board/measures?customer=local")
+	if row := rowOfMeasure(t, p, measures.BlockedTime); !strings.Contains(row, "1 blocker answered") {
+		t.Errorf("blocked time's row %q, want 1 blocker answered", row)
+	}
+	if row := rowOfMeasure(t, p, measures.AnsweredWithoutPerson); !strings.Contains(row, "1 answer ") {
+		t.Errorf("answered without a person's row %q, want 1 answer", row)
+	}
+	if rec := serveWeb(t, aViewerNow, http.MethodGet, "/board/measures?customer=local", nil); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("a broker with no log = %d, want 503", rec.Code)
+	}
+}
+
 // Every page about a customer links to its measures.
 func TestBoardNavigationLinksToMeasures(t *testing.T) {
 	w := newWorld(t)

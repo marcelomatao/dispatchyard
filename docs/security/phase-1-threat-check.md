@@ -211,7 +211,8 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     uses are pinned by SHA-256 or digest. The keys reach the broker on any
     Kubernetes version: an init container, as the broker's user, copies them from
     the Secret into an in-memory folder with mode 0400, which the install test
-    checks on a cluster with no feature gate.
+    checks on Kubernetes 1.37 under kind, with no feature gate; it first passed
+    in CI on 2026-12-21. Other Kubernetes versions are not tested.
 19. **Links in agent text are not marked.** **Low.** They are shown as plain text and
     never clickable, which is what P1-16 asks; the design also asks that they be
     marked as links so people notice them. Not planned.
