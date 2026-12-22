@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -45,7 +46,7 @@ func TestRequestOpensALease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(l.ID, "lse_") || l.State != Requested || l.Agent != "build-bot" || l.Owner != "ops" ||
+	if !strings.HasPrefix(l.ID, "lse_") || l.State != Queued || l.Reason != "no machine has reported its room" || l.Agent != "build-bot" || l.Owner != "ops" ||
 		l.SessionID != h.SessionID || l.Step != testStep() || l.Estimate != est || !l.RequestedAt.Equal(t0) {
 		t.Errorf("lease = %+v", l)
 	}
@@ -114,5 +115,34 @@ func TestRequestNeedsALiveSessionOfTheAgent(t *testing.T) {
 	}
 	if _, err := svc.Request(t.Context(), h, testStep(), Amounts{}); !errors.Is(err, ErrStaleSession) {
 		t.Errorf("a stale session: %v, want ErrStaleSession", err)
+	}
+}
+
+// A request is admitted at once: granted on a machine with room, with its
+// grant's lapse time, or queued with why it waits.
+func TestRequestAdmitsAtOnce(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	svc := NewService(store, Options{Clock: clock.Now, GrantLapse: 2 * time.Minute})
+	h := session(t, store, clock, "build-bot")
+	if err := resource.NewService(store, clock.Now).ReportMachine(t.Context(), acme, "node:builder-1", resource.Machine{
+		Name: "builder-1", Memory: resource.Amount{Total: 64 * gib, Free: 40 * gib},
+		Disk: resource.Amount{Total: 500 * gib, Free: 300 * gib},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.State != Granted || l.Machine != "builder-1" || !l.LapsesAt.Equal(t0.Add(2*time.Minute)) {
+		t.Errorf("request with room: %+v, want granted on builder-1 until 2 minutes on", l)
+	}
+	big, err := svc.Request(t.Context(), h, testStep(), Amounts{MemoryBytes: 100 * gib})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if big.State != Queued || !strings.Contains(big.Reason, "100.0 GiB of memory") {
+		t.Errorf("a step larger than any machine: %+v, want queued with why", big)
 	}
 }

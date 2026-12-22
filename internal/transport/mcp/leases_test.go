@@ -24,8 +24,8 @@ func TestLeaseToolsActForTheCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(got.LeaseID, "lse_") || got.State != string(lease.Requested) {
-		t.Errorf("request_lease = %+v, want a requested lease", got)
+	if !strings.HasPrefix(got.LeaseID, "lse_") || got.State != string(lease.Queued) {
+		t.Errorf("request_lease = %+v, want a queued lease, as no machine has reported", got)
 	}
 	docsBot := Caller{Customer: "acme", Agent: "docs-bot", Owner: "writers"}
 	if _, err := callAs(t, ts.requestLease(), &docsBot, in); err == nil || !strings.Contains(err.Error(), "no session") {

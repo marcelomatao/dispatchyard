@@ -14,7 +14,8 @@ import (
 // alone, one at a time within this process. Other processes on the same
 // log are kept in order by views.Runner.Append.
 type logs struct {
-	store eventlog.Store
+	store   eventlog.Store
+	newView func() *View
 
 	mu         sync.Mutex
 	byCustomer map[eventlog.CustomerID]*customerLog
@@ -25,8 +26,8 @@ type customerLog struct {
 	r  *views.Runner[*View]
 }
 
-func newLogs(store eventlog.Store) *logs {
-	return &logs{store: store, byCustomer: make(map[eventlog.CustomerID]*customerLog)}
+func newLogs(store eventlog.Store, newView func() *View) *logs {
+	return &logs{store: store, newView: newView, byCustomer: make(map[eventlog.CustomerID]*customerLog)}
 }
 
 // refusal is a decision's own error: the view is sound, so the runner is
@@ -50,7 +51,7 @@ func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
 	if cl.r == nil {
-		cl.r = views.New(l.store, c, NewView)
+		cl.r = views.New(l.store, c, l.newView)
 	}
 	err := fn(cl.r)
 	var ref refusal

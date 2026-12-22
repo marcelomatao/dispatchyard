@@ -7,13 +7,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
-// Queue moves customer c's lease id to queued: there is no room for it
-// yet, for reason.
-func (s *Service) Queue(ctx context.Context, c eventlog.CustomerID, id, reason string) (Lease, error) {
-	return s.move(ctx, c, id, Queued, func(Lease) eventlog.Event { return queued(c, id, reason, s.clock()) })
-}
-
-// Grant moves customer c's lease id to granted, holding machine or
+// Grant moves customer c's queued lease id to granted, holding machine or
 // account (one of them, the other empty), until the grant lapses unless
 // its step starts first.
 func (s *Service) Grant(ctx context.Context, c eventlog.CustomerID, id, machine, account string) (Lease, error) {

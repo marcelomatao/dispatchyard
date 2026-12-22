@@ -48,6 +48,9 @@ type Options struct {
 	// GrantLapse is how long a grant waits for its step to start before
 	// it lapses; zero means DefaultGrantLapse.
 	GrantLapse time.Duration
+	// Policy is what admission decides by. One with no floors means
+	// DefaultPolicy.
+	Policy Policy
 }
 
 // Service makes the moves of leases, as events in each customer's log. It
@@ -60,7 +63,11 @@ type Service struct {
 
 // NewService returns a Service on store.
 func NewService(store eventlog.Store, opts Options) *Service {
-	s := &Service{logs: newLogs(store), clock: opts.Clock, lapse: opts.GrantLapse}
+	p := opts.Policy
+	if p.Floors == nil {
+		p = DefaultPolicy()
+	}
+	s := &Service{logs: newLogs(store, func() *View { return newView(p) }), clock: opts.Clock, lapse: opts.GrantLapse}
 	if s.clock == nil {
 		s.clock = time.Now
 	}
@@ -71,7 +78,8 @@ func NewService(store eventlog.Store, opts Options) *Service {
 }
 
 // Request opens a lease for h's step, with the step's own estimate, and
-// returns it, requested. The session must be a live one of h's agent
+// admits it at once: it returns the lease granted, or queued with why it
+// waits. The session must be a live one of h's agent
 // (ErrNoSession, ErrStaleSession). The repo and command are text from the agent:
 // known secret shapes in them are masked before they are stored.
 func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amounts) (Lease, error) {
@@ -97,7 +105,13 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 		case sess.Stale:
 			return nil, ErrStaleSession
 		}
-		return []eventlog.Event{requested(h, id, step, estimate, s.clock())}, nil
+		now := s.clock()
+		d := v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested})
+		next := queued(h.Customer, id, d.reason, now)
+		if d.reason == "" {
+			next = granted(h.Customer, id, d.machine, d.account, now.Add(s.lapse), now)
+		}
+		return []eventlog.Event{requested(h, id, step, estimate, now), next}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
 		return Lease{}, fmt.Errorf("lease: request: %w", err)
