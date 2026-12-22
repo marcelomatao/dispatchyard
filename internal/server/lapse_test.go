@@ -82,3 +82,42 @@ func TestMCPOptionsCarryTheLeasePolicy(t *testing.T) {
 		t.Errorf("the MCP options decide by %+v, want the sessions' policy", got)
 	}
 }
+
+// The sweeper marks a silent agent's session stale and asks the owner of
+// its running lease what happened, holding the lease as it was.
+func TestSweeperAsksTheOwnersOfSilentAgents(t *testing.T) {
+	const acme eventlog.CustomerID = "acme"
+	store := memory.New()
+	clock := &lockedClock{now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	ctx := t.Context()
+	s, err := agentsession.New(store, agentsession.Options{Clock: clock.Now, HeartbeatEvery: time.Minute}).
+		Register(ctx, agentsession.Agent{Customer: acme, Name: "build-bot", Owner: "ops"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leases := lease.NewService(store, lease.Options{Clock: clock.Now})
+	l, err := leases.Request(ctx, lease.Holder{Customer: acme, SessionID: s.ID, Agent: "build-bot", Owner: "ops"},
+		lease.Step{Kind: "test", Repo: "r", Command: "make check"}, lease.Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leases.Grant(ctx, acme, l.ID, "builder-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leases.Start(ctx, acme, "node:builder-1", l.ID); err != nil {
+		t.Fatal(err)
+	}
+	ticks := make(chan time.Time)
+	stop := AgentSessions{Store: store, Clock: clock.Now, Ticks: ticks}.startSweeper(ctx, []eventlog.CustomerID{acme}, nil)
+	defer stop()
+	clock.Advance(time.Hour)
+	ticks <- clock.Now()
+	ticks <- clock.Now() // the second tick waits for the first sweep to end
+	var got lease.Lease
+	if err := leases.Read(ctx, acme, func(v *lease.View) { got, _ = v.Lease(l.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	if got.State != lease.Running || got.Asked != lease.ReasonSilent {
+		t.Errorf("the lease after the sweep: %s, asked %q; want running, its owner asked", got.State, got.Asked)
+	}
+}

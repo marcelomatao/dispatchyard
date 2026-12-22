@@ -38,6 +38,10 @@ type Lease struct {
 	GrantedAt time.Time `json:"granted_at"`
 	// MovedAt is when it last moved.
 	MovedAt time.Time `json:"moved_at"`
+	// Asked is what its owner is asked about, until the owner answers or
+	// the session heartbeats again; AskedAt is when it was last asked.
+	Asked   string    `json:"asked"`
+	AskedAt time.Time `json:"asked_at"`
 }
 
 // View is one customer's leases, built from the log, with the agents'
@@ -120,10 +124,10 @@ func (v *View) Apply(e eventlog.Event) error {
 		if err != nil {
 			return err
 		}
-		if d.Reason != ReasonReleased && d.Reason != ReasonLapsed {
+		if d.Reason != ReasonReleased && d.Reason != ReasonLapsed && d.Reason != ReasonOwner {
 			return fmt.Errorf("lease: lease %q released for %q, which is no reason", d.LeaseID, d.Reason)
 		}
-		l.Reason, l.Used = d.Reason, d.Used
+		l.Reason, l.Used, l.Asked = d.Reason, d.Used, ""
 	case TypeTakenBack:
 		var d reasonData
 		l, err := v.move(e, &d, &d.LeaseID, TakenBack)
@@ -131,10 +135,60 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l.Reason = d.Reason
+	case TypeOwnerAsked:
+		var d reasonData
+		l, err := v.held(e, &d, &d.LeaseID)
+		if err != nil {
+			return err
+		}
+		l.Asked, l.AskedAt = d.Reason, e.Time
+	case TypeKept:
+		var d startedData
+		l, err := v.held(e, &d, &d.LeaseID)
+		if err != nil {
+			return err
+		}
+		l.Asked = ""
 	default:
-		return v.sessions.Apply(e)
+		if err := v.sessions.Apply(e); err != nil {
+			return err
+		}
+		// A heartbeat answers the question its silence raised.
+		if e.Type == agentsession.TypeHeartbeat {
+			for _, l := range v.leases {
+				if l.SessionID == e.Subject {
+					l.Asked = ""
+				}
+			}
+		}
 	}
 	return nil
+}
+
+// held decodes e's data into d and returns the lease its id names, which
+// must hold room.
+func (v *View) held(e eventlog.Event, d any, id *string) (*Lease, error) {
+	if err := decode(e, d); err != nil {
+		return nil, err
+	}
+	l, ok := v.leases[*id]
+	if !ok || !l.State.HoldsRoom() {
+		return nil, fmt.Errorf("lease: %s names lease %q, which holds no room", e.Type, *id)
+	}
+	return l, nil
+}
+
+// Silent returns the leases holding room whose session was marked stale
+// and whose owner has not been asked about it since.
+func (v *View) Silent() []Lease {
+	var out []Lease
+	for _, l := range v.Leases() {
+		s, ok := v.sessions.Session(l.SessionID)
+		if l.State.HoldsRoom() && ok && s.Stale && l.AskedAt.Before(s.MarkedStaleAt) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // move decodes e's data into d and moves the lease its id names to to.
