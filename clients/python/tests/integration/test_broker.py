@@ -18,7 +18,7 @@ import time
 import unittest
 
 from dispatchyard import (
-    AnswerRefused, Client, ConnectionLost, Evidence, ToolError, key_id, parse_key, socket, stdio,
+    AnswerRefused, Client, ConnectionLost, Evidence, LeaseQueued, ToolError, key_id, parse_key, socket, stdio,
 )
 
 BIN = os.environ.get("DISPATCHYARD_BIN", "")
@@ -121,6 +121,19 @@ class Broker(unittest.TestCase):
         self.assertEqual((v.answerer.kind, v.sign_in_method), ("person", "local-socket"))
         # Asking again gives the one answer, byte for byte.
         self.assertEqual(c.wait_for_answer(b).signature, v.signature)
+
+    def test_a_queued_lease_is_given_up(self):
+        # No machine has reported its room to a fresh broker, so the lease is
+        # queued: the step never runs, and the lease is released.
+        c = self.client(socket(self.mcp))
+        s = c.register("python lease test")
+        ran = []
+        with self.assertRaises(LeaseQueued) as got:
+            c.with_lease(s.session_id, "test", "dispatchyard", "make check", ran.append)
+        self.assertEqual(ran, [])
+        self.assertIn("no machine", got.exception.reason)
+        with self.assertRaises(ToolError):
+            c.release(got.exception.lease_id)
 
     def test_the_stdio_command_restarted_mid_wait(self):
         c = self.client(stdio(BIN, "mcp", "--socket", self.mcp))
