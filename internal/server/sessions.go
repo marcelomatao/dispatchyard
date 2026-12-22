@@ -9,6 +9,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
@@ -54,8 +55,9 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 }
 
 // startSweeper marks stale the sessions of customers whose heartbeats
-// stopped, until ctx ends or stop is called; stop waits for it to end. With
-// no Store it does nothing.
+// stopped, and releases their leases whose grant lapsed before the step
+// started, until ctx ends or stop is called; stop waits for it to end.
+// With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
 	if a.Store == nil || len(customers) == 0 {
@@ -71,10 +73,28 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	leases := lease.NewService(a.Store, lease.Options{Clock: a.Clock})
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
 	go func() {
 		defer close(done)
 		// It ends only when ctx does; each failed sweep is logged.
-		_ = sweeper.Run(ctx, ticks)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticks:
+			}
+			if _, err := sweeper.Sweep(ctx); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "agent sessions: sweep for stale sessions", "err", err)
+			}
+			for _, c := range customers {
+				if _, err := leases.Lapse(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "leases: release the grants that lapsed", "customer", string(c), "err", err)
+				}
+			}
+		}
 	}()
 	return func() {
 		cancel()

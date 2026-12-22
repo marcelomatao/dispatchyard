@@ -1,0 +1,125 @@
+package lease
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/mask"
+)
+
+// The kinds of step a lease may be for.
+var kinds = []string{"build", "test", "render", "model_call"}
+
+// The longest repo and command, in characters, as the MCP schemas allow.
+const (
+	MaxRepo    = 256
+	MaxCommand = 1024
+)
+
+var (
+	// ErrNoLease is returned for a lease that does not exist or is not the
+	// caller's own; the two are not told apart.
+	ErrNoLease = errors.New("lease: no such lease")
+	// ErrNoSession is returned for a session that does not exist or is not
+	// the caller's agent's; the two are not told apart.
+	ErrNoSession = errors.New("lease: no such session of this agent")
+	// ErrStaleSession is returned for a session of the caller's agent
+	// whose heartbeats stopped.
+	ErrStaleSession = errors.New("lease: the session is stale")
+	// ErrMove is returned for a move the lease cannot make from its state.
+	ErrMove = errors.New("lease: the lease cannot make that move")
+	// ErrInvalid is returned for a caller or an input that cannot be taken.
+	ErrInvalid = errors.New("lease: invalid input")
+)
+
+// DefaultGrantLapse is how long a grant waits for its step to start.
+const DefaultGrantLapse = 5 * time.Minute
+
+// Options configure NewService.
+type Options struct {
+	// Clock gives the time of every move. Nil means time.Now.
+	Clock func() time.Time
+	// GrantLapse is how long a grant waits for its step to start before
+	// it lapses; zero means DefaultGrantLapse.
+	GrantLapse time.Duration
+}
+
+// Service makes the moves of leases, as events in each customer's log. It
+// is safe for concurrent use.
+type Service struct {
+	logs  *logs
+	clock func() time.Time
+	lapse time.Duration
+}
+
+// NewService returns a Service on store.
+func NewService(store eventlog.Store, opts Options) *Service {
+	s := &Service{logs: newLogs(store), clock: opts.Clock, lapse: opts.GrantLapse}
+	if s.clock == nil {
+		s.clock = time.Now
+	}
+	if s.lapse <= 0 {
+		s.lapse = DefaultGrantLapse
+	}
+	return s
+}
+
+// Request opens a lease for h's step, with the step's own estimate, and
+// returns it, requested. The session must be a live one of h's agent
+// (ErrNoSession, ErrStaleSession). The repo and command are text from the agent:
+// known secret shapes in them are masked before they are stored.
+func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amounts) (Lease, error) {
+	if h.Customer == "" || h.SessionID == "" || h.Agent == "" {
+		return Lease{}, fmt.Errorf("%w: the caller has no customer, session or agent name", ErrInvalid)
+	}
+	if !slices.Contains(kinds, step.Kind) {
+		return Lease{}, fmt.Errorf("%w: kind %q, want one of %v", ErrInvalid, step.Kind, kinds)
+	}
+	if err := checkText("repo", step.Repo, MaxRepo); err != nil {
+		return Lease{}, err
+	}
+	if err := checkText("command", step.Command, MaxCommand); err != nil {
+		return Lease{}, err
+	}
+	step.Repo, step.Command = mask.Mask(step.Repo), mask.Mask(step.Command)
+	id := "lse_" + rand.Text()
+	var out Lease
+	_, err := s.logs.append(ctx, h.Customer, func(v *View) ([]eventlog.Event, error) {
+		switch sess, ok := v.Session(h.SessionID); {
+		case !ok || sess.Agent != h.Agent:
+			return nil, ErrNoSession
+		case sess.Stale:
+			return nil, ErrStaleSession
+		}
+		return []eventlog.Event{requested(h, id, step, estimate, s.clock())}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, fmt.Errorf("lease: request: %w", err)
+	}
+	return out, nil
+}
+
+// Read catches customer c's leases up with the log and calls fn with them.
+// fn must not keep the view or change it.
+func (s *Service) Read(ctx context.Context, c eventlog.CustomerID, fn func(*View)) error {
+	return s.logs.read(ctx, c, fn)
+}
+
+func checkText(name, v string, maxChars int) error {
+	if v == "" {
+		return fmt.Errorf("%w: no %s", ErrInvalid, name)
+	}
+	if !utf8.ValidString(v) {
+		return fmt.Errorf("%w: %s is not UTF-8", ErrInvalid, name)
+	}
+	if n := utf8.RuneCountInString(v); n > maxChars {
+		return fmt.Errorf("%w: %s is %d characters, over %d", ErrInvalid, name, n, maxChars)
+	}
+	return nil
+}

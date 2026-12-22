@@ -13,6 +13,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 // tools holds the built tools' handlers and the domain they work on. Each
@@ -21,6 +22,7 @@ type tools struct {
 	// sessions is nil when the broker runs without an event log, and
 	// blockers too, or when it has no keys.
 	sessions *agentsession.Service
+	leases   *lease.Service
 	blockers *blocker.Service
 	log      *slog.Logger
 
@@ -49,6 +51,7 @@ func newToolSet(opts ServerOptions) *tools {
 		ts.sessions = agentsession.New(opts.Log, agentsession.Options{
 			Clock: opts.Clock, HeartbeatEvery: opts.HeartbeatEvery, MissedBeats: opts.MissedBeats,
 		})
+		ts.leases = lease.NewService(opts.Log, lease.Options{Clock: opts.Clock})
 		if opts.Keys != nil {
 			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
 			ts.answers = answer.NewService(opts.Log, opts.Keys, opts.Signer, answer.ServiceOptions{Clock: opts.Clock})
@@ -77,6 +80,10 @@ func (ts *tools) add(s *mcp.Server, tool *mcp.Tool) bool {
 		mcp.AddTool(s, tool, ts.waitForAnswer())
 	case "answer":
 		mcp.AddTool(s, tool, ts.answer())
+	case "request_lease":
+		mcp.AddTool(s, tool, ts.requestLease())
+	case "release":
+		mcp.AddTool(s, tool, ts.release())
 	default:
 		return false
 	}

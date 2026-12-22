@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
@@ -36,23 +37,30 @@ type Lease struct {
 	MovedAt time.Time `json:"moved_at"`
 }
 
-// View is one customer's leases, built from the log. Make one with
-// NewView. It is a views.View: it changes only by Apply.
+// View is one customer's leases, built from the log, and the agents'
+// sessions they are for. Make one with NewView. It is a views.View: it
+// changes only by Apply.
 type View struct {
-	leases map[string]*Lease
+	leases   map[string]*Lease
+	sessions *agentsession.View
 }
 
 var _ views.View = (*View)(nil)
 
 // NewView returns an empty view.
-func NewView() *View { return &View{leases: make(map[string]*Lease)} }
+func NewView() *View {
+	return &View{leases: make(map[string]*Lease), sessions: agentsession.NewView()}
+}
 
-// Apply changes the view by one event. Events of other kinds leave it as it
-// was. An event of its own that it cannot read, that names a lease it does
-// not hold, or that moves a lease in a way a lease cannot move, is an
-// error: the log disagrees with itself.
+// Apply changes the view by one event. The agent sessions' events go to
+// the sessions' own view, and other kinds leave it as it was. An event of
+// its own that it cannot read, that names a lease it does not hold, or
+// that moves a lease in a way a lease cannot move, is an error: the log
+// disagrees with itself.
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
+	default:
+		return v.sessions.Apply(e)
 	case TypeRequested:
 		var d requestedData
 		if err := decode(e, &d); err != nil {
@@ -171,17 +179,31 @@ func (v *View) Lapsed(now time.Time) []Lease {
 	return out
 }
 
+// Session returns the agent session with the given id.
+func (v *View) Session(id string) (agentsession.Session, bool) { return v.sessions.Session(id) }
+
 type snapshot struct {
-	Leases []Lease `json:"leases"`
+	Sessions json.RawMessage `json:"sessions"`
+	Leases   []Lease         `json:"leases"`
 }
 
 // Snapshot returns the whole state.
-func (v *View) Snapshot() ([]byte, error) { return json.Marshal(snapshot{Leases: v.Leases()}) }
+func (v *View) Snapshot() ([]byte, error) {
+	sessions, err := v.sessions.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(snapshot{Sessions: sessions, Leases: v.Leases()})
+}
 
 // Restore replaces the state with one Snapshot returned.
 func (v *View) Restore(b []byte) error {
 	var snap snapshot
 	if err := json.Unmarshal(b, &snap); err != nil {
+		return fmt.Errorf("lease: restore: %w", err)
+	}
+	sessions := agentsession.NewView()
+	if err := sessions.Restore(snap.Sessions); err != nil {
 		return fmt.Errorf("lease: restore: %w", err)
 	}
 	leases := make(map[string]*Lease, len(snap.Leases))
@@ -194,6 +216,6 @@ func (v *View) Restore(b []byte) error {
 		}
 		leases[l.ID] = &l
 	}
-	v.leases = leases
+	v.leases, v.sessions = leases, sessions
 	return nil
 }

@@ -1,0 +1,71 @@
+package server
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+)
+
+// lockedClock is a clock a test moves, safe to read from the sweeper.
+type lockedClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *lockedClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *lockedClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// The sweeper also releases the grants whose step did not start in time.
+func TestSweeperLapsesGrants(t *testing.T) {
+	const acme eventlog.CustomerID = "acme"
+	store := memory.New()
+	clock := &lockedClock{now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	ctx := t.Context()
+	s, err := agentsession.New(store, agentsession.Options{Clock: clock.Now, HeartbeatEvery: time.Hour}).
+		Register(ctx, agentsession.Agent{Customer: acme, Name: "build-bot", Owner: "ops"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leases := lease.NewService(store, lease.Options{Clock: clock.Now})
+	l, err := leases.Request(ctx, lease.Holder{Customer: acme, SessionID: s.ID, Agent: "build-bot", Owner: "ops"},
+		lease.Step{Kind: "test", Repo: "r", Command: "make check"}, lease.Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leases.Grant(ctx, acme, l.ID, "builder-1", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	ticks := make(chan time.Time)
+	stop := AgentSessions{Store: store, Clock: clock.Now, Ticks: ticks}.startSweeper(ctx, []eventlog.CustomerID{acme}, nil)
+	defer stop()
+	clock.Advance(lease.DefaultGrantLapse)
+	ticks <- clock.Now()
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := store.Wait(wait, acme, 3); err != nil {
+		t.Fatalf("no event after the sweep: %v", err)
+	}
+	var got lease.Lease
+	if err := leases.Read(ctx, acme, func(v *lease.View) { got, _ = v.Lease(l.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	if got.State != lease.Released || got.Reason != lease.ReasonLapsed {
+		t.Errorf("the lease after the sweep: %s (%s), want released as lapsed", got.State, got.Reason)
+	}
+}

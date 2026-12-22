@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:request_lease:input:v1",
+  "type": "object",
+  "description": "Ask for room for one step, in one of the agent's live sessions.",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "The session's id, from register.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "kind": {
+      "type": "string",
+      "description": "The kind of step.",
+      "enum": [
+        "build",
+        "test",
+        "render",
+        "model_call"
+      ]
+    },
+    "repo": {
+      "type": "string",
+      "description": "The repository the step runs in.",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "command": {
+      "type": "string",
+      "description": "The step's command, shown on the board; secrets in it are masked.",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "estimate": {
+      "type": "object",
+      "description": "The agent's own estimate of what the step needs. The broker never sets a cap from it alone.",
+      "properties": {
+        "memory_bytes": {
+          "type": "integer",
+          "description": "Memory, in bytes.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "disk_bytes": {
+          "type": "integer",
+          "description": "Disk, in bytes.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cpu_millis": {
+          "type": "integer",
+          "description": "Processor, in thousandths of a core.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens": {
+          "type": "integer",
+          "description": "Model tokens.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "session_id",
+    "kind",
+    "repo",
+    "command"
+  ]
+}

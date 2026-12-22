@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:release:input:v1",
+  "type": "object",
+  "description": "Hand back a lease's room when its step ends, or give up a lease before it starts.",
+  "properties": {
+    "lease_id": {
+      "type": "string",
+      "description": "The lease's id, from request_lease.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "used": {
+      "type": "object",
+      "description": "What the step used, if the agent knows it.",
+      "properties": {
+        "memory_bytes": {
+          "type": "integer",
+          "description": "Memory, in bytes.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "disk_bytes": {
+          "type": "integer",
+          "description": "Disk, in bytes.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cpu_millis": {
+          "type": "integer",
+          "description": "Processor, in thousandths of a core.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens": {
+          "type": "integer",
+          "description": "Model tokens.",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "lease_id"
+  ]
+}
