@@ -165,3 +165,25 @@ func (ca *CA) Verify(chain []*x509.Certificate, now time.Time) (spiffeid.ID, err
 	}
 	return id, nil
 }
+
+// LoadCA returns the CA from its certificate and private key, both PEM,
+// as GenerateCA made them: its trust domain is the one the certificate
+// names, as its only URI, spiffe://TRUST-DOMAIN.
+func LoadCA(certPEM, keyPEM []byte) (*CA, error) {
+	cb, _ := pem.Decode(certPEM)
+	if cb == nil || cb.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("%w: want a CERTIFICATE in PEM", ErrInvalid)
+	}
+	cert, err := x509.ParseCertificate(cb.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the CA certificate: %w", ErrInvalid, err)
+	}
+	if len(cert.URIs) != 1 {
+		return nil, fmt.Errorf("%w: the CA certificate names no trust domain as its one URI", ErrInvalid)
+	}
+	id, err := spiffeid.FromURI(cert.URIs[0])
+	if err != nil || id.Path() != "" {
+		return nil, fmt.Errorf("%w: the CA certificate's URI is not spiffe://TRUST-DOMAIN", ErrInvalid)
+	}
+	return NewCA(id.TrustDomain(), certPEM, keyPEM)
+}

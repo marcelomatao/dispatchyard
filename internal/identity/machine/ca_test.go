@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"testing"
 	"time"
@@ -130,4 +131,38 @@ func TestNewCARefuses(t *testing.T) {
 	if _, err := NewCA(td, []byte("not pem"), otherKey); !errors.Is(err, ErrInvalid) {
 		t.Errorf("no certificate: %v, want ErrInvalid", err)
 	}
+}
+
+// LoadCA takes its trust domain from the CA's certificate, and refuses a
+// certificate that names none.
+func TestLoadCA(t *testing.T) {
+	cert, key, err := GenerateCA(td, t0, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := LoadCA(cert, key)
+	if err != nil || ca.TrustDomain() != td {
+		t.Fatalf("LoadCA = %v, %v", ca, err)
+	}
+	if _, err := LoadCA([]byte("not pem"), key); !errors.Is(err, ErrInvalid) {
+		t.Errorf("no certificate: %v, want ErrInvalid", err)
+	}
+	// A machine's certificate names a path, not a trust domain alone.
+	leaf := issue(t, ca, mustID(t, "builder-1"), time.Hour)
+	if _, err := LoadCA(pemOf(leaf.Raw), key); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a machine's certificate: %v, want ErrInvalid", err)
+	}
+}
+
+func mustID(t *testing.T, name string) spiffeid.ID {
+	t.Helper()
+	id, err := ID(td, "acme", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func pemOf(der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
