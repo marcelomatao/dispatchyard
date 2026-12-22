@@ -6,7 +6,9 @@
 package sealing
 
 import (
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -100,6 +102,20 @@ func LoadMasterKey(path string) (*MasterKey, error) {
 	copy(m.key[:], buf)
 	clear(buf)
 	return &m, nil
+}
+
+// Derive returns a KeySize key for purpose, derived from the master key
+// with HKDF-SHA256, so a key for another use than wrapping data keys needs
+// no file of its own and every broker that holds the master key derives
+// the same one. Keys for different purposes are unrelated, and none
+// reveals the master key.
+func (m *MasterKey) Derive(purpose string) []byte {
+	k, err := hkdf.Key(sha256.New, m.key[:], nil, "dispatchyard "+purpose, KeySize)
+	if err != nil {
+		// HKDF-SHA256 fails only for a length above 255*32 bytes.
+		panic("sealing: derive: " + err.Error())
+	}
+	return k
 }
 
 // String hides the key bytes.

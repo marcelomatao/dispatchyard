@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -23,9 +24,10 @@ const (
 	defaultPage  = "/board"
 )
 
-// The cookies. Each holds only a random id. The __Host- prefix makes the
-// browser refuse them unless they are Secure, have Path=/ and no Domain, so
-// no other host or plain-http page can set or read them.
+// The cookies. The session cookie holds only a random id, and the login
+// cookie the sign-in under way, sealed. The __Host- prefix makes the browser
+// refuse them unless they are Secure, have Path=/ and no Domain, so no other
+// host or plain-http page can set or read them.
 const (
 	sessionCookie = "__Host-dispatchyard_session"
 	loginCookie   = "__Host-dispatchyard_login"
@@ -62,6 +64,12 @@ type Config struct {
 	PublicURL string
 	// Store keeps sessions. Nil means a new MemoryStore.
 	Store Store
+	// LoginKey seals the sign-ins under way, which travel in the login
+	// cookie so that starting one holds nothing on the server. It is 32
+	// bytes, and the same on every broker that the same people reach, so
+	// a sign-in started on one finishes on another. Nil means a random key
+	// for this process: a sign-in under way when it restarts starts again.
+	LoginKey []byte
 	// HTTPClient calls the provider. Nil means a client with a ten-second
 	// timeout. Either way, answers over a megabyte are cut off.
 	HTTPClient *http.Client
@@ -88,6 +96,7 @@ type Auth struct {
 	verifier *gooidc.IDTokenVerifier
 	client   *http.Client
 	store    Store
+	logins   *loginSealer
 	now      func() time.Time
 	idle     time.Duration
 	absolute time.Duration
@@ -110,6 +119,16 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 	if a.store == nil {
 		a.store = NewMemoryStore(a.now)
 	}
+	key := cfg.LoginKey
+	if key == nil {
+		key = make([]byte, 32)
+		_, _ = rand.Read(key)
+	}
+	logins, err := newLoginSealer(key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+	a.logins = logins
 	if a.idle == 0 {
 		a.idle = DefaultIdleTimeout
 	}

@@ -169,10 +169,14 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     every customer's board and event stream (unsealed parts), any admin manages
     every customer. Covered by P5-06.
 12. **Sign-in can be blocked by anyone, and is lost on restart.** **Medium.**
-    `/auth/login` needs no sign-in and has no rate limit; each request holds one of
-    10 000 places for 10 minutes, so about 17 requests a second keep everyone out.
-    Sessions and sign-ins live in memory only, so a restart signs everyone out, and
-    two brokers (P2-21) would not share them. Not planned.
+    *Fixed since this check, in part:* a sign-in under way travels sealed in its
+    cookie, under a key derived from the master key, so `/auth/login` keeps nothing
+    on the server, no number of requests keeps anyone out, and every broker
+    finishes the sign-ins another started. What was found: `/auth/login` needs no
+    sign-in and has no rate limit; each request held one of 10 000 places for 10
+    minutes, so about 17 requests a second kept everyone out. Still open: sessions
+    live in memory only, so a restart signs everyone out, and two brokers (P2-21)
+    would not share them.
 13. **Who may act is not in the log.** **Medium.** The agents file and the roles
     file are read at start; adding an agent, changing its customer or giving a group
     a role leaves no event, so the log does not show who was allowed to act when.

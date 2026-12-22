@@ -45,7 +45,8 @@ type Session struct {
 	FormToken string
 }
 
-// Login is a sign-in under way: what the callback needs to finish it.
+// Login is a sign-in under way: what the callback needs to finish it. It
+// travels sealed in the login cookie, not in a Store.
 type Login struct {
 	// State is sent to the provider and must come back unchanged.
 	State string
@@ -62,7 +63,7 @@ type Login struct {
 	ExpiresAt time.Time
 }
 
-// Store keeps sessions and sign-ins under way on the server. Keys are hashes
+// Store keeps sessions on the server. Keys are hashes
 // of the cookie values, never the values, so a copy of the store lets no one
 // in. An entry past its ExpiresAt is gone.
 type Store interface {
@@ -76,16 +77,11 @@ type Store interface {
 	TouchSession(ctx context.Context, key string, lastSeen, expiresAt time.Time) error
 	// DeleteSession removes the session at key, if there is one.
 	DeleteSession(ctx context.Context, key string) error
-	// PutLogin adds a sign-in under way.
-	PutLogin(ctx context.Context, key string, l Login) error
-	// TakeLogin returns the sign-in at key and removes it, so it can be
-	// used only once, or returns ErrNotFound.
-	TakeLogin(ctx context.Context, key string) (Login, error)
 }
 
-// defaultMaxEntries bounds each map of a MemoryStore. Sign-ins under way are
-// made by anyone who opens /auth/login, so their number must not grow
-// without end; a broker that one team uses has far fewer.
+// defaultMaxEntries bounds the sessions of a MemoryStore. Only a person the
+// provider signed in makes one, and a broker that one team uses has far
+// fewer.
 const defaultMaxEntries = 10000
 
 // MemoryStore is a Store in memory, for a single broker. Its entries are lost
@@ -96,7 +92,6 @@ type MemoryStore struct {
 
 	mu       sync.Mutex
 	sessions map[string]Session
-	logins   map[string]Login
 }
 
 var _ Store = (*MemoryStore)(nil)
@@ -107,7 +102,6 @@ func NewMemoryStore(now func() time.Time) *MemoryStore {
 		now:        now,
 		maxEntries: defaultMaxEntries,
 		sessions:   make(map[string]Session),
-		logins:     make(map[string]Login),
 	}
 }
 
@@ -116,7 +110,7 @@ func NewMemoryStore(now func() time.Time) *MemoryStore {
 func (m *MemoryStore) PutSession(_ context.Context, key string, s Session) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.sessions[key]; !ok && !room(m, m.sessions) {
+	if _, ok := m.sessions[key]; !ok && !m.room() {
 		return ErrFull
 	}
 	s.Groups = slices.Clone(s.Groups)
@@ -163,41 +157,13 @@ func (m *MemoryStore) DeleteSession(_ context.Context, key string) error {
 	return nil
 }
 
-// PutLogin adds a sign-in under way. It returns ErrFull when the store holds
-// its maximum of live sign-ins.
-func (m *MemoryStore) PutLogin(_ context.Context, key string, l Login) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !room(m, m.logins) {
-		return ErrFull
-	}
-	m.logins[key] = l
-	return nil
-}
-
-// TakeLogin returns the sign-in at key and removes it, or returns
-// ErrNotFound.
-func (m *MemoryStore) TakeLogin(_ context.Context, key string) (Login, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	l, ok := m.logins[key]
-	delete(m.logins, key)
-	if !ok || !m.now().Before(l.ExpiresAt) {
-		return Login{}, ErrNotFound
-	}
-	return l, nil
-}
-
-// room reports whether entries may take one more, sweeping the expired
-// entries first when it is full. The caller holds m.mu.
-func room[V interface{ expiry() time.Time }](m *MemoryStore, entries map[string]V) bool {
-	if len(entries) < m.maxEntries {
+// room reports whether the sessions may take one more, sweeping the expired
+// ones first when they are full. The caller holds m.mu.
+func (m *MemoryStore) room() bool {
+	if len(m.sessions) < m.maxEntries {
 		return true
 	}
 	now := m.now()
-	maps.DeleteFunc(entries, func(_ string, v V) bool { return !now.Before(v.expiry()) })
-	return len(entries) < m.maxEntries
+	maps.DeleteFunc(m.sessions, func(_ string, s Session) bool { return !now.Before(s.ExpiresAt) })
+	return len(m.sessions) < m.maxEntries
 }
-
-func (s Session) expiry() time.Time { return s.ExpiresAt }
-func (l Login) expiry() time.Time   { return l.ExpiresAt }

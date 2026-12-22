@@ -64,65 +64,31 @@ func TestMemoryStoreSessions(t *testing.T) {
 	}
 }
 
-func TestMemoryStoreLoginsAreTakenOnce(t *testing.T) {
-	clock := newFakeClock()
-	st := NewMemoryStore(clock.Now)
-	ctx := t.Context()
-	want := Login{State: "s", Nonce: "n", Verifier: "v", ReturnTo: "/board",
-		MaxAge: time.Minute, ExpiresAt: clock.Now().Add(10 * time.Minute)}
-	if err := st.PutLogin(ctx, "k", want); err != nil {
-		t.Fatal(err)
-	}
-	got, err := st.TakeLogin(ctx, "k")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Errorf("TakeLogin() = %+v, want %+v", got, want)
-	}
-	if _, err := st.TakeLogin(ctx, "k"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("second TakeLogin() error = %v, want ErrNotFound", err)
-	}
-
-	if err := st.PutLogin(ctx, "late", want); err != nil {
-		t.Fatal(err)
-	}
-	clock.Advance(10 * time.Minute)
-	if _, err := st.TakeLogin(ctx, "late"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("TakeLogin(expired) error = %v, want ErrNotFound", err)
-	}
-}
-
-// TestMemoryStoreIsBounded checks that anyone opening /auth/login over and
-// over cannot grow the store without end: past the cap, expired entries are
-// swept, and if none are, the store refuses.
+// TestMemoryStoreIsBounded checks that the sessions cannot grow without
+// end: past the cap, expired sessions are swept, and if none are, the
+// store refuses.
 func TestMemoryStoreIsBounded(t *testing.T) {
 	clock := newFakeClock()
 	st := NewMemoryStore(clock.Now)
 	st.maxEntries = 3
 	ctx := t.Context()
-	soon := Login{ExpiresAt: clock.Now().Add(time.Minute)}
-	later := Login{ExpiresAt: clock.Now().Add(time.Hour)}
-	for _, k := range []string{"a", "b"} {
-		if err := st.PutLogin(ctx, k, soon); err != nil {
+	soon := Session{ExpiresAt: clock.Now().Add(time.Minute)}
+	sess := Session{ExpiresAt: clock.Now().Add(time.Hour)}
+	for _, k := range []string{"s1", "s2"} {
+		if err := st.PutSession(ctx, k, soon); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := st.PutLogin(ctx, "c", later); err != nil {
+	if err := st.PutSession(ctx, "s3", sess); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutLogin(ctx, "d", later); !errors.Is(err, ErrFull) {
-		t.Fatalf("PutLogin() past the cap error = %v, want ErrFull", err)
+	if err := st.PutSession(ctx, "s4", sess); !errors.Is(err, ErrFull) {
+		t.Fatalf("PutSession() past the cap error = %v, want ErrFull", err)
 	}
 	clock.Advance(time.Minute)
-	if err := st.PutLogin(ctx, "d", later); err != nil {
-		t.Fatalf("PutLogin() after the expired entries went: %v", err)
-	}
-
-	sess := Session{ExpiresAt: clock.Now().Add(time.Hour)}
-	for _, k := range []string{"s1", "s2", "s3"} {
+	for _, k := range []string{"s1", "s2"} {
 		if err := st.PutSession(ctx, k, sess); err != nil {
-			t.Fatal(err)
+			t.Fatalf("PutSession() after the expired sessions went: %v", err)
 		}
 	}
 	if err := st.PutSession(ctx, "s4", sess); !errors.Is(err, ErrFull) {

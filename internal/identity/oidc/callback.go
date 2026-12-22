@@ -39,10 +39,12 @@ type claims struct {
 	AuthorizedBy  string          `json:"azp"`
 }
 
-// handleCallback finishes a sign-in: it takes the Login the login cookie
-// names (so a callback works once), checks the state, trades the code and
-// PKCE verifier for tokens, checks the ID token and its nonce, and starts a
-// new session. Tokens are dropped once checked; none is stored or logged.
+// handleCallback finishes a sign-in: it opens the Login sealed in the login
+// cookie, checks the state, trades the code and PKCE verifier for tokens,
+// checks the ID token and its nonce, and starts a new session. A callback
+// works once because the provider takes a code once: a used code comes
+// back as invalid_grant. Tokens are dropped once checked; none is stored
+// or logged.
 func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	ctx := r.Context()
@@ -52,7 +54,7 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 		a.refuse(w, r, http.StatusBadRequest, msgUsed, "no login cookie")
 		return
 	}
-	l, err := a.store.TakeLogin(ctx, storeKey(c.Value))
+	l, err := a.logins.open(c.Value, a.now())
 	if err != nil {
 		a.refuse(w, r, http.StatusBadRequest, msgUsed, "no sign-in under way for the login cookie")
 		return
@@ -83,6 +85,10 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 		code := "none"
 		if errors.As(err, &re) && errorCode.MatchString(re.ErrorCode) {
 			code = re.ErrorCode
+		}
+		if code == "invalid_grant" {
+			a.refuse(w, r, http.StatusBadRequest, msgUsed, "the provider did not take the code")
+			return
 		}
 		a.refuse(w, r, http.StatusBadGateway, msgNoAnswer, "the code exchange failed", "error", code)
 		return

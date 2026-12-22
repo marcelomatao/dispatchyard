@@ -25,6 +25,7 @@ func TestNewRefusesIncompleteConfig(t *testing.T) {
 		{"no public URL", func(c *Config) { c.PublicURL = "" }},
 		{"http public URL", func(c *Config) { c.PublicURL = "http://dy.example.test" }},
 		{"public URL with a path", func(c *Config) { c.PublicURL = testPublicURL + "/dy" }},
+		{"a login key of 16 bytes", func(c *Config) { c.LoginKey = make([]byte, 16) }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

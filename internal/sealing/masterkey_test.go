@@ -149,3 +149,38 @@ func TestMasterKeyDoesNotPrintItsBytes(t *testing.T) {
 		}
 	}
 }
+
+// TestDeriveGivesAKeyPerPurpose checks that a derived key is the same for
+// the same master key and purpose, so every broker of a cluster derives
+// the same one, and differs for another purpose or another master key.
+func TestDeriveGivesAKeyPerPurpose(t *testing.T) {
+	dir := t.TempDir()
+	a, err := GenerateMasterKey(filepath.Join(dir, "a.key"))
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	b, err := GenerateMasterKey(filepath.Join(dir, "b.key"))
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	again, err := LoadMasterKey(filepath.Join(dir, "a.key"))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	k := a.Derive("sign-in")
+	if len(k) != KeySize {
+		t.Fatalf("derived key is %d bytes, want %d", len(k), KeySize)
+	}
+	if string(again.Derive("sign-in")) != string(k) {
+		t.Error("the same master key and purpose derived different keys")
+	}
+	if string(a.Derive("other")) == string(k) {
+		t.Error("two purposes derived the same key")
+	}
+	if string(b.Derive("sign-in")) == string(k) {
+		t.Error("two master keys derived the same key")
+	}
+	if string(k) == string(a.key[:]) {
+		t.Error("the derived key is the master key itself")
+	}
+}
