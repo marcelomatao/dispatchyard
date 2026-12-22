@@ -58,8 +58,9 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 }
 
 // startSweeper marks stale the sessions of customers whose heartbeats
-// stopped, asks the owners of those sessions' leases what happened, and
-// releases the leases whose grant lapsed before the step started, until ctx ends or stop is called; stop waits for it to end.
+// stopped, asks the owners of those sessions' leases what happened,
+// releases the leases whose grant lapsed before the step started, and
+// takes back a lease on each machine that got tight, until ctx ends or stop is called; stop waits for it to end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -98,6 +99,9 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				}
 				if _, err := leases.AskOwners(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: ask the owners of silent agents' leases", "customer", string(c), "err", err)
+				}
+				if _, err := leases.TakeBack(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "leases: take back from tight machines", "customer", string(c), "err", err)
 				}
 			}
 		}
