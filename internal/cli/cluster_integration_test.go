@@ -65,9 +65,14 @@ func TestIntegrationClusterKeepsAgentsInPostgres(t *testing.T) {
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
 		AnswerKeyFile: filepath.Join(dir, "answer.key"),
 	}
-	sessions, closeSessions, err := openClusterSessions(t.Context(), s)
+	sessions, people, closeSessions, err := openClusterSessions(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// People's sessions are kept in the same schema, where every broker
+	// of the cluster reads them.
+	if _, ok := people.(*postgres.SessionStore); !ok {
+		t.Errorf("people's sessions are kept in %T, want Postgres", people)
 	}
 	if sessions.Signer == nil || sessions.Signer.KeyID() != answerKey.KeyID() {
 		t.Errorf("the sessions sign answers with %v, want the key in answer_key_file, %s",
@@ -167,7 +172,7 @@ func TestIntegrationClusterSessionsRefuse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := good
 			tc.change(&s)
-			_, closeSessions, err := openClusterSessions(t.Context(), s)
+			_, _, closeSessions, err := openClusterSessions(t.Context(), s)
 			if err == nil {
 				closeSessions()
 				t.Fatal("openClusterSessions() = nil error")

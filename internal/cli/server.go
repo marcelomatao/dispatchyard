@@ -301,12 +301,13 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
 	}
-	sessions, closeSessions, err := openClusterSessions(ctx, s)
+	sessions, people, closeSessions, err := openClusterSessions(ctx, s)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
 	}
 	defer closeSessions()
+	signIn.Store = people
 	err = server.RunCluster(ctx, server.ClusterConfig{
 		Listen:      s.Listen,
 		TLSCertFile: s.TLSCertFile,
@@ -351,35 +352,42 @@ func signInConfig(s config.Settings) (oidc.Config, error) {
 // openClusterSessions opens what agents' sessions need in cluster mode, as
 // the settings s name them: the keyring that seals blockers, the key that
 // signs answers, and the event log in Postgres, connected as the app role,
-// in a schema that `dispatchyard migrate` set up. closeSessions closes the
-// log.
-func openClusterSessions(ctx context.Context, s config.Settings) (_ server.AgentSessions, closeSessions func(), _ error) {
+// in a schema that `dispatchyard migrate` set up. It also opens people's
+// sign-in sessions in the same schema, so every broker of the cluster
+// shares them and a restart keeps them. closeSessions closes both.
+func openClusterSessions(ctx context.Context, s config.Settings) (_ server.AgentSessions, people oidc.Store, closeSessions func(), _ error) {
 	keys, err := openClusterKeys(s)
 	if err != nil {
-		return server.AgentSessions{}, nil, fmt.Errorf("open the keys that seal blockers: %w", err)
+		return server.AgentSessions{}, nil, nil, fmt.Errorf("open the keys that seal blockers: %w", err)
 	}
 	// The key must exist: every broker of the cluster signs with the one
 	// key clients trust, so a broker never makes its own.
 	signer, err := answer.LoadKeyFile(s.AnswerKeyFile)
 	if err != nil {
-		return server.AgentSessions{}, nil, fmt.Errorf("open the key that signs answers: %w", err)
+		return server.AgentSessions{}, nil, nil, fmt.Errorf("open the key that signs answers: %w", err)
 	}
 	cfg, err := pgxpool.ParseConfig(s.PostgresDSN)
 	if err != nil {
 		// pgx's parse errors may quote the DSN, password and all.
-		return server.AgentSessions{}, nil, errors.New("open the event log: postgres_dsn is not a Postgres connection string")
+		return server.AgentSessions{}, nil, nil, errors.New("open the event log: postgres_dsn is not a Postgres connection string")
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return server.AgentSessions{}, nil, fmt.Errorf("open the event log: %w", err)
+		return server.AgentSessions{}, nil, nil, fmt.Errorf("open the event log: %w", err)
 	}
 	store, err := postgres.New(ctx, pool, s.PostgresSchema)
 	if err != nil {
 		pool.Close()
-		return server.AgentSessions{}, nil, fmt.Errorf("open the event log: %w; run dispatchyard migrate "+
+		return server.AgentSessions{}, nil, nil, fmt.Errorf("open the event log: %w; run dispatchyard migrate "+
 			"as the owner role to set up the schema, and connect as the app role", err)
 	}
-	return server.AgentSessions{Store: store, Keys: keys, Signer: signer}, func() {
+	people, err = postgres.NewSessionStore(ctx, pool, s.PostgresSchema, nil)
+	if err != nil {
+		store.Close()
+		pool.Close()
+		return server.AgentSessions{}, nil, nil, fmt.Errorf("open people's sessions: %w", err)
+	}
+	return server.AgentSessions{Store: store, Keys: keys, Signer: signer}, people, func() {
 		store.Close()
 		pool.Close()
 	}, nil
