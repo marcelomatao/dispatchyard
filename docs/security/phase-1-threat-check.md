@@ -199,9 +199,9 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     list rebuilt on each call, so an item added or removed between pages makes the
     next page skip or repeat one. Correctness only; no data crosses customers. Not
     planned.
-18. **Supply chain leftovers.** **Low.** The dependency-review step named in P0-02 is
-    not in the workflows (govulncheck, the module checks and Trivy cover known
-    vulnerabilities, not new dependencies' licences). Covered by P0-02. *Fixed since
+18. **Supply chain leftovers.** **Low.** *Fixed since this check:* GitHub's dependency
+    review, named in P0-02, runs on every pull request since 2026-12-22. It is not
+    a required check yet, so it informs the review and blocks nothing. *Fixed since
     this check (P1-28):* the Helm chart's network policies deny every pod of the
     release all traffic but the broker's HTTPS port from the listed sources, and DNS,
     Postgres and the token issuers out; its pods meet the restricted Pod Security
