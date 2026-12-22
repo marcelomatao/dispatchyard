@@ -3,8 +3,12 @@
 package postgres
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog/storetest"
+	"github.com/marcelomatao/dispatchyard/internal/leader"
 )
 
 // One holder at a time holds a lease; it renews it while it holds it, and
@@ -62,5 +66,55 @@ func TestIntegrationLeasesAreNeverDeleted(t *testing.T) {
 	for _, sql := range []string{"DELETE FROM " + leader, "TRUNCATE " + leader} {
 		_, err := app.Exec(t.Context(), sql)
 		wantRefused(t, sql, err)
+	}
+}
+
+// An append made under a fence goes through only while the fence's lease
+// is held at its term: a leader whose lease ran out, or was taken by
+// another, has its appends refused, and nothing of them is written.
+func TestIntegrationFencedAppends(t *testing.T) {
+	f := newFixture(t)
+	f.setup(t)
+	a, b := f.store(t), f.store(t)
+	ctx := t.Context()
+	term, _, err := a.TakeLease(ctx, "scheduler", "broker-a", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fence := leader.Fence{Name: "scheduler", Term: term}
+	appendOne := func(s *Store, fence leader.Fence) error {
+		head, err := s.Head(ctx, "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.AppendFenced(ctx, head, storetest.Events("acme", head, 1), fence)
+	}
+	if err := appendOne(a, fence); err != nil {
+		t.Fatalf("an append by the leader: %v", err)
+	}
+	if err := appendOne(b, leader.Fence{Name: "scheduler", Term: term + 1}); !errors.Is(err, leader.ErrFenced) {
+		t.Errorf("an append under a term that never led: %v, want ErrFenced", err)
+	}
+	f.exec(t, f.super, "UPDATE "+ident(f.schema)+".leader SET expires_at = now() - interval '1 second'")
+	if err := appendOne(a, fence); !errors.Is(err, leader.ErrFenced) {
+		t.Errorf("an append after the lease ran out: %v, want ErrFenced", err)
+	}
+	next, ok, err := b.TakeLease(ctx, "scheduler", "broker-b", time.Minute)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := appendOne(a, fence); !errors.Is(err, leader.ErrFenced) {
+		t.Errorf("the former leader's append: %v, want ErrFenced", err)
+	}
+	if err := appendOne(b, leader.Fence{Name: "scheduler", Term: next}); err != nil {
+		t.Errorf("the new leader's append: %v", err)
+	}
+	if head, err := a.Head(ctx, "acme"); err != nil || head.Seq != 2 {
+		t.Errorf("head at %d, %v; want the leaders' two events only", head.Seq, err)
+	}
+	// Plain appends, which no one fences, are not refused.
+	head, _ := a.Head(ctx, "acme")
+	if err := a.Append(ctx, head, storetest.Events("acme", head, 1)); err != nil {
+		t.Errorf("an unfenced append: %v", err)
 	}
 }
