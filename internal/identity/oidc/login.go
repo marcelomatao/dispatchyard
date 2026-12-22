@@ -1,7 +1,6 @@
 package oidc
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,9 +28,10 @@ func LoginURL(returnTo string, maxAge time.Duration) string {
 	return LoginPath + "?" + q.Encode()
 }
 
-// handleLogin starts a sign-in: it stores a new Login under a random id,
-// puts the id in the login cookie and sends the person to the provider with
-// the state, nonce and PKCE challenge.
+// handleLogin starts a sign-in: it seals a new Login into the login cookie
+// and sends the person to the provider with the state, nonce and PKCE
+// challenge. It keeps nothing on the server, so no number of sign-ins
+// started and never finished can keep anyone else out.
 func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	q := r.URL.Query()
@@ -44,18 +44,14 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		maxAge = time.Duration(n) * time.Second
 	}
-	id := newID()
 	l := Login{
 		State: newID(), Nonce: newID(), Verifier: oauth2.GenerateVerifier(),
 		ReturnTo: safeReturn(q.Get("return")), MaxAge: maxAge,
 		ExpiresAt: a.now().Add(loginTimeout),
 	}
-	if err := a.store.PutLogin(r.Context(), storeKey(id), l); err != nil {
+	sealed, err := a.logins.seal(l)
+	if err != nil {
 		a.log.WarnContext(r.Context(), "sign-in not started", "err", err)
-		if errors.Is(err, ErrFull) {
-			page(w, http.StatusServiceUnavailable, msgBusy)
-			return
-		}
 		page(w, http.StatusInternalServerError, msgBroken)
 		return
 	}
@@ -68,7 +64,7 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 			oauth2.SetAuthURLParam("max_age", strconv.FormatInt(int64(maxAge/time.Second), 10)),
 			oauth2.SetAuthURLParam("prompt", "login"))
 	}
-	setCookie(w, loginCookie, id, int(loginTimeout/time.Second))
+	setCookie(w, loginCookie, sealed, int(loginTimeout/time.Second))
 	http.Redirect(w, r, a.oauth.AuthCodeURL(l.State, opts...), http.StatusFound)
 }
 

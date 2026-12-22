@@ -13,7 +13,7 @@ import (
 )
 
 // idBytes is the size of every random value the package makes: session ids,
-// sign-in ids, state and nonce. 32 bytes is 256 bits.
+// state and nonce. 32 bytes is 256 bits.
 const idBytes = 32
 
 // newID returns idBytes from crypto/rand, base64url-encoded without padding.
