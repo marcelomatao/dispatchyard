@@ -32,7 +32,7 @@ var files embed.FS
 
 // changed are the tools whose schemas this version changes. Their schemas
 // are in <name>.input.json and <name>.output.json.
-var changed = []string{"wait_for_answer"}
+var changed = []string{"wait_for_answer", "release"}
 
 // Changed returns the tools whose schemas version 2 changes, each with its
 // version 1 description and its version 2 schemas.

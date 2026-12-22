@@ -36,8 +36,12 @@ func TestToolsAreVersionOneWithTheChangedSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(changed) != 1 || changed[0].Name != "wait_for_answer" {
-		t.Fatalf("changed tools %+v, want wait_for_answer", changed)
+	names := make([]string, 0, len(changed))
+	for _, c := range changed {
+		names = append(names, c.Name)
+	}
+	if !slices.Equal(names, []string{"wait_for_answer", "release"}) && !slices.Equal(names, []string{"release", "wait_for_answer"}) {
+		t.Fatalf("changed tools %v, want wait_for_answer and release", names)
 	}
 	if len(served) != len(v1) {
 		t.Fatalf("%d tools served, want version 1's %d", len(served), len(v1))
