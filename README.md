@@ -1,8 +1,6 @@
 # Dispatchyard
 
-<!-- OpenSSF Scorecard (P0-06): .github/workflows/scorecard.yml runs weekly; it runs once the repository is public. Then uncomment this badge:
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/marcelomatao/dispatchyard/badge)](https://securityscorecards.dev/viewer/?uri=github.com/marcelomatao/dispatchyard)
--->
 
 Dispatchyard is an open-source agent broker. It sits between many AI agents and the things they compete for: machines, model accounts and people's attention.
 
