@@ -7,7 +7,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import _mcp, _subscribe, _wire
+from . import _change, _mcp, _subscribe, _wire
 from .errors import (
     AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, LeaseQueued, ProtocolError,
     RPCError, ToolError, TransportError,
@@ -234,40 +234,48 @@ class Client:
             args["estimate"] = estimate
         return _lease("request_lease", self._call("request_lease", args, repeat=False))
 
-    def release(self, lease_id: str, *, used: dict | None = None) -> Lease:
-        """Hand back a lease's room, with what its step used, if known. It is
-        not made again after a dropped connection, which raises
-        ConnectionLost."""
+    def release(self, lease_id: str, *, used: dict | None = None, change: dict | None = None) -> Lease:
+        """Hand back a lease's room, with what its step used and the size of
+        the change it made (commits, lines_added, lines_removed, files), as
+        far as the agent knows them. It is not made again after a dropped
+        connection, which raises ConnectionLost."""
         args: dict = {"lease_id": lease_id}
         if used:
             args["used"] = used
+        if change:
+            args["change"] = change
         return _lease("release", self._call("release", args, repeat=False))
 
     @contextlib.contextmanager
-    def lease(self, session_id: str, kind: str, repo: str, command: str, *, estimate: dict | None = None):
+    def lease(self, session_id: str, kind: str, repo: str, command: str, *, estimate: dict | None = None,
+              repo_dir: str | None = None):
         """Hold a lease for the length of a with block, and always release
         it, however the block ends. When the broker queues the lease, it is
         given up and LeaseQueued is raised before the block runs. An
         exception from the block is raised as it is, even if the release
-        fails too; otherwise a failed release is raised."""
+        fails too; otherwise a failed release is raised. With repo_dir, the
+        step's working copy, the release carries the size of the change made
+        by the commits under the lease, read from git, each count git cannot
+        give left out."""
         held = self.request_lease(session_id, kind, repo, command, estimate=estimate)
         if held.state not in ("granted", "running"):
             with contextlib.suppress(DispatchyardError):
                 self.release(held.lease_id)
             raise LeaseQueued(held.lease_id, held.reason)
+        base = _change.head(repo_dir) if repo_dir else ""
         try:
             yield held
         except BaseException:
             with contextlib.suppress(DispatchyardError):
-                self.release(held.lease_id)
+                self.release(held.lease_id, change=_change.change_since(repo_dir, base) if repo_dir else None)
             raise
-        self.release(held.lease_id)
+        self.release(held.lease_id, change=_change.change_since(repo_dir, base) if repo_dir else None)
 
     def with_lease(self, session_id: str, kind: str, repo: str, command: str, step, *,
-                   estimate: dict | None = None):
+                   estimate: dict | None = None, repo_dir: str | None = None):
         """Run step(lease) under a lease, as lease does, and return what it
         returns."""
-        with self.lease(session_id, kind, repo, command, estimate=estimate) as held:
+        with self.lease(session_id, kind, repo, command, estimate=estimate, repo_dir=repo_dir) as held:
             return step(held)
 
     def answer(self, blocker_id: str, reason: str, *, option: str | None = None,
