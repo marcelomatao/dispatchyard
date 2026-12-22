@@ -107,6 +107,31 @@ func TestFuzzRunsEveryTargetAndReportsFailures(t *testing.T) {
 	}
 }
 
+// A package whose only test file is behind the integration tag is still
+// found: the store packages keep their fuzz targets in files like that.
+func TestFuzzRunsIntegrationTargets(t *testing.T) {
+	dir := fuzzModule(t, map[string]string{
+		"a/a.go":      "package a\n",
+		"a/a_test.go": "//go:build integration\n\n" + failingTarget,
+		"b/b.go":      "package b\n",
+		"b/b_test.go": passingTarget,
+	})
+
+	out, ok := runFuzz(t, dir, "2000x")
+
+	if ok {
+		t.Errorf("fuzz.sh passed with a failing integration target:\n%s", out)
+	}
+	for _, want := range []string{
+		"── fuzz: 2 targets for 2000x each, 1 failed ──",
+		"FAILED: example.com/fz/a FuzzFail",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestFuzzPassesWhenEveryTargetPasses(t *testing.T) {
 	dir := fuzzModule(t, map[string]string{
 		"b/b.go":      "package b\n",

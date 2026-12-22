@@ -1,5 +1,6 @@
 # The nightly jobs: checks too slow for every pull request.
-#   nightly-fuzz  every Fuzz target in the module, for a bounded time each
+#   nightly-fuzz  every Fuzz target in the module, for a bounded time each,
+#                 with a Postgres for the target that damages stored events
 #                 (scripts/fuzz.sh finds them, so a new one needs no change
 #                 here); a failing input is printed in the log
 name: nightly
@@ -26,6 +27,16 @@ jobs:
     # Every target gets its fuzz time plus build and minimisation; raise this
     # as targets are added.
     timeout-minutes: 120
+    services:
+      postgres:
+        # Pinned by its image index's digest; the same Postgres harness.yml uses.
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,4 +47,5 @@ jobs:
       - name: Fuzz every target
         env:
           FUZZTIME: ${{ inputs.fuzztime }}
+          DISPATCHYARD_TEST_POSTGRES_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
         run: scripts/fuzz.sh "${FUZZTIME:-5m}"
