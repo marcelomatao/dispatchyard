@@ -49,6 +49,8 @@ var tools = []struct{ name, description string }{
 	{"request_lease", "Ask for room on a machine or a model account for " +
 		"one step, before starting it. The lease may wait in the queue; call " +
 		"release when the step ends."},
+	{"release", "Hand back a lease's room when its step ends, with what " +
+		"it used if known, or give up a lease that has not started."},
 }
 
 // Tools returns the tools, each with its schemas.

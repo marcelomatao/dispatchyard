@@ -12,7 +12,7 @@ import (
 
 // The phase 1 tools, and the lease tools of phase 2.
 var wantTools = []string{"register", "heartbeat", "raise_blocker", "wait_for_answer", "answer", "subscribe",
-	"request_lease"}
+	"request_lease", "release"}
 
 func TestToolsAreTheTools(t *testing.T) {
 	tools, err := mcpv1.Tools()
