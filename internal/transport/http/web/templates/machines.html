@@ -1,0 +1,44 @@
+{{define "content"}}
+{{with .Page}}
+<section id="machine-list">
+{{with .Machines}}
+<table id="machines">
+<thead><tr><th>Machine</th><th>Memory free</th><th>Disk free</th><th>Processor free</th><th>Graphics cards</th><th>Reported</th><th>By</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="machine-{{.Name}}">
+<td>{{.Name}}</td><td>{{.Memory}}</td><td>{{.Disk}}</td><td>{{.CPU}}</td>
+<td>{{range $i, $g := .GPUs}}{{if $i}}, {{end}}{{$g}}{{else}}none{{end}}</td>
+<td>{{with .Reported}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{.ReportedBy}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No machine has reported yet.</p>
+{{end}}
+<h2>Model accounts</h2>
+{{with .Accounts}}
+<table id="accounts">
+<thead><tr><th>Account</th><th>Provider</th><th>Quota</th><th>Left</th><th>Resets</th><th>Reported</th><th>By</th></tr></thead>
+<tbody>
+{{- range .}}
+{{- $a := .}}
+{{- range $i, $q := .Quotas}}
+<tr{{if not $i}} id="account-{{$a.Name}}"{{end}}>
+<td>{{$a.Name}}</td><td>{{$a.Provider}}</td><td>{{$q.Name}}</td><td>{{$q.Room}}</td>
+<td>{{with $q.Resets}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{with $a.Reported}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{$a.ReportedBy}}</td>
+</tr>
+{{- end}}
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No model account has reported yet.</p>
+{{end}}
+</section>
+{{end}}
+{{end}}

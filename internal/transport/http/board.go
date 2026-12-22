@@ -20,6 +20,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 // Board is what the board's pages read and change: the domain's services,
@@ -33,6 +34,8 @@ type Board struct {
 	Blockers Blockers
 	// Sessions are the agents' sessions.
 	Sessions Sessions
+	// Resources are the machines and model accounts and their room.
+	Resources Resources
 	// Events is the event log, which the timeline reads.
 	Events Events
 	// FreshSignIn is how recent a person's sign-in must be to answer a
@@ -63,6 +66,11 @@ type Sessions interface {
 	Read(ctx context.Context, c eventlog.CustomerID, fn func(*agentsession.View)) error
 }
 
+// Resources is what the pages use of *resource.Service.
+type Resources interface {
+	Read(ctx context.Context, c eventlog.CustomerID, fn func(*resource.View)) error
+}
+
 // Events is what the timeline reads of an eventlog.Store.
 type Events interface {
 	Head(ctx context.Context, c eventlog.CustomerID) (eventlog.Anchor, error)
@@ -73,6 +81,7 @@ var (
 	_ Customers = (*customer.Service)(nil)
 	_ Blockers  = (*answer.Service)(nil)
 	_ Sessions  = (*agentsession.Service)(nil)
+	_ Resources = (*resource.Service)(nil)
 	_ Events    = eventlog.Store(nil)
 )
 
@@ -86,7 +95,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "events", "measures")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "machines", "events", "measures")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
