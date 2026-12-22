@@ -178,3 +178,31 @@ func TestRunNeedsItsOptions(t *testing.T) {
 		t.Error("Run with no holder started")
 	}
 }
+
+// With its own ticker, Run tries to take the lease at once, so a broker
+// that starts alone leads without waiting a tick.
+func TestRunTriesAtOnce(t *testing.T) {
+	leases := &fakeLeases{now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	ctx, cancel := context.WithCancel(t.Context())
+	led := make(chan Fence, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, leases, Options{Name: "scheduler", Holder: "broker-a", Clock: leases.clock},
+			func(ctx context.Context, f Fence) {
+				led <- f
+				<-ctx.Done()
+			})
+	}()
+	select {
+	case f := <-led:
+		if f.Term != 1 {
+			t.Errorf("leading at term %d, want 1", f.Term)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run waited for a tick before trying")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Run: %v", err)
+	}
+}

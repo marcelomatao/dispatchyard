@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/leader"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/server"
@@ -342,6 +344,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 	}
 	defer closeSessions()
 	signIn.Store, sessions.Policy = people, policy
+	leading, err := clusterLeading(sessions)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
 	err = server.RunCluster(ctx, server.ClusterConfig{
 		Listen:      s.Listen,
 		TLSCertFile: s.TLSCertFile,
@@ -355,6 +362,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		},
 		Sessions:    sessions,
 		Checkpoints: checkpoints,
+		Leading:     leading,
 		Version:     version,
 		Logger:      log,
 	})
@@ -443,4 +451,19 @@ func openClusterKeys(s config.Settings) (*sealing.Keyring, error) {
 		return nil, err
 	}
 	return sealing.NewKeyring(master, store), nil
+}
+
+// clusterLeading elects the cluster's leader through the leases of the
+// sessions' Postgres store, naming this broker by its host and a random
+// suffix, so two brokers on one host differ too.
+func clusterLeading(sessions server.AgentSessions) (server.Leading, error) {
+	leases, ok := sessions.Store.(leader.Leases)
+	if !ok {
+		return server.Leading{}, errors.New("the cluster's store keeps no leader lease")
+	}
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "broker"
+	}
+	return server.Leading{Leases: leases, Holder: host + "-" + rand.Text()[:10]}, nil
 }

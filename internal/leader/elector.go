@@ -28,8 +28,8 @@ type Options struct {
 	Name, Holder string
 	// TTL is how long a lease lasts unless renewed; zero means DefaultTTL.
 	TTL time.Duration
-	// Ticks says when to try to take or renew the lease; nil means a ticker
-	// at a third of TTL.
+	// Ticks says when to try to take or renew the lease; nil means at once,
+	// then on a ticker at a third of TTL.
 	Ticks <-chan time.Time
 	// Clock is this broker's clock, used to stop leading once a lease may
 	// have run out; nil means time.Now.
@@ -57,18 +57,22 @@ func Run(ctx context.Context, leases Leases, opts Options, lead func(context.Con
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	ticks := opts.Ticks
+	// With its own ticker, Run tries at once, then on each tick.
+	ticks, now := opts.Ticks, opts.Ticks == nil
 	if ticks == nil {
 		t := time.NewTicker(ttl / 3)
 		defer t.Stop()
 		ticks = t.C
 	}
 	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticks:
+		if !now {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticks:
+			}
 		}
+		now = false
 		sent := clock()
 		term, ok, err := leases.TakeLease(ctx, opts.Name, opts.Holder, ttl)
 		if err != nil {
