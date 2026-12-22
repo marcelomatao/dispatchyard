@@ -10,11 +10,15 @@ permissions:
 
 jobs:
   dco:
-    # Dependabot signs off with a different address than the one it commits with,
-    # and it certifies nothing. GitHub sets the pull request's author, so a
-    # commit cannot claim to be Dependabot. A skipped job satisfies the required
-    # check.
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    # Two pull request authors are exempt. The repository's owner already holds
+    # the rights to the code. Dependabot signs off with a different address than
+    # the one it commits with, and it certifies nothing. GitHub sets the pull
+    # request's author, so a commit cannot claim to be either. The whole pull
+    # request is skipped, so the owner must check that anyone else's commits in
+    # it are signed off. A skipped job satisfies the required check.
+    if: >-
+      github.event.pull_request.user.login != github.repository_owner &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

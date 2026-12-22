@@ -14,7 +14,7 @@ The current agreement is the Developer Certificate of Origin; it may change befo
 Signed-off-by: Your Name <your@email.example>
 ```
 
-The email must match the commit's author. A check on every pull request (`scripts/check-dco.sh`) refuses commits without it. Only pull requests opened by Dependabot are exempt. To sign off commits you already made: `git rebase --signoff main`.
+The email must match the commit's author. A check on every pull request (`scripts/check-dco.sh`) refuses commits without it. Only pull requests opened by the repository's owner or by Dependabot are exempt. To sign off commits you already made: `git rebase --signoff main`.
 
 ## Before you send a change
 
