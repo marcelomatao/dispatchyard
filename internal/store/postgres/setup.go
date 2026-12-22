@@ -20,7 +20,7 @@ import (
 
 // Version is the schema version this build reads and writes: the version
 // the embedded migrations reach.
-const Version = 1
+const Version = 2
 
 // migrationDir holds the migrations, 0001_name.sql and on.
 const migrationDir = "migrations"

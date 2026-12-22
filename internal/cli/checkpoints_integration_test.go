@@ -50,7 +50,7 @@ func TestIntegrationClusterWritesCheckpoints(t *testing.T) {
 	}
 	ticks := make(chan time.Time)
 	checkpoints.Policy, checkpoints.Ticks = checkpoint.Policy{Every: 100, Interval: time.Hour}, ticks
-	sessions, closeSessions, err := openClusterSessions(t.Context(), s)
+	sessions, _, closeSessions, err := openClusterSessions(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}

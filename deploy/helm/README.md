@@ -55,7 +55,7 @@ kubectl label namespace dispatchyard \
 
 Make two roles, the database and the schema, as a superuser, before the first install. The owner role owns
 the tables and runs `dispatchyard migrate`; the app role is the one the broker connects as, which may only read
-and append to the log:
+and append to the log, and keep people's sign-in sessions:
 
 ```sql
 CREATE ROLE dispatchyard_owner LOGIN PASSWORD '...';

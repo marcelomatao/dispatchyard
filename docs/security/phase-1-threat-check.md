@@ -1,10 +1,10 @@
 # Phase 1 threat check
 
 > **Status:** Dispatchyard is a pre-release preview with no release and no outside
-> security review yet. This page lists what is known to be open. For any broker that
-> people reach over a network, item 12 matters most: anyone can keep everyone from
-> signing in. In local mode, item 4 applies: every program of the owner's account
-> acts as the operator.
+> security review yet. This page lists what is known to be open. Item 12, which let
+> anyone keep everyone from signing in to a broker people reach over a network, is
+> fixed since this check. In local mode, item 4 applies: every program of the
+> owner's account acts as the operator.
 
 Checked: 2026-12-18, against `main` at `4d76e7b`, plus the one fix made by this
 check (below). Plan task P1-34.
@@ -37,7 +37,7 @@ test (`-tags=integration`) and `E:` an end-to-end test (`-tags=e2e`, in
 | T2 | **Talking the judgment agent round**: blocker text claims approval | Partly | The judgment agent is phase 3 (P3-07 to P3-09). In phase 1 no model answers: levels A and B go to a person (T1). Agent text is shown as text: every page and live fragment is escaped by `html/template`, links in it are plain text, never clickable; the pages run under a strict content security policy with no inline script and Trusted Types required (`transport/http/web.go`, `transport/http/web/static/board.js`). | `TestBoardShowsHostileAgentTextAsText`, `TestLiveFragmentsEscapeAgentText`, `TestBlockersPageEscapesTheQuestion`, `TestBlockerPageShowsEvidenceAsPlainText`, `TestBoardPagesAreUnderAStrictPolicy`, `TestBoardRequiresTrustedTypes`, `TestBoardScriptMakesOneTrustedTypesPolicy`, `TestBoardScriptBuildsNoHTML`, E: `TestE2EBoardShowsHostileTextInChrome` | 19 |
 | T3 | **Teaching the broker a bad rule** | No, phase 3 | Rules and their confirmation are P3-01, P3-04, P3-05. Phase 1 has no rules; it only records answers. Duplicate blockers from one agent are dropped (`blocker/checks.go`). | `TestServiceRaiseDropsDuplicates`, `TestChecksDuplicate` | 9 |
 | T4 | **Lying about resource use** | No, phase 2 | The node agent's own measurements and caps are P2-08, P2-10, P2-12. | — | — |
-| T5 | **Using up the fleet** | No, phase 2 | Leases, quotas and admission are P2-02, P2-03. Phase 1 bounds what one request can cost: field sizes, 1 MiB request bodies, server timeouts, eight open `wait_for_answer` calls per agent, bounded `subscribe` calls and event streams per caller (`blocker/input.go`, `transport/http/gateway.go`, `transport/mcp/opencalls.go`). | `TestCheckLimits`, `TestNewServerSetsLimits`, `TestOpenCallsBoundEachAgent`, `TestSubscribeBoundsTheCallsOpenPerAgent`, `TestEventsBoundsTheStreamsOpenPerCaller`, `TestLiveStreamsAreBoundedAndClose`, `FuzzTools`, `FuzzRaise` | 5, 9, 10, 12 |
+| T5 | **Using up the fleet** | No, phase 2 | Leases, quotas and admission are P2-02, P2-03. Phase 1 bounds what one request can cost: field sizes, 1 MiB request bodies, server timeouts, eight open `wait_for_answer` calls per agent, bounded `subscribe` calls and event streams per caller (`blocker/input.go`, `transport/http/gateway.go`, `transport/mcp/opencalls.go`). | `TestCheckLimits`, `TestNewServerSetsLimits`, `TestOpenCallsBoundEachAgent`, `TestSubscribeBoundsTheCallsOpenPerAgent`, `TestEventsBoundsTheStreamsOpenPerCaller`, `TestLiveStreamsAreBoundedAndClose`, `FuzzTools`, `FuzzRaise` | 5, 9, 10 |
 | T6 | **Pretending to be an agent** (machines: phase 2, P2-09) | Yes, agents | Cluster mode: the MCP endpoint is an OAuth 2.1 resource server (`identity/agent`, `SPEC.md` maps each MCP authorization requirement to its test). Local mode: a socket only the owner's account can open, the peer's user id checked again on every connection (`identity/local`). A client can never choose its caller (`transport/mcp/caller.go`). The Host header must be the resource's host (`transport/mcp/https.go`). See "Agent tokens today" below for exactly what is checked. | I: `TestIntegrationRefusals`, `TestVerifyRefuses`, `TestGuardRefusesAnUnregisteredClient`, `TestGuardRefusesTooFewScopes`, `TestGuardNeverLogsTheToken`, I: `TestIntegrationClusterRefusesMCPRequests`, I: `TestIntegrationClusterChallengesAnAgentWithoutAToken`, I: `TestIntegrationAClientCannotChooseItsCaller`, `TestHTTPSHandlerRefusesAForeignHost`, I: `TestIntegrationAnotherUserIsRefused`, I: `TestIntegrationMCPSocketRefusesAnotherUser`, `TestListenRefusesAnOpenDir` | 2, 4, 22 |
 | T7 | **Stealing model keys** | No, phase 2 | The vault plugin is P2-15; phase 1 holds no model keys. The broker's own secrets (master key, answer key, checkpoint key, client secret) are files the broker refuses to read when group or others may use them (`sealing/masterkey.go`, `blocker/answer/key.go`, `checkpoint/keys.go`, `config/secret.go`). | `TestLoadMasterKeyRefusesOpenPermissions`, `TestLoadKeyFileRefuses`, `TestLoadSignerRefusesOpenPermissions`, `TestLoadReadsClientSecretFile`, `TestSecretIsNeverShown` | 6, 15 |
 | T8 | **Hiding what happened** | Yes | Every event is hash-chained to the one before; `dispatchyard log verify` names the first break (`eventlog/chain.go`, `verify`, `cli/logverify.go`). In Postgres the app role may only read and append (`store/postgres/migrations/0001_events.sql`). There is no delete call. Both servers sign checkpoints of the registry's log and every customer's, every 1000 events or 5 minutes and once more at a clean stop, and `log verify --checkpoints` checks the log against them (`checkpoint`, `server/checkpoints.go`, `cli/server.go`); see item 1. | `TestVerifyChainNamesTheFirstBrokenEvent`, `FuzzIntegrationTamper` (both stores), I: `TestIntegrationAppRoleCannotChangeEvents`, `TestLogVerifyNamesTheFirstBrokenEvent`, I: `TestIntegrationLogVerifyPostgres`, E: `TestE2ELogVerify`, `TestVerifyCatchesAChangedAndResealedLastEvent`, `TestVerifyFailsOnAForgedCheckpoint`, `TestLogVerifyChecksCheckpoints`, `TestRunnerTickTakesEachCustomersDueCheckpoints`, `TestRunnerRunTicksThenFlushesOnStop`, I: `TestIntegrationLocalTakesCheckpoints`, I: `TestIntegrationClusterWritesCheckpoints`, E: `TestE2ECheckpointsCatchARewrittenLog` | 1, 13 |
@@ -169,14 +169,17 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     every customer's board and event stream (unsealed parts), any admin manages
     every customer. Covered by P5-06.
 12. **Sign-in can be blocked by anyone, and is lost on restart.** **Medium.**
-    *Fixed since this check, in part:* a sign-in under way travels sealed in its
-    cookie, under a key derived from the master key, so `/auth/login` keeps nothing
-    on the server, no number of requests keeps anyone out, and every broker
-    finishes the sign-ins another started. What was found: `/auth/login` needs no
-    sign-in and has no rate limit; each request held one of 10 000 places for 10
-    minutes, so about 17 requests a second kept everyone out. Still open: sessions
-    live in memory only, so a restart signs everyone out, and two brokers (P2-21)
-    would not share them.
+    *Fixed since this check:* a sign-in under way travels sealed in its cookie,
+    under a key derived from the master key, so `/auth/login` keeps nothing on the
+    server, no number of requests keeps anyone out, and every broker finishes the
+    sign-ins another started. In cluster mode people's sessions are kept in
+    Postgres, under the SHA-256 of each session id, so a restart signs no one out,
+    every broker (P2-21) accepts them, and a sign-out on one broker ends the
+    session on all of them; expired sessions are cleared. Local mode, one process,
+    keeps them in memory as before. What was found:
+    `/auth/login` needs no sign-in and had no rate limit; each request held one of
+    10 000 places for 10 minutes, so about 17 requests a second kept everyone out,
+    and sessions lived in memory only.
 13. **Who may act is not in the log.** **Medium.** The agents file and the roles
     file are read at start; adding an agent, changing its customer or giving a group
     a role leaves no event, so the log does not show who was allowed to act when.
