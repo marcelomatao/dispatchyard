@@ -242,3 +242,43 @@ func TestCheckpointerFlushIgnoresThePolicyButNotTheChain(t *testing.T) {
 		t.Fatalf("flush over a rewritten log: ok = %v, err = %v; want ErrBrokenChain", ok, err)
 	}
 }
+
+// With Copy set, each tick and the flush copy every customer's
+// checkpoints after taking them; a failed copy is logged and counted, and
+// the next tick tries again.
+func TestRunnerCopiesAfterEachTake(t *testing.T) {
+	log, store, clk := memory.New(), NewMemoryStore(), &fakeClock{now: testTime}
+	c := newTestCheckpointer(t, log, store, newTestSigner(t, "broker-1"), Policy{Every: 1, Interval: time.Hour}, clk)
+	var copied []string
+	var failed atomic.Int64
+	fail := true
+	logged := &bytes.Buffer{}
+	r, err := NewRunner(c, RunnerOptions{
+		Customers: func(context.Context) ([]eventlog.CustomerID, error) { return []eventlog.CustomerID{acme}, nil },
+		Logger:    slog.New(slog.NewJSONHandler(logged, nil)),
+		Failed:    func() { failed.Add(1) },
+		Copy: func(ctx context.Context, cust eventlog.CustomerID) error {
+			if fail {
+				return errors.New("the bucket is down")
+			}
+			list, err := store.List(ctx, cust)
+			copied = append(copied, fmt.Sprint(string(cust), len(list)))
+			return err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEvents(t, log, acme, 1)
+	r.Tick(t.Context())
+	if failed.Load() != 1 || !strings.Contains(logged.String(), "the bucket is down") {
+		t.Errorf("a failed copy: counted %d, logged %s", failed.Load(), logged)
+	}
+	fail = false
+	appendEvents(t, log, acme, 1)
+	r.Tick(t.Context())
+	r.Flush(t.Context())
+	if fmt.Sprint(copied) != "[c-acme2 c-acme2]" {
+		t.Errorf("copies made: %v, want both checkpoints copied on the tick and again on the flush", copied)
+	}
+}

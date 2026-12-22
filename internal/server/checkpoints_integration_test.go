@@ -52,7 +52,9 @@ func appendTestEvents(t *testing.T, store eventlog.Store, customer eventlog.Cust
 }
 
 // checkpointSeqs returns the seqs of customer's checkpoints in cps.
-func checkpointSeqs(t *testing.T, cps checkpoint.Store, customer eventlog.CustomerID) string {
+func checkpointSeqs(t *testing.T, cps interface {
+	List(context.Context, eventlog.CustomerID) ([]checkpoint.Checkpoint, error)
+}, customer eventlog.CustomerID) string {
 	t.Helper()
 	list, err := cps.List(t.Context(), customer)
 	if err != nil {

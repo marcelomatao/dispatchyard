@@ -14,6 +14,9 @@
 #   image        the release image built from deploy/container/Dockerfile, run
 #                read-only, as 65532, with no capabilities and no new
 #                privileges, then scanned with Trivy (P1-27); nothing is pushed
+#   object-store the copies of checkpoints to a bucket with a write-once lock,
+#                against versitygw with object lock (P2-19): the integration
+#                tests that skip elsewhere for want of an object store
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -202,3 +205,50 @@ jobs:
           exit-code: "1"
           format: table
           cache: false
+
+  object-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      versitygw:
+        # versitygw v1.12.0 (Apache-2.0), an S3 gateway that enforces object
+        # lock, for tests only; pinned by its image index's digest, read from
+        # Docker Hub on 2026-12-22. Its keys are test values, not secrets.
+        image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+        env:
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /srv
+          VGW_VERSIONING_DIR: /mnt
+          ROOT_ACCESS_KEY: dytest
+          ROOT_SECRET_KEY: dytest-only-in-ci
+        ports: ["7070:7070"]
+    env:
+      CI: "true"
+      DISPATCHYARD_TEST_S3_ENDPOINT: http://127.0.0.1:7070
+      DISPATCHYARD_TEST_S3_ACCESS_KEY: dytest
+      DISPATCHYARD_TEST_S3_SECRET_KEY: dytest-only-in-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Wait for the object store
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -s -o /dev/null "$DISPATCHYARD_TEST_S3_ENDPOINT"; then exit 0; fi
+            sleep 1
+          done
+          echo "versitygw did not answer on $DISPATCHYARD_TEST_S3_ENDPOINT"
+          exit 1
+      - name: The locked copies, against the object store
+        shell: bash
+        run: |
+          go test -tags integration -count=1 -v \
+            -run 'TestIntegrationLockedCopies|TestIntegrationCheckpointsAreCopiedToALockedBucket' \
+            ./internal/checkpoint/ ./internal/server/ | tee test.log
+          if grep -q -- '--- SKIP' test.log; then
+            echo "a locked-copy test skipped, though the object store is set"
+            exit 1
+          fi

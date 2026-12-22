@@ -25,7 +25,22 @@ linters:
     - misspell
     - unconvert
     - usestdlibvars
+    - depguard       # libraries kept out of the code (see its rules)
   settings:
+    depguard:
+      rules:
+        # No library that reads a config file or runs a command named in
+        # one may be used, so no setting can make the broker run anything.
+        # The object store's keys are given to it directly (P2-19).
+        no-commands-from-config:
+          list-mode: lax
+          deny:
+            - pkg: github.com/aws/aws-sdk-go-v2/config
+              desc: reads AWS config files, which can name a credential process to run; give the keys directly
+            - pkg: github.com/aws/aws-sdk-go-v2/credentials/processcreds
+              desc: runs a command for credentials
+            - pkg: k8s.io/client-go/tools/clientcmd
+              desc: loads kubeconfig files, which can name a command to run; use rest.InClusterConfig
     errcheck:
       check-type-assertions: true
     govet:

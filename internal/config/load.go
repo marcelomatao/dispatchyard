@@ -150,64 +150,75 @@ func (s *Settings) readSecret() error {
 		return fmt.Errorf("%w: oidc_client_secret_file and DISPATCHYARD_OIDC_CLIENT_SECRET "+
 			"are both set: set one, not both", ErrInvalid)
 	}
-	path := s.OIDCClientSecretFile
+	secret, err := readSecretFile("oidc_client_secret_file", s.OIDCClientSecretFile)
+	if err != nil {
+		return err
+	}
+	s.OIDCClientSecret = secret
+	return nil
+}
+
+// readSecretFile reads the secret in the file at path, named by the
+// setting called name, refusing a file that group or others can read. No
+// error shows the secret.
+func readSecretFile(name, path string) (Secret, error) {
 	// The mode checked is that of the file opened, not of whatever was at
 	// path a moment earlier.
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
-		return fmt.Errorf("config: oidc_client_secret_file: %w", err)
+		return "", fmt.Errorf("config: %s: %w", name, err)
 	}
 	// The file is only read, so a failed close loses nothing.
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
-		return fmt.Errorf("config: oidc_client_secret_file: %w", err)
+		return "", fmt.Errorf("config: %s: %w", name, err)
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: oidc_client_secret_file %s is not a regular file", ErrInvalid, path)
+		return "", fmt.Errorf("%w: %s %s is not a regular file", ErrInvalid, name, path)
 	}
 	if perm := info.Mode().Perm(); perm&0o077 != 0 {
-		return fmt.Errorf("%w: oidc_client_secret_file %s has mode %04o, so group or others "+
-			"can read it; run chmod 600 on it", ErrUnsafe, path, uint32(perm))
+		return "", fmt.Errorf("%w: %s %s has mode %04o, so group or others "+
+			"can read it; run chmod 600 on it", ErrUnsafe, name, path, uint32(perm))
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxSecretSize+1))
 	if err != nil {
-		return fmt.Errorf("config: oidc_client_secret_file: %w", err)
+		return "", fmt.Errorf("config: %s: %w", name, err)
 	}
 	if len(b) > maxSecretSize {
-		return fmt.Errorf("%w: oidc_client_secret_file %s is over %d bytes", ErrInvalid, path, maxSecretSize)
+		return "", fmt.Errorf("%w: %s %s is over %d bytes", ErrInvalid, name, path, maxSecretSize)
 	}
 	secret := strings.TrimSpace(string(b))
 	if secret == "" {
-		return fmt.Errorf("%w: oidc_client_secret_file %s is empty", ErrInvalid, path)
+		return "", fmt.Errorf("%w: %s %s is empty", ErrInvalid, name, path)
 	}
-	s.OIDCClientSecret = Secret(secret)
-	return nil
+	return Secret(secret), nil
 }
 
 // fields maps each setting's JSON name to the field it sets. Every field of
 // Settings is here; a test checks this against the struct tags.
 func (s *Settings) fields() map[string]*string {
 	return map[string]*string{
-		"mode":               (*string)(&s.Mode),
-		"data_dir":           &s.DataDir,
-		"postgres_dsn":       &s.PostgresDSN,
-		"postgres_schema":    &s.PostgresSchema,
-		"master_key_file":    &s.MasterKeyFile,
-		"answer_key_file":    &s.AnswerKeyFile,
-		"keys_dir":           &s.KeysDir,
-		"listen":             &s.Listen,
-		"tls_cert_file":      &s.TLSCertFile,
-		"tls_key_file":       &s.TLSKeyFile,
-		"oidc_issuer":        &s.OIDCIssuer,
-		"oidc_client_id":     &s.OIDCClientID,
-		"oidc_groups_scope":  &s.OIDCGroupsScope,
-		"mcp_resource":       &s.MCPResource,
-		"agent_auth_servers": &s.AgentAuthServers,
-		"agents_file":        &s.AgentsFile,
-		"public_url":         &s.PublicURL,
-		"roles_file":         &s.RolesFile,
-		"lease_policy_file":  &s.LeasePolicyFile,
+		"mode":                 (*string)(&s.Mode),
+		"data_dir":             &s.DataDir,
+		"postgres_dsn":         &s.PostgresDSN,
+		"postgres_schema":      &s.PostgresSchema,
+		"master_key_file":      &s.MasterKeyFile,
+		"answer_key_file":      &s.AnswerKeyFile,
+		"keys_dir":             &s.KeysDir,
+		"listen":               &s.Listen,
+		"tls_cert_file":        &s.TLSCertFile,
+		"tls_key_file":         &s.TLSKeyFile,
+		"oidc_issuer":          &s.OIDCIssuer,
+		"oidc_client_id":       &s.OIDCClientID,
+		"oidc_groups_scope":    &s.OIDCGroupsScope,
+		"mcp_resource":         &s.MCPResource,
+		"agent_auth_servers":   &s.AgentAuthServers,
+		"agents_file":          &s.AgentsFile,
+		"public_url":           &s.PublicURL,
+		"roles_file":           &s.RolesFile,
+		"lease_policy_file":    &s.LeasePolicyFile,
+		"checkpoint_copy_file": &s.CheckpointCopyFile,
 
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,
 		"checkpoint_key_file":     &s.CheckpointKeyFile,
