@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -29,6 +30,17 @@ type heldLeases struct {
 	mu      sync.Mutex
 	started int
 	peak    uint64
+	// pods are the pods of builder-1's running leases.
+	pods []lease.PodHeld
+}
+
+func (h *heldLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine string) ([]lease.PodHeld, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c != "acme" || machine != "builder-1" {
+		return nil, nil
+	}
+	return slices.Clone(h.pods), nil
 }
 
 func (h *heldLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, id string) (lease.Lease, lease.Amounts, error) {
@@ -64,6 +76,9 @@ func joinedAgent(t *testing.T, leases Leases, down *atomic.Bool) *Agent {
 	mux.Handle(ReportPath, ReportHandler(ca, nil, &recorder{}))
 	mux.Handle(StartPath, LeasesHandler(ca, nil, leases))
 	mux.Handle(PeakPath, LeasesHandler(ca, nil, leases))
+	if pods, ok := leases.(PodLeases); ok {
+		mux.Handle(PodsPath, PodsHandler(ca, nil, pods))
+	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {

@@ -1,0 +1,98 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+)
+
+const testPodUID = "3f6c1a2b-9d4e-4f5a-8b7c-0d1e2f3a4b5c"
+
+// podCgroup makes, under root, the cgroup the kubelet's systemd driver
+// makes for a burstable pod, with the files the agent reads and writes.
+func podCgroup(t *testing.T, root, uid string) string {
+	t.Helper()
+	dir := filepath.Join(root, "kubepods-burstable.slice", "kubepods-burstable-pod"+strings.ReplaceAll(uid, "-", "_")+".slice")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]string{"memory.high": "max\n", "memory.peak": "4096\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(v), 0o644); err != nil { //nolint:gosec // a test's own folder
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// A pod is found by its uid with either of the kubelet's cgroup drivers,
+// two levels down at most; anything that is not a uid finds nothing.
+func TestPodDirFindsAPodsCgroup(t *testing.T) {
+	root := t.TempDir()
+	systemd := podCgroup(t, root, testPodUID)
+	if got, err := podDir(root, testPodUID); err != nil || got != systemd {
+		t.Errorf("systemd's pod: %q, %v", got, err)
+	}
+	other := "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	cgroupfs := filepath.Join(root, "burstable", "pod"+other)
+	if err := os.MkdirAll(cgroupfs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := podDir(root, other); err != nil || got != cgroupfs {
+		t.Errorf("cgroupfs' pod: %q, %v", got, err)
+	}
+	deep := "11111111-2222-4333-8444-555555555555"
+	if err := os.MkdirAll(filepath.Join(root, "a", "b", "pod"+deep), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, uid := range []string{deep, "../../etc", "*", ""} {
+		if got, err := podDir(root, uid); err == nil {
+			t.Errorf("podDir(%q) = %q, want none", uid, got)
+		}
+	}
+}
+
+// The agent holds its node's leases' pods at their memory, and records
+// the most memory each used once its lease is no longer running.
+func TestTheAgentHoldsItsLeasesPods(t *testing.T) {
+	leases := &heldLeases{pods: []lease.PodHeld{{LeaseID: "lse_1", PodUID: testPodUID, MemoryBytes: 64 << 20}}}
+	a := joinedAgent(t, leases, &atomic.Bool{})
+	root := t.TempDir()
+	dir := podCgroup(t, root, testPodUID)
+	a.PodsRoot = root
+	if err := a.Run(t.Context()); !errors.Is(err, ErrNoCgroups) {
+		t.Fatalf("a pods folder that is no cgroup: %v, want ErrNoCgroups", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("cpu memory pids\n"), 0o644); err != nil { //nolint:gosec // a test's own folder
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a test's own folder
+		return strings.TrimSpace(string(b))
+	}
+	waitUntil(t, func() bool { return read("memory.high") == "67108864" })
+	leases.mu.Lock()
+	leases.pods = nil
+	leases.mu.Unlock()
+	waitUntil(t, func() bool { leases.mu.Lock(); defer leases.mu.Unlock(); return leases.peak == 4096 })
+}
+
+func waitUntil(t *testing.T, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("waited in vain")
+}
