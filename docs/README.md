@@ -5,3 +5,4 @@ User docs, built into the docs site. Design documents and plans are kept separat
 - [The event stream](events.md): following the broker's events from outside tools.
 - [Agent tokens](agent-tokens.md): giving agents tokens from your own identity provider, with Keycloak as the worked example.
 - [Joining machines](machines.md): setting up the brokers for node agents and joining a machine with a one-time code.
+- [Plugins](plugins.md): approving signed plugins and what each is granted.
