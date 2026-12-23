@@ -9,7 +9,9 @@ require (
 	github.com/chromedp/cdproto v0.161.8
 	github.com/chromedp/chromedp v0.24.8
 	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/go-jose/go-jose/v4 v4.1.9
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
