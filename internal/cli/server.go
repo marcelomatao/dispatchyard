@@ -381,6 +381,13 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 	if notifier != nil {
 		sessions.Raised = notifier.Raised
 	}
+	runners, stopRunners, err := openRunners(ctx, s.PluginsFile, s.PluginsDir, s.RunnerPlugins(), log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopRunners()
+	sessions.Runners = runners
 	signIn.Store, sessions.Policy = people, policy
 	leading, err := clusterLeading(sessions)
 	if err != nil {

@@ -179,6 +179,48 @@ type Settings struct {
 	// that tells people of each blocker only a person may answer, in
 	// either mode; empty tells no one but the board.
 	NotifierPlugin string `json:"notifier_plugin"`
+	// Runners names, in cluster mode, the machines whose steps a runner
+	// plugin runs, with no node agent there: "customer/machine=plugin"
+	// pairs, by commas, each plugin one that plugins_file approves, of
+	// kind runner. An agent's dispatchyard exec sends such a machine's
+	// step to the broker, which runs it through that plugin, for that
+	// customer's leases only.
+	Runners string `json:"runners"`
+}
+
+// RunnerMachine is a customer's machine that a runner plugin runs steps
+// on.
+type RunnerMachine struct {
+	Customer, Machine string
+}
+
+// RunnerPlugins is Runners read: each machine's runner plugin. Validate
+// has checked it.
+func (s Settings) RunnerPlugins() map[RunnerMachine]string {
+	m, _ := parseRunners(s.Runners)
+	return m
+}
+
+func parseRunners(v string) (map[RunnerMachine]string, error) {
+	m := map[RunnerMachine]string{}
+	for pair := range strings.SplitSeq(v, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		where, plugin, ok := strings.Cut(pair, "=")
+		customer, machine, ok2 := strings.Cut(strings.TrimSpace(where), "/")
+		k := RunnerMachine{Customer: strings.TrimSpace(customer), Machine: strings.TrimSpace(machine)}
+		plugin = strings.TrimSpace(plugin)
+		switch {
+		case !ok || !ok2 || k.Customer == "" || k.Machine == "" || plugin == "" || strings.Contains(k.Machine, "/"):
+			return nil, fmt.Errorf("%q is not customer/machine=plugin", pair)
+		case m[k] != "":
+			return nil, fmt.Errorf("machine %s/%s is named twice", k.Customer, k.Machine)
+		}
+		m[k] = plugin
+	}
+	return m, nil
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -236,6 +278,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"roles_file", s.RolesFile},
 		{"machine_listen", s.MachineListen}, {"machine_ca_cert_file", s.MachineCACertFile},
 		{"machine_ca_key_file", s.MachineCAKeyFile},
+		{"runners", s.Runners},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -345,6 +388,12 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.NotifierPlugin != "" && s.PluginsFile == "" {
 		p.invalidf("notifier_plugin is set without plugins_file, which approves it")
+	}
+	if _, err := parseRunners(s.Runners); err != nil {
+		p.invalidf("runners: %v; write it as customer/machine=plugin pairs, by commas", err)
+	}
+	if s.Runners != "" && s.PluginsFile == "" {
+		p.invalidf("runners is set without plugins_file, which approves its plugins")
 	}
 	if s.PluginsDir != "" && !filepath.IsAbs(s.PluginsDir) {
 		p.invalidf("plugins_dir %q is not an absolute path", s.PluginsDir)

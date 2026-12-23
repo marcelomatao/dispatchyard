@@ -68,6 +68,7 @@ func newKubeWorld(t *testing.T) *kubeWorld {
 // ran is what a Run streamed.
 type ran struct {
 	unit   string
+	pod    string
 	out    strings.Builder
 	exited *runnerv1.Exited
 	err    error
@@ -95,6 +96,7 @@ func (w *kubeWorld) start(t *testing.T, lease string, argv ...string) <-chan *ra
 				return
 			}
 			out.unit += e.GetStarted().GetUnit()
+			out.pod += e.GetStarted().GetPodUid()
 			out.out.Write(e.GetOutput().GetData())
 			if e.GetExited() != nil {
 				out.exited = e.GetExited()
@@ -119,7 +121,8 @@ func (w *kubeWorld) job(t *testing.T, name string) *batchv1.Job {
 // pod makes the job's pod as the job controller would, in status st.
 func (w *kubeWorld) pod(t *testing.T, job string, st corev1.PodStatus) {
 	t.Helper()
-	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: job + "-x1", Namespace: "steps", Labels: map[string]string{labelJob: job}},
+	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: job + "-x1", Namespace: "steps", Labels: map[string]string{labelJob: job},
+		UID: testPodUID},
 		Status: st}
 	// The test's own reads would look like the runner's: it keeps what it
 	// made instead.
@@ -134,6 +137,9 @@ func (w *kubeWorld) pod(t *testing.T, job string, st corev1.PodStatus) {
 		t.Fatal(err)
 	}
 }
+
+// testPodUID is the uid the cluster gives the test's pods.
+const testPodUID = "3f6c1a2b-9d4e-4f5a-8b7c-0d1e2f3a4b5c"
 
 // jobA1 is lease lse_A1's job.
 var jobA1 = jobName("lse_A1")
@@ -178,7 +184,7 @@ func TestRunRunsAStepAsAJobOnItsNode(t *testing.T) {
 	w.running(t)
 	w.pod(t, jobA1, terminated(3, "Error"))
 	r := wait(t, done)
-	if r.err != nil || r.unit != "job/"+jobA1 || r.out.String() != "fake logs" || r.exited.GetCode() != 3 {
+	if r.err != nil || r.unit != "job/"+jobA1 || r.pod != testPodUID || r.out.String() != "fake logs" || r.exited.GetCode() != 3 {
 		t.Errorf("ran %+v, %q, %v", r, r.out.String(), r.exited)
 	}
 	if _, err := w.client.BatchV1().Jobs("steps").Get(t.Context(), jobA1, metav1.GetOptions{}); err == nil {
@@ -419,5 +425,31 @@ func TestOneFailedAnswerDoesNotEndAStep(t *testing.T) {
 	w.pod(t, jobA1, terminated(0, "Completed"))
 	if r := wait(t, done); r.err != nil || r.exited.GetCode() != 0 || !failed.Load() {
 		t.Errorf("a step through one failed answer: %v, %v; failed %v", r.err, r.exited, failed.Load())
+	}
+}
+
+// A pod an earlier run of the lease left, still going away, is not the
+// new run's: the new run's pod is the one its own job made.
+func TestARunTakesOnlyItsOwnJobsPod(t *testing.T) {
+	w := newKubeWorld(t)
+	w.client.PrependReactor("create", "jobs", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		j := a.(k8stesting.CreateAction).GetObject().(*batchv1.Job)
+		j.UID = "new-job"
+		return false, nil, nil
+	})
+	old := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: jobA1 + "-a-old", Namespace: "steps", UID: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+		Labels: map[string]string{labelJob: jobA1, labelJobUID: "old-job"}}, Status: runningStatus()}
+	if _, err := w.client.CoreV1().Pods("steps").Create(t.Context(), old, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	done := w.start(t, "lse_A1", "make")
+	w.job(t, jobA1)
+	mine := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: jobA1 + "-z-new", Namespace: "steps", UID: testPodUID,
+		Labels: map[string]string{labelJob: jobA1, labelJobUID: "new-job"}}, Status: terminated(0, "Completed")}
+	if _, err := w.client.CoreV1().Pods("steps").Create(t.Context(), mine, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := wait(t, done); r.err != nil || r.pod != testPodUID || r.exited.GetCode() != 0 {
+		t.Errorf("ran %+v, %v, pod %q; want the new job's pod", r.err, r.exited, r.pod)
 	}
 }

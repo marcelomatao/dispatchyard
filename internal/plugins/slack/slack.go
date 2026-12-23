@@ -113,6 +113,9 @@ func (n *Notifier) Notify(ctx context.Context, r *notifierv1.NotifyRequest) (*no
 	if cfg == nil {
 		return nil, status.Error(codes.FailedPrecondition, "slack: not configured")
 	}
+	if r.GetBlockerId() == "" || r.GetCustomer() == "" || r.GetQuestion() == "" {
+		return nil, status.Error(codes.InvalidArgument, "slack: a blocker to tell of names its id, its customer and its question")
+	}
 	body, err := json.Marshal(map[string]any{
 		"channel": cfg.channel, "text": message(r),
 		"unfurl_links": false, "unfurl_media": false,

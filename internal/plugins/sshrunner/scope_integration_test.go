@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 )
 
@@ -76,7 +77,8 @@ func TestRunnerMemoryHogHelper(t *testing.T) {
 	time.Sleep(time.Hour)
 }
 
-// The plugin, run by the plugin host, logs in to a machine over ssh, a
+// The plugin, run by the plugin host, passes the contract every runner
+// must pass, and logs in to a machine over ssh, a
 // real OpenSSH server in CI, and runs a step in a scope of the login user's real systemd manager: the
 // step tries to use eight times its cap and is held at the cap, a stop
 // ends it, and its scope is gone afterwards.
@@ -86,7 +88,9 @@ func TestIntegrationSSHRunnerHoldsAStepAtItsCap(t *testing.T) {
 	}
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-ssh-runner",
 		"dispatchyard-ssh-runner", Manifest, machineGrants(t))
-	client := runnerv1.NewRunnerClient(plugintest.Start(t, a).Conn)
+	plugin := plugintest.Start(t, a)
+	client := runnerv1.NewRunnerClient(plugin.Conn)
+	t.Run("contract", func(t *testing.T) { contract.Runner(t, plugin.Conn, "builder-1") })
 
 	const lease = "lse_INTEGRATION1"
 	unit := "dy-" + lease + ".scope"

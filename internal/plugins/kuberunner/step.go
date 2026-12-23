@@ -33,8 +33,11 @@ var cannotStart = map[string]bool{
 
 // step is one step running as a job.
 type step struct {
-	cfg                     *config
-	job                     string
+	cfg *config
+	job string
+	// jobUID is the uid the cluster gave this run's job: a pod an earlier
+	// run's job of the same name left, still going away, is not this one's.
+	jobUID                  string
 	stream                  grpc.ServerStreamingServer[runnerv1.RunEvent]
 	pollEvery, startTimeout time.Duration
 	sendMu                  sync.Mutex
@@ -47,14 +50,14 @@ type step struct {
 // the pod with the grace, which the kubelet gives the step before it
 // kills it.
 func (s *step) run(ctx context.Context, stop <-chan time.Duration) error {
-	pod, err := s.started(ctx, stop)
+	pod, uid, err := s.started(ctx, stop)
 	if err != nil || pod == "" {
 		if err == nil {
 			err = s.send(exitedEvent(&runnerv1.Exited{Code: -1, Signal: s.stopped}))
 		}
 		return err
 	}
-	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "job/" + s.job}}}); err != nil {
+	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "job/" + s.job, PodUid: uid}}}); err != nil {
 		return err
 	}
 	logs, stopLogs := context.WithCancel(context.WithoutCancel(ctx))
@@ -79,10 +82,10 @@ func (s *step) run(ctx context.Context, stop <-chan time.Duration) error {
 	return s.send(exitedEvent(e))
 }
 
-// started returns the name of the step's pod once its step runs or
+// started returns the name and uid of the step's pod once its step runs or
 // ended, or "" when the step was stopped before; a pod made by then is
 // deleted, with the stop's grace.
-func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, error) {
+func (s *step) started(ctx context.Context, stop <-chan time.Duration) (name, uid string, err error) {
 	tick := time.NewTicker(s.pollEvery)
 	defer tick.Stop()
 	deadline := time.After(s.startTimeout)
@@ -94,7 +97,7 @@ func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, 
 		case err != nil && !apierrors.IsNotFound(err):
 			logf(err, "read job %s's pod", s.job)
 			if failing.over() {
-				return "", status.Errorf(codes.Unavailable, "kuberunner: the cluster did not answer for job %s", s.job)
+				return "", "", status.Errorf(codes.Unavailable, "kuberunner: the cluster did not answer for job %s", s.job)
 			}
 		default:
 			failing = failures{}
@@ -102,22 +105,22 @@ func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, 
 		if p != nil {
 			made = p.Name
 			if stepBegan(p) {
-				return p.Name, nil
+				return p.Name, string(p.UID), nil
 			}
 			if p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded {
 				logf(fmt.Errorf("%s %s", p.Status.Reason, p.Status.Message), "job %s's pod ended before its step began", s.job)
-				return "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s's pod ended before its step began: %s", s.job, p.Status.Reason)
+				return "", "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s's pod ended before its step began: %s", s.job, p.Status.Reason)
 			}
 			for _, c := range p.Status.ContainerStatuses {
 				if w := c.State.Waiting; w != nil && cannotStart[w.Reason] {
 					logf(fmt.Errorf("%s", w.Message), "job %s cannot start", s.job)
-					return "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s cannot start: %s", s.job, w.Reason)
+					return "", "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s cannot start: %s", s.job, w.Reason)
 				}
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", "", ctx.Err()
 		case grace := <-stop:
 			if made != "" {
 				// It may begin before the delete reaches it: the kubelet
@@ -125,9 +128,9 @@ func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, 
 				s.stop(ctx, made, grace)
 			}
 			s.stopped = "TERM"
-			return "", nil
+			return "", "", nil
 		case <-deadline:
-			return "", status.Errorf(codes.DeadlineExceeded, "kuberunner: job %s did not start within %v", s.job, s.startTimeout)
+			return "", "", status.Errorf(codes.DeadlineExceeded, "kuberunner: job %s did not start within %v", s.job, s.startTimeout)
 		case <-tick.C:
 		}
 	}
@@ -160,7 +163,11 @@ func (f *failures) over() bool {
 func (s *step) pod(ctx context.Context) (*corev1.Pod, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
-	list, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).List(ctx, metav1.ListOptions{LabelSelector: labelJob + "=" + s.job})
+	selector := labelJob + "=" + s.job
+	if s.jobUID != "" {
+		selector = labelJobUID + "=" + s.jobUID
+	}
+	list, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	notifierv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/slack"
 )
@@ -82,8 +83,17 @@ func TestIntegrationABlockerIsPostedToTheChosenChannel(t *testing.T) {
 
 func TestIntegrationSlacksRefusalIsAnError(t *testing.T) {
 	n := startSlack(t, &fakeSlack{fail: "channel_not_found"})
-	_, err := n.Notify(t.Context(), &notifierv1.NotifyRequest{BlockerId: "b1", Level: "D", Question: "q"})
+	_, err := n.Notify(t.Context(), &notifierv1.NotifyRequest{BlockerId: "b1", Customer: "acme", Level: "D", Question: "q"})
 	if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "channel_not_found") {
 		t.Errorf("Notify = %v, want Unavailable naming Slack's error", err)
 	}
+}
+
+// The plugin passes the contract every notifier plugin must pass.
+func TestIntegrationSlackPassesTheNotifierContract(t *testing.T) {
+	srv := httptest.NewServer(&fakeSlack{})
+	t.Cleanup(srv.Close)
+	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-slack", "dispatchyard-slack",
+		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": srv.URL + "/api"})
+	contract.Notifier(t, plugintest.Start(t, a).Conn)
 }

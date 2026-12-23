@@ -105,8 +105,11 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	job := jobFor(cfg, req)
 	s := &step{cfg: cfg, job: job.Name, stream: stream, pollEvery: r.pollEvery, startTimeout: r.startTimeout}
 	cctx, cancel := context.WithTimeout(ctx, apiTimeout)
-	_, err = cfg.client.BatchV1().Jobs(cfg.namespace).Create(cctx, job, metav1.CreateOptions{})
+	made, err := cfg.client.BatchV1().Jobs(cfg.namespace).Create(cctx, job, metav1.CreateOptions{})
 	cancel()
+	if err == nil {
+		s.jobUID = string(made.UID)
+	}
 	switch {
 	case apierrors.IsAlreadyExists(err):
 		// Not this run's: left by one that ended without its cleanup.

@@ -21,7 +21,12 @@ func TestSaveAndLoadIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A folder made before, open to others, as a node's hostPath is, is
+	// made its owner's.
 	dir := filepath.Join(t.TempDir(), "node")
+	if err := os.Mkdir(dir, 0o755); err != nil { //nolint:gosec // the test's folder, made open on purpose
+		t.Fatal(err)
+	}
 	if err := SaveIdentity(dir, id); err != nil {
 		t.Fatal(err)
 	}
