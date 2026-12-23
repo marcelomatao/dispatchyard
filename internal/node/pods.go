@@ -62,7 +62,7 @@ func podDir(root, uid string) (string, error) {
 	}
 	names := []string{"pod" + uid, "pod" + strings.ReplaceAll(uid, "-", "_") + ".slice"}
 	var found string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error { //nolint:gosec // root is the operator's --kubernetes-pods folder
 		if err != nil || !d.IsDir() {
 			return nil //nolint:nilerr // a folder that went away, or a file: look on
 		}
