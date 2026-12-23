@@ -58,9 +58,21 @@ func TestKeyEnv(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"DISPATCHYARD_KEY_API_KEY=new", "PATH=/bin"}) {
 		t.Errorf("default names: %v, %v", got, err)
 	}
-	for _, bad := range []string{"1X=api-key", "X", "X Y=api-key", "=api-key"} {
+	for _, bad := range []string{"1X=api-key", "X", "X Y=api-key", "=api-key", "PATH=api-key",
+		"LD_PRELOAD=api-key", "dyld_insert_libraries=api-key"} {
 		if _, err := keyEnv(nil, map[string]string{"api-key": "k"}, []string{bad}); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
+	}
+	// Another key's variables never reach the step.
+	got, err = keyEnv([]string{"DISPATCHYARD_KEY_OTHER=x", "HOME=/h"}, map[string]string{"api_key": "k"},
+		[]string{"OPENAI_API_KEY=api_key"})
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []string{"HOME=/h", "OPENAI_API_KEY=k"}) {
+		t.Errorf("named: %v, %v", got, err)
+	}
+	// Two fields that would get one name are refused, not one picked.
+	if _, err := keyEnv(nil, map[string]string{"api-key": "a", "api_key": "b"}, nil); err == nil {
+		t.Error("two fields with one name were taken")
 	}
 }

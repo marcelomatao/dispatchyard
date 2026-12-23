@@ -114,10 +114,23 @@ key's text fields as `DISPATCHYARD_KEY_` and the field's name in capitals,
 or under the names `--key-env NAME=FIELD` gives. If the key cannot be had,
 the command does not run.
 
+`--key-env` takes no name that decides what the command runs, such as
+`PATH` or `LD_PRELOAD`, and the command gets no other key's
+`DISPATCHYARD_KEY_` variables.
+
 The broker records the key's id at OpenBao, never the key or its wrap, and
 revokes the key once the lease is released, whether by its agent, by its
-owner or because its grant lapsed. The model never sees the key: it is not
-in any MCP tool's result, and the wrap reaches only `exec`.
+owner or because its grant lapsed. A key OpenBao does not revoke is tried
+again, waiting longer each time, up to an hour; the broker's log names it.
+The model never sees the key: it is not in any MCP tool's result, and the
+wrap reaches only `exec`.
+
+The wrap passes through the broker on its way to `exec`, so a broker that
+was taken over could trade it first. `exec` would then fail to trade it,
+and says so: treat that as a sign the broker was tampered with.
+
+A lease starts once. If its start's answer is lost on the way, its wrap is
+lost with it: release the lease and ask for a new one.
 
 A model call's lease is granted only once its model account has reported
 the room it has left.

@@ -61,12 +61,20 @@ var (
 // keyEnv returns env with the key's fields added: each field as
 // DISPATCHYARD_KEY_ and its name in capitals, or, with names (NAME=FIELD
 // each), each named field as its NAME only. Variables of those names
-// already in env are replaced.
+// already in env are replaced, and any other DISPATCHYARD_KEY_ variable
+// in env is dropped, so the step holds this key's fields only. It refuses
+// two fields that would get one name, and a name that decides what the
+// step runs, such as PATH or LD_PRELOAD.
 func keyEnv(env []string, fields map[string]string, names []string) ([]string, error) {
 	add := map[string]string{}
 	if len(names) == 0 {
+		from := map[string]string{}
 		for f, v := range fields {
-			add[keyEnvPrefix+strings.ToUpper(notEnvChar.ReplaceAllString(f, "_"))] = v
+			name := keyEnvPrefix + strings.ToUpper(notEnvChar.ReplaceAllString(f, "_"))
+			if other, ok := from[name]; ok {
+				return nil, fmt.Errorf("the key's fields %q and %q would both be %s: name them with --key-env", other, f, name)
+			}
+			from[name], add[name] = f, v
 		}
 	}
 	for _, n := range names {
@@ -75,6 +83,8 @@ func keyEnv(env []string, fields map[string]string, names []string) ([]string, e
 		switch {
 		case !ok || !envName.MatchString(name):
 			return nil, fmt.Errorf("--key-env %q is not NAME=FIELD, such as OPENAI_API_KEY=api_key", n)
+		case runsTheStep(name):
+			return nil, fmt.Errorf("--key-env %s: that variable decides what the step runs; name another", name)
 		case !has:
 			return nil, fmt.Errorf("--key-env %s: the key has no field %q", name, field)
 		}
@@ -83,12 +93,19 @@ func keyEnv(env []string, fields map[string]string, names []string) ([]string, e
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		_, replaced := add[name]
-		return replaced
+		return replaced || strings.HasPrefix(name, keyEnvPrefix)
 	})
 	for name, v := range add {
 		out = append(out, name+"="+v)
 	}
 	return out, nil
+}
+
+// runsTheStep reports whether variable name decides which program runs or
+// what it loads.
+func runsTheStep(name string) bool {
+	u := strings.ToUpper(name)
+	return u == "PATH" || strings.HasPrefix(u, "LD_") || strings.HasPrefix(u, "DYLD_")
 }
 
 // doJSON sends req and decodes a 200 answer into out; any other answer is
