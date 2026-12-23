@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:subscribe:input:v2",
+  "type": "object",
+  "description": "Receive the broker's events of the given kinds, within the agent's own customer. Version 2 adds the lease kind, so an agent hears when its queued step is granted.",
+  "properties": {
+    "kinds": {
+      "type": "array",
+      "description": "The kinds of event to receive.",
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "description": "agent: sessions; blocker: blockers raised and changed; answer: answers given; lease: leases requested, queued, granted, started, taken back and released.",
+        "enum": [
+          "agent",
+          "blocker",
+          "answer",
+          "lease"
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kinds"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:subscribe:output:v2",
+  "type": "object",
+  "description": "The subscription; events arrive as notifications. The same as version 1.",
+  "properties": {
+    "subscription_id": {
+      "type": "string",
+      "description": "The subscription's id.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "subscription_id"
+  ]
+}
