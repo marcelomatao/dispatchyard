@@ -26,9 +26,10 @@
 #                database engine makes Postgres logins as the keys, and the
 #                broker taking its own secrets from it (P2-15): the
 #                integration tests that skip elsewhere
-#   runners      a step run by the ssh runner plugin over ssh, in a scope of
-#                this job's user's own systemd manager, held at its memory
-#                cap (P2-16): the integration test that skips elsewhere
+#   runners      a step run by the ssh runner plugin over ssh, to a real
+#                OpenSSH server, in a scope of this job's user's own systemd
+#                manager, held at its memory cap (P2-16): the integration
+#                test that skips elsewhere
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -130,7 +131,7 @@ jobs:
       - name: The broker compiles no plugin's libraries
         run: |
           deps=$(go list -deps ./cmd/dispatchyard)
-          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go)(/|$)' || true)
+          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/coreos/go-systemd|github\.com/godbus/dbus|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go)(/|$)' || true)
           if [ -n "$bad" ]; then
             echo "the broker compiles libraries approved for plugins only:"
             printf '%s\n' "$bad"
@@ -389,6 +390,29 @@ jobs:
           for _ in $(seq 100); do test -S "$socket" && break; sleep 0.1; done
           test -S "$socket"
           cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+      # A real OpenSSH server on this machine, logging in as this job's
+      # user with a key made here: the runner meets a login shell, a
+      # logind session and a server with host keys of several kinds, of
+      # which only the ed25519 one is granted.
+      - name: An OpenSSH server to log in to
+        run: |
+          set -eu
+          if ! test -x /usr/sbin/sshd; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends openssh-server
+          fi
+          sudo systemctl start ssh
+          install -d -m 0700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -C dy-runner-test -f "$RUNNER_TEMP/dykey"
+          cat "$RUNNER_TEMP/dykey.pub" >> ~/.ssh/authorized_keys
+          chmod 0600 ~/.ssh/authorized_keys
+          for _ in $(seq 50); do ssh-keyscan -t ed25519 127.0.0.1 > "$RUNNER_TEMP/known_hosts" 2>/dev/null && test -s "$RUNNER_TEMP/known_hosts" && break; sleep 0.2; done
+          test -s "$RUNNER_TEMP/known_hosts"
+          {
+            echo "DISPATCHYARD_TEST_SSH_TARGET=$(id -un)@127.0.0.1:22"
+            echo "DISPATCHYARD_TEST_SSH_KEY_FILE=$RUNNER_TEMP/dykey"
+            echo "DISPATCHYARD_TEST_SSH_KNOWN_HOSTS_FILE=$RUNNER_TEMP/known_hosts"
+          } >> "$GITHUB_ENV"
       - name: A step held at its cap in a systemd scope, over ssh
         shell: bash
         run: |

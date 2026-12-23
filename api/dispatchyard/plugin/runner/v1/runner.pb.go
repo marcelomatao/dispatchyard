@@ -405,7 +405,10 @@ func (x *Output) GetData() []byte {
 	return nil
 }
 
-// Exited is how the step ended: always the stream's last event.
+// Exited is how the step ended: the last event of a stream that ends
+// without an error. A stream that ends with an error after Started has
+// none: the runner could not tell how the step ended, and it may still
+// run.
 type Exited struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The step's exit code, or -1 when a signal ended it.
