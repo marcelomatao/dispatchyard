@@ -37,7 +37,13 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/blockers/{id}/answer":  role.Answer,
 		"POST /board/blockers/{id}/answer": role.Answer,
 		"GET /board/agents":                role.Read,
-		"GET /board/machines":              role.Read,
+		"GET /board/leases":                role.Read,
+		// An owner's answer about a silent agent's lease: operators. No
+		// fresh sign-in is asked, unlike a blocker of level C or D: keeping
+		// or releasing a lease commits the owner to nothing but its room.
+		"POST /board/leases/{id}/keep":    role.Answer,
+		"POST /board/leases/{id}/release": role.Answer,
+		"GET /board/machines":             role.Read,
 		// Making a join code adds a machine: admins.
 		"GET /board/machines/join":  role.Manage,
 		"POST /board/machines/join": role.Manage,
@@ -113,6 +119,9 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("GET /board/blockers/{id}/answer", bd.answerForm)
 	r.HandleFunc("POST /board/blockers/{id}/answer", bd.answer)
 	r.HandleFunc("GET /board/agents", bd.agents)
+	r.HandleFunc("GET /board/leases", bd.leases)
+	r.HandleFunc("POST /board/leases/{id}/keep", bd.keepLease)
+	r.HandleFunc("POST /board/leases/{id}/release", bd.releaseLease)
 	r.HandleFunc("GET /board/machines", bd.machines)
 	r.HandleFunc("GET /board/machines/join", bd.joinForm)
 	r.HandleFunc("POST /board/machines/join", bd.makeJoinCode)

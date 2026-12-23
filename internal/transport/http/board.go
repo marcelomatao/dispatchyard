@@ -36,6 +36,8 @@ type Board struct {
 	Sessions Sessions
 	// Resources are the machines and model accounts and their room.
 	Resources Resources
+	// Leases are the leases, their queue, and the owners' answers.
+	Leases Leases
 	// Joins makes the codes machines join with; nil when the broker
 	// serves no machines.
 	Joins Joins
@@ -98,7 +100,7 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "machines", "events", "measures", "join")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "leases", "machines", "events", "measures", "join")
 
 func parsePages(names ...string) map[string]*template.Template {
 	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
