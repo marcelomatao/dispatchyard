@@ -205,13 +205,71 @@ func writeProgram(path string, program []byte) error {
 	return f.Close()
 }
 
-// logLines logs each line r gives, until it ends.
+// The bounds on what a plugin's stderr puts in the broker's log.
+const (
+	// maxLogLine is the longest line logged; a longer one is cut there.
+	maxLogLine = 64 << 10
+	// logLinesPerMinute is how many lines are logged a minute; the rest
+	// of that minute's are counted and dropped, and the count is logged.
+	logLinesPerMinute = 600
+)
+
+// logLines logs each line r gives, until it ends: each cut at maxLogLine,
+// and at most logLinesPerMinute a minute, saying how many it dropped.
 func logLines(logger *slog.Logger, r io.Reader) {
-	s := bufio.NewScanner(r)
-	for s.Scan() {
-		logger.Info("plugin says", "line", s.Text())
+	logLinesAt(logger, r, time.Now)
+}
+
+func logLinesAt(logger *slog.Logger, r io.Reader, now func() time.Time) {
+	br := bufio.NewReaderSize(r, 4<<10)
+	window, logged, dropped := now(), 0, 0
+	sayDropped := func() {
+		if dropped > 0 {
+			logger.Warn("plugin said more than the log takes", "dropped_lines", dropped)
+			dropped = 0
+		}
 	}
-	_, _ = io.Copy(io.Discard, r)
+	for {
+		line, cut, err := readLine(br, maxLogLine)
+		if line != "" || cut || err == nil {
+			if t := now(); t.Sub(window) >= time.Minute {
+				sayDropped()
+				window, logged = t, 0
+			}
+			if logged < logLinesPerMinute {
+				logged++
+				if cut {
+					logger.Info("plugin says", "line", line, "cut_at_bytes", maxLogLine)
+				} else {
+					logger.Info("plugin says", "line", line)
+				}
+			} else {
+				dropped++
+			}
+		}
+		if err != nil {
+			sayDropped()
+			return
+		}
+	}
+}
+
+// readLine reads one line from br without its newline, keeping at most
+// limit bytes of it and reading past the rest; cut says it was cut. At the
+// end of br it returns io.EOF, with the last line if it had no newline.
+func readLine(br *bufio.Reader, limit int) (line string, cut bool, err error) {
+	var b []byte
+	for {
+		part, more, err := br.ReadLine()
+		if room := limit - len(b); len(part) > room {
+			b, cut = append(b, part[:room]...), true
+		} else {
+			b = append(b, part...)
+		}
+		if err != nil || !more {
+			return string(b), cut, err
+		}
+	}
 }
 
 func readBounded(path string, limit int64) ([]byte, error) {

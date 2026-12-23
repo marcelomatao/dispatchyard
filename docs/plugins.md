@@ -84,7 +84,9 @@ service, the `Plugin` service of `api/dispatchyard/plugin/v1`, and the
 service of its kind. The broker checks that the process on the socket is
 the one it started, that the plugin describes itself as its manifest does,
 and then hands it its grants. What the plugin writes to its standard error
-goes to the broker's log.
+goes to the broker's log, masked, a line at a time: each line cut at
+64 KiB, and at most 600 lines a minute. The broker logs how many lines it
+dropped past that.
 
 To stop a plugin, the broker sends SIGTERM, and kills it after five seconds
 if it has not ended. `plugins_dir` must allow running programs; without it,
