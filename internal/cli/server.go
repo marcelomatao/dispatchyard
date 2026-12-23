@@ -489,8 +489,8 @@ func openClusterSessions(ctx context.Context, s config.Settings, vault *brokerVa
 // master_key_file, which must exist, readable by its owner only, since a
 // new one would leave every sealed field unreadable; and the customers'
 // wrapped keys in keys_dir, made for its owner only when missing. The keys
-// are files, so phase 1 runs one broker on them, with keys_dir on a volume
-// that persists; the vault takes them in a later phase.
+// are files: two or more brokers share them on a volume they all mount,
+// where a key is made once by whichever broker links it in first.
 func openClusterKeys(s config.Settings) (*sealing.Keyring, error) {
 	master, err := sealing.LoadMasterKey(s.MasterKeyFile)
 	if err != nil {

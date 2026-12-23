@@ -74,8 +74,10 @@ type Settings struct {
 	AnswerKeyFile string `json:"answer_key_file"`
 	// KeysDir is the folder of the customers' wrapped keys in cluster mode,
 	// made for its owner only when missing. It must persist across
-	// restarts, and only one broker may use it: its keys are files, which
-	// brokers on other machines would not share.
+	// restarts, and every broker of the cluster must use the same folder,
+	// such as on a volume they all mount: a customer's key is made once, by
+	// a link that fails when another broker made it first, and every broker
+	// reads it from there.
 	KeysDir string `json:"keys_dir"`
 	// CheckpointKeyFile is the private key file the broker signs
 	// checkpoints of every customer's log with in cluster mode, ID.key, as
@@ -87,7 +89,8 @@ type Settings struct {
 	CheckpointKeyFile string `json:"checkpoint_key_file"`
 	// CheckpointDir is the folder the broker writes the signed checkpoints
 	// to in cluster mode, made for its owner only when missing. It must
-	// persist across restarts, and only one broker may write to it. A
+	// persist across restarts. Only the leader writes to it, so brokers may
+	// share it as they share keys_dir. A
 	// checkpoint counts for as long as whoever can change the log cannot
 	// change it, so it belongs on storage the database's owner cannot reach.
 	CheckpointDir string `json:"checkpoint_dir"`

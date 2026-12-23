@@ -128,6 +128,9 @@ value to set and why.
 {{- fail "plugins.egress.ports is empty: name the ports the plugins may reach their peers on" -}}
 {{- end -}}
 {{- end -}}
+{{- if and (gt (int $v.server.replicas) 1) (not $v.persistence.existingClaim) (not (has "ReadWriteMany" $v.persistence.accessModes)) (not $v.persistence.allowReadWriteOnceForTests) -}}
+{{- fail (printf "server.replicas is %d but persistence.accessModes has no ReadWriteMany: every broker reads and writes the data volume, so they must all be able to mount it" (int $v.server.replicas)) -}}
+{{- end -}}
 {{- if not $v.keys.checkpointKeyID -}}
 {{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
 {{- end -}}

@@ -1,7 +1,8 @@
 {{- include "dispatchyard.check" . -}}
 {{- $fullname := include "dispatchyard.fullname" . -}}
-# The broker: one replica, since only one broker may write checkpoint_dir
-# and keys_dir. Recreate stops the old pod before the new one starts.
+# The broker. One replica is replaced with Recreate, which stops the old pod
+# before the new one starts, as a ReadWriteOnce volume on another node needs.
+# More than one roll one at a time, so one always serves; one of them leads.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,9 +12,14 @@ metadata:
     {{- include "dispatchyard.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
-  replicas: 1
+  replicas: {{ .Values.server.replicas }}
   strategy:
+    {{- if gt (int .Values.server.replicas) 1 }}
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+    {{- else }}
     type: Recreate
+    {{- end }}
   selector:
     matchLabels:
       {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
@@ -224,4 +230,16 @@ spec:
       {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and (gt (int .Values.server.replicas) 1) (not .Values.affinity) }}
+      # Brokers on different nodes where the cluster has them, so losing a
+      # node leaves one to take over.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "dispatchyard.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: server
       {{- end }}

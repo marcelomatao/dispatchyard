@@ -259,7 +259,11 @@
     },
     "server": {
       "type": "object",
-      "properties": {"port": {"$ref": "#/definitions/port"}, "resources": {"type": "object"}},
+      "properties": {
+        "replicas": {"type": "integer", "minimum": 1},
+        "port": {"$ref": "#/definitions/port"},
+        "resources": {"type": "object"}
+      },
       "additionalProperties": false
     },
     "machines": {
@@ -299,6 +303,12 @@
       "properties": {
         "existingClaim": {"$ref": "#/definitions/name"},
         "size": {"type": "string", "minLength": 1},
+        "accessModes": {
+          "type": "array",
+          "items": {"enum": ["ReadWriteOnce", "ReadWriteMany", "ReadWriteOncePod"]},
+          "minItems": 1
+        },
+        "allowReadWriteOnceForTests": {"type": "boolean"},
         "storageClassName": {"type": "string"},
         "fsGroup": {"type": ["integer", "null"], "minimum": 1}
       },
