@@ -1,0 +1,316 @@
+package plugins
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/peercred"
+)
+
+// EnvSocket names the one variable a plugin starts with: the path of the
+// unix socket it listens on.
+const EnvSocket = "DISPATCHYARD_PLUGIN_SOCKET"
+
+// Defaults of Host.
+const (
+	DefaultStartTimeout = 10 * time.Second
+	DefaultStopTimeout  = 5 * time.Second
+)
+
+// maxProgram bounds a plugin's program.
+const maxProgram = 512 << 20
+
+// Host starts the plugins that Approvals approves.
+type Host struct {
+	Approvals Approvals
+	// Dir is where each plugin gets a directory of its own, which only
+	// the broker can enter, with its program and its socket.
+	Dir string
+	// Logger gets each line a plugin writes to its standard error.
+	Logger       *slog.Logger
+	StartTimeout time.Duration
+	StopTimeout  time.Duration
+}
+
+// Plugin is a started plugin. Call Stop when done with it.
+type Plugin struct {
+	Manifest Manifest
+	// Conn reaches the plugin's services.
+	Conn    *grpc.ClientConn
+	cmd     *exec.Cmd
+	dir     string
+	exited  chan struct{}
+	stopper time.Duration
+}
+
+// Start checks the named plugin's signature and approval and starts it:
+// a copy of the program that was checked, with an empty environment
+// but for EnvSocket, in its own directory. It returns once the plugin
+// serves, described itself as its manifest does, and took its grants.
+func (h *Host) Start(ctx context.Context, name string) (*Plugin, error) {
+	i := slices.IndexFunc(h.Approvals.Plugins, func(p Approval) bool { return p.Name == name })
+	if i < 0 {
+		return nil, fmt.Errorf("%w: no admin approved plugin %q", ErrNotApproved, name)
+	}
+	a := h.Approvals.Plugins[i]
+	program, m, err := h.verify(a)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := a.granted(m)
+	if err != nil {
+		return nil, err
+	}
+	p, err := h.launch(ctx, name, program)
+	if err != nil {
+		return nil, err
+	}
+	p.Manifest = m
+	if err := p.ready(ctx, h.timeout(h.StartTimeout, DefaultStartTimeout), grants); err != nil {
+		_ = p.Stop()
+		return nil, fmt.Errorf("plugins: plugin %q: %w", name, err)
+	}
+	return p, nil
+}
+
+// Check checks every approved plugin's signature and grants, as Start
+// would, without starting any, so that a broker refuses at start a
+// plugins file that could not start them.
+func (h *Host) Check() error {
+	var errs []error
+	for _, a := range h.Approvals.Plugins {
+		_, m, err := h.verify(a)
+		if err == nil {
+			_, err = a.granted(m)
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func (h *Host) timeout(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return def
+}
+
+// verify reads the approved plugin's program, manifest and signature,
+// and checks them.
+func (h *Host) verify(a Approval) ([]byte, Manifest, error) {
+	program, err := readBounded(a.Program, maxProgram)
+	if err != nil {
+		return nil, Manifest{}, fmt.Errorf("plugins: plugin %q: %w", a.Name, err)
+	}
+	manifest, err := readBounded(a.Program+".manifest.json", maxApprovalsFile)
+	if err != nil {
+		return nil, Manifest{}, fmt.Errorf("plugins: plugin %q: %w", a.Name, err)
+	}
+	sig, err := readBounded(a.Program+".sig", 1<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, Manifest{}, fmt.Errorf("%w: plugin %q has no signature", ErrUnsigned, a.Name)
+	} else if err != nil {
+		return nil, Manifest{}, fmt.Errorf("plugins: plugin %q: %w", a.Name, err)
+	}
+	m, err := Verify(h.Approvals.keysOf(a.Publisher), program, manifest, string(sig))
+	if err != nil {
+		return nil, Manifest{}, fmt.Errorf("plugin %q: %w", a.Name, err)
+	}
+	if m.Name != a.Name {
+		return nil, Manifest{}, fmt.Errorf("%w: plugin %q's manifest names %q", ErrNotApproved, a.Name, m.Name)
+	}
+	return program, m, nil
+}
+
+// launch writes program into a new directory of its own and runs it.
+func (h *Host) launch(ctx context.Context, name string, program []byte) (*Plugin, error) {
+	dir, err := os.MkdirTemp(h.Dir, name+"-")
+	if err != nil {
+		return nil, fmt.Errorf("plugins: %w", err)
+	}
+	path := filepath.Join(dir, "plugin")
+	if err := writeProgram(path, program); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	cmd, stderr, err := start(ctx, dir, path)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("plugins: start plugin %q: %w", name, err)
+	}
+	p := &Plugin{cmd: cmd, dir: dir, exited: make(chan struct{}),
+		stopper: h.timeout(h.StopTimeout, DefaultStopTimeout)}
+	logger := h.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	go func() {
+		logLines(logger.With("plugin", name), stderr)
+		_ = cmd.Wait()
+		close(p.exited)
+	}()
+	return p, nil
+}
+
+// start runs the program at path, with an empty environment but for its
+// socket, and returns it with its standard error. It tries again if a
+// fork elsewhere in the broker briefly held the new program open for
+// writing.
+func start(ctx context.Context, dir, path string) (*exec.Cmd, io.Reader, error) {
+	for try := 0; ; try++ {
+		// The plugin outlives Start's context; Stop ends it.
+		cmd := exec.CommandContext(context.WithoutCancel(ctx), path) //nolint:gosec // the program was checked against its signature
+		cmd.Env = []string{EnvSocket + "=" + filepath.Join(dir, "plugin.sock")}
+		cmd.Dir = dir
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			return nil, nil, err
+		}
+		err = cmd.Start()
+		if err == nil {
+			return cmd, stderr, nil
+		}
+		if !errors.Is(err, syscall.ETXTBSY) || try == 9 {
+			return nil, nil, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func writeProgram(path string, program []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o500) //nolint:gosec // a new file in our own directory
+	if err != nil {
+		return fmt.Errorf("plugins: %w", err)
+	}
+	if _, err := f.Write(program); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("plugins: %w", err)
+	}
+	return f.Close()
+}
+
+// logLines logs each line r gives, until it ends.
+func logLines(logger *slog.Logger, r io.Reader) {
+	s := bufio.NewScanner(r)
+	for s.Scan() {
+		logger.Info("plugin says", "line", s.Text())
+	}
+	_, _ = io.Copy(io.Discard, r)
+}
+
+func readBounded(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // the admin names the plugin's path
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("%s is too large", path)
+	}
+	return b, nil
+}
+
+// ready waits for the plugin to serve, then checks what it says it is
+// and hands it its grants.
+func (p *Plugin) ready(ctx context.Context, timeout time.Duration, grants map[string]string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	sock := filepath.Join(p.dir, "plugin.sock")
+	conn, err := grpc.NewClient("passthrough:///plugin",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return p.dial(ctx, sock)
+		}))
+	if err != nil {
+		return err
+	}
+	p.Conn = conn
+	health := healthpb.NewHealthClient(conn)
+	for {
+		r, err := health.Check(ctx, &healthpb.HealthCheckRequest{})
+		if err == nil && r.GetStatus() == healthpb.HealthCheckResponse_SERVING {
+			break
+		}
+		select {
+		case <-p.exited:
+			return errors.New("it exited before it served")
+		case <-ctx.Done():
+			return fmt.Errorf("it did not serve within %v", timeout)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	client := pluginv1.NewPluginClient(conn)
+	d, err := client.Describe(ctx, &pluginv1.DescribeRequest{})
+	if err != nil {
+		return err
+	}
+	if d.GetName() != p.Manifest.Name || d.GetKind() != p.Manifest.Kind || d.GetVersion() != p.Manifest.Version {
+		return fmt.Errorf("%w: it says it is %s %s %s, and its manifest %s %s %s", ErrNotApproved,
+			d.GetName(), d.GetKind(), d.GetVersion(), p.Manifest.Name, p.Manifest.Kind, p.Manifest.Version)
+	}
+	req := &pluginv1.ConfigureRequest{}
+	for _, n := range p.Manifest.Needs {
+		req.Grants = append(req.Grants, &pluginv1.Grant{Need: n.Name, Value: grants[n.Name]})
+	}
+	_, err = client.Configure(ctx, req)
+	return err
+}
+
+// dial connects to the plugin's socket and checks that the process
+// listening there is the plugin.
+func (p *Plugin) dial(ctx context.Context, sock string) (net.Conn, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", sock)
+	if err != nil {
+		return nil, err
+	}
+	pid, err := peercred.PID(conn)
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("plugins: who listens on the socket: %w", err)
+	}
+	if pid != p.cmd.Process.Pid {
+		_ = conn.Close()
+		return nil, fmt.Errorf("plugins: process %d listens on the socket, not the plugin", pid)
+	}
+	return conn, nil
+}
+
+// Stop asks the plugin to end, kills it if it has not within the stop
+// timeout, and removes its directory.
+func (p *Plugin) Stop() error {
+	if p.Conn != nil {
+		_ = p.Conn.Close()
+	}
+	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-p.exited:
+	case <-time.After(p.stopper):
+		_ = p.cmd.Process.Kill()
+		<-p.exited
+	}
+	return os.RemoveAll(p.dir)
+}
+
+// Exited is closed once the plugin's process has ended.
+func (p *Plugin) Exited() <-chan struct{} { return p.exited }

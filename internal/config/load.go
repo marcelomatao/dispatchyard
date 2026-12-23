@@ -222,6 +222,8 @@ func (s *Settings) fields() map[string]*string {
 		"machine_listen":       &s.MachineListen,
 		"machine_ca_cert_file": &s.MachineCACertFile,
 		"machine_ca_key_file":  &s.MachineCAKeyFile,
+		"plugins_file":         &s.PluginsFile,
+		"plugins_dir":          &s.PluginsDir,
 
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,
 		"checkpoint_key_file":     &s.CheckpointKeyFile,

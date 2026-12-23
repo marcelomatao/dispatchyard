@@ -153,6 +153,14 @@ type Settings struct {
 	MachineListen     string `json:"machine_listen"`
 	MachineCACertFile string `json:"machine_ca_cert_file"`
 	MachineCAKeyFile  string `json:"machine_ca_key_file"`
+	// PluginsFile is the JSON file of the plugins an admin approved: the
+	// publishers whose signatures count, and each plugin's program and
+	// grants (see plugins.LoadApprovals). Empty starts no plugin.
+	// PluginsDir is where each started plugin gets a directory of its
+	// own, which must allow running programs; empty uses the system's
+	// directory for temporary files.
+	PluginsFile string `json:"plugins_file"`
+	PluginsDir  string `json:"plugins_dir"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -214,6 +222,7 @@ func (s Settings) checkLocal(p *problems) {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
 		}
 	}
+	s.checkPlugins(p)
 }
 
 func (s Settings) checkCluster(p *problems) {
@@ -276,6 +285,7 @@ func (s Settings) checkCluster(p *problems) {
 	}
 	s.checkAgents(p)
 	s.checkMachines(p)
+	s.checkPlugins(p)
 }
 
 // checkMachines checks the settings machine_listen, machine_ca_cert_file
@@ -301,6 +311,16 @@ func (s Settings) checkMachines(p *problems) {
 		p.invalidf("machine_listen %q is not a host:port, such as \":8444\"", s.MachineListen)
 	} else if s.MachineListen == s.Listen && port != "0" {
 		p.invalidf("machine_listen is listen: machines are served on a port of their own")
+	}
+}
+
+// checkPlugins checks the settings plugins_file and plugins_dir.
+func (s Settings) checkPlugins(p *problems) {
+	if s.PluginsDir != "" && s.PluginsFile == "" {
+		p.invalidf("plugins_dir is set without plugins_file: no plugin would start there")
+	}
+	if s.PluginsDir != "" && !filepath.IsAbs(s.PluginsDir) {
+		p.invalidf("plugins_dir %q is not an absolute path", s.PluginsDir)
 	}
 }
 
