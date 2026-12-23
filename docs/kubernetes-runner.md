@@ -1,0 +1,103 @@
+# Steps on Kubernetes
+
+`dispatchyard-kubernetes-runner` is the runner plugin for Kubernetes. It runs
+a leased step as a job on the node the lease holds, in one namespace, and
+streams back the step's log and how it ended. It reaches the cluster only
+as the broker's pod's service account, never with a kubeconfig file.
+
+This page covers setting up the cluster and approving the plugin.
+[Steps through the broker](runners.md) says how the broker starts it and
+how an agent's step reaches it.
+
+## Set up the cluster
+
+Give steps a namespace of their own, with nothing else in it, and have it
+enforce Pod Security's restricted level:
+
+```sh
+kubectl create namespace steps
+kubectl label namespace steps pod-security.kubernetes.io/enforce=restricted
+```
+
+Being able to make jobs there is being able to make pods there. The
+runner makes only the hardened pods described below, but whatever holds
+the broker's pod's token could make others; the restricted level is what
+keeps those from running privileged or reaching the node. Add a
+NetworkPolicy for what steps may reach.
+
+Run the broker in the cluster, and give its pod a service account that may
+do this in the steps' namespace, and nothing more:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: dispatchyard-runner, namespace: steps}
+rules:
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete]}
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, delete]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+```
+
+Bind it to the broker's service account with a RoleBinding in the same
+namespace.
+
+## Approve the plugin
+
+Approve it in the plugins file (see [Plugins](plugins.md)):
+
+```json
+{
+  "name": "kubernetes",
+  "publisher": "dispatchyard",
+  "program": "/usr/lib/dispatchyard/plugins/dispatchyard-kubernetes-runner",
+  "grants": {
+    "api": "https://kubernetes.default.svc",
+    "namespace": "steps",
+    "image": "registry.example.com/builder@sha256:...",
+    "nodes": "builder-1 builder-2",
+    "cluster": "the cluster's API server, kubernetes.default.svc:443"
+  }
+}
+```
+
+- `api` is the API server's https address as the broker's pod reaches it.
+  The plugin starts with no environment, so it cannot find it alone.
+- `namespace` is where steps run.
+- `image` is the image every step runs in, as user and group 65532. Name
+  it by its digest, so a pushed tag cannot change what runs.
+- `nodes` are the nodes steps may run on, by name. A lease on any other
+  machine is refused, so no step lands on a control-plane or system node.
+- `cluster` records which address the runner reaches. The broker does not
+  enforce it yet.
+
+The plugin reads the pod's service account token and the cluster's
+certificate from `/var/run/secrets/kubernetes.io/serviceaccount`, as any
+program in a pod does.
+
+## What a step's job looks like
+
+- It runs once (`backoffLimit: 0`, `restartPolicy: Never`), named
+  `dy-` and the lease's id, on the lease's node, which its
+  affinity names by the node's own name.
+- The step's command is its arguments, with no shell between them.
+- The lease's memory and processor time are the pod's requests, and its
+  processor time is its limit too. It has no memory limit: a memory limit
+  would kill the step when it reached it. Holding it at its memory is to be
+  the node agent's job on Kubernetes, which is not built yet: until it is,
+  a step can use more memory than its lease and crowd out others on its
+  node.
+- It runs as user and group 65532, never root, and gets no service account
+  token, no service links, no extra privileges, no capabilities and the
+  runtime's default seccomp profile, which the restricted level allows.
+- Its log is both of the step's streams together.
+- Stopping a step deletes its pod with the grace asked for. The kubelet
+  sends the step TERM, then KILL once the grace has passed.
+- The job and its pod are deleted once the step has ended. Should the
+  runner not be there to, the cluster deletes a finished job after ten
+  minutes. A job whose runner stopped while its step ran keeps running
+  until the step ends; the broker's log names any job or pod it could not
+  delete.
+- A pod that ends without its step, as an evicted one does, ends the run
+  with an error.
+- A step whose image cannot be pulled, or whose pod does not start within
+  five minutes, ends with an error, and its job is deleted.

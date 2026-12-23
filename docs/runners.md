@@ -30,6 +30,16 @@ machine. Each plugin is one that `plugins_file` approves, of kind
 The machine names are the ones leases are granted on, which the plugin's
 own `machines` grant also gives. Local mode refuses the setting.
 
+## Each machine still reports its room
+
+The broker grants a lease only on a machine that has reported its room,
+and only node agents report. So each machine a runner runs steps on runs
+`dispatchyard node` too, joined to the broker under the same customer
+and machine name as in `runners`, only to report its memory, processor
+and disk. The node agent caps nothing there: the runner does. On
+Kubernetes, the node agents run on every node. On a machine reached over
+ssh, install and join the node agent as on any other machine.
+
 ## Run a step
 
 An agent runs its step as it would anywhere, naming its broker:
