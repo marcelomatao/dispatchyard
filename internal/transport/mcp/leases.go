@@ -31,6 +31,10 @@ type requestLeaseIn struct {
 	Repo      string    `json:"repo"`
 	Command   string    `json:"command"`
 	Estimate  amountsIn `json:"estimate,omitzero"`
+	// Urgency and OutputVersion are version 2's: how soon the step needs
+	// room, and whether to answer with its place in the queue.
+	Urgency       string `json:"urgency,omitempty"`
+	OutputVersion string `json:"output_version,omitempty"`
 }
 
 type releaseIn struct {
@@ -47,6 +51,9 @@ type leaseOut struct {
 	// Change is the change recorded with a release, given back only to a
 	// caller that sent one, since version 1's output has no such field.
 	Change *lease.Change `json:"change,omitempty"`
+	// Place is a queued step's place in the queue, given back only to a
+	// caller of request_lease that asks for output version 2.
+	Place int `json:"place,omitempty"`
 }
 
 func leaseOf(l lease.Lease) leaseOut {
@@ -65,7 +72,7 @@ func (ts *tools) requestLease() mcp.ToolHandlerFor[requestLeaseIn, leaseOut] {
 	}
 	return asCaller(func(ctx context.Context, c Caller, in requestLeaseIn) (leaseOut, error) {
 		l, err := ts.leases.Request(ctx, leaseHolder(c, in.SessionID),
-			lease.Step{Kind: in.Kind, Repo: in.Repo, Command: in.Command}, in.Estimate.amounts())
+			lease.Step{Kind: in.Kind, Repo: in.Repo, Command: in.Command, Urgency: in.Urgency}, in.Estimate.amounts())
 		switch {
 		case errors.Is(err, lease.ErrNoSession):
 			// The id matched the schema's pattern, so it is safe to echo.
@@ -79,7 +86,13 @@ func (ts *tools) requestLease() mcp.ToolHandlerFor[requestLeaseIn, leaseOut] {
 		case err != nil:
 			return leaseOut{}, ts.failed(ctx, "request_lease", err)
 		}
-		return leaseOf(l), nil
+		out := leaseOf(l)
+		if in.OutputVersion == "v2" && l.State == lease.Queued {
+			if err := ts.leases.Read(ctx, c.Customer, func(v *lease.View) { out.Place = v.Place(l.ID) }); err != nil {
+				return leaseOut{}, ts.failed(ctx, "request_lease", err)
+			}
+		}
+		return out, nil
 	})
 }
 

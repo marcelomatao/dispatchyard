@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:request_lease:output:v2",
+  "type": "object",
+  "description": "The lease, as the broker holds it now.",
+  "properties": {
+    "lease_id": {
+      "type": "string",
+      "description": "The lease's id, from request_lease.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "state": {
+      "type": "string",
+      "description": "Where the lease is: requested, queued, granted, running, released or taken_back.",
+      "enum": [
+        "requested",
+        "queued",
+        "granted",
+        "running",
+        "released",
+        "taken_back"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the lease waits, was taken back or was released; may be empty.",
+      "maxLength": 512
+    },
+    "place": {
+      "type": "integer",
+      "description": "The step's place in the queue, counted from 1, while it is queued; left out otherwise. The board shows the same place.",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "lease_id",
+    "state"
+  ]
+}
