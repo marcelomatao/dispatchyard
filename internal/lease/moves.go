@@ -137,3 +137,30 @@ func (s *Service) move(ctx context.Context, c eventlog.CustomerID, id string, to
 	}
 	return out, nil
 }
+
+// StartOnRunner moves h's own granted lease id, which holds a machine, to
+// running, by runner, the runner plugin that runs steps on that machine:
+// its agent sent the step to the broker. It returns the lease and its
+// cap, as StartOn does. A lease that is not h's agent's gives ErrNoLease;
+// one that holds no machine, or is not granted, ErrMove.
+func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, id string) (Lease, Amounts, error) {
+	var out Lease
+	var limit Amounts
+	_, err := s.logs.append(ctx, h.Customer, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		switch {
+		case !ok || h.Agent == "" || l.Agent != h.Agent:
+			return nil, ErrNoLease
+		case l.Machine == "":
+			return nil, fmt.Errorf("%w: lease %s holds no machine", ErrMove, id)
+		case l.State != Granted:
+			return nil, fmt.Errorf("%w: lease %s is %s, not granted", ErrMove, id, l.State)
+		}
+		limit = v.policy.size(l.Step.Kind, l.Estimate)
+		return []eventlog.Event{started(h.Customer, "runner:"+runner, id, s.clock())}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, Amounts{}, fmt.Errorf("lease: start: %w", err)
+	}
+	return out, limit, nil
+}

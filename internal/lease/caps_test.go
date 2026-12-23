@@ -58,3 +58,44 @@ func TestStartOnAndMeasured(t *testing.T) {
 		t.Errorf("the peak in the view: %v, %v", peak, err)
 	}
 }
+
+// A step sent to the broker for a runner starts its own agent's granted
+// machine lease, by the runner, with the same cap as a node agent's.
+func TestStartOnRunner(t *testing.T) {
+	clock := &testClock{now: t0}
+	store := memory.New()
+	h := session(t, store, clock, "build-bot")
+	other := session(t, store, clock, "docs-bot")
+	floor := DefaultPolicy().Floors[testStep().Kind]
+	svc := NewService(store, Options{Clock: clock.Now})
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{MemoryBytes: floor.MemoryBytes + 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.StartOnRunner(t.Context(), h, "ssh", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("a lease not granted: %v, want ErrMove", err)
+	}
+	if _, err := svc.Grant(t.Context(), acme, l.ID, "builder-1", ""); err != nil && !errors.Is(err, ErrMove) {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.StartOnRunner(t.Context(), other, "ssh", l.ID); !errors.Is(err, ErrNoLease) {
+		t.Errorf("another agent started it: %v, want ErrNoLease", err)
+	}
+	got, limit, err := svc.StartOnRunner(t.Context(), h, "ssh", l.ID)
+	if err != nil || got.State != Running || limit.MemoryBytes != floor.MemoryBytes+100 {
+		t.Fatalf("StartOnRunner = %+v, %+v, %v", got, limit, err)
+	}
+	if _, _, err := svc.StartOnRunner(t.Context(), h, "ssh", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("started twice: %v, want ErrMove", err)
+	}
+	acct, err := svc.Request(t.Context(), h, Step{Kind: "model_call", Repo: "r", Command: "c"}, Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Grant(t.Context(), acme, acct.ID, "", "openai"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.StartOnRunner(t.Context(), h, "ssh", acct.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("a model call's lease: %v, want ErrMove", err)
+	}
+}
