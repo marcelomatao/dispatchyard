@@ -40,6 +40,10 @@ keys:
   checkpointKeyID: cp1
 trustedCA:
   configMapName: dispatchyard-test-ca
+machines:
+  enabled: true
+  caSecret:
+    name: dispatchyard-machine-ca
 persistence:
   size: 64Mi
 networkPolicy:

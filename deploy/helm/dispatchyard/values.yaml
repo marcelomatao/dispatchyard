@@ -126,8 +126,29 @@ server:
       cpu: "1"
       memory: 512Mi
 
-# One Service port, the broker's HTTPS listener: the board, the admin API
-# (gRPC and JSON), /events/v1, the MCP endpoint and the answer key set.
+# The machines' port, where node agents join with a one-time code and then
+# report each machine's room with their own certificates. Off by default, and
+# then no machine can join.
+machines:
+  enabled: false
+  # The port the broker serves machines on inside the pod, and the Service's
+  # port for it. Node agents reach it at publicURL's host and servicePort,
+  # over TLS 1.3 with the broker's certificate.
+  port: 8444
+  servicePort: 8444
+  # A Secret holding the CA that issues the machines' certificates, as
+  # `dispatchyard keys machine-ca` makes it: its certificate and its private
+  # key. Every broker of the release uses the same CA. Required when enabled.
+  caSecret:
+    name: ""
+    certKey: machine-ca.crt
+    keyKey: machine-ca.key
+  # Who may reach the machines' port: the node agents. Empty lets no one in.
+  ingressFrom: []
+
+# The Service's port for the broker's HTTPS listener: the board, the admin
+# API (gRPC and JSON), /events/v1, the MCP endpoint and the answer key set.
+# With machines.enabled the Service has the machines' port too.
 service:
   type: ClusterIP
   port: 443

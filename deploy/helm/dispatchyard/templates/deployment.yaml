@@ -77,6 +77,11 @@ spec:
             - name: https
               containerPort: {{ .Values.server.port }}
               protocol: TCP
+            {{- if .Values.machines.enabled }}
+            - name: machines
+              containerPort: {{ .Values.machines.port }}
+              protocol: TCP
+            {{- end }}
           env:
             - name: DISPATCHYARD_OIDC_CLIENT_SECRET
               valueFrom:
@@ -132,15 +137,27 @@ spec:
             secretName: {{ .Values.tls.secretName | quote }}
             items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
             defaultMode: 0444
-        # The keys as the operator stored them; only copy-keys reads them.
+        # The keys as the operator stored them, and the machines' CA when
+        # machines are served; only copy-keys reads them.
         - name: keys-secret
-          secret:
-            secretName: {{ .Values.keys.secretName | quote }}
+          projected:
             defaultMode: 0444
-            items:
-              - {key: master.key, path: master.key}
-              - {key: answer.key, path: answer.key}
-              - {key: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}, path: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}}
+            sources:
+              - secret:
+                  name: {{ .Values.keys.secretName | quote }}
+                  items:
+                    - {key: master.key, path: master.key}
+                    - {key: answer.key, path: answer.key}
+                    - {key: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}, path: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}}
+              {{- with .Values.machines }}
+              {{- if .enabled }}
+              - secret:
+                  name: {{ .caSecret.name | quote }}
+                  items:
+                    - {key: {{ .caSecret.certKey | quote }}, path: machine-ca.crt}
+                    - {key: {{ .caSecret.keyKey | quote }}, path: machine-ca.key}
+              {{- end }}
+              {{- end }}
         {{- if .Values.postgres.caSecret.name }}
         - name: postgres-ca
           secret:

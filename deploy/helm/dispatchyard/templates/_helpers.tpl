@@ -90,6 +90,12 @@ value to set and why.
 {{- if not $v.networkPolicy.issuers.to -}}
 {{- fail "networkPolicy.issuers.to is empty: list the sign-in provider and the agents' token issuers as NetworkPolicy peers" -}}
 {{- end -}}
+{{- if and $v.machines.enabled (not $v.machines.caSecret.name) -}}
+{{- fail "machines.caSecret.name is not set: the machines' port needs the CA that issues machines' certificates; name the Secret that holds it" -}}
+{{- end -}}
+{{- if and $v.machines.enabled (eq (int $v.machines.port) (int $v.server.port)) -}}
+{{- fail "machines.port is server.port: machines are served on a port of their own" -}}
+{{- end -}}
 {{- if not $v.keys.checkpointKeyID -}}
 {{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
 {{- end -}}
@@ -133,6 +139,11 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 -}}
 {{- if $v.leasePolicy -}}
 {{- $_ := set $s "lease_policy_file" "/etc/dispatchyard/settings/lease-policy.json" -}}
+{{- end -}}
+{{- if $v.machines.enabled -}}
+{{- $_ := set $s "machine_listen" (printf ":%d" (int $v.machines.port)) -}}
+{{- $_ := set $s "machine_ca_cert_file" "/etc/dispatchyard/keys/machine-ca.crt" -}}
+{{- $_ := set $s "machine_ca_key_file" "/etc/dispatchyard/keys/machine-ca.key" -}}
 {{- end -}}
 {{- if $v.oidc.groupsScope -}}
 {{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}

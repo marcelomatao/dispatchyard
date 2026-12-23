@@ -115,7 +115,7 @@ for re in '^  replicas: 1$' '^    type: Recreate$' \
 	'^              drop: \[ALL\]$' '^              type: RuntimeDefault$' '^          type: RuntimeDefault$' \
 	'^              memory: 512Mi$' '^          args: \[server, --config, /etc/dispatchyard/settings/dispatchyard.json\]$' \
 	'^            httpGet: \{path: /v1/health, port: https, scheme: HTTPS\}$' \
-	'^              - \{key: "cp1.key", path: "cp1.key"\}$' \
+	'^                    - \{key: "cp1.key", path: "cp1.key"\}$' \
 	'^        - name: copy-keys$' \
 	'^          args: \[keys, install, --from, /etc/dispatchyard/keys-secret, --to, /etc/dispatchyard/keys\]$' \
 	'^            - \{name: keys-secret, mountPath: /etc/dispatchyard/keys-secret, readOnly: true\}$' \
@@ -131,6 +131,31 @@ if render "$good" | grep -E '^ *(defaultUser|fsGroup):' >/dev/null; then
 else
 	pass "values-good.yaml: no defaultUser and no fsGroup"
 fi
+# The machines' port: off by default; on, its setting, its CA among the
+# copied keys, a port on the pod and the Service, and its own ingress rule.
+expect_json values-good.yaml 'has("machine_listen") or has("machine_ca_key_file") | not' "$good"
+machines="$here/values-good-machines.yaml"
+expect_json values-good-machines.yaml '.machine_listen == ":8444" and
+	.machine_ca_cert_file == "/etc/dispatchyard/keys/machine-ca.crt" and
+	.machine_ca_key_file == "/etc/dispatchyard/keys/machine-ca.key"' "$good" "$machines"
+for re in '^            - name: machines$' '^              containerPort: 8444$' \
+	'^                  name: "dispatchyard-machine-ca"$' \
+	'^                    - \{key: "machine-ca.crt", path: machine-ca.crt\}$' \
+	'^                    - \{key: "machine-ca.key", path: machine-ca.key\}$'; do
+	expect_line values-good-machines.yaml deployment.yaml "$re" "$machines"
+done
+expect_line values-good-machines.yaml service.yaml '^      port: 8444$' "$machines"
+expect_line values-good-machines.yaml service.yaml '^      targetPort: machines$' "$machines"
+expect_line values-good-machines.yaml networkpolicy.yaml '^        - \{port: machines, protocol: TCP\}$' "$machines"
+expect_line values-good-machines.yaml networkpolicy.yaml '^            cidr: 203\.0\.113\.0/24$' "$machines"
+for t in deployment.yaml service.yaml networkpolicy.yaml; do
+	if render "$good" | awk -v t="# Source: dispatchyard/templates/$t" '/^# Source: / { on = ($0 == t) } on' |
+		grep -E 'name: machines|port: machines|machine-ca' >/dev/null; then
+		fail "values-good.yaml: $t mentions machines, which are off"
+	else
+		pass "values-good.yaml: $t has no machines' port"
+	fi
+done
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'

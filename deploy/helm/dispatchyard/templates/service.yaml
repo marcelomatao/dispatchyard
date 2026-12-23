@@ -1,5 +1,5 @@
 {{- include "dispatchyard.check" . -}}
-# One port, the broker's HTTPS listener.
+# The broker's HTTPS listener, and the machines' port when it is served.
 apiVersion: v1
 kind: Service
 metadata:
@@ -18,3 +18,9 @@ spec:
       port: {{ .Values.service.port }}
       targetPort: https
       protocol: TCP
+    {{- if .Values.machines.enabled }}
+    - name: machines
+      port: {{ .Values.machines.servicePort }}
+      targetPort: machines
+      protocol: TCP
+    {{- end }}
