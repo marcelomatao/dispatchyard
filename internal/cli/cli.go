@@ -45,7 +45,7 @@ var commands = []command{
 	{name: "server", summary: "run a broker server", flags: serverFlags},
 	{name: "mcp", summary: "serve the broker's MCP tools to an agent on stdin and stdout", flags: mcpFlags},
 	{name: "migrate", summary: "set up the cluster's Postgres schema, as the role that owns it", flags: migrateFlags},
-	{name: "node", summary: "run the node agent on this machine"},
+	{name: "node", summary: "run the node agent on this machine", flags: nodeFlags},
 	{name: "ctl", summary: "talk to a running broker"},
 	{name: "login", summary: "sign in to a cluster's broker through its sign-in provider", flags: loginFlags},
 }

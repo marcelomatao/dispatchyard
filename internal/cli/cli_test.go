@@ -71,18 +71,13 @@ func TestRunHelp(t *testing.T) {
 	}
 }
 
-// A command that is not built yet says so and fails, rather than pretending to run.
-func TestRunCommandNotBuiltYet(t *testing.T) {
-	for _, cmd := range []string{"node"} {
-		t.Run(cmd, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := Run(t.Context(), []string{cmd}, "dev", &stdout, &stderr); code != 1 {
-				t.Errorf("exit %d, want 1", code)
-			}
-			if !strings.Contains(stderr.String(), "not built yet") {
-				t.Errorf("stderr %q, want a not built yet message", stderr.String())
-			}
-		})
+// Every command the help lists is built: none answers "not built yet".
+// ctl runs its own subcommands before the list is looked at.
+func TestEveryCommandIsBuilt(t *testing.T) {
+	for _, c := range commands {
+		if c.flags == nil && c.name != "ctl" {
+			t.Errorf("command %q is not built", c.name)
+		}
 	}
 }
 
