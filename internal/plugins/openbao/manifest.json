@@ -1,0 +1,11 @@
+{
+  "name": "openbao",
+  "kind": "vault",
+  "version": "0.1.0",
+  "needs": [
+    {"name": "address", "kind": "setting", "why": "OpenBao's URL, https, or http on a loopback address"},
+    {"name": "token", "kind": "secret", "why": "an OpenBao token whose policy reads the accounts' engines and the broker's secrets, wraps, and revokes leases"},
+    {"name": "accounts", "kind": "setting", "why": "a JSON object of each model account to the path of the engine that makes its keys"},
+    {"name": "secrets", "kind": "setting", "why": "the key/value store (version 2) mount and prefix of the broker's own secrets, such as secret/dispatchyard"}
+  ]
+}
