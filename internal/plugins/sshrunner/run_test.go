@@ -19,12 +19,14 @@ import (
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 )
 
 // runnerWorld is a runner served on a socket, configured to reach a test
 // sshd as the machine builder-1, its scopes stood in for by fake.
 type runnerWorld struct {
+	conn   *grpc.ClientConn
 	client runnerv1.RunnerClient
 	fake   *fakeScopes
 	sshd   *testSSHD
@@ -64,7 +66,7 @@ func newRunnerWorld(t *testing.T) *runnerWorld {
 	if !ok {
 		t.Fatalf("Configure: %v", err)
 	}
-	return &runnerWorld{client: runnerv1.NewRunnerClient(conn), fake: fake, sshd: d}
+	return &runnerWorld{conn: conn, client: runnerv1.NewRunnerClient(conn), fake: fake, sshd: d}
 }
 
 // ran is what a Run streamed.
@@ -331,4 +333,11 @@ func waitFor(t *testing.T, ok func() bool) {
 		}
 	}
 	t.Fatal("waited in vain")
+}
+
+// The runner passes the contract every runner must pass, here with its
+// scopes stood in for; the integration test runs it with a real systemd.
+func TestRunnerPassesTheContract(t *testing.T) {
+	w := newRunnerWorld(t)
+	contract.Runner(t, w.conn, "builder-1")
 }
