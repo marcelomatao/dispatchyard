@@ -18,9 +18,10 @@ import (
 
 // fakeBao answers as OpenBao does, and records each call.
 type fakeBao struct {
-	mu      sync.Mutex
-	calls   []string
-	wrapErr bool
+	mu        sync.Mutex
+	calls     []string
+	wrapErr   bool
+	revokeErr bool
 }
 
 func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +44,11 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = io.WriteString(w, `{"wrap_info":{"token":"s.wrapped"}}`)
-	case "PUT /v1/sys/leases/revoke":
+	case "PUT /v1/sys/leases/revoke/openai/creds/step/L1":
+		if f.revokeErr {
+			http.Error(w, `{"errors":["permission denied"]}`, http.StatusForbidden)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case "GET /v1/secret/data/dispatchyard/postgres_password":
 		_, _ = io.WriteString(w, `{"data":{"data":{"value":"pg-pass"}}}`)
@@ -123,8 +128,22 @@ func TestIssueKeyRevokesAKeyItCannotWrap(t *testing.T) {
 	if _, err := v.IssueKey(t.Context(), &vaultv1.IssueKeyRequest{Account: "openai"}); code(err) != codes.Unavailable {
 		t.Fatalf("IssueKey = %v, want Unavailable", err)
 	}
-	if !strings.Contains(f.log(), `PUT /v1/sys/leases/revoke wrap= {"lease_id":"openai/creds/step/L1"}`) {
+	if !strings.Contains(f.log(), `PUT /v1/sys/leases/revoke/openai/creds/step/L1`) {
 		t.Errorf("the key was not revoked:\n%s", f.log())
+	}
+}
+
+// A key that can be neither wrapped nor revoked is named in the error, so
+// the broker's log says which key lives on until it expires.
+func TestIssueKeyNamesAKeyItCouldNotRevoke(t *testing.T) {
+	f := &fakeBao{wrapErr: true, revokeErr: true}
+	v := configured(t, f)
+	_, err := v.IssueKey(t.Context(), &vaultv1.IssueKeyRequest{Account: "openai"})
+	if code(err) != codes.Unavailable || !strings.Contains(err.Error(), "revoking key openai/creds/step/L1 failed") {
+		t.Errorf("IssueKey = %v, want it to name the key it could not revoke", err)
+	}
+	if strings.Contains(err.Error(), "sk-the-key") || strings.Contains(err.Error(), "s.wrapped") {
+		t.Errorf("the error carries the key: %v", err)
 	}
 }
 

@@ -30,7 +30,7 @@ import (
 
 // noKeepAlive leaves no connection open, which tests that check for
 // leaked goroutines would count.
-var noKeepAlive = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+var noKeepAlive = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 
 // Account is the model account whose keys the database engine makes.
 const Account = "pg"
@@ -95,8 +95,8 @@ func New(t *testing.T, secrets map[string]string) *Bao {
 path "%s/creds/step" { capabilities = ["read"] }
 path "%s/data/dispatchyard/*" { capabilities = ["read"] }
 path "sys/wrapping/wrap" { capabilities = ["update"] }
-path "sys/leases/revoke" { capabilities = ["update"] }
-`, o.DB, o.KV)}, nil)
+path "sys/leases/revoke/%s/creds/step/*" { capabilities = ["update"] }
+`, o.DB, o.KV, o.DB)}, nil)
 	t.Cleanup(func() { o.cleanup("sys/policies/acl/" + o.Policy) })
 	return o
 }
@@ -132,7 +132,10 @@ func (o *Bao) call(ctx context.Context, token, method, path string, body, out an
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", method, path, err)
+	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, b)
 	}

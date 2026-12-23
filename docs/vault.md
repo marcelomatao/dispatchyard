@@ -34,11 +34,14 @@ Give the plugin a token with this policy and no other, changing the paths to
 yours:
 
 ```hcl
-path "openai/creds/step"          { capabilities = ["read"] }
-path "secret/data/dispatchyard/*" { capabilities = ["read"] }
-path "sys/wrapping/wrap"          { capabilities = ["update"] }
-path "sys/leases/revoke"          { capabilities = ["update"] }
+path "openai/creds/step"                     { capabilities = ["read"] }
+path "secret/data/dispatchyard/*"            { capabilities = ["read"] }
+path "sys/wrapping/wrap"                     { capabilities = ["update"] }
+path "sys/leases/revoke/openai/creds/step/*" { capabilities = ["update"] }
 ```
+
+The last line lets the plugin revoke the keys of that engine and no other
+lease: give one for each model account's engine.
 
 ## Approve the plugin
 

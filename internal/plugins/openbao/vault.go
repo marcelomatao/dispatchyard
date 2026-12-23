@@ -172,8 +172,16 @@ func (v *Vault) IssueKey(ctx context.Context, r *vaultv1.IssueKeyRequest) (*vaul
 	err = cfg.bao.do(ctx, "POST", "sys/wrapping/wrap", fmt.Sprintf("%ds", int(within.Seconds())), key.Data, &wrapped)
 	clear(key.Data)
 	if err != nil || wrapped.WrapInfo.Token == "" {
-		_ = cfg.bao.do(context.WithoutCancel(ctx), "PUT", "sys/leases/revoke", "", map[string]string{"lease_id": key.LeaseID}, nil)
-		return nil, status.Errorf(codes.Unavailable, "openbao: wrap the key: %v", err)
+		if err == nil {
+			err = errors.New("OpenBao answered with no wrapped token")
+		}
+		// The key is no use unwrapped: revoke it at once. If that fails
+		// too, its id, which is not a secret, says what to revoke.
+		if rerr := revoke(context.WithoutCancel(ctx), cfg, key.LeaseID); rerr != nil {
+			return nil, status.Errorf(codes.Unavailable,
+				"openbao: wrap the key: %v; revoking key %s failed too, so it lives until it expires: %v", err, key.LeaseID, rerr)
+		}
+		return nil, status.Errorf(codes.Unavailable, "openbao: wrap the key: %v; the key was revoked", err)
 	}
 	return &vaultv1.IssueKeyResponse{
 		Wrapped:   wrapped.WrapInfo.Token,
@@ -191,10 +199,17 @@ func (v *Vault) RevokeKey(ctx context.Context, r *vaultv1.RevokeKeyRequest) (*va
 	if !cfg.issued(r.GetKeyId()) {
 		return nil, status.Error(codes.InvalidArgument, "openbao: not a key id this vault issues")
 	}
-	if err := cfg.bao.do(ctx, "PUT", "sys/leases/revoke", "", map[string]string{"lease_id": r.GetKeyId()}, nil); err != nil {
+	if err := revoke(ctx, cfg, r.GetKeyId()); err != nil {
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}
 	return &vaultv1.RevokeKeyResponse{}, nil
+}
+
+// revoke revokes the key with id keyID, by the key's own path under
+// sys/leases/revoke, so the plugin's token needs that right for its
+// engines' keys only.
+func revoke(ctx context.Context, cfg *config, keyID string) error {
+	return cfg.bao.do(ctx, "PUT", "sys/leases/revoke/"+keyID, "", nil, nil)
 }
 
 // ReadSecret reads field "value" of the broker's secret name.
