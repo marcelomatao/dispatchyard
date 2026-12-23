@@ -65,7 +65,7 @@ func TestIntegrationABlockerThatNeedsAPersonIsPostedToSlack(t *testing.T) {
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
 		AnswerKeyFile: filepath.Join(dir, "answer.key"),
 	}
-	sessions, _, closeSessions, err := openClusterSessions(t.Context(), s)
+	sessions, _, closeSessions, err := openClusterSessions(t.Context(), s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
