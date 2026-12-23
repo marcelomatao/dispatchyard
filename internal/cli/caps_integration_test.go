@@ -187,9 +187,8 @@ func TestIntegrationCapsHoldAStepAtItsCap(t *testing.T) {
 	if most > capTestMemory+capTestMemory/4 {
 		t.Errorf("the step used %d bytes, over its cap of %d", most, capTestMemory)
 	}
-	if strings.Contains(out.String(), "allocated all") {
-		t.Errorf("the step got all the memory it asked for:\n%s", out.String())
-	}
+	// Where the machine has swap, the step may still reach all it asked
+	// for, swapped out: what it holds in memory stays at the cap.
 	b, _ := os.ReadFile(filepath.Join(cg, "memory.events")) //nolint:gosec // the test's cgroup
 	if !strings.Contains(string(b), "high ") || strings.Contains(string(b), "high 0\n") {
 		t.Errorf("the cgroup never held the step at memory.high: %s", b)
