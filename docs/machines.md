@@ -94,6 +94,13 @@ node agent records the most memory they used (`memory.peak`, Linux 5.19
 or later) with the lease. If the node agent refuses or cannot be
 reached, `dispatchyard exec` runs nothing.
 
+When the brokers are out of reach, the caps hold: they are the kernel's
+to keep, and the node agent never lifts one. A step's peak is kept in
+the node's folder (`pending/`) until the brokers take it, through
+outages and restarts of the node agent, which on starting again watches
+the steps it capped before. No new step starts while the brokers are out
+of reach, since its lease cannot be checked.
+
 ## Renewal
 
 A certificate lasts an hour. The running node agent renews it with the
