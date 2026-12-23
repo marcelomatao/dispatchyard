@@ -83,9 +83,10 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 
 // startSweeper marks stale the sessions of customers whose heartbeats
 // stopped, asks the owners of those sessions' leases what happened,
-// releases the leases whose grant lapsed before the step started, and
-// takes back a lease on each machine that got tight, and revokes the keys
-// of released model calls, until ctx ends or stop is called; stop waits for it to end.
+// releases the leases whose grant lapsed before the step started, grants
+// the queued steps that have room now, in queue order, takes back a lease
+// on each machine that got tight, and revokes the keys of released model
+// calls, until ctx ends or stop is called; stop waits for it to end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -122,6 +123,9 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 			for _, c := range customers {
 				if _, err := leases.Lapse(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: release the grants that lapsed", "customer", string(c), "err", err)
+				}
+				if _, err := leases.Admit(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "leases: grant the queued steps that have room", "customer", string(c), "err", err)
 				}
 				if _, err := leases.AskOwners(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: ask the owners of silent agents' leases", "customer", string(c), "err", err)

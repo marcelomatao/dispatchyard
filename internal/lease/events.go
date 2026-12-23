@@ -76,6 +76,9 @@ type Step struct {
 	Kind    string `json:"kind"`
 	Repo    string `json:"repo"`
 	Command string `json:"command"`
+	// Urgency is how soon the step needs room: high, normal or low; empty
+	// is normal. It orders the queue.
+	Urgency string `json:"urgency,omitempty"`
 }
 
 // Change is the size of the change a step made, from the commits made
