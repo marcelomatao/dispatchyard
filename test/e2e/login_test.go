@@ -218,9 +218,10 @@ func (u *cliUser) signInAtDex(ctx context.Context, t *testing.T, authURL, email 
 func TestE2ECLIOverHTTPS(t *testing.T) {
 	dir := t.TempDir()
 	ca := newTestCA(t, dir)
-	brokerAddr := freeAddr(t)
+	held := holdAddr(t)
+	brokerAddr := held.addr()
 	d := startDexWith(t, dir, ca, freeAddr(t), brokerAddr, map[string]string{"PublicClient": "yes"})
-	broker := startClusterBrokerWith(t, dir, ca, brokerAddr, d.issuer, brokerOptions{
+	broker := startClusterBrokerWith(t, dir, ca, held, d.issuer, brokerOptions{
 		settings: map[string]string{"oidc_groups_scope": "groups"},
 		roles: `{"groups": [{"group": "dy-operators", "roles": ["operator"], "max_level": "D"},
 			{"group": "dy-admins", "roles": ["admin"]}]}`,

@@ -63,15 +63,17 @@ func startClusterWithCheckpoints(t *testing.T, sessions AgentSessions, checkpoin
 	idp.SetIssuer(provider.URL)
 
 	certFile, keyFile, cert := writeTestCert(t)
-	// The MCP resource names the listener's address, so it is picked first.
-	listen := freeAddr(t)
+	// The MCP resource names the listener's address, so the listener is
+	// opened first, and the broker serves on it.
+	lis := heldListener(t)
+	listen := lis.Addr().String()
 	as := newTestAS(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan string, 1)
 	result := make(chan error, 1)
 	go func() {
 		result <- RunCluster(ctx, ClusterConfig{
-			Listen: listen, TLSCertFile: certFile, TLSKeyFile: keyFile,
+			Listener: lis, TLSCertFile: certFile, TLSKeyFile: keyFile,
 			SignIn: oidc.Config{
 				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
 				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
