@@ -39,6 +39,9 @@ var (
 	ErrMove = errors.New("lease: the lease cannot make that move")
 	// ErrInvalid is returned for a caller or an input that cannot be taken.
 	ErrInvalid = errors.New("lease: invalid input")
+	// ErrQueueFull is a request that would wait in the queue past the
+	// policy's most queued leases for its agent or its customer.
+	ErrQueueFull = errors.New("lease: too many leases are queued")
 	// ErrHoldsMachine is the ErrMove of a granted lease that holds a
 	// machine, which its agent does not start itself.
 	ErrHoldsMachine = fmt.Errorf("%w: the lease holds a machine", ErrMove)
@@ -72,6 +75,14 @@ func NewService(store eventlog.Store, opts Options) *Service {
 	p := opts.Policy
 	if p.Floors == nil {
 		p = DefaultPolicy()
+	}
+	// A policy made before these limits existed gets their defaults.
+	d := DefaultPolicy()
+	if p.EstimateTimes == 0 {
+		p.EstimateTimes = d.EstimateTimes
+	}
+	if p.QueuedPerAgent == 0 && p.QueuedPerCustomer == 0 {
+		p.QueuedPerAgent, p.QueuedPerCustomer = d.QueuedPerAgent, d.QueuedPerCustomer
 	}
 	s := &Service{logs: newLogs(store, func() *View { return newView(p) }), clock: opts.Clock, lapse: opts.GrantLapse}
 	if s.clock == nil {
@@ -114,12 +125,20 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 		case sess.Stale:
 			return nil, ErrStaleSession
 		}
+		if err := v.policy.checkEstimate(step.Kind, estimate); err != nil {
+			return nil, err
+		}
 		now := s.clock()
 		// A step waits behind the queued steps ahead of it, which get room
 		// first, in the leader's next sweep.
 		d := decision{reason: aheadReason(v.ahead(step.Urgency))}
 		if v.ahead(step.Urgency) == 0 {
 			d = v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested})
+		}
+		if d.reason != "" {
+			if err := v.roomToQueue(h.Agent); err != nil {
+				return nil, err
+			}
 		}
 		next := queued(h.Customer, id, d.reason, now)
 		if d.reason == "" {

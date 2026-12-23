@@ -1,6 +1,10 @@
 package lease
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+	"math/bits"
+)
 
 // Policy is what admission decides by: the least room each kind of step
 // is given, the bands of a machine's use, and how many leases may hold
@@ -8,8 +12,14 @@ import "fmt"
 type Policy struct {
 	// Floors is the least room a step of each kind is given, until
 	// learned sizes replace them. A step whose own estimate is larger is
-	// given its estimate; the estimate never sets a cap.
+	// given its estimate, so the estimate does set its cap and the room
+	// it holds, up to EstimateTimes its floor. Every kind of step that
+	// runs on a machine has a memory floor above zero.
 	Floors map[string]Amounts
+	// EstimateTimes is how many times its kind's floor a step's own
+	// estimate of memory or disk may be; a larger estimate is refused. It
+	// bounds what an agent can claim for itself.
+	EstimateTimes int
 	// EnterTight and LeaveTight are the bands of a machine's memory and
 	// disk use, as fractions of their totals: a machine becomes tight when
 	// either reaches EnterTight, and stops being tight only when both are
@@ -19,13 +29,19 @@ type Policy struct {
 	// PerAgent and PerCustomer are how many leases may hold room at once
 	// for one agent and for one customer.
 	PerAgent, PerCustomer int
+	// QueuedPerAgent and QueuedPerCustomer are how many leases may wait
+	// in the queue at once for one agent and for one customer; a request
+	// that would queue past either is refused.
+	QueuedPerAgent, QueuedPerCustomer int
 }
 
 const gib = 1 << 30
 
-// DefaultPolicy is the policy when no other is set: cautious floors, a
-// machine tight at 90% of its memory or disk used and eased at 80%, and
-// at most 4 leases holding room per agent and 32 per customer.
+// DefaultPolicy is the policy when no other is set: cautious floors, an
+// estimate of at most 4 times its floor, a machine tight at 90% of its
+// memory or disk used and eased at 80%, at most 4 leases holding room per
+// agent and 32 per customer, and at most 16 queued per agent and 256 per
+// customer.
 func DefaultPolicy() Policy {
 	return Policy{
 		Floors: map[string]Amounts{
@@ -34,17 +50,27 @@ func DefaultPolicy() Policy {
 			"render":     {MemoryBytes: 8 * gib, DiskBytes: 20 * gib},
 			"model_call": {},
 		},
-		EnterTight: 0.90, LeaveTight: 0.80,
+		EstimateTimes: 4,
+		EnterTight:    0.90, LeaveTight: 0.80,
 		PerAgent: 4, PerCustomer: 32,
+		QueuedPerAgent: 16, QueuedPerCustomer: 256,
 	}
 }
 
 // Check reports what makes p unusable.
 func (p Policy) Check() error {
 	for _, kind := range kinds {
-		if _, ok := p.Floors[kind]; !ok {
+		f, ok := p.Floors[kind]
+		if !ok {
 			return fmt.Errorf("lease: the policy has no floor for %s steps", kind)
 		}
+		if kind != "model_call" && f.MemoryBytes == 0 {
+			return fmt.Errorf("lease: the floor of %s steps has no memory; every step that runs on a machine "+
+				"needs some", kind)
+		}
+	}
+	if p.EstimateTimes < 1 {
+		return fmt.Errorf("lease: an estimate may be %d times its floor; want 1 or more", p.EstimateTimes)
 	}
 	if p.LeaveTight <= 0 || p.LeaveTight >= p.EnterTight || p.EnterTight > 1 {
 		return fmt.Errorf("lease: the bands are %.2f to leave and %.2f to enter tight; want 0 < leave < enter <= 1",
@@ -54,7 +80,36 @@ func (p Policy) Check() error {
 		return fmt.Errorf("lease: %d leases per agent and %d per customer; want 1 or more, and no fewer per customer",
 			p.PerAgent, p.PerCustomer)
 	}
+	if p.QueuedPerAgent < 1 || p.QueuedPerCustomer < p.QueuedPerAgent {
+		return fmt.Errorf("lease: %d queued leases per agent and %d per customer; want 1 or more, and no fewer "+
+			"per customer", p.QueuedPerAgent, p.QueuedPerCustomer)
+	}
 	return nil
+}
+
+// checkEstimate refuses an estimate of a step of kind that claims more
+// memory or disk than EstimateTimes its floor. A kind whose floor of one
+// is zero, a model call's, is not bounded in it.
+func (p Policy) checkEstimate(kind string, estimate Amounts) error {
+	f := p.Floors[kind]
+	times := uint64(max(p.EstimateTimes, 1)) //nolint:gosec // at least 1, so it fits
+	if most := timesUpTo(f.MemoryBytes, times); f.MemoryBytes > 0 && estimate.MemoryBytes > most {
+		return fmt.Errorf("%w: the estimate's memory, %d bytes, is over %d times the %s floor (%d bytes)",
+			ErrInvalid, estimate.MemoryBytes, times, kind, most)
+	}
+	if most := timesUpTo(f.DiskBytes, times); f.DiskBytes > 0 && estimate.DiskBytes > most {
+		return fmt.Errorf("%w: the estimate's disk, %d bytes, is over %d times the %s floor (%d bytes)",
+			ErrInvalid, estimate.DiskBytes, times, kind, most)
+	}
+	return nil
+}
+
+// timesUpTo is a times b, or the largest uint64 where that would not fit.
+func timesUpTo(a, b uint64) uint64 {
+	if hi, lo := bits.Mul64(a, b); hi == 0 {
+		return lo
+	}
+	return math.MaxUint64
 }
 
 // size is the room a step of kind is given: its floor, or the step's own

@@ -13,28 +13,34 @@ func TestLoadLeasePolicy(t *testing.T) {
 		t.Fatalf("no file: %+v, %v; want the default policy", p, err)
 	}
 	p, err = LoadLeasePolicy(writeFile(t, `{"floors": {"test": {"memory_bytes": 2147483648, "disk_bytes": 1073741824}},
-		"tight_at_percent": 85, "eased_at_percent": 70, "leases_per_agent": 2}`))
+		"tight_at_percent": 85, "eased_at_percent": 70, "leases_per_agent": 2,
+		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	def := lease.DefaultPolicy()
 	if p.Floors["test"] != (lease.Amounts{MemoryBytes: 2 << 30, DiskBytes: 1 << 30}) || p.Floors["build"] != def.Floors["build"] ||
-		p.EnterTight != 0.85 || p.LeaveTight != 0.70 || p.PerAgent != 2 || p.PerCustomer != def.PerCustomer {
+		p.EnterTight != 0.85 || p.LeaveTight != 0.70 || p.PerAgent != 2 || p.PerCustomer != def.PerCustomer ||
+		p.EstimateTimes != 8 || p.QueuedPerAgent != 4 || p.QueuedPerCustomer != 40 {
 		t.Errorf("policy = %+v; want the file's values over the defaults", p)
 	}
 }
 
 func TestLoadLeasePolicyRefuses(t *testing.T) {
 	for name, file := range map[string]string{
-		"not JSON":             `{`,
-		"an unknown key":       `{"floor": {}}`,
-		"a key in other case":  `{"Floors": {}}`,
-		"an unknown kind":      `{"floors": {"deploy": {"memory_bytes": 1}}}`,
-		"an unknown floor key": `{"floors": {"test": {"memory": 1}}}`,
-		"eased above tight":    `{"tight_at_percent": 70, "eased_at_percent": 80}`,
-		"tight past full":      `{"tight_at_percent": 110}`,
-		"no lease per agent":   `{"leases_per_agent": 0}`,
-		"a negative floor":     `{"floors": {"test": {"memory_bytes": -1}}}`,
+		"not JSON":                 `{`,
+		"an unknown key":           `{"floor": {}}`,
+		"a key in other case":      `{"Floors": {}}`,
+		"an unknown kind":          `{"floors": {"deploy": {"memory_bytes": 1}}}`,
+		"an unknown floor key":     `{"floors": {"test": {"memory": 1}}}`,
+		"eased above tight":        `{"tight_at_percent": 70, "eased_at_percent": 80}`,
+		"tight past full":          `{"tight_at_percent": 110}`,
+		"no lease per agent":       `{"leases_per_agent": 0}`,
+		"a negative floor":         `{"floors": {"test": {"memory_bytes": -1}}}`,
+		"no memory for tests":      `{"floors": {"test": {"memory_bytes": 0, "disk_bytes": 1}}}`,
+		"no estimate":              `{"estimate_times": 0}`,
+		"no queue":                 `{"queued_per_agent": 0}`,
+		"a smaller customer queue": `{"queued_per_agent": 8, "queued_per_customer": 4}`,
 	} {
 		if _, err := LoadLeasePolicy(writeFile(t, file)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: error = %v, want ErrInvalid", name, err)

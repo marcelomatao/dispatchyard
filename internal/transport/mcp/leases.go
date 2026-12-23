@@ -80,8 +80,9 @@ func (ts *tools) requestLease() mcp.ToolHandlerFor[requestLeaseIn, leaseOut] {
 		case errors.Is(err, lease.ErrStaleSession):
 			return leaseOut{}, fmt.Errorf("session %s is stale: call heartbeat to bring it back, "+
 				"then ask for the lease again", in.SessionID)
-		case errors.Is(err, lease.ErrInvalid):
-			// Its message names fields and limits, never the step's text.
+		case errors.Is(err, lease.ErrInvalid), errors.Is(err, lease.ErrQueueFull):
+			// Its message names fields, counts and limits, never the
+			// step's text.
 			return leaseOut{}, err
 		case err != nil:
 			return leaseOut{}, ts.failed(ctx, "request_lease", err)

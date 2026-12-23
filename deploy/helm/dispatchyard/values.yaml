@@ -178,7 +178,10 @@ migrate:
 # "floors" (by kind of step, "build", "test", "render" or "model_call", an
 # object with "memory_bytes" and "disk_bytes"), "tight_at_percent" and
 # "eased_at_percent" (the bands of a machine's use), "leases_per_agent" and
-# "leases_per_customer". A key left out keeps the broker's default, and an
+# "leases_per_customer" (leases holding room at once), "estimate_times" (how
+# many times its floor a step's estimate may be, 4 by default), and
+# "queued_per_agent" and "queued_per_customer" (leases waiting at once, 16
+# and 256 by default). A key left out keeps the broker's default, and an
 # empty object keeps them all. For example:
 #   floors:
 #     build: {memory_bytes: 8589934592, disk_bytes: 21474836480}

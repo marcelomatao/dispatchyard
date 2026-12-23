@@ -142,7 +142,7 @@ func TestRequestWaitsBehindTheQueue(t *testing.T) {
 func TestAdmitPassesAStepThatDoesNotFit(t *testing.T) {
 	store := memory.New()
 	clock := &testClock{now: t0}
-	svc := NewService(store, Options{Clock: clock.Now})
+	svc := NewService(store, Options{Clock: clock.Now, Policy: wideEstimates()})
 	h := session(t, store, clock, "build-bot")
 	ctx := t.Context()
 	big, _ := svc.Request(ctx, h, urgent(UrgencyHigh), Amounts{MemoryBytes: 100 * gib})
@@ -166,5 +166,43 @@ func TestAdmitPassesAStepThatDoesNotFit(t *testing.T) {
 	}
 	if gotBig.State != Queued || gotSmall.State != Granted || gotSmall.Machine != "builder-1" {
 		t.Errorf("big %s, small %s on %q; want big queued, small granted on builder-1", gotBig.State, gotSmall.State, gotSmall.Machine)
+	}
+}
+
+// wideEstimates is the default policy, letting an estimate be 32 times
+// its floor, for tests of steps larger than any machine.
+func wideEstimates() Policy {
+	p := DefaultPolicy()
+	p.EstimateTimes = 32
+	return p
+}
+
+// A request that would wait past the most queued leases of its agent, or
+// of its customer, is refused, and nothing is recorded for it.
+func TestAFullQueueRefusesMore(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	p := DefaultPolicy()
+	p.QueuedPerAgent, p.QueuedPerCustomer = 2, 3
+	svc := NewService(store, Options{Clock: clock.Now, Policy: p})
+	ctx := t.Context()
+	one, two := session(t, store, clock, "build-bot"), session(t, store, clock, "test-bot")
+	for i := range 2 {
+		if l, err := svc.Request(ctx, one, testStep(), Amounts{}); err != nil || l.State != Queued {
+			t.Fatalf("queued request %d: %+v, %v", i, l, err)
+		}
+	}
+	if _, err := svc.Request(ctx, one, testStep(), Amounts{}); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("an agent's third queued request: %v, want ErrQueueFull", err)
+	}
+	if l, err := svc.Request(ctx, two, testStep(), Amounts{}); err != nil || l.State != Queued {
+		t.Fatalf("another agent's request: %+v, %v", l, err)
+	}
+	if _, err := svc.Request(ctx, two, testStep(), Amounts{}); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("the customer's fourth queued request: %v, want ErrQueueFull", err)
+	}
+	var queued int
+	if err := svc.Read(ctx, acme, func(v *View) { queued = len(v.Queue()) }); err != nil || queued != 3 {
+		t.Errorf("queued: %d, %v; want 3", queued, err)
 	}
 }

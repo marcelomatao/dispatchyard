@@ -75,6 +75,27 @@ func (v *View) ahead(u string) int {
 	return n
 }
 
+// roomToQueue refuses one more queued lease for agent when the agent or
+// its customer already has the policy's most waiting.
+func (v *View) roomToQueue(agent string) error {
+	mine, all := 0, 0
+	for _, l := range v.leases {
+		if l.State == Queued {
+			all++
+			if l.Agent == agent {
+				mine++
+			}
+		}
+	}
+	switch {
+	case mine >= v.policy.QueuedPerAgent:
+		return fmt.Errorf("%w: %s has %d waiting, its most", ErrQueueFull, agent, mine)
+	case all >= v.policy.QueuedPerCustomer:
+		return fmt.Errorf("%w: the customer has %d waiting, its most", ErrQueueFull, all)
+	}
+	return nil
+}
+
 // aheadReason says why a step waits behind n others.
 func aheadReason(n int) string {
 	if n == 1 {

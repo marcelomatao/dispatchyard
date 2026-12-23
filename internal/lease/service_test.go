@@ -123,7 +123,7 @@ func TestRequestNeedsALiveSessionOfTheAgent(t *testing.T) {
 func TestRequestAdmitsAtOnce(t *testing.T) {
 	store := memory.New()
 	clock := &testClock{now: t0}
-	svc := NewService(store, Options{Clock: clock.Now, GrantLapse: 2 * time.Minute})
+	svc := NewService(store, Options{Clock: clock.Now, GrantLapse: 2 * time.Minute, Policy: wideEstimates()})
 	h := session(t, store, clock, "build-bot")
 	if err := resource.NewService(store, clock.Now).ReportMachine(t.Context(), acme, "node:builder-1", resource.Machine{
 		Name: "builder-1", Memory: resource.Amount{Total: 64 * gib, Free: 40 * gib},
@@ -144,5 +144,36 @@ func TestRequestAdmitsAtOnce(t *testing.T) {
 	}
 	if big.State != Queued || !strings.Contains(big.Reason, "100.0 GiB of memory") {
 		t.Errorf("a step larger than any machine: %+v, want queued with why", big)
+	}
+}
+
+// An estimate may claim at most EstimateTimes its kind's floor of memory
+// and of disk; a larger one is refused before anything is recorded. A
+// model call, whose floor is zero, is not bounded by it.
+func TestAnEstimateIsBoundedByItsFloor(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	svc := NewService(store, Options{Clock: clock.Now})
+	h := session(t, store, clock, "build-bot")
+	ctx := t.Context()
+	floor := DefaultPolicy().Floors["test"]
+	for name, est := range map[string]Amounts{
+		"memory": {MemoryBytes: 4*floor.MemoryBytes + 1},
+		"disk":   {DiskBytes: 4*floor.DiskBytes + 1},
+	} {
+		if _, err := svc.Request(ctx, h, testStep(), est); !errors.Is(err, ErrInvalid) {
+			t.Errorf("an estimate over 4 times the floor's %s: %v, want ErrInvalid", name, err)
+		}
+	}
+	if _, err := svc.Request(ctx, h, testStep(), Amounts{MemoryBytes: 4 * floor.MemoryBytes}); err != nil {
+		t.Errorf("an estimate of 4 times the floor: %v", err)
+	}
+	call := Step{Kind: "model_call", Repo: "r", Command: "summarize"}
+	if _, err := svc.Request(ctx, h, call, Amounts{MemoryBytes: 1 << 40, Tokens: 1 << 20}); err != nil {
+		t.Errorf("a model call's estimate: %v", err)
+	}
+	var n int
+	if err := svc.Read(ctx, acme, func(v *View) { n = len(v.Leases()) }); err != nil || n != 2 {
+		t.Errorf("leases recorded: %d, %v; want 2, none for a refused estimate", n, err)
 	}
 }

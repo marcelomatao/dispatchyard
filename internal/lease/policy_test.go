@@ -13,6 +13,12 @@ func TestDefaultPolicyIsUsable(t *testing.T) {
 		"enter past full":    func(p *Policy) { p.EnterTight = 1.1 },
 		"no lease per agent": func(p *Policy) { p.PerAgent = 0 },
 		"fewer per customer": func(p *Policy) { p.PerCustomer = p.PerAgent - 1 },
+		"no memory for builds": func(p *Policy) {
+			p.Floors["build"] = Amounts{DiskBytes: p.Floors["build"].DiskBytes}
+		},
+		"an estimate of nothing":    func(p *Policy) { p.EstimateTimes = 0 },
+		"no queue per agent":        func(p *Policy) { p.QueuedPerAgent = 0 },
+		"fewer queued per customer": func(p *Policy) { p.QueuedPerCustomer = p.QueuedPerAgent - 1 },
 	}
 	for name, edit := range bad {
 		p := DefaultPolicy()

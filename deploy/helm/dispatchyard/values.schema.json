@@ -167,7 +167,10 @@
         "tight_at_percent": {"type": "integer", "minimum": 1, "maximum": 100},
         "eased_at_percent": {"type": "integer", "minimum": 1, "maximum": 100},
         "leases_per_agent": {"type": "integer", "minimum": 1},
-        "leases_per_customer": {"type": "integer", "minimum": 1}
+        "leases_per_customer": {"type": "integer", "minimum": 1},
+        "estimate_times": {"type": "integer", "minimum": 1},
+        "queued_per_agent": {"type": "integer", "minimum": 1},
+        "queued_per_customer": {"type": "integer", "minimum": 1}
       },
       "additionalProperties": false
     },
