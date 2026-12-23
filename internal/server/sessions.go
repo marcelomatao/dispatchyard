@@ -73,11 +73,12 @@ func (a AgentSessions) starter() mcptransport.Starter {
 
 // stepper runs leased steps through Runners for the transports, or nil
 // with none or no log.
-func (a AgentSessions) stepper() mcptransport.Stepper {
+func (a AgentSessions) stepper(log *slog.Logger) mcptransport.Stepper {
 	if a.Store == nil || len(a.Runners) == 0 {
 		return nil
 	}
-	return steprun.New(a.Store, steprun.Options{Runners: a.Runners, Lease: lease.Options{Clock: a.Clock, Policy: a.Policy}})
+	return steprun.New(a.Store, steprun.Options{Runners: a.Runners, Logger: log,
+		Lease: lease.Options{Clock: a.Clock, Policy: a.Policy}})
 }
 
 // mcpOptions are the MCP server's options for these sessions.

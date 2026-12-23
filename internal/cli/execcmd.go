@@ -85,6 +85,23 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			printf(stderr, "dispatchyard exec: %v\n", lookErr)
 			return 127
 		}
+		if lookErr != nil {
+			// Only a machine lease's step can run with no program here;
+			// sending it first starts nothing else, since the broker
+			// refuses any other lease without starting it.
+			if len(names) == 0 {
+				code, err := runOnBroker(ctx, b, *id, fs.Args(), stdout, stderr)
+				if _, refused := errors.AsType[notRun](err); !refused {
+					if err != nil {
+						printf(stderr, "dispatchyard exec: %v\n", err)
+						return 1
+					}
+					return code
+				}
+			}
+			printf(stderr, "dispatchyard exec: %v\n", lookErr)
+			return 127
+		}
 		env, err := prepare(ctx, *socket, b, names, *id)
 		if errors.Is(err, errHoldsMachine) {
 			// Its machine has no node agent of its own here: the broker
@@ -104,10 +121,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			printf(stderr, "dispatchyard exec: %v\n", err)
 			return 1
 		}
-		if lookErr != nil {
-			printf(stderr, "dispatchyard exec: %v; lease %s is running with no step, so release it\n", lookErr, *id)
-			return 127
-		}
+
 		// The process is in the step's cgroup, or has its key, now; the
 		// step replaces it.
 		err = syscall.Exec(path, fs.Args(), env) //nolint:gosec // the command its caller asked to run

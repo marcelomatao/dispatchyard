@@ -94,13 +94,13 @@ func TestNoStarterWithoutALog(t *testing.T) {
 
 // Steps are sent to the broker only for machines that have runners.
 func TestAStepperOnlyWithRunners(t *testing.T) {
-	if s := (AgentSessions{Store: memory.New()}).stepper(); s != nil {
+	if s := (AgentSessions{Store: memory.New()}).stepper(nil); s != nil {
 		t.Errorf("a stepper with no runners: %v", s)
 	}
-	if s := (AgentSessions{Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(); s != nil {
+	if s := (AgentSessions{Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(nil); s != nil {
 		t.Errorf("a stepper with no log: %v", s)
 	}
-	if s := (AgentSessions{Store: memory.New(), Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(); s == nil {
+	if s := (AgentSessions{Store: memory.New(), Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(nil); s == nil {
 		t.Error("no stepper with a runner")
 	}
 }

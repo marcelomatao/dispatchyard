@@ -44,7 +44,9 @@ var leaseIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // leaseStartHandler starts the lease a request names for the caller
 // callerOf finds, which a wrapping handler has checked.
-func leaseStartHandler(s Starter, log *slog.Logger, callerOf func(*http.Request) (Caller, bool)) http.Handler {
+// runs says that LeaseRunPath is served, so a machine lease's start
+// answers with HoldsHeader.
+func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*http.Request) (Caller, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, ok := callerOf(r)
 		if !ok {
@@ -68,7 +70,7 @@ func leaseStartHandler(s Starter, log *slog.Logger, callerOf func(*http.Request)
 			// The id matched the pattern, so it is safe to echo.
 			http.Error(w, "no lease "+in.LeaseID+" of this agent", http.StatusNotFound)
 			return
-		case errors.Is(err, lease.ErrHoldsMachine):
+		case errors.Is(err, lease.ErrHoldsMachine) && runs:
 			// Its step runs on its machine, or goes to LeaseRunPath.
 			w.Header().Set(HoldsHeader, "machine")
 			http.Error(w, err.Error(), http.StatusConflict)

@@ -93,7 +93,7 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (*HTTPSHa
 	}))))
 	paths := []string{path, meta.Path()}
 	if opts.Starter != nil {
-		mux.Handle("POST "+LeaseStartPath, onlyHost(g.Wrap(leaseStartHandler(opts.Starter, log,
+		mux.Handle("POST "+LeaseStartPath, onlyHost(g.Wrap(leaseStartHandler(opts.Starter, opts.Stepper != nil, log,
 			func(r *http.Request) (Caller, bool) {
 				c, _, ok := httpsCall(r)
 				return c, ok

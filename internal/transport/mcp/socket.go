@@ -93,7 +93,7 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 		mux.Handle(AnswerKeysPath, ownerOnly(keys))
 	}
 	if opts.Starter != nil {
-		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, log, func(r *http.Request) (Caller, bool) {
+		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, opts.Stepper != nil, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
 			return localCaller(peer.UID), ok
 		})))

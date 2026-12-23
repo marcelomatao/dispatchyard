@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
@@ -23,38 +25,57 @@ import (
 
 const acme = eventlog.CustomerID("acme")
 
-// fakeRunner streams a step's start, its output and its end, or, told to
-// hold, waits until it is stopped.
+// fakeRunner runs a step as its mode says: "" streams a start, output
+// and an end with a peak; "hold" waits to be stopped or cancelled; "deaf"
+// waits to be cancelled, and its Stop finds no step; "eof" ends after its
+// start with no end; "fail" refuses the step. Each Run is sent on began,
+// and each run that ended by its call's cancelling, on cancelled.
 type fakeRunner struct {
 	pluginv1.UnimplementedPluginServer
 	runnerv1.UnimplementedRunnerServer
-	mu      sync.Mutex
-	got     *runnerv1.RunRequest
-	hold    bool
-	stopped chan string
+	mu        sync.Mutex
+	got       *runnerv1.RunRequest
+	mode      string
+	began     chan string
+	stopped   chan string
+	cancelled chan string
 }
 
 func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[runnerv1.RunEvent]) error {
 	f.mu.Lock()
 	f.got = r
-	hold := f.hold
+	mode := f.mode
 	f.mu.Unlock()
+	f.began <- r.GetLeaseId()
+	if mode == "fail" {
+		return status.Error(codes.Unavailable, "ssh: dial 192.0.2.5:22: refused")
+	}
 	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u"}}}); err != nil {
 		return err
 	}
-	if hold {
+	switch mode {
+	case "eof":
+		return nil
+	case "hold", "deaf":
 		select {
 		case <-f.stopped:
+			return s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
 		case <-s.Context().Done():
+			f.cancelled <- r.GetLeaseId()
 			return s.Context().Err()
 		}
-		return s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
 	}
 	_ = s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Output{Output: &runnerv1.Output{Data: []byte("hi")}}})
 	return s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: 3, PeakMemoryBytes: 4096}}})
 }
 
 func (f *fakeRunner) Stop(_ context.Context, r *runnerv1.StopRequest) (*runnerv1.StopResponse, error) {
+	f.mu.Lock()
+	deaf := f.mode == "deaf"
+	f.mu.Unlock()
+	if deaf {
+		return nil, status.Error(codes.NotFound, "no step")
+	}
 	f.stopped <- r.GetLeaseId()
 	return &runnerv1.StopResponse{}, nil
 }
@@ -73,7 +94,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	f := &fakeRunner{stopped: make(chan string, 1)}
+	f := &fakeRunner{began: make(chan string, 8), stopped: make(chan string, 1), cancelled: make(chan string, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), f) }()
@@ -183,30 +204,98 @@ func TestRunRefusesWhatItCannotRun(t *testing.T) {
 	}
 }
 
-// A step whose lease is released while it runs is stopped.
+// A step whose lease is released while it runs is stopped; one the
+// runner cannot stop, as when it has not begun it, has its run
+// cancelled, which stops it too.
 func TestRunStopsTheStepOfAReleasedLease(t *testing.T) {
+	for _, mode := range []string{"hold", "deaf"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorld(t)
+			w.runner.mode = mode
+			h := w.holder(t, "build-bot")
+			id := w.granted(t, h, "builder-1")
+			done := make(chan error, 1)
+			go func() {
+				done <- w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+			}()
+			<-w.runner.began
+			if _, err := w.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]chan string{"hold": w.runner.stopped, "deaf": w.runner.cancelled}[mode]
+			select {
+			case <-done:
+				if mode == "hold" {
+					break
+				}
+				select {
+				case <-want:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the run of a step the runner could not stop was not cancelled")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the step of a released lease was not stopped")
+			}
+		})
+	}
+}
+
+// Cancelling a run, as when exec is interrupted, cancels the runner's.
+func TestCancellingARunCancelsTheRunners(t *testing.T) {
 	w := newWorld(t)
-	w.runner.hold = true
+	w.runner.mode = "hold"
 	h := w.holder(t, "build-bot")
 	id := w.granted(t, h, "builder-1")
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() {
-		done <- w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
-	}()
-	for deadline := time.Now().Add(5 * time.Second); w.lease(t, id).State != lease.Running; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the lease never started")
-		}
+	go func() { done <- w.svc.Run(ctx, h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil }) }()
+	<-w.runner.began
+	cancel()
+	select {
+	case <-w.runner.cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the runner's run was not cancelled")
 	}
-	if _, err := w.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run = %v, want context.Canceled", err)
+	}
+}
+
+// A runner that refuses a step, or ends its stream with no end, is
+// ErrRunner, naming nothing of what it said; the lease, started, stays
+// running for its agent to release.
+func TestRunSaysWhenTheRunnerDidNotFinish(t *testing.T) {
+	for _, mode := range []string{"fail", "eof"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorld(t)
+			w.runner.mode = mode
+			h := w.holder(t, "build-bot")
+			id := w.granted(t, h, "builder-1")
+			err := w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+			if !errors.Is(err, ErrRunner) {
+				t.Errorf("Run = %v, want ErrRunner", err)
+			}
+			if s := w.lease(t, id).State; s != lease.Running {
+				t.Errorf("the lease is %s, want running", s)
+			}
+		})
+	}
+}
+
+// A lease not yet granted is not started, whatever machine it may get.
+func TestRunRefusesALeaseNotGranted(t *testing.T) {
+	w := newWorld(t)
+	h := w.holder(t, "build-bot")
+	l, err := w.leases.Request(t.Context(), h, lease.Step{Kind: "test", Repo: "r", Command: "c"}, lease.Amounts{MemoryBytes: 1 << 30})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if err := w.svc.Run(t.Context(), h, l.ID, []string{"make"}, func(*runnerv1.RunEvent) error { return nil }); !errors.Is(err, lease.ErrMove) {
+		t.Errorf("Run of a lease not granted = %v, want ErrMove", err)
+	}
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("Run = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the step of a released lease was not stopped")
+	case id := <-w.runner.began:
+		t.Errorf("the runner ran %s", id)
+	default:
 	}
 }

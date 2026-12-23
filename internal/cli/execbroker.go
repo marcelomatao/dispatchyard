@@ -95,5 +95,6 @@ func (o brokerOptions) client() (*http.Client, string, string, error) {
 	}
 	return &http.Client{Timeout: time.Minute, CheckRedirect: noRedirect, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, TLSClientConfig: cfg, ForceAttemptHTTP2: true,
+		TLSHandshakeTimeout: 30 * time.Second,
 	}}, "https://" + u.Host, strings.TrimSpace(string(tok)), nil
 }

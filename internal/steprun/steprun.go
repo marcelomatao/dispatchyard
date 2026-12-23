@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -29,6 +30,10 @@ var ErrRunner = errors.New("steprun: the runner")
 
 // DefaultWatchEvery is how often a running step's lease is looked at.
 const DefaultWatchEvery = 2 * time.Second
+
+// StopGrace is how long a step of a released lease has to end on TERM
+// before the runner kills it.
+const StopGrace = 10 * time.Second
 
 // Runner is a runner plugin, by its name, and its client.
 type Runner struct {
@@ -51,6 +56,8 @@ type Options struct {
 	// WatchEvery is how often a running step's lease is looked at; zero
 	// means DefaultWatchEvery.
 	WatchEvery time.Duration
+	// Logger, when set, is where what failed beside a step goes.
+	Logger *slog.Logger
 }
 
 // Service runs leased steps through runners.
@@ -58,6 +65,7 @@ type Service struct {
 	leases  *lease.Service
 	runners map[Machine]Runner
 	every   time.Duration
+	log     *slog.Logger
 }
 
 // New returns a Service on store.
@@ -66,7 +74,11 @@ func New(store eventlog.Store, opts Options) *Service {
 	if every <= 0 {
 		every = DefaultWatchEvery
 	}
-	return &Service{leases: lease.NewService(store, opts.Lease), runners: opts.Runners, every: every}
+	log := opts.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{leases: lease.NewService(store, opts.Lease), runners: opts.Runners, every: every, log: log}
 }
 
 // Has reports whether s runs any step.
@@ -89,11 +101,16 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 	if !ok || h.Agent == "" || l.Agent != h.Agent {
 		return lease.ErrNoLease
 	}
+	if l.Machine == "" || l.State != lease.Granted {
+		return fmt.Errorf("%w: lease %s is %s on no machine or not granted", lease.ErrMove, id, l.State)
+	}
 	r, has := s.runners[Machine{Customer: h.Customer, Name: l.Machine}]
-	if l.Machine != "" && !has {
+	if !has {
 		return fmt.Errorf("%w: machine %s", ErrNoRunner, l.Machine)
 	}
-	l, limit, err := s.leases.StartOnRunner(ctx, h, r.Name, id)
+	// The machine is checked again as the lease starts: a lease granted
+	// elsewhere since the read is not started here.
+	l, limit, err := s.leases.StartOnRunner(ctx, h, r.Name, l.Machine, id)
 	if err != nil {
 		return err
 	}
@@ -105,7 +122,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 		return fmt.Errorf("%w %s: %w", ErrRunner, r.Name, err)
 	}
 	stopped := make(chan struct{})
-	go func() { defer close(stopped); s.watch(ctx, h.Customer, r, id) }()
+	go func() { defer close(stopped); s.watch(ctx, cancel, h.Customer, r, id) }()
 	defer func() { cancel(); <-stopped }()
 	for {
 		e, err := stream.Recv()
@@ -121,7 +138,8 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 			// The runner's measure, as a node agent's would be.
 			if err := s.leases.Measured(context.WithoutCancel(ctx), h.Customer, l.Machine, id, x.GetPeakMemoryBytes()); err != nil &&
 				!errors.Is(err, lease.ErrMove) {
-				return fmt.Errorf("steprun: record the step's peak: %w", err)
+				// The step ended all the same: say so.
+				s.log.WarnContext(ctx, "steprun: record a step's peak", "lease_id", id, "err", err)
 			}
 		}
 		if err := send(e); err != nil {
@@ -133,9 +151,12 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 	}
 }
 
-// watch stops the step of lease id once the lease is no longer running,
-// as when its owner releases it or it is taken back, until ctx ends.
-func (s *Service) watch(ctx context.Context, c eventlog.CustomerID, r Runner, id string) {
+// watch stops the step of lease id once the lease is released, until ctx
+// ends; when the runner cannot stop it, as when it has not yet begun the
+// step, it cancels the run, which stops the step too. A lease taken back
+// is not stopped: its owner is asked to hold or stop the step, as on a
+// node agent's machine.
+func (s *Service) watch(ctx context.Context, cancel context.CancelFunc, c eventlog.CustomerID, r Runner, id string) {
 	t := time.NewTicker(s.every)
 	defer t.Stop()
 	for {
@@ -148,8 +169,10 @@ func (s *Service) watch(ctx context.Context, c eventlog.CustomerID, r Runner, id
 		if err := s.leases.Read(ctx, c, func(v *lease.View) { l, _ := v.Lease(id); state = l.State }); err != nil {
 			continue
 		}
-		if state != lease.Running {
-			_, _ = r.Client.Stop(ctx, &runnerv1.StopRequest{LeaseId: id, Grace: durationpb.New(10 * time.Second)})
+		if state == lease.Released {
+			if _, err := r.Client.Stop(ctx, &runnerv1.StopRequest{LeaseId: id, Grace: durationpb.New(StopGrace)}); err != nil {
+				cancel()
+			}
 			return
 		}
 	}

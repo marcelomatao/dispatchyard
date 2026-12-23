@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -99,3 +101,35 @@ func TestExecSendsAMachineLeasesStepToTheBroker(t *testing.T) {
 		t.Errorf("--key-env for a machine lease: exit %d, %q", code, errOut)
 	}
 }
+
+// A step whose program is not here is sent to the broker first, which
+// refuses any lease but a machine's without starting it: exec then says
+// the program is missing.
+func TestExecWithAMissingProgramStartsNothingElse(t *testing.T) {
+	socket := machineBroker(t)
+	if _, errOut, code := execHere(t, "--lease", "lse_norunner", "--broker-socket", socket, "--", "a-program-not-here"); code != 127 ||
+		!strings.Contains(errOut, "a-program-not-here") {
+		t.Errorf("exit %d, %q; want 127 for the missing program", code, errOut)
+	}
+}
+
+// A broker that writes nothing for the idle time ends the run: the
+// step's end is not known.
+func TestExecGivesUpOnASilentBroker(t *testing.T) {
+	quiet := make(chan struct{})
+	t.Cleanup(func() { close(quiet) })
+	r := &idleReader{r: blockingReader(quiet), idle: 20 * time.Millisecond}
+	ctx, cancel := context.WithCancel(t.Context())
+	r.cancel = cancel
+	go func() { _, _ = r.Read(make([]byte, 1)) }()
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a silent answer was not given up on")
+	}
+}
+
+// blockingReader reads nothing until it is closed.
+type blockingReader chan struct{}
+
+func (b blockingReader) Read([]byte) (int, error) { <-b; return 0, io.EOF }

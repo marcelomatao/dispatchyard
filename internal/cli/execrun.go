@@ -5,10 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
@@ -16,6 +16,29 @@ import (
 // maxRunLine bounds one line of a run's answer: a chunk of output, in
 // base64, and its framing.
 const maxRunLine = 1 << 20
+
+// notRun is a refusal the broker gave before it started the lease.
+type notRun struct{ error }
+
+func (n notRun) Unwrap() error { return n.error }
+
+// runIdle is how long the broker's answer may go without a line: four
+// keep-alives.
+const runIdle = time.Minute
+
+// idleReader cancels the call when no byte comes for idle.
+type idleReader struct {
+	r      io.Reader
+	idle   time.Duration
+	cancel context.CancelFunc
+}
+
+func (i *idleReader) Read(p []byte) (int, error) {
+	t := time.AfterFunc(i.idle, i.cancel)
+	n, err := i.r.Read(p)
+	t.Stop()
+	return n, err
+}
 
 // signals are the exit codes, past 128, of the signals a step most often
 // ends by, as a shell reports them.
@@ -27,12 +50,19 @@ var signals = map[string]int{"HUP": 1, "INT": 2, "QUIT": 3, "ABRT": 6, "KILL": 9
 // or 128 and its signal's number. An error means the step's end is not
 // known.
 func runOnBroker(ctx context.Context, o brokerOptions, id string, argv []string, stdout, stderr io.Writer) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	client, base, token, err := o.client()
 	if err != nil {
 		return 0, err
 	}
-	// The step may run for hours: only the call's context ends it.
+	// The step may run for hours: only the call's context ends it. The
+	// broker answers within a minute, and writes a line at least every
+	// keep-alive while the step runs, so a broker that goes quiet ends it.
 	client.Timeout = 0
+	if tr, ok := client.Transport.(*http.Transport); ok {
+		tr.ResponseHeaderTimeout = time.Minute
+	}
 	body, err := json.Marshal(mcptransport.LeaseRunRequest{LeaseID: id, Argv: argv})
 	if err != nil {
 		return 0, err
@@ -53,9 +83,14 @@ func runOnBroker(ctx context.Context, o brokerOptions, id string, argv []string,
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		line, _, _ := bytes.Cut(bytes.TrimSpace(b), []byte("\n"))
-		return 0, fmt.Errorf("the broker did not run lease %s's step: %s: %s", id, resp.Status, cleanLine(string(line)))
+		err := fmt.Errorf("the broker did not run lease %s's step: %s: %s", id, resp.Status, cleanLine(string(line)))
+		if resp.StatusCode < http.StatusInternalServerError {
+			// Refused before the lease was started.
+			err = notRun{err}
+		}
+		return 0, err
 	}
-	sc := bufio.NewScanner(resp.Body)
+	sc := bufio.NewScanner(&idleReader{r: resp.Body, idle: runIdle, cancel: cancel})
 	sc.Buffer(make([]byte, 64<<10), maxRunLine)
 	for sc.Scan() {
 		var l mcptransport.RunLine
@@ -68,11 +103,14 @@ func runOnBroker(ctx context.Context, o brokerOptions, id string, argv []string,
 			if l.Output.Stream == "stderr" {
 				w = stderr
 			}
-			if _, err := w.Write(l.Output.Data); err != nil && !errors.Is(err, io.ErrShortWrite) {
+			if _, err := w.Write(l.Output.Data); err != nil {
 				return 0, fmt.Errorf("write the step's output: %w", err)
 			}
 		case l.Exited != nil:
 			if l.Exited.Signal == "" {
+				if l.Exited.Code < 0 || l.Exited.Code > 255 {
+					return 1, nil
+				}
 				return int(l.Exited.Code), nil
 			}
 			if n, ok := signals[l.Exited.Signal]; ok {

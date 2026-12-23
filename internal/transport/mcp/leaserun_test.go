@@ -2,6 +2,7 @@ package mcptransport
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,8 +12,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/steprun"
@@ -124,8 +128,13 @@ func TestLeaseStartSaysAMachineLeaseHoldsAMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { CloseSessions(s) })
-	h := NewSocketServer(s, SocketOptions{Starter: &fakeStarter{}}).Handler
 	me := local.Peer{UID: uint32(os.Geteuid()), PID: 7} //nolint:gosec // a uid fits in 32 bits
+	// With no runners, there is nowhere else to send its step.
+	h := NewSocketServer(s, SocketOptions{Starter: &fakeStarter{}}).Handler
+	if rec := startOnSocket(t, h, `{"lease_id":"lse_machine"}`, &me); rec.Code != http.StatusConflict || rec.Header().Get(HoldsHeader) != "" {
+		t.Errorf("a machine lease's start with no runners: %d, %q", rec.Code, rec.Header().Get(HoldsHeader))
+	}
+	h = NewSocketServer(s, SocketOptions{Starter: &fakeStarter{}, Stepper: &fakeStepper{}}).Handler
 	rec := startOnSocket(t, h, `{"lease_id":"lse_machine"}`, &me)
 	if rec.Code != http.StatusConflict || rec.Header().Get(HoldsHeader) != "machine" {
 		t.Errorf("a machine lease's start: %d, %q", rec.Code, rec.Header().Get(HoldsHeader))
@@ -133,5 +142,81 @@ func TestLeaseStartSaysAMachineLeaseHoldsAMachine(t *testing.T) {
 	rec = startOnSocket(t, h, `{"lease_id":"lse_started"}`, &me)
 	if rec.Header().Get(HoldsHeader) != "" {
 		t.Errorf("a running lease's start says it holds %q", rec.Header().Get(HoldsHeader))
+	}
+}
+
+// bigStepper streams one output chunk of 200 KiB, after waiting long
+// enough for a keep-alive line, then the end.
+type bigStepper struct{ wait time.Duration }
+
+func (b bigStepper) Run(_ context.Context, _ lease.Holder, _ string, _ []string, send func(*runnerv1.RunEvent) error) error {
+	time.Sleep(b.wait)
+	if err := send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Output{Output: &runnerv1.Output{Data: bytes.Repeat([]byte("x"), 200<<10)}}}); err != nil {
+		return err
+	}
+	return send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{}}})
+}
+
+// A long chunk of output is split into lines of at most 64 KiB, and a step
+// that says nothing for a while gets empty lines that keep the answer
+// open.
+func TestLeaseRunSplitsOutputAndKeepsTheAnswerOpen(t *testing.T) {
+	was := keepAlive
+	keepAlive = 10 * time.Millisecond
+	t.Cleanup(func() { keepAlive = was })
+	s, err := NewServer(ServerOptions{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseSessions(s) })
+	h := NewSocketServer(s, SocketOptions{Stepper: bigStepper{wait: 300 * time.Millisecond}}).Handler
+	rec := runOnSocket(t, h, `{"lease_id":"lse_ok","argv":["make"]}`)
+	var empty, outputs, total int
+	sc := bufio.NewScanner(rec.Body)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var l RunLine
+		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case l.Output != nil:
+			outputs++
+			total += len(l.Output.Data)
+			if len(l.Output.Data) > maxRunChunk {
+				t.Errorf("a line holds %d bytes of output", len(l.Output.Data))
+			}
+		case l.Exited == nil && l.Error == "" && l.Started == nil:
+			empty++
+		}
+	}
+	if outputs != 4 || total != 200<<10 || empty == 0 {
+		t.Errorf("%d output lines of %d bytes, %d empty lines", outputs, total, empty)
+	}
+}
+
+// Over HTTPS, a step is sent only behind the agent's token.
+func TestLeaseRunOverHTTPSNeedsAToken(t *testing.T) {
+	s, err := NewServer(ServerOptions{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseSessions(s) })
+	g, err := agent.New(agent.Config{Resource: testResource, AuthorizationServers: []string{"https://as.example.test"},
+		Agents: []config.Agent{{Name: "build-bot", Issuer: "https://as.example.test", ClientID: "build-bot", Owner: "ops", Customer: "acme"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stepper := &fakeStepper{}
+	h, err := NewHTTPSHandler(s, g, HTTPSOptions{Stepper: stepper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://dy.example.test"+LeaseRunPath,
+		strings.NewReader(`{"lease_id":"lse_ok","argv":["make"]}`))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized || stepper.argv != nil {
+		t.Errorf("no token: %d, ran %v", rec.Code, stepper.argv)
 	}
 }

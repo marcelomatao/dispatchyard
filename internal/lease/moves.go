@@ -143,7 +143,7 @@ func (s *Service) move(ctx context.Context, c eventlog.CustomerID, id string, to
 // its agent sent the step to the broker. It returns the lease and its
 // cap, as StartOn does. A lease that is not h's agent's gives ErrNoLease;
 // one that holds no machine, or is not granted, ErrMove.
-func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, id string) (Lease, Amounts, error) {
+func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, machine, id string) (Lease, Amounts, error) {
 	var out Lease
 	var limit Amounts
 	_, err := s.logs.append(ctx, h.Customer, func(v *View) ([]eventlog.Event, error) {
@@ -153,6 +153,8 @@ func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, id string
 			return nil, ErrNoLease
 		case l.Machine == "":
 			return nil, fmt.Errorf("%w: lease %s holds no machine", ErrMove, id)
+		case l.Machine != machine:
+			return nil, fmt.Errorf("%w: lease %s holds machine %s, not %s", ErrMove, id, l.Machine, machine)
 		case l.State != Granted:
 			return nil, fmt.Errorf("%w: lease %s is %s, not granted", ErrMove, id, l.State)
 		}
