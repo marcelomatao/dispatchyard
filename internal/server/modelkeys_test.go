@@ -10,6 +10,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
+	"github.com/marcelomatao/dispatchyard/internal/steprun"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -88,5 +89,18 @@ func TestSweeperRevokesTheKeysOfReleasedModelCalls(t *testing.T) {
 func TestNoStarterWithoutALog(t *testing.T) {
 	if s := (AgentSessions{}).starter(); s != nil {
 		t.Errorf("a starter with no log: %v", s)
+	}
+}
+
+// Steps are sent to the broker only for machines that have runners.
+func TestAStepperOnlyWithRunners(t *testing.T) {
+	if s := (AgentSessions{Store: memory.New()}).stepper(nil); s != nil {
+		t.Errorf("a stepper with no runners: %v", s)
+	}
+	if s := (AgentSessions{Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(nil); s != nil {
+		t.Errorf("a stepper with no log: %v", s)
+	}
+	if s := (AgentSessions{Store: memory.New(), Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(nil); s == nil {
+		t.Error("no stepper with a runner")
 	}
 }

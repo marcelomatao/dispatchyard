@@ -97,3 +97,41 @@ func TestValidateVaultAddress(t *testing.T) {
 		t.Errorf("in local mode: %v", err)
 	}
 }
+
+// In cluster mode, runners names each customer's machine and its runner
+// plugin, which the plugins file approves; local mode has no machines to
+// name.
+func TestValidateRunners(t *testing.T) {
+	runners := func(v string) func(*Settings) {
+		return func(s *Settings) { s.PluginsFile = "/etc/dispatchyard/plugins.json"; s.Runners = v }
+	}
+	s := with(goodCluster(), runners(" acme/builder-1=ssh, acme/pod-1 = kube ,globex/builder-1=ssh"))
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.RunnerPlugins(); len(got) != 3 || got[RunnerMachine{"acme", "builder-1"}] != "ssh" ||
+		got[RunnerMachine{"acme", "pod-1"}] != "kube" || got[RunnerMachine{"globex", "builder-1"}] != "ssh" {
+		t.Errorf("RunnerPlugins = %v", got)
+	}
+	for v, want := range map[string]string{
+		"acme/builder-1":                         "not customer/machine=plugin",
+		"builder-1=ssh":                          "not customer/machine=plugin",
+		"/builder-1=ssh":                         "not customer/machine=plugin",
+		"acme/=ssh":                              "not customer/machine=plugin",
+		"acme/a/b=ssh":                           "not customer/machine=plugin",
+		"acme/builder-1=":                        "not customer/machine=plugin",
+		"acme/builder-1=ssh,acme/builder-1=kube": "named twice",
+	} {
+		if err := with(goodCluster(), runners(v)).Validate(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("runners %q: %v, want %q", v, err, want)
+		}
+	}
+	noFile := func(s *Settings) { s.Runners = "acme/builder-1=ssh" }
+	if err := with(goodCluster(), noFile).Validate(); err == nil || !strings.Contains(err.Error(), "without plugins_file") {
+		t.Errorf("runners without the plugins file: %v", err)
+	}
+	if err := with(goodLocal(), runners("acme/builder-1=ssh")).Validate(); err == nil ||
+		!strings.Contains(err.Error(), "runners has no effect in local mode") {
+		t.Errorf("runners in local mode: %v", err)
+	}
+}

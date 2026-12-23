@@ -1,7 +1,7 @@
 # Helm chart
 
-The chart in [`dispatchyard/`](dispatchyard) runs Dispatchyard's broker in cluster mode: one replica on
-Postgres, serving only over TLS, with sign-in for people and access tokens for agents. It can also serve node
+The chart in [`dispatchyard/`](dispatchyard) runs Dispatchyard's broker in cluster mode: one broker or more
+on Postgres, serving only over TLS, with sign-in for people and access tokens for agents. It can also serve node
 agents on a port of their own, copy checkpoints to a locked bucket, and start approved plugins.
 
 It is not published to any chart repository yet: install it from this folder.
@@ -22,7 +22,9 @@ The chart does not render, so `helm install` stops before anything is made, with
 - with `checkpointCopy.enabled`, the bucket, region, access key and its Secret, a lock of 1 to 36500 days,
   the store's peers, and an endpoint that is https;
 - with plugins approved, the programs volume; a vault or notifier that is not an approved plugin; and a vault
-  address that is not https.
+  address that is not https;
+- more than one replica on a claim that is not `ReadWriteMany`, unless it is an `existingClaim` or
+  `persistence.allowReadWriteOnceForTests` is true.
 
 `values.schema.json` also refuses an unknown value, a wrong type, and Postgres names other than plain
 lower-case names.
@@ -107,6 +109,22 @@ provider or the agents' token issuers use a private CA, put its certificates in 
 
 ### Optional parts
 
+**Two or more brokers.** `server.replicas` sets how many run. One leads, through a lease in Postgres: it sweeps
+the leases (queues, lapses, take-backs) and takes the checkpoints. Every broker serves agents, people and
+machines, and when the leader goes, another takes over within about 20 seconds: the leader's lease lasts 15
+seconds and the others try every 5. A former leader's writes fail on its old term, so no lease is granted
+twice.
+
+Every broker reads and writes `keys_dir` and `checkpoint_dir`, so they must all mount the data volume: set
+`persistence.accessModes: [ReadWriteMany]`, on storage that offers it, or give such a claim in
+`persistence.existingClaim`. A customer's key is made once, by whichever broker links it in first, and the
+others read it.
+
+With more than one broker, the Deployment rolls one at a time, a PodDisruptionBudget lets one go at a time,
+the brokers are spread over nodes where the cluster has them, and the Service sends each client to the same
+broker (`sessionAffinity: ClientIP`): an agent's MCP session lives in the broker that opened it. When that
+broker goes, the agent's client connects again and goes on with its same session, which lives in the log.
+
 **Lease policy.** `leasePolicy` is the lease policy file as an object: the floors of each kind of step, the
 bands of a machine's use and the limits per agent and customer. A key left out keeps the broker's default.
 
@@ -178,8 +196,8 @@ What it makes:
 
 - a Job, run by Helm before the install, that runs `dispatchyard migrate` as the owner role, with a
   NetworkPolicy of its own; both are deleted once it succeeds;
-- the broker's Deployment, one replica with the `Recreate` strategy, since only one broker may write the data
-  volume;
+- the broker's Deployment: one replica with the `Recreate` strategy, or `server.replicas` rolled one at a
+  time, with a PodDisruptionBudget;
 - a Service with the HTTPS listener: the board, the admin API (gRPC and JSON under `/v1/`), `/events/v1`,
   the MCP endpoint and the answer key set at `/.well-known/dispatchyard-answer-keys`; and the machines' port
   when machines are served;
@@ -215,17 +233,22 @@ running, and the Job stays for its log (`kubectl -n dispatchyard logs job/dispat
   Postgres over TLS and Dex, into a namespace that enforces the restricted level. It checks that the broker
   answers over TLS, sends people to sign in, refuses an MCP call with no token with 401, serves the machines'
   port and refuses a report there with no machine certificate, and runs as 65532 on a read-only root
-  filesystem, then upgrades, which runs migrate again, and uninstalls.
+  filesystem, then upgrades, which runs migrate again. It then upgrades to two brokers and runs the takeover
+  drill, [`tests/takeover`](tests/takeover), inside the kind node: an agent asks for eight leases where the
+  customer may hold two, releases each as it is granted, and the leading broker's pod is force-deleted after
+  the third release. The log must show every lease granted and released exactly once, never more than two
+  held at once, a new leader with a higher term, and a lease that new leader granted. Then it uninstalls.
 
 The `chart` workflow runs both on changes to `deploy/`, `cmd/`, `internal/config/`, `internal/server/` and
 itself, and nightly, with Helm and kind checked against their pinned SHA-256.
 
 ## Not supported yet
 
-- **More than one replica.** The wrapped keys and checkpoints are files on one volume (P2-21).
 - **The node agent on Kubernetes.** The chart serves node agents but does not run them (P2-13).
 - **The checkpoint copy and plugins on a cluster.** The render test checks what the chart writes for them; the
   install test does not run an object store or a plugin.
+- **Brokers on different nodes.** The install test runs two brokers on one kind node, on a `ReadWriteOnce`
+  volume; `ReadWriteMany` storage across nodes has not been tested.
 - **Storage that needs `fsGroup`** for user 65532 to write the data volume: `fsGroup` can make the
   customers' key files in `keys_dir` group-readable, which the broker refuses.
 - **A published chart or image.** Releases come later; set `image.tag` or `image.digest`.

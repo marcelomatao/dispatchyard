@@ -22,6 +22,11 @@ var nodeAPI = []string{
 	// started under its cap, and to record its peak. They run nothing:
 	// dispatchyard exec starts the step itself, as whoever runs it.
 	"Cap", "Leases", "LeasesHandler", "Peak", "PeakPath", "StartPath",
+	// The brokers' route a node agent on Kubernetes reads its node's
+	// running leases' pods from, to hold each pod at its memory. It runs
+	// and stops nothing: the cluster runs the pod, and memory.high slows a
+	// pod, never ends it.
+	"PodLeases", "Pods", "PodsHandler", "PodsPath",
 	// Capping a step holds it at its memory cap; it never stops it.
 	"ErrNoCgroups",
 	// The brokers' refusal of a call the agent made.

@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"net/http/httptest"
 	"os"
@@ -68,10 +70,62 @@ func TestNodeJoin(t *testing.T) {
 	if exit := Run(t.Context(), args, "dev", &stdout, &stderr); exit != 1 || !strings.Contains(stderr.String(), "403") {
 		t.Errorf("a reused code: exit %d:\n%s", exit, stderr.String())
 	}
+	// With --once, a folder that holds an identity is left as it is.
+	stdout.Reset()
+	if exit := Run(t.Context(), []string{"node", "join", "--broker", srv.URL, "--code-file", "/nonexistent", "--dir", dir, "--once"},
+		"dev", &stdout, &stderr); exit != 0 || !strings.Contains(stdout.String(), "nothing to do") {
+		t.Errorf("--once into a joined folder: exit %d, %q", exit, stdout.String())
+	}
+	// --code-file reads the code from a file.
+	code2, _, err := joins.MakeCode(t.Context(), "acme", "person:root", "builder-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codeFile := filepath.Join(t.TempDir(), "builder-2")
+	if err := os.WriteFile(codeFile, []byte(code2+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir2 := filepath.Join(t.TempDir(), "node")
+	if exit := Run(t.Context(), []string{"node", "join", "--broker", srv.URL, "--code-file", codeFile, "--dir", dir2,
+		"--broker-ca", brokerCA, "--once"}, "dev", &stdout, &stderr); exit != 0 {
+		t.Errorf("--code-file: exit %d:\n%s", exit, stderr.String())
+	}
+	// With --once, an expired identity is no reason to do nothing: it
+	// can no longer be renewed.
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, id.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := x509.ParseCertificateRequest(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid, err := machine.ID(td, "acme", "builder-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := ca.Issue(csr, mid, time.Now().Add(-2*time.Hour), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Cert, err = x509.ParseCertificate(raw); err != nil {
+		t.Fatal(err)
+	}
+	expired := filepath.Join(t.TempDir(), "node")
+	if err := join.SaveIdentity(expired, id); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	if exit := Run(t.Context(), []string{"node", "join", "--broker", srv.URL, "--code-file", codeFile, "--dir", expired, "--once"},
+		"dev", &stdout, &stderr); exit != 1 || !strings.Contains(stderr.String(), "expired") {
+		t.Errorf("--once with an expired identity: exit %d, %q", exit, stderr.String())
+	}
 	for name, bad := range map[string][]string{
-		"http":    {"node", "join", "--broker", "http://127.0.0.1:1", "--code", code},
-		"a path":  {"node", "join", "--broker", srv.URL + "/x", "--code", code},
-		"no code": {"node", "join", "--broker", srv.URL},
+		"both codes":   {"node", "join", "--broker", srv.URL, "--code", code, "--code-file", codeFile},
+		"no code file": {"node", "join", "--broker", srv.URL, "--code-file", filepath.Join(t.TempDir(), "none")},
+		"http":         {"node", "join", "--broker", "http://127.0.0.1:1", "--code", code},
+		"a path":       {"node", "join", "--broker", srv.URL + "/x", "--code", code},
+		"no code":      {"node", "join", "--broker", srv.URL},
 	} {
 		if exit := Run(t.Context(), bad, "dev", &stdout, &stderr); exit != 2 {
 			t.Errorf("%s: exit %d, want 2", name, exit)

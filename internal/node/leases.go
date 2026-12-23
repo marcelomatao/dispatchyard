@@ -19,6 +19,16 @@ const (
 	PeakPath  = "/machines/v1/leases/{id}/peak"
 )
 
+// PodsPath is where a node agent on Kubernetes reads the pods of the
+// leases running on its node, which it holds at their memory: GET, and
+// the answer is Pods.
+const PodsPath = "/machines/v1/pods"
+
+// Pods is the answer at PodsPath.
+type Pods struct {
+	Pods []lease.PodHeld `json:"pods"`
+}
+
 // Cap is the answer to a start: the memory the step is held at, in bytes,
 // the room admission held for it.
 type Cap struct {
@@ -34,6 +44,37 @@ type Peak struct {
 type Leases interface {
 	StartOn(ctx context.Context, c eventlog.CustomerID, machine, id string) (lease.Lease, lease.Amounts, error)
 	Measured(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error
+}
+
+// PodLeases is what PodsHandler uses of *lease.Service.
+type PodLeases interface {
+	PodsOn(ctx context.Context, c eventlog.CustomerID, machine string) ([]lease.PodHeld, error)
+}
+
+// PodsHandler serves PodsPath for machines whose certificates ca checks
+// as of clock: each node reads its own running leases' pods only.
+func PodsHandler(ca *machine.CA, clock func() time.Time, leases PodLeases) http.Handler {
+	if clock == nil {
+		clock = time.Now
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+PodsPath, func(w http.ResponseWriter, r *http.Request) {
+		c, name, ok := authenticate(w, r, ca, clock)
+		if !ok {
+			return
+		}
+		pods, err := leases.PodsOn(r.Context(), c, name)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "the pods were not read")
+			return
+		}
+		if pods == nil {
+			pods = []lease.PodHeld{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(Pods{Pods: pods})
+	})
+	return mux
 }
 
 // LeasesHandler serves StartPath and PeakPath for machines whose

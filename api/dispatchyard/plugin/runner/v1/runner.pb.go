@@ -157,9 +157,9 @@ type Caps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Memory the step is held at: above it the step is slowed and its
 	// memory reclaimed, never killed for it. The ssh runner holds the step
-	// there. The Kubernetes runner only asks the scheduler for it, as the
-	// pod's request, until the node agents on Kubernetes hold its pods
-	// there: until then, a step on Kubernetes is not held at its memory.
+	// there. The Kubernetes runner asks the scheduler for it, as the pod's
+	// request, and the node agent of the pod's node holds the pod there:
+	// on a node with no node agent, the step is not held at its memory.
 	MemoryHighBytes uint64 `protobuf:"varint,1,opt,name=memory_high_bytes,json=memoryHighBytes,proto3" json:"memory_high_bytes,omitempty"`
 	// Processor time, in thousandths of a core.
 	CpuMillis     uint64 `protobuf:"varint,2,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`
@@ -313,8 +313,12 @@ func (*RunEvent_Exited) isRunEvent_Event() {}
 // the Kubernetes job it runs as. A step stopped before it starts ends
 // with Exited and no Started.
 type Started struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Unit          string                 `protobuf:"bytes,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Unit  string                 `protobuf:"bytes,1,opt,name=unit,proto3" json:"unit,omitempty"`
+	// The uid of the Kubernetes pod the step runs in, which the node agent
+	// of its node holds at the lease's memory; empty for a step that is not
+	// in a pod.
+	PodUid        string `protobuf:"bytes,2,opt,name=pod_uid,json=podUid,proto3" json:"pod_uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -352,6 +356,13 @@ func (*Started) Descriptor() ([]byte, []int) {
 func (x *Started) GetUnit() string {
 	if x != nil {
 		return x.Unit
+	}
+	return ""
+}
+
+func (x *Started) GetPodUid() string {
+	if x != nil {
+		return x.PodUid
 	}
 	return ""
 }
@@ -586,9 +597,10 @@ const file_dispatchyard_plugin_runner_v1_runner_proto_rawDesc = "" +
 	"\astarted\x18\x01 \x01(\v2&.dispatchyard.plugin.runner.v1.StartedH\x00R\astarted\x12?\n" +
 	"\x06output\x18\x02 \x01(\v2%.dispatchyard.plugin.runner.v1.OutputH\x00R\x06output\x12?\n" +
 	"\x06exited\x18\x03 \x01(\v2%.dispatchyard.plugin.runner.v1.ExitedH\x00R\x06exitedB\a\n" +
-	"\x05event\"\x1d\n" +
+	"\x05event\"6\n" +
 	"\aStarted\x12\x12\n" +
-	"\x04unit\x18\x01 \x01(\tR\x04unit\"[\n" +
+	"\x04unit\x18\x01 \x01(\tR\x04unit\x12\x17\n" +
+	"\apod_uid\x18\x02 \x01(\tR\x06podUid\"[\n" +
 	"\x06Output\x12=\n" +
 	"\x06stream\x18\x01 \x01(\x0e2%.dispatchyard.plugin.runner.v1.StreamR\x06stream\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"`\n" +

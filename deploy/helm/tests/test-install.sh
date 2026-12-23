@@ -2,7 +2,7 @@
 # test-install.sh: install the Dispatchyard chart on a throwaway kind cluster
 # and check that the broker is ready and refuses what it should.
 #
-#   IMAGE=dispatchyard:ci BINARY=path/to/dispatchyard \
+#   IMAGE=dispatchyard:ci BINARY=path/to/dispatchyard TAKEOVER=path/to/takeover \
 #   KIND_NODE_IMAGE=kindest/node:...@sha256:... DEX_IMAGE=... POSTGRES_IMAGE=... \
 #   deploy/helm/tests/test-install.sh
 #
@@ -14,12 +14,14 @@
 # in, that an MCP call with no token gets 401, that the machines' port
 # refuses a report with no machine certificate, and that the broker runs as
 # 65532 on a read-only root filesystem; then upgrades, which runs migrate
-# again, and uninstalls. Every password and secret is random, made here.
+# again; then upgrades to two brokers and runs the takeover drill
+# (tests/takeover), which removes the leader while it grants leases and
+# checks in the log that none was granted twice; and uninstalls. Every password and secret is random, made here.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 chart="$here/../dispatchyard"
-: "${IMAGE:?}" "${BINARY:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
+: "${IMAGE:?}" "${BINARY:?}" "${TAKEOVER:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
 cluster=dy-chart
 node="$cluster-control-plane"
 work="$(mktemp -d)"
@@ -54,7 +56,7 @@ step "a CA and certificates for Postgres, Dex and the broker"
 openssl ecparam -name prime256v1 -genkey -noout -out "$work/ca.key"
 openssl req -x509 -new -key "$work/ca.key" -sha256 -days 1 -subj "/CN=dispatchyard chart test CA" \
 	-addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" -out "$work/ca.crt"
-for pair in postgres:postgres.dy-deps.svc dex:dex.dy-deps.svc broker:dispatchyard.dy.svc; do
+for pair in postgres:postgres.dy-deps.svc dex:dex.dy-deps.svc broker:dispatchyard.dy.svc agent-as:agent-as.dy-deps.svc; do
 	name="${pair%%:*}" host="${pair#*:}"
 	openssl ecparam -name prime256v1 -genkey -noout -out "$work/$name.key"
 	openssl req -new -key "$work/$name.key" -subj "/CN=$host" -out "$work/$name.csr"
@@ -74,6 +76,9 @@ head -c 32 /dev/urandom >"$work/answer.key"
 for f in client-secret app-password owner-password; do
 	openssl rand -hex 24 | tr -d '\n' >"$work/$f"
 done
+# The binary and the takeover drill run inside the node, in the last stage.
+cp "$BINARY" "$work/dispatchyard"
+cp "$TAKEOVER" "$work/takeover"
 chmod -R a+rX "$work"
 
 step "a kind cluster"
@@ -282,6 +287,46 @@ check_broker
 runs="$(k -n dy get events --field-selector involvedObject.kind=Job,involvedObject.name=dispatchyard-migrate,reason=SuccessfulCreate -o name | wc -l)"
 echo "migrate Job runs: $runs"
 [ "$runs" -ge 2 ] || { echo "the migrate Job did not run on both install and upgrade"; exit 1; }
+
+step "two brokers: the leader removed while it grants, and the standby takes over"
+# Inside the node, the Services' names resolve to their cluster addresses,
+# and the drill's authorization server listens on the node itself, behind a
+# Service of its own with no selector, so the brokers reach it by name.
+node_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$node")"
+for svc in dy/dispatchyard dy-deps/dex dy-deps/postgres; do
+	ip="$(k -n "${svc%/*}" get svc "${svc#*/}" -o jsonpath='{.spec.clusterIP}')"
+	docker exec "$node" sh -c "echo '$ip ${svc#*/}.${svc%/*}.svc' >>/etc/hosts"
+done
+k apply -f - <<EOF
+apiVersion: v1
+kind: Service
+metadata: {name: agent-as, namespace: dy-deps}
+spec: {ports: [{port: 9445, targetPort: 9445}]}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: agent-as
+  namespace: dy-deps
+  labels: {kubernetes.io/service-name: agent-as}
+addressType: IPv4
+ports: [{port: 9445, protocol: TCP}]
+endpoints: [{addresses: ["$node_ip"]}]
+EOF
+peers="$(jq -cn --arg cidr "$node_ip/32" '[{ipBlock: {cidr: $cidr}}]')"
+issuers="$(jq -cn --arg cidr "$node_ip/32" '[{namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": "dy-deps"}},
+	podSelector: {matchLabels: {app: "dex"}}}, {ipBlock: {cidr: $cidr}}]')"
+helm upgrade dispatchyard "$chart" -n dy -f "$here/values-install.yaml" -f "$here/values-install-two.yaml" \
+	--set-json "networkPolicy.ingressFrom=$peers" --set-json "machines.ingressFrom=$peers" \
+	--set-json "networkPolicy.issuers.to=$issuers" --set-json 'networkPolicy.issuers.ports=[5556,9445]' \
+	--wait --timeout 5m
+k -n dy rollout status deploy/dispatchyard --timeout=180s
+ready="$(k -n dy get deploy dispatchyard -o jsonpath='{.status.readyReplicas}')"
+echo "ready brokers: $ready"
+[ "$ready" = 2 ] || { echo "two brokers are not ready"; exit 1; }
+docker exec -e PGPASSWORD="$(cat "$work/app-password")" "$node" /work/takeover \
+	--postgres 'postgres://dispatchyard_app@postgres.dy-deps.svc:5432/dispatchyard?sslmode=verify-full&sslrootcert=/work/ca.crt'
+k -n dy rollout status deploy/dispatchyard --timeout=180s
 
 step "helm uninstall keeps the data volume"
 helm uninstall dispatchyard -n dy --wait --timeout 2m

@@ -1,0 +1,30 @@
+# Laid over values-install.yaml for the takeover drill: two brokers on the
+# kind node's one ReadWriteOnce volume, the drill's own authorization server
+# for the agent, Dex's mock person as an admin, who makes the node's join
+# code, and a policy that lets the customer hold two leases at once.
+# test-install.sh adds the node's address to the network policies.
+server:
+  replicas: 2
+persistence:
+  allowReadWriteOnceForTests: true
+oidc:
+  groupsScope: groups
+roles:
+  groups:
+    - group: dy-viewers
+      roles: [viewer]
+    - group: authors
+      roles: [admin]
+agents:
+  authServers: [https://dex.dy-deps.svc:5556/dex, https://agent-as.dy-deps.svc:9445]
+  registered:
+    - name: build-bot
+      issuer: https://agent-as.dy-deps.svc:9445
+      client_id: build-bot
+      owner: ops
+      customer: acme
+leasePolicy:
+  floors:
+    test: {memory_bytes: 1048576, disk_bytes: 1048576}
+  leases_per_agent: 2
+  leases_per_customer: 2

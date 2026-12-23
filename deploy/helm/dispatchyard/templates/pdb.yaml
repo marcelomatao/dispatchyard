@@ -1,0 +1,19 @@
+{{- include "dispatchyard.check" . -}}
+{{- if gt (int .Values.server.replicas) 1 }}
+# With more than one broker, a drain or an upgrade of the nodes takes one
+# away at a time, so one is always there to lead.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "dispatchyard.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+{{- end }}

@@ -37,6 +37,41 @@ func (f *fakeLeases) Measured(_ context.Context, c eventlog.CustomerID, machine,
 	return nil
 }
 
+func (f *fakeLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine string) ([]lease.PodHeld, error) {
+	if c != "acme" || machine != "builder-1" {
+		return nil, nil
+	}
+	return []lease.PodHeld{{LeaseID: "l1", PodUID: "3f6c1a2b-9d4e-4f5a-8b7c-0d1e2f3a4b5c", MemoryBytes: 512 << 20}}, nil
+}
+
+// A node agent reads the pods of its own node's running leases, and only
+// with its certificate.
+func TestPodsHandler(t *testing.T) {
+	ca := newCA(t, td)
+	url, client := brokerFor(t, PodsHandler(ca, nil, &fakeLeases{}))
+	mine, other := certFor(t, ca, "acme", "builder-1"), certFor(t, ca, "acme", "builder-2")
+	get := func(c *http.Client) (int, Pods) {
+		resp, err := c.Get(url + PodsPath) //nolint:noctx // a test
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var got Pods
+		_ = json.NewDecoder(resp.Body).Decode(&got)
+		return resp.StatusCode, got
+	}
+	if code, got := get(client(&mine)); code != http.StatusOK || len(got.Pods) != 1 || got.Pods[0].LeaseID != "l1" ||
+		got.Pods[0].MemoryBytes != 512<<20 {
+		t.Errorf("its pods: %d, %+v", code, got)
+	}
+	if code, got := get(client(&other)); code != http.StatusOK || got.Pods == nil || len(got.Pods) != 0 {
+		t.Errorf("another node's pods: %d, %+v; want none", code, got)
+	}
+	if code, _ := get(client(nil)); code != http.StatusUnauthorized {
+		t.Errorf("no certificate: %d, want 401", code)
+	}
+}
+
 // A machine starts the leases granted on it, once, gets their cap, and
 // records their peak; another machine finds none of them.
 func TestLeasesHandler(t *testing.T) {

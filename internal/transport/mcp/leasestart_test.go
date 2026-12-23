@@ -36,6 +36,8 @@ func (f *fakeStarter) Start(_ context.Context, h lease.Holder, id string) (model
 		return modelkey.Started{}, &modelkey.UnrevokedError{KeyID: "openai/creds/k1",
 			Start:  fmt.Errorf("%w: lease lse_orphan is released, not granted", lease.ErrMove),
 			Revoke: errors.New("PUT https://bao.internal:8200/v1/sys/leases/revoke: sealed")}
+	case "lse_machine":
+		return modelkey.Started{}, fmt.Errorf("%w: lease lse_machine holds machine builder-1", lease.ErrHoldsMachine)
 	case "lse_sealed":
 		return modelkey.Started{}, fmt.Errorf("%w: sealed", modelkey.ErrVault)
 	}

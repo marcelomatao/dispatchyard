@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 )
 
@@ -29,7 +30,8 @@ const (
 )
 
 // The plugin, run by the plugin host with the service account's rights
-// only, runs steps as jobs on a real cluster: one that ends streams its
+// only, passes the contract every runner must pass, and runs steps as
+// jobs on a real cluster: one that ends streams its
 // output and its exit code, its pod has the lease's caps, and one that is
 // stopped ends, with its job gone.
 func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
@@ -40,7 +42,9 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 	grants := map[string]string{"api": api, "namespace": ns, "image": testImage, "nodes": node, "cluster": api}
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-kubernetes-runner",
 		"dispatchyard-kubernetes-runner", Manifest, grants)
-	client := runnerv1.NewRunnerClient(plugintest.Start(t, a).Conn)
+	plugin := plugintest.Start(t, a)
+	client := runnerv1.NewRunnerClient(plugin.Conn)
+	t.Run("contract", func(t *testing.T) { contract.Runner(t, plugin.Conn, node) })
 	cfg, err := configure(grants, ServiceAccount)
 	if err != nil {
 		t.Fatal(err)

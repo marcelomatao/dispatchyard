@@ -107,7 +107,8 @@ expect_line() {
 	fi
 }
 
-# The pod meets the restricted Pod Security Standard and runs one replica.
+# The pod meets the restricted Pod Security Standard and runs one replica
+# by default, replaced with Recreate, with no disruption budget.
 for re in '^  replicas: 1$' '^    type: Recreate$' \
 	'^      automountServiceAccountToken: false$' '^      enableServiceLinks: false$' \
 	'^        runAsNonRoot: true$' '^            runAsUser: 65532$' \
@@ -208,6 +209,27 @@ if render "$good" | grep -E 'plugin-programs|plugin-run|plugins.json' >/dev/null
 else
 	pass "values-good.yaml: nothing of plugins with none approved"
 fi
+# Two or more brokers: rolled one at a time, spread over nodes, a
+# disruption budget of one, MCP clients kept with one broker, and the
+# volume all can mount.
+two="$here/values-good-two-servers.yaml"
+for re in '^  replicas: 2$' '^    type: RollingUpdate$' '^    rollingUpdate: \{maxSurge: 1, maxUnavailable: 0\}$' \
+	'^      topologySpreadConstraints:$' '^          topologyKey: kubernetes\.io/hostname$'; do
+	expect_line values-good-two-servers.yaml deployment.yaml "$re" "$two"
+done
+expect_line values-good-two-servers.yaml service.yaml '^  sessionAffinity: ClientIP$' "$two"
+expect_line values-good-two-servers.yaml pdb.yaml '^  maxUnavailable: 1$' "$two"
+expect_line values-good-two-servers.yaml pvc.yaml '^    - ReadWriteMany$' "$two"
+expect_line values-good-two-servers-claim.yaml deployment.yaml '^  replicas: 3$' "$here/values-good-two-servers-claim.yaml"
+expect_line values-good.yaml pvc.yaml '^    - ReadWriteOnce$'
+for t in pdb.yaml service.yaml deployment.yaml; do
+	if render "$good" | awk -v t="# Source: dispatchyard/templates/$t" '/^# Source: / { on = ($0 == t) } on' |
+		grep -E 'PodDisruptionBudget|sessionAffinity|topologySpreadConstraints|RollingUpdate' >/dev/null; then
+		fail "values-good.yaml: $t has what only two or more brokers need"
+	else
+		pass "values-good.yaml: $t has nothing only two or more brokers need"
+	fi
+done
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'

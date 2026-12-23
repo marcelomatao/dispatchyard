@@ -48,6 +48,11 @@ const (
 	// memory the step used, as the node agent of the machine the lease
 	// holds measured it, once the step ended.
 	TypeMeasured = "dev.dispatchyard.lease.measured"
+	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
+	// running lease's step runs in on its machine, by the uid the cluster
+	// gave it, as the runner that made it says: the pod its node agent
+	// holds at the lease's memory.
+	TypePlaced = "dev.dispatchyard.lease.placed"
 )
 
 // The reasons a lease is released.
@@ -190,6 +195,16 @@ type measuredData struct {
 	LeaseID         string `json:"lease_id"`
 	Machine         string `json:"machine"`
 	PeakMemoryBytes uint64 `json:"peak_memory_bytes"`
+}
+
+type placedData struct {
+	LeaseID string `json:"lease_id"`
+	Machine string `json:"machine"`
+	PodUID  string `json:"pod_uid"`
+}
+
+func placed(c eventlog.CustomerID, runner, machine, id, pod string, at time.Time) eventlog.Event {
+	return newEvent(c, "runner:"+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
 }
 
 func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Time) eventlog.Event {

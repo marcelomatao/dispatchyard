@@ -30,6 +30,8 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		"empty caps none")
 	socket := fs.String("socket", defaultNodeSocket, "the unix socket `path` dispatchyard exec asks on, "+
 		"with --cgroup-root")
+	podsRoot := fs.String("kubernetes-pods", "", "on a Kubernetes node, the cgroup v2 `folder` of the kubelet's pods, "+
+		"such as /sys/fs/cgroup/kubepods.slice, to hold the leases' pods at their memory in; empty holds none")
 	return func(ctx context.Context, _ string, _, stderr io.Writer) int {
 		u, err := brokerURL(*broker)
 		if err == nil && (*every < time.Second || *every > time.Hour) {
@@ -49,6 +51,7 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		if *cgroupRoot != "" {
 			agent.Socket, agent.CgroupRoot = *socket, *cgroupRoot
 		}
+		agent.PodsRoot = *podsRoot
 		log.InfoContext(ctx, "node agent started", "broker", u.Host, "dir", *dir)
 		err = agent.Run(ctx)
 		switch {
