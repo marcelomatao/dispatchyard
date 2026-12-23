@@ -171,6 +171,34 @@
       },
       "additionalProperties": false
     },
+    "checkpointCopy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "endpoint": {"type": "string", "pattern": "^(https://[^/?#@]+/?)?$"},
+        "region": {"type": "string"},
+        "bucket": {"type": "string"},
+        "accessKeyID": {"type": "string"},
+        "secretAccessKey": {
+          "type": "object",
+          "properties": {
+            "secretName": {"$ref": "#/definitions/name"},
+            "key": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "lockDays": {"type": "integer", "minimum": 0, "maximum": 36500},
+        "egress": {
+          "type": "object",
+          "properties": {
+            "to": {"$ref": "#/definitions/peers"},
+            "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}, "minItems": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "server": {
       "type": "object",
       "properties": {"port": {"$ref": "#/definitions/port"}, "resources": {"type": "object"}},

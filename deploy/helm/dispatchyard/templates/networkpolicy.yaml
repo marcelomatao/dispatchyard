@@ -16,7 +16,8 @@ spec:
   policyTypes: [Ingress, Egress]
 ---
 # The broker: in, only the HTTPS port and the machines' port, each from its
-# listed sources; out, only DNS, Postgres and the token issuers.
+# listed sources; out, only DNS, Postgres, the token issuers and, when
+# checkpoints are copied, the object store.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -57,3 +58,13 @@ spec:
         {{- range $n.issuers.ports }}
         - {port: {{ . }}, protocol: TCP}
         {{- end }}
+    {{- with .Values.checkpointCopy }}
+    {{- if .enabled }}
+    - to:
+        {{- toYaml .egress.to | nindent 8 }}
+      ports:
+        {{- range .egress.ports }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+    {{- end }}
+    {{- end }}

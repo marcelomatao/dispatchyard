@@ -96,6 +96,18 @@ value to set and why.
 {{- if and $v.machines.enabled (eq (int $v.machines.port) (int $v.server.port)) -}}
 {{- fail "machines.port is server.port: machines are served on a port of their own" -}}
 {{- end -}}
+{{- with $v.checkpointCopy -}}
+{{- if .enabled -}}
+{{- range $name, $value := dict "bucket" .bucket "region" .region "accessKeyID" .accessKeyID "secretAccessKey.secretName" .secretAccessKey.secretName "egress.to" .egress.to -}}
+{{- if not $value -}}
+{{- fail (printf "checkpointCopy.%s is not set: copying the checkpoints to an object store needs it" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if lt (int .lockDays) 1 -}}
+{{- fail "checkpointCopy.lockDays is not set: give how many days each copy stays locked, 1 to 36500" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if not $v.keys.checkpointKeyID -}}
 {{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
 {{- end -}}
@@ -144,6 +156,9 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- $_ := set $s "machine_listen" (printf ":%d" (int $v.machines.port)) -}}
 {{- $_ := set $s "machine_ca_cert_file" "/etc/dispatchyard/keys/machine-ca.crt" -}}
 {{- $_ := set $s "machine_ca_key_file" "/etc/dispatchyard/keys/machine-ca.key" -}}
+{{- end -}}
+{{- if $v.checkpointCopy.enabled -}}
+{{- $_ := set $s "checkpoint_copy_file" "/etc/dispatchyard/settings/checkpoint-copy.json" -}}
 {{- end -}}
 {{- if $v.oidc.groupsScope -}}
 {{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}

@@ -1,0 +1,4 @@
+# expect: checkpointCopy/endpoint
+# The store's keys and the checkpoints never cross the network in the clear.
+checkpointCopy:
+  endpoint: http://objects.example.com

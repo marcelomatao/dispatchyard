@@ -156,6 +156,31 @@ for t in deployment.yaml service.yaml networkpolicy.yaml; do
 		pass "values-good.yaml: $t has no machines' port"
 	fi
 done
+# The checkpoint copy: off by default; on, its own file, its secret key
+# among the copied keys and only the object store let out.
+expect_json values-good.yaml 'has("checkpoint_copy_file") | not' "$good"
+copy="$here/values-good-checkpoint-copy.yaml"
+expect_json values-good-checkpoint-copy.yaml \
+	'.checkpoint_copy_file == "/etc/dispatchyard/settings/checkpoint-copy.json"' "$good" "$copy"
+copy_file="$(render "$good" "$copy" |
+	awk '/^  checkpoint-copy.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '. == {endpoint: "https://objects.example.com", region: "us-east-1", bucket: "dy-checkpoints",
+	access_key_id: "AKIAEXAMPLEONLY", secret_access_key_file: "/etc/dispatchyard/keys/object-store.secret",
+	lock_days: 400}' <<<"$copy_file" >/dev/null; then
+	pass "values-good-checkpoint-copy.yaml: checkpoint-copy.json names the bucket and the key's file"
+else
+	fail "values-good-checkpoint-copy.yaml: checkpoint-copy.json is not as given: $copy_file"
+fi
+expect_line values-good-checkpoint-copy.yaml deployment.yaml '^                  name: "dispatchyard-object-store"$' "$copy"
+expect_line values-good-checkpoint-copy.yaml deployment.yaml \
+	'^                    - \{key: "secret-access-key", path: object-store.secret\}$' "$copy"
+expect_line values-good-checkpoint-copy.yaml networkpolicy.yaml '^            cidr: 192\.0\.2\.40/32$' "$copy"
+if render "$good" "$copy" | awk '/^# Source: / { on = ($0 == "# Source: dispatchyard/templates/configmap.yaml") } on' |
+	grep -F 'secret-access-key' >/dev/null; then
+	fail "values-good-checkpoint-copy.yaml: the ConfigMap names the secret key's Secret entry"
+else
+	pass "values-good-checkpoint-copy.yaml: the ConfigMap holds the key's file name only"
+fi
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'

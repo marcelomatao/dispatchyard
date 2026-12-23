@@ -137,8 +137,9 @@ spec:
             secretName: {{ .Values.tls.secretName | quote }}
             items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
             defaultMode: 0444
-        # The keys as the operator stored them, and the machines' CA when
-        # machines are served; only copy-keys reads them.
+        # The keys as the operator stored them, the object store's secret
+        # key when checkpoints are copied, and the machines' CA when machines
+        # are served; only copy-keys reads them.
         - name: keys-secret
           projected:
             defaultMode: 0444
@@ -149,6 +150,14 @@ spec:
                     - {key: master.key, path: master.key}
                     - {key: answer.key, path: answer.key}
                     - {key: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}, path: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}}
+              {{- with .Values.checkpointCopy }}
+              {{- if .enabled }}
+              - secret:
+                  name: {{ .secretAccessKey.secretName | quote }}
+                  items:
+                    - {key: {{ .secretAccessKey.key | quote }}, path: object-store.secret}
+              {{- end }}
+              {{- end }}
               {{- with .Values.machines }}
               {{- if .enabled }}
               - secret:

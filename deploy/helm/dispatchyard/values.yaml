@@ -179,6 +179,30 @@ migrate:
 #   tight_at_percent: 85
 leasePolicy: {}
 
+# A copy of every signed checkpoint in an object store bucket, each locked
+# so that no one, the database's owner included, can overwrite or delete it
+# before its lock ends. Off by default.
+checkpointCopy:
+  enabled: false
+  # The object store's https URL, with no path; empty for AWS S3 itself.
+  endpoint: ""
+  region: ""
+  # A bucket made with object lock turned on. Required when enabled.
+  bucket: ""
+  # The access key's id, which is not secret, and a Secret holding the
+  # secret access key. Both required when enabled.
+  accessKeyID: ""
+  secretAccessKey:
+    secretName: ""
+    key: secret-access-key
+  # How long each copy stays locked, 1 to 36500 days. Required when enabled.
+  lockDays: 0
+  # The object store, as NetworkPolicy peers the broker may reach, on these
+  # ports. Required when enabled.
+  egress:
+    to: []
+    ports: [443]
+
 # The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
 # (the signed checkpoints), which the broker writes. It must persist, and
 # only one broker may use it, so the chart runs one replica.

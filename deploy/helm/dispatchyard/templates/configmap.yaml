@@ -1,8 +1,9 @@
 {{- include "dispatchyard.check" . -}}
 # The broker's settings, its roles file, its agents file and, when set, its
-# lease policy file. None holds a secret: the client secret and the Postgres
-# password come from Secrets, as environment variables, and the keys are
-# mounted from a Secret.
+# lease policy file and where it copies checkpoints. None holds a secret:
+# the client secret and the Postgres password come from Secrets, as
+# environment variables, and the keys, the object store's secret key among
+# them, are mounted from Secrets.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -20,4 +21,10 @@ data:
   {{- with .Values.leasePolicy }}
   lease-policy.json: |-
     {{- toJson . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.checkpointCopy }}
+  {{- if .enabled }}
+  checkpoint-copy.json: |-
+    {{- toJson (dict "endpoint" .endpoint "region" .region "bucket" .bucket "access_key_id" .accessKeyID "secret_access_key_file" "/etc/dispatchyard/keys/object-store.secret" "lock_days" (int .lockDays)) | nindent 4 }}
+  {{- end }}
   {{- end }}
