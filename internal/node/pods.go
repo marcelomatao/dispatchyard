@@ -54,8 +54,10 @@ func podsRootOK(root string) error {
 
 // podDir finds the cgroup of pod uid under root, as the kubelet names it
 // with either cgroup driver: pod<uid> with cgroupfs, and
-// kubepods-<class>-pod<uid with underscores>.slice with systemd. It
-// looks two levels down, where the kubelet puts pods by their class.
+// kubepods-<class>-pod<uid with underscores>.slice with systemd. A pod is
+// right under root (a Guaranteed pod) or under the folder of its class,
+// besteffort or burstable, and nowhere else: a folder of that name inside
+// a pod's own cgroup is not it.
 func podDir(root, uid string) (string, error) {
 	if !podUID.MatchString(uid) {
 		return "", fmt.Errorf("node: %q is not a pod's uid", uid)
@@ -67,7 +69,14 @@ func podDir(root, uid string) (string, error) {
 			return nil //nolint:nilerr // a folder that went away, or a file: look on
 		}
 		rel, _ := filepath.Rel(root, path)
-		if rel != "." && strings.Count(rel, string(filepath.Separator)) >= 2 {
+		depth := 0
+		if rel != "." {
+			depth = strings.Count(rel, string(filepath.Separator)) + 1
+		}
+		switch {
+		case depth >= 2 && !qosClass(filepath.Base(filepath.Dir(path))):
+			return filepath.SkipDir
+		case depth > 2:
 			return filepath.SkipDir
 		}
 		for _, n := range names {
@@ -85,6 +94,13 @@ func podDir(root, uid string) (string, error) {
 		return "", fmt.Errorf("node: no cgroup of pod %s under %s", uid, root)
 	}
 	return found, nil
+}
+
+// qosClass reports whether name is the folder the kubelet puts a class
+// of pods in: besteffort or burstable, with either cgroup driver.
+func qosClass(name string) bool {
+	return name == "besteffort" || name == "burstable" ||
+		strings.HasSuffix(name, "-besteffort.slice") || strings.HasSuffix(name, "-burstable.slice")
 }
 
 // hold reads the brokers' list of its node's leases' pods, holds each one
@@ -111,12 +127,15 @@ func (p *podHolder) hold(ctx context.Context) {
 				// Not on this node yet, or the kubelet has not made it.
 				continue
 			}
-			if err := write(filepath.Join(dir, "memory.high"), strconv.FormatUint(l.MemoryBytes, 10)); err != nil {
-				p.log.ErrorContext(ctx, "hold a pod at its lease's memory", "lease", l.LeaseID, "err", err)
-				continue
-			}
 			h = &heldPod{dir: dir}
 			p.held[l.LeaseID] = h
+		}
+		// A lease granted no memory holds none: the pod is only measured.
+		// Held, it is held again each time, whatever rewrote its limit.
+		if want := strconv.FormatUint(l.MemoryBytes, 10); l.MemoryBytes > 0 && readTrim(filepath.Join(h.dir, "memory.high")) != want {
+			if err := write(filepath.Join(h.dir, "memory.high"), want); err != nil && !errors.Is(err, os.ErrNotExist) {
+				p.log.ErrorContext(ctx, "hold a pod at its lease's memory", "lease", l.LeaseID, "err", err)
+			}
 		}
 		if m, err := peak(h.dir); err == nil && m > h.peak {
 			h.peak = m
@@ -138,6 +157,15 @@ func (p *podHolder) hold(ctx context.Context) {
 		delete(p.held, id)
 	}
 	p.pending.flush(ctx, p.agent.sendPeak)
+}
+
+// readTrim is the file at path, trimmed, or "" if it cannot be read.
+func readTrim(path string) string {
+	b, err := os.ReadFile(path) //nolint:gosec // a pod's cgroup file
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 // run holds pods every podsEvery until ctx is done.

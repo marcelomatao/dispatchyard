@@ -47,6 +47,16 @@ func TestPodDirFindsAPodsCgroup(t *testing.T) {
 	if got, err := podDir(root, other); err != nil || got != cgroupfs {
 		t.Errorf("cgroupfs' pod: %q, %v", got, err)
 	}
+	// A Guaranteed pod is right under root; a folder named as another pod
+	// inside its own cgroup is not that pod.
+	guaranteed := filepath.Join(root, "kubepods-pod"+strings.ReplaceAll(other, "-", "_")+".slice")
+	victim := "22222222-3333-4444-8555-666666666666"
+	if err := os.MkdirAll(filepath.Join(guaranteed, "kubepods-pod"+strings.ReplaceAll(victim, "-", "_")+".slice"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := podDir(root, victim); err == nil {
+		t.Errorf("a look-alike inside a pod's cgroup was taken for pod %s: %s", victim, got)
+	}
 	deep := "11111111-2222-4333-8444-555555555555"
 	if err := os.MkdirAll(filepath.Join(root, "a", "b", "pod"+deep), 0o755); err != nil {
 		t.Fatal(err)
@@ -81,6 +91,11 @@ func TestTheAgentHoldsItsLeasesPods(t *testing.T) {
 		return strings.TrimSpace(string(b))
 	}
 	waitUntil(t, func() bool { return read("memory.high") == "67108864" })
+	// Rewritten, it is held again.
+	if err := os.WriteFile(filepath.Join(dir, "memory.high"), []byte("max\n"), 0o644); err != nil { //nolint:gosec // a test's own folder
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return read("memory.high") == "67108864" })
 	leases.mu.Lock()
 	leases.pods = nil
 	leases.mu.Unlock()
@@ -95,4 +110,30 @@ func waitUntil(t *testing.T, ok func() bool) {
 		}
 	}
 	t.Fatal("waited in vain")
+}
+
+// A lease granted no memory holds its pod at none: the pod is measured,
+// and its limit left as it is.
+func TestAPodOfALeaseWithNoMemoryIsOnlyMeasured(t *testing.T) {
+	leases := &heldLeases{pods: []lease.PodHeld{{LeaseID: "lse_1", PodUID: testPodUID, MemoryBytes: 0}}}
+	a := joinedAgent(t, leases, &atomic.Bool{})
+	root := t.TempDir()
+	dir := podCgroup(t, root, testPodUID)
+	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("memory\n"), 0o644); err != nil { //nolint:gosec // a test's own folder
+		t.Fatal(err)
+	}
+	a.PodsRoot = root
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	// Once the agent has read the pod twice, it has seen it.
+	waitUntil(t, func() bool { leases.mu.Lock(); defer leases.mu.Unlock(); return leases.asked >= 2 })
+	leases.mu.Lock()
+	leases.pods = nil
+	leases.mu.Unlock()
+	waitUntil(t, func() bool { leases.mu.Lock(); defer leases.mu.Unlock(); return leases.peak == 4096 })
+	if b, _ := os.ReadFile(filepath.Join(dir, "memory.high")); strings.TrimSpace(string(b)) != "max" { //nolint:gosec // a test's own folder
+		t.Errorf("memory.high of a lease with no memory: %q, want max", b)
+	}
 }

@@ -16,7 +16,8 @@ import (
 )
 
 // The pods cgroup of a real Kubernetes node, and the uid of a pod on it
-// that tries to use about 200 MiB; CI's kubernetes-runner job sets both,
+// that keeps trying to use 100 MiB more than the 64 MiB the test holds it
+// at; CI's kubernetes-runner job sets both,
 // on kind, and runs the test as root.
 const (
 	kubePodsRootEnv = "DISPATCHYARD_TEST_KUBE_PODS_ROOT"

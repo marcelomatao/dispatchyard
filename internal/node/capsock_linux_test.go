@@ -30,8 +30,10 @@ type heldLeases struct {
 	mu      sync.Mutex
 	started int
 	peak    uint64
-	// pods are the pods of builder-1's running leases.
-	pods []lease.PodHeld
+	// pods are the pods of builder-1's running leases, and asked how
+	// often they were read.
+	pods  []lease.PodHeld
+	asked int
 }
 
 func (h *heldLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine string) ([]lease.PodHeld, error) {
@@ -40,6 +42,7 @@ func (h *heldLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine st
 	if c != "acme" || machine != "builder-1" {
 		return nil, nil
 	}
+	h.asked++
 	return slices.Clone(h.pods), nil
 }
 
