@@ -176,6 +176,39 @@ type Settings struct {
 	// that tells people of each blocker only a person may answer, in
 	// either mode; empty tells no one but the board.
 	NotifierPlugin string `json:"notifier_plugin"`
+	// Runners names, in cluster mode, the machines whose steps a runner
+	// plugin runs, with no node agent there: "machine=plugin" pairs, by
+	// commas, each plugin one that plugins_file approves, of kind runner.
+	// An agent's dispatchyard exec sends such a machine's step to the
+	// broker, which runs it through that plugin.
+	Runners string `json:"runners"`
+}
+
+// RunnerPlugins is Runners read: each machine's runner plugin. Validate
+// has checked it.
+func (s Settings) RunnerPlugins() map[string]string {
+	m, _ := parseRunners(s.Runners)
+	return m
+}
+
+func parseRunners(v string) (map[string]string, error) {
+	m := map[string]string{}
+	for pair := range strings.SplitSeq(v, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		machine, plugin, ok := strings.Cut(pair, "=")
+		machine, plugin = strings.TrimSpace(machine), strings.TrimSpace(plugin)
+		switch {
+		case !ok || machine == "" || plugin == "":
+			return nil, fmt.Errorf("%q is not machine=plugin", pair)
+		case m[machine] != "":
+			return nil, fmt.Errorf("machine %q is named twice", machine)
+		}
+		m[machine] = plugin
+	}
+	return m, nil
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -233,6 +266,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"roles_file", s.RolesFile},
 		{"machine_listen", s.MachineListen}, {"machine_ca_cert_file", s.MachineCACertFile},
 		{"machine_ca_key_file", s.MachineCAKeyFile},
+		{"runners", s.Runners},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which opens no port: remove it", f.name)
@@ -342,6 +376,12 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.NotifierPlugin != "" && s.PluginsFile == "" {
 		p.invalidf("notifier_plugin is set without plugins_file, which approves it")
+	}
+	if _, err := parseRunners(s.Runners); err != nil {
+		p.invalidf("runners: %v; write it as machine=plugin pairs, by commas", err)
+	}
+	if s.Runners != "" && s.PluginsFile == "" {
+		p.invalidf("runners is set without plugins_file, which approves its plugins")
 	}
 	if s.PluginsDir != "" && !filepath.IsAbs(s.PluginsDir) {
 		p.invalidf("plugins_dir %q is not an absolute path", s.PluginsDir)

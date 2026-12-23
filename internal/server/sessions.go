@@ -11,6 +11,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
+	"github.com/marcelomatao/dispatchyard/internal/steprun"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
@@ -48,6 +49,10 @@ type AgentSessions struct {
 	// VaultAddress. Nil starts model calls with no key.
 	Vault        modelkey.Vault
 	VaultAddress string
+	// Runners are the runner plugins that run the steps of leases on
+	// their machines, by machine, for steps sent to the broker. None
+	// serves no such path.
+	Runners map[string]steprun.Runner
 }
 
 // modelKeys is the service that starts model calls and revokes their keys,
@@ -64,6 +69,15 @@ func (a AgentSessions) starter() mcptransport.Starter {
 		return nil
 	}
 	return a.modelKeys(a.Store)
+}
+
+// stepper runs leased steps through Runners for the transports, or nil
+// with none or no log.
+func (a AgentSessions) stepper() mcptransport.Stepper {
+	if a.Store == nil || len(a.Runners) == 0 {
+		return nil
+	}
+	return steprun.New(a.Store, steprun.Options{Runners: a.Runners, Lease: lease.Options{Clock: a.Clock, Policy: a.Policy}})
 }
 
 // mcpOptions are the MCP server's options for these sessions.
