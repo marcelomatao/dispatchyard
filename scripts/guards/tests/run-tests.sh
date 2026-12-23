@@ -172,6 +172,22 @@ sed -i 's/!= 5/!= 3/' a/a_test.go && commit -m "a: fix the test again"
 printf 'package a\n\nfunc Sub() {}\n' > a/sub.go && git add -A && git commit -q --no-verify -m "a: add Sub"
 EXPECT_TEXT="no test change in the same package"
 expect "a --no-verify commit is refused at the push" refuse git push -q origin main
+git reset -q --hard HEAD~1   # drop "a: add Sub": main is green again
+git checkout -q -b feature
+printf 'package a\n\nfunc Two() int { return 2 }\n' > a/two.go
+printf 'package a\n\nimport "testing"\n\nfunc TestTwo(t *testing.T) {\n\tif Two() != 2 {\n\t\tt.Fatal()\n\t}\n}\n' > a/two_test.go
+commit -m "a: add Two"
+expect "a branch is pushed" pass git push -q origin feature
+# main moves on, as a pull request merged on GitHub moves it, with a commit
+# the hook would refuse on its own.
+git checkout -q main
+printf 'package a\n\nfunc Three() {}\n' > a/three.go && git add -A && git commit -q --no-verify -m "a: add Three"
+git push -q --no-verify origin main
+git checkout -q feature && git merge -q --no-edit main
+expect "main merged into a branch is pushed: main's commits were checked where they were published" pass git push -q origin feature
+printf 'package a\n\nfunc Four() {}\n' > a/four.go && git add -A && git commit -q --no-verify -m "a: add Four"
+EXPECT_TEXT="no test change in the same package"
+expect "a --no-verify commit after a merge is still refused" refuse git push -q origin feature
 
 echo "secret-scan.sh (pre-commit hook, pre-push, CI)"
 new_repo secrets

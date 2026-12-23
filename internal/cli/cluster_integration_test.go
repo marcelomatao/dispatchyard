@@ -65,7 +65,7 @@ func TestIntegrationClusterKeepsAgentsInPostgres(t *testing.T) {
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
 		AnswerKeyFile: filepath.Join(dir, "answer.key"),
 	}
-	sessions, people, closeSessions, err := openClusterSessions(t.Context(), s)
+	sessions, people, closeSessions, err := openClusterSessions(t.Context(), s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestIntegrationClusterSessionsRefuse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := good
 			tc.change(&s)
-			_, _, closeSessions, err := openClusterSessions(t.Context(), s)
+			_, _, closeSessions, err := openClusterSessions(t.Context(), s, nil)
 			if err == nil {
 				closeSessions()
 				t.Fatal("openClusterSessions() = nil error")
@@ -296,8 +296,9 @@ type testAgent struct {
 	progress chan string
 }
 
-// connect connects the registered agent client with a token of its own.
-func (c *testCluster) connect(t *testing.T, client string) *testAgent {
+// token returns an access token of the registered agent client for the
+// cluster's resource.
+func (c *testCluster) token(t *testing.T, client string) string {
 	t.Helper()
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: c.as},
 		(&jose.SignerOptions{}).WithType("at+jwt"))
@@ -312,13 +313,26 @@ func (c *testCluster) connect(t *testing.T, client string) *testAgent {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return token
+}
+
+// connect connects the registered agent client with a token of its own.
+func (c *testCluster) connect(t *testing.T, client string) *testAgent {
+	t.Helper()
+	return connectAgent(t, c.resource, c.token(t, client), c.client.Transport)
+}
+
+// connectAgent connects to the MCP resource with token, over next.
+func connectAgent(t *testing.T, resource, token string, next http.RoundTripper) *testAgent {
+	t.Helper()
+	var err error
 	a := &testAgent{progress: make(chan string, 100)}
-	hc := &http.Client{Transport: bearerToken{token, c.client.Transport}}
-	a.cs, err = mcp.NewClient(&mcp.Implementation{Name: client, Version: "test"}, &mcp.ClientOptions{
+	hc := &http.Client{Transport: bearerToken{token, next}}
+	a.cs, err = mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "test"}, &mcp.ClientOptions{
 		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) {
 			a.progress <- req.Params.Message
 		},
-	}).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: c.resource, HTTPClient: hc}, nil)
+	}).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: resource, HTTPClient: hc}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

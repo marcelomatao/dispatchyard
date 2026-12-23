@@ -161,6 +161,17 @@ type Settings struct {
 	// directory for temporary files.
 	PluginsFile string `json:"plugins_file"`
 	PluginsDir  string `json:"plugins_dir"`
+	// VaultPlugin is the name, in plugins_file, of the vault plugin the
+	// broker takes its own secrets from in cluster mode: the key it signs
+	// answers with, secret "answer_key" (its 32-byte seed in base64), when
+	// answer_key_file is not set, and the database password, secret
+	// "postgres_password", when postgres_dsn holds none.
+	VaultPlugin string `json:"vault_plugin"`
+	// VaultAddress is the vault's address as steps reach it, where
+	// dispatchyard exec trades a model call's wrapped key for the key:
+	// https, or http on a loopback address only. With vault_plugin set
+	// and no vault_address, model calls start with no key.
+	VaultAddress string `json:"vault_address"`
 	// NotifierPlugin is the name, in plugins_file, of the notifier plugin
 	// that tells people of each blocker only a person may answer, in
 	// either mode; empty tells no one but the board.
@@ -203,6 +214,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"postgres_schema", s.PostgresSchema}, {"master_key_file", s.MasterKeyFile}, {"keys_dir", s.KeysDir},
 		{"answer_key_file", s.AnswerKeyFile},
 		{"checkpoint_key_file", s.CheckpointKeyFile}, {"checkpoint_dir", s.CheckpointDir},
+		{"vault_plugin", s.VaultPlugin}, {"vault_address", s.VaultAddress},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which keeps its log and keys in data_dir: "+
@@ -274,9 +286,14 @@ func (s Settings) checkCluster(p *problems) {
 	if s.KeysDir == "" {
 		p.invalidf("keys_dir is not set: cluster mode keeps the customers' wrapped keys in that folder")
 	}
-	if s.AnswerKeyFile == "" {
-		p.invalidf("answer_key_file is not set: cluster mode signs answers with the key in that file")
+	if s.AnswerKeyFile == "" && s.VaultPlugin == "" {
+		p.invalidf("answer_key_file is not set: cluster mode signs answers with the key in that file, " +
+			"or in the vault that vault_plugin names")
 	}
+	if s.VaultPlugin != "" && s.PluginsFile == "" {
+		p.invalidf("vault_plugin is set without plugins_file, which approves it")
+	}
+	checkVaultAddress(p, s.VaultPlugin, s.VaultAddress)
 	s.checkCheckpoints(p)
 	if s.Listen == "" {
 		p.invalidf("listen is not set: cluster mode needs a host:port to serve on")
@@ -455,6 +472,38 @@ func checkPublicURL(p *problems, public string) {
 	if u.Fragment != "" {
 		p.invalidf("public_url has a fragment: it has none")
 	}
+}
+
+// checkVaultAddress checks vault_address: a URL with no path, https, or
+// http on a loopback address only, and only with a vault.
+func checkVaultAddress(p *problems, plugin, address string) {
+	if address == "" {
+		return
+	}
+	if plugin == "" {
+		p.invalidf("vault_address is set without vault_plugin, which issues the keys")
+	}
+	u, err := url.Parse(address)
+	switch {
+	case err != nil || u.Host == "" || u.User != nil || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "":
+		p.invalidf("vault_address is not a URL with no path, such as https://bao.example.com:8200")
+	case u.Scheme == "https":
+	case u.Scheme == "http" && isLoopbackHost(u.Hostname()):
+	case u.Scheme == "http":
+		p.unsafef("vault_address uses http: steps send their wrapped keys there, so it must use https, " +
+			"or http on a loopback address only")
+	default:
+		p.invalidf("vault_address is not an https URL")
+	}
+}
+
+// isLoopbackHost reports whether host is localhost or a loopback address.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // problems collects what Validate finds, so it can report all of it at once.
