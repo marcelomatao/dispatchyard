@@ -38,8 +38,9 @@ func webPermissions() map[string]role.Permission {
 		"POST /board/blockers/{id}/answer": role.Answer,
 		"GET /board/agents":                role.Read,
 		"GET /board/leases":                role.Read,
-		// An owner's answer about a silent agent's lease: operators, as
-		// for a blocker.
+		// An owner's answer about a silent agent's lease: operators. No
+		// fresh sign-in is asked, unlike a blocker of level C or D: keeping
+		// or releasing a lease commits the owner to nothing but its room.
 		"POST /board/leases/{id}/keep":    role.Answer,
 		"POST /board/leases/{id}/release": role.Answer,
 		"GET /board/machines":             role.Read,

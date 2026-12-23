@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
@@ -47,6 +48,8 @@ func (b *board) answerLease(w http.ResponseWriter, r *http.Request, what string)
 	switch {
 	case errors.Is(err, lease.ErrNoLease):
 		b.fail(w, r, http.StatusNotFound, "No such lease.")
+	case errors.Is(err, lease.ErrInvalid), errors.Is(err, eventlog.ErrInvalid):
+		b.fail(w, r, http.StatusBadRequest, "This answer cannot be recorded: your name as the board knows it is not one the log takes.")
 	case errors.Is(err, lease.ErrMove):
 		b.fail(w, r, http.StatusConflict, "The lease has moved on since the page was opened: its owner is no longer asked, or it is released.")
 	case err != nil:

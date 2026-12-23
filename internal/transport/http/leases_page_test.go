@@ -28,15 +28,22 @@ func TestLeasesPage(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
 	h := w.holder(t)
-	low, _ := w.leases.Request(ctx, h, lease.Step{Kind: "test", Repo: "acme/app", Command: "make check", Urgency: "low"}, lease.Amounts{})
-	w.clock.Advance(time.Second)
-	high, _ := w.leases.Request(ctx, h, lease.Step{Kind: "build", Repo: "acme/app", Command: "make", Urgency: "high"}, lease.Amounts{})
-	w.clock.Advance(time.Second)
-	held, _ := w.leases.Request(ctx, h, lease.Step{Kind: "render", Repo: "acme/app", Command: "make video"}, lease.Amounts{})
+	request := func(step lease.Step) lease.Lease {
+		t.Helper()
+		l, err := w.leases.Request(ctx, h, step, lease.Amounts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.clock.Advance(time.Second)
+		return l
+	}
+	low := request(lease.Step{Kind: "test", Repo: "acme/app", Command: "make check", Urgency: "low"})
+	high := request(lease.Step{Kind: "build", Repo: "acme/app", Command: "make", Urgency: "high"})
+	held := request(lease.Step{Kind: "render", Repo: "acme/app", Command: "make video"})
 	if _, err := w.leases.Grant(ctx, "local", held.ID, "builder-1", ""); err != nil {
 		t.Fatal(err)
 	}
-	done, _ := w.leases.Request(ctx, h, lease.Step{Kind: "test", Repo: "acme/app", Command: "go test"}, lease.Amounts{})
+	done := request(lease.Step{Kind: "test", Repo: "acme/app", Command: "go test"})
 	if _, err := w.leases.Grant(ctx, "local", done.ID, "builder-1", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +60,7 @@ func TestLeasesPage(t *testing.T) {
 			places = append(places, id)
 		}
 	}
-	if want := []string{"lease-" + high.ID, "lease-" + low.ID}; !slices.Equal(places[:2], want) {
+	if want := []string{"lease-" + high.ID, "lease-" + low.ID}; !slices.Equal(places, want) {
 		t.Errorf("the queue's rows: %v, want the urgent step first: %v", places, want)
 	}
 	for id, wants := range map[string][]string{
@@ -148,6 +155,11 @@ func TestLeasesPageAnswersForTheOwner(t *testing.T) {
 	}
 	if rec := w.serve(t, anOperatorNow, http.MethodPost, keep, form, same); rec.Code != http.StatusConflict {
 		t.Errorf("a second answer: %d, want 409", rec.Code)
+	}
+	// The kept lease's owner is no longer asked: its agent's, not the
+	// owner's, to release.
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, "/board/leases/"+ids[0]+"/release?customer=local", form, same); rec.Code != http.StatusConflict {
+		t.Errorf("a release of a lease whose owner is not asked: %d, want 409", rec.Code)
 	}
 	if rec := w.serve(t, anOperatorNow, http.MethodPost, "/board/leases/lse_nope/keep?customer=local", form, same); rec.Code != http.StatusNotFound {
 		t.Errorf("no such lease: %d, want 404", rec.Code)
