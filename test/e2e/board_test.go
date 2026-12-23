@@ -46,9 +46,10 @@ func TestE2EBoardInABrowser(t *testing.T) {
 	dir := t.TempDir()
 	ca := newTestCA(t, dir)
 	as := startAgentAS(t, dir, ca)
-	dexAddr, brokerAddr := freeAddr(t), freeAddr(t)
-	d := startDexWith(t, dir, ca, dexAddr, brokerAddr, map[string]string{"MockCallback": "yes"})
-	base := startClusterBrokerWith(t, dir, ca, brokerAddr, d.issuer, brokerOptions{
+	broker := holdAddr(t)
+	brokerAddr := broker.addr()
+	d := startDexWith(t, dir, ca, freeAddr(t), brokerAddr, map[string]string{"MockCallback": "yes"})
+	base := startClusterBrokerWith(t, dir, ca, broker, d.issuer, brokerOptions{
 		settings:    map[string]string{"oidc_groups_scope": "groups"},
 		roles:       `{"groups": [{"group": "authors", "roles": ["operator"], "max_level": "D"}]}`,
 		agentIssuer: as.url,

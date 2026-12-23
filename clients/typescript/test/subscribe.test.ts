@@ -80,6 +80,6 @@ test("fn throwing stops it; kinds and fn are needed", async () => {
   const c = await client(new LogBroker());
   await assert.rejects(c.subscribe(["agent"], () => { throw new RangeError("stop here"); }, { after: 0 }), RangeError);
   await assert.rejects(c.subscribe([], () => {}), TypeError);
-  await assert.rejects(c.subscribe(["lease" as any], () => {}), TypeError);
+  await assert.rejects(c.subscribe(["board" as any], () => {}), TypeError);
   await assert.rejects(c.subscribe(["agent"], null as any), TypeError);
 });

@@ -7,6 +7,7 @@ import {
 } from "./errors.ts";
 import { changeSince, head, type Change } from "./change.ts";
 import { initialize, type Connection, type Endpoint, type Message } from "./mcp.ts";
+import { GrantWatch } from "./grantwatch.ts";
 import { eventOf, KINDS, META_AFTER, positionOf, Router, type Event, type EventKind, type Queue } from "./subscribe.ts";
 import {
   checkAnswer, checkBlocker, checkRaised, Keys, type BlockerCopy, type Key, type Raised, type Verified,
@@ -41,6 +42,10 @@ export interface RequestLeaseInput {
    * reads from git the size of the change made by the commits under the
    * lease and sends it with the release. */
   dir?: string;
+  /** How many milliseconds withLease waits for a queued lease's grant,
+   * which it hears through subscribe; it is not sent. Without it, a queued
+   * lease is given up at once. */
+  wait?: number;
 }
 
 /** A lease as the broker holds it. state is requested, queued, granted,
@@ -298,14 +303,28 @@ export class Client {
 
   /** Hold a lease for the length of step, and always release it, however
    * step ends. When the broker queues the lease, it is given up and
-   * LeaseQueued is thrown without running step. A failing step's error is
+   * LeaseQueued is thrown without running step, unless input.wait gives it
+   * time: step then runs once the lease is granted, heard through
+   * subscribe. When the wait ends first, the lease is given up; when its
+   * owner releases it meanwhile, nothing more is released; either way
+   * LeaseQueued is thrown. Waiting needs a broker whose subscribe has the
+   * lease kind (version 2), and the socket or https endpoint. A failing step's error is
    * thrown as it is, even if the release fails too; otherwise a failed
    * release is thrown. The release is sent even after opts.signal aborts.
    * With input.dir, the release carries the change made by the commits
    * under the lease, each count git could not give left out. */
   async withLease<T>(input: RequestLeaseInput, step: (lease: Lease) => T | Promise<T>,
     opts: CallOptions = {}): Promise<T> {
-    const held = await this.requestLease(input, opts);
+    const watch = input.wait !== undefined && input.wait > 0
+      ? await GrantWatch.start(this, input.sessionId, input.wait, opts.signal) : null;
+    let held: Lease;
+    try {
+      held = await this.requestLease(input, opts);
+      if (watch && held.state !== "granted" && held.state !== "running") held = await watch.until(held);
+    } finally {
+      await watch?.stop();
+    }
+    if (held.state === "released") throw new LeaseQueued(held.leaseId, held.reason, { released: true });
     if (held.state !== "granted" && held.state !== "running") {
       await this.release(held.leaseId).catch(() => undefined);
       throw new LeaseQueued(held.leaseId, held.reason);
@@ -408,7 +427,7 @@ export class Client {
   async subscribe(kinds: EventKind[], fn: (e: Event) => void | Promise<void>,
     opts: CallOptions & { after?: number } = {}): Promise<void> {
     if (!kinds.length || kinds.some((k) => !KINDS.includes(k))) {
-      throw new TypeError("dispatchyard: subscribe needs one or more of the kinds agent, blocker, answer");
+      throw new TypeError("dispatchyard: subscribe needs one or more of the kinds agent, blocker, answer, lease");
     }
     if (typeof fn !== "function") {
       throw new TypeError("dispatchyard: subscribe needs a function to call with the events");

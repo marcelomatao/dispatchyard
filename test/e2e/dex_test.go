@@ -124,8 +124,9 @@ func writePEM(t *testing.T, path, typ string, der []byte) {
 }
 
 // freeAddr returns a loopback address with a port that was free a moment
-// ago. Dex's config names the broker's address before either starts, so
-// the ports are picked first.
+// ago, for Dex and Keycloak, which bind the port named in their own config
+// and issuer. Another program can take it before they do; a broker never
+// binds one: it starts behind holdAddr.
 func freeAddr(t *testing.T) string {
 	t.Helper()
 	var lc net.ListenConfig

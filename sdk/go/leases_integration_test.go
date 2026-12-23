@@ -98,3 +98,57 @@ func TestIntegrationWithLeaseOverTheSocket(t *testing.T) {
 		t.Errorf("the queued lease has change %+v, want none", got[0].Change)
 	}
 }
+
+// Over a real broker's socket: a step whose lease is queued, with no
+// machine reported, waits for its grant; once a machine reports room and
+// the leader's sweep admits the queue (as Admit does here, since this
+// broker runs no sweeper), the helper hears of the grant through
+// subscribe, and the step runs under it.
+func TestIntegrationWithLeaseWaitsForTheGrant(t *testing.T) {
+	b := newRealBroker(t)
+	pub := b.signer.PublicKey()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	c, err := dispatchyard.Connect(ctx, dispatchyard.Options{
+		Endpoint: dispatchyard.Socket(b.sock), TrustedKeys: []verify.Key{{ID: pub.ID, PublicKey: pub.Key}}, Version: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	s, err := c.Register(ctx, dispatchyard.RegisterInput{Label: "sdk wait test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(2 * time.Second)
+		if err := resource.NewService(b.log, time.Now).ReportMachine(context.WithoutCancel(ctx), mcptransport.LocalCustomer,
+			"node:builder-1", resource.Machine{Name: "builder-1", Memory: resource.Amount{Total: 64 << 30, Free: 60 << 30},
+				Disk: resource.Amount{Total: 500 << 30, Free: 400 << 30}}); err != nil {
+			t.Error(err)
+		}
+		granted, err := lease.NewService(b.log, lease.Options{}).Admit(context.WithoutCancel(ctx), mcptransport.LocalCustomer)
+		if err != nil || granted != 1 {
+			t.Errorf("the sweep's Admit granted %d leases: %v, want 1", granted, err)
+		}
+	}()
+	start := time.Now()
+	var held dispatchyard.Lease
+	err = c.WithLease(ctx, dispatchyard.RequestLeaseInput{SessionID: s.ID, Kind: "test", Repo: "dispatchyard",
+		Command: "make check", Wait: 45 * time.Second}, func(_ context.Context, l dispatchyard.Lease) error {
+		held = l
+		return nil
+	})
+	if err != nil || held.State != "granted" {
+		t.Fatalf("WithLease = %v under %+v, want the step run under its granted lease", err, held)
+	}
+	t.Logf("the step ran %v after it asked, its lease granted by the sweep", time.Since(start).Round(time.Second))
+	var got []lease.Lease
+	if err := lease.NewService(b.log, lease.Options{}).Read(ctx, mcptransport.LocalCustomer,
+		func(v *lease.View) { got = v.Leases() }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].State != lease.Released || got[0].Reason != lease.ReasonReleased {
+		t.Fatalf("the broker holds %+v, want one lease, released by its agent", got)
+	}
+}

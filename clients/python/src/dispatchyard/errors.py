@@ -60,13 +60,19 @@ class BlockerExpired(DispatchyardError):
 
 
 class LeaseQueued(DispatchyardError):
-    """The broker had no room for a step: its lease was given up, and the
-    step did not run."""
+    """The broker had no room for a step: its lease was given up, or
+    released while it waited (released), and the step did not run."""
 
-    def __init__(self, lease_id: str, reason: str):
+    def __init__(self, lease_id: str, reason: str, *, released: bool = False):
         self.lease_id = lease_id
         self.reason = reason
-        super().__init__(f"dispatchyard: lease {lease_id} was queued ({reason}) and given up; the step did not run")
+        self.released = released
+        if released:
+            super().__init__(f"dispatchyard: lease {lease_id} was released while queued ({reason}); "
+                             "the step did not run")
+        else:
+            super().__init__(f"dispatchyard: lease {lease_id} was queued ({reason}) and given up; "
+                             "the step did not run")
 
 
 class ProtocolError(DispatchyardError):

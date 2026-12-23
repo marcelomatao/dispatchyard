@@ -28,6 +28,10 @@ type RequestLeaseInput struct {
 	// When it is set, WithLease reads from git the size of the change made
 	// by the commits under the lease and sends it with the release.
 	Dir string `json:"-"`
+	// Wait, which is not sent, is how long WithLease waits for a queued
+	// lease to be granted, hearing of it through Subscribe. Zero gives a
+	// queued lease up at once.
+	Wait time.Duration `json:"-"`
 }
 
 // Lease is a lease as the broker holds it.
@@ -68,12 +72,17 @@ func (c *Client) Release(ctx context.Context, in ReleaseInput) (Lease, error) {
 }
 
 // QueuedError is WithLease's error when the broker had no room for the
-// step: the lease was given up and the step did not run.
+// step: the lease was given up, at once or when the wait for its grant
+// ended, or the broker released it while it waited. The step did not run.
 type QueuedError struct {
 	Lease Lease
 }
 
 func (e *QueuedError) Error() string {
+	if e.Lease.State == "released" {
+		return fmt.Sprintf("dispatchyard: lease %s was released while queued (%s); the step did not run",
+			e.Lease.ID, e.Lease.Reason)
+	}
 	return fmt.Sprintf("dispatchyard: lease %s was queued (%s) and given up; the step did not run",
 		e.Lease.ID, e.Lease.Reason)
 }
@@ -83,24 +92,40 @@ func (e *QueuedError) Error() string {
 const releaseWait = 30 * time.Second
 
 // WithLease holds a lease for the length of step, and always releases it:
-// when step returns, fails or panics. It asks for the lease with in; when
-// the broker queues it, WithLease gives it up and returns a *QueuedError
-// without running step. A failing step's error is returned as it is, even
-// if the release fails too; otherwise a failed release is the error. The
-// release is sent even after ctx ends. With in.Dir set, the release
-// carries the change made by the commits under the lease, each count git
-// could not give left out.
+// when step returns, fails or panics. It asks for the lease with in. When
+// the broker queues it, WithLease waits up to in.Wait for the grant; when
+// none comes, or the broker releases the lease meanwhile, it gives the
+// lease up and returns a *QueuedError without running step. A failing
+// step's error is returned as it is, even if the release fails too;
+// otherwise a failed release is the error. The release is sent even after
+// ctx ends. With in.Dir set, the release carries the change made by the
+// commits under the lease, each count git could not give left out.
 func (c *Client) WithLease(ctx context.Context, in RequestLeaseInput,
 	step func(ctx context.Context, l Lease) error) (err error) {
+	var w *grantWatch
+	if in.Wait > 0 {
+		w = c.watchGrants(ctx, in.SessionID, in.Wait)
+		defer w.stop()
+	}
 	l, err := c.RequestLease(ctx, in)
 	if err != nil {
 		return err
+	}
+	if l.State == "queued" && w != nil {
+		l = w.until(l)
+		w.stop()
 	}
 	ran, base := false, ""
 	if in.Dir != "" {
 		base = head(ctx, in.Dir)
 	}
 	defer func() {
+		if l.State == "released" { // by the broker, while it waited: nothing to give up
+			if err == nil {
+				err = &QueuedError{Lease: l}
+			}
+			return
+		}
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseWait)
 		defer cancel()
 		rel := ReleaseInput{LeaseID: l.ID}

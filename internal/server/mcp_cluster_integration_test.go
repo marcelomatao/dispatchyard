@@ -88,20 +88,19 @@ func (as *testAS) token(t *testing.T, client, resource string) string {
 	return raw
 }
 
-// freeAddr returns a loopback address with a port that was free a moment
-// ago.
-func freeAddr(t *testing.T) string {
+// heldListener opens a loopback listener on a port of the kernel's
+// choosing, for a broker whose settings must name its address before it
+// starts: the broker serves on it, so the port is held from the moment it
+// is picked, and no other test can take it in between.
+func heldListener(t *testing.T) net.Listener {
 	t.Helper()
 	var lc net.ListenConfig
 	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return addr
+	t.Cleanup(func() { _ = l.Close() })
+	return l
 }
 
 // bearer adds an Authorization header to every request.
