@@ -11,6 +11,7 @@ import (
 	"html"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -117,9 +118,9 @@ func TestE2ESignInRefusesATamperedState(t *testing.T) {
 func TestE2ESignInWithDexGroups(t *testing.T) {
 	dir := t.TempDir()
 	ca := newTestCA(t, dir)
-	dexAddr, brokerAddr := freeAddr(t), freeAddr(t)
-	d := startDexWith(t, dir, ca, dexAddr, brokerAddr, map[string]string{"MockCallback": "yes"})
-	c := &signInCluster{ca: ca, base: startClusterBrokerWith(t, dir, ca, brokerAddr, d.issuer, brokerOptions{
+	broker := holdAddr(t)
+	d := startDexWith(t, dir, ca, freeAddr(t), broker.addr(), map[string]string{"MockCallback": "yes"})
+	c := &signInCluster{ca: ca, base: startClusterBrokerWith(t, dir, ca, broker, d.issuer, brokerOptions{
 		settings: map[string]string{"oidc_groups_scope": "groups"},
 		roles:    `{"groups": [{"group": "authors", "roles": ["viewer"]}]}`,
 	})}
@@ -142,17 +143,19 @@ func startSignInCluster(t *testing.T) *signInCluster {
 	t.Helper()
 	dir := t.TempDir()
 	ca := newTestCA(t, dir)
-	dexAddr, brokerAddr := freeAddr(t), freeAddr(t)
-	d := startDex(t, dir, ca, dexAddr, brokerAddr)
-	return &signInCluster{base: startClusterBroker(t, dir, ca, brokerAddr, d.issuer), ca: ca}
+	broker := holdAddr(t)
+	d := startDex(t, dir, ca, freeAddr(t), broker.addr())
+	return &signInCluster{base: startClusterBroker(t, dir, ca, broker, d.issuer), ca: ca}
 }
 
 // startClusterBroker starts `dispatchyard server --config` in cluster mode
-// on addr, signing in through issuer, and stops it with SIGTERM when the
-// test ends. The broker trusts the test CA through SSL_CERT_FILE.
-func startClusterBroker(t *testing.T, dir string, ca *testCA, addr, issuer string) string {
+// behind the held address at, signing in through issuer, and stops it with
+// SIGTERM when the test ends. The broker binds a port of its own, which at
+// passes connections on to; its public URL and MCP resource name at's
+// address. The broker trusts the test CA through SSL_CERT_FILE.
+func startClusterBroker(t *testing.T, dir string, ca *testCA, at *cutProxy, issuer string) string {
 	t.Helper()
-	return startClusterBrokerWith(t, dir, ca, addr, issuer, brokerOptions{})
+	return startClusterBrokerWith(t, dir, ca, at, issuer, brokerOptions{})
 }
 
 // brokerOptions change what startClusterBrokerWith starts.
@@ -168,8 +171,10 @@ type brokerOptions struct {
 }
 
 // startClusterBrokerWith is startClusterBroker with opts.
-func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer string, opts brokerOptions) string {
+func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, at *cutProxy, issuer string,
+	opts brokerOptions) string {
 	t.Helper()
+	addr := at.addr()
 	certFile, keyFile := ca.issue(t, dir, "broker")
 	secretFile := filepath.Join(dir, "client-secret")
 	if err := os.WriteFile(secretFile, []byte(dexClientSecret+"\n"), 0o600); err != nil {
@@ -208,7 +213,7 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 	values := map[string]string{
 		"mode":                    "cluster",
 		"postgres_dsn":            appDSN,
-		"listen":                  addr,
+		"listen":                  "127.0.0.1:0",
 		"tls_cert_file":           certFile,
 		"tls_key_file":            keyFile,
 		"oidc_issuer":             issuer,
@@ -284,9 +289,11 @@ func startClusterBrokerWith(t *testing.T, dir string, ca *testCA, addr, issuer s
 	})
 	select {
 	case got := <-listening:
-		if got != addr {
-			t.Fatalf("the broker listens on %s, want %s", got, addr)
+		host, _, err := net.SplitHostPort(got)
+		if err != nil || host != "127.0.0.1" {
+			t.Fatalf("the broker listens on %s, want 127.0.0.1", got)
 		}
+		at.forwardTo(got)
 	case <-logDone:
 		t.Fatalf("the broker exited before listening:\n%s", logged.String())
 	case <-ctx.Done():

@@ -33,7 +33,8 @@ var keycloakClients = []string{"build-bot", "no-scope-bot", "billing-bot", "shor
 func TestE2EAgentTokensFromKeycloak(t *testing.T) {
 	dir := t.TempDir()
 	ca := newTestCA(t, dir)
-	kcAddr, brokerAddr := freeAddr(t), freeAddr(t)
+	held := holdAddr(t)
+	kcAddr, brokerAddr := freeAddr(t), held.addr()
 	resource := "https://" + brokerAddr + "/mcp"
 
 	secrets := map[string]string{"dispatchyard": rand.Text()}
@@ -60,7 +61,7 @@ func TestE2EAgentTokensFromKeycloak(t *testing.T) {
 	}
 	agentsFile := filepath.Join(dir, "keycloak-agents.json")
 	writeKeycloakAgents(t, agentsFile, kc.issuer, "build-bot", "no-scope-bot", "billing-bot", "short-lived-bot")
-	base := startClusterBrokerWith(t, dir, ca, brokerAddr, kc.issuer, brokerOptions{
+	base := startClusterBrokerWith(t, dir, ca, held, kc.issuer, brokerOptions{
 		settings: map[string]string{"agents_file": agentsFile, "oidc_client_secret_file": peopleSecret},
 	})
 	if base+"/mcp" != resource {

@@ -130,12 +130,15 @@ func startLiveCluster(t *testing.T) *liveCluster {
 	dir := t.TempDir()
 	lc := &liveCluster{ca: newTestCA(t, dir)}
 	lc.as = startAgentAS(t, dir, lc.ca)
-	dexAddr, publicAddr := freeAddr(t), freeAddr(t)
-	lc.brokerAddr = freeAddr(t)
-	d := startDexWith(t, dir, lc.ca, dexAddr, publicAddr, map[string]string{"MockCallback": "yes"})
-	lc.network = startCutProxy(t, publicAddr, lc.brokerAddr)
-	lc.base = "https://" + publicAddr
-	startClusterBrokerWith(t, dir, lc.ca, lc.brokerAddr, d.issuer, brokerOptions{
+	// People reach the broker through network, which the test can cut;
+	// the agent reaches it directly, at brokerAddr.
+	lc.network = holdAddr(t)
+	broker := holdAddr(t)
+	lc.brokerAddr = broker.addr()
+	lc.network.forwardTo(lc.brokerAddr)
+	d := startDexWith(t, dir, lc.ca, freeAddr(t), lc.network.addr(), map[string]string{"MockCallback": "yes"})
+	lc.base = "https://" + lc.network.addr()
+	startClusterBrokerWith(t, dir, lc.ca, broker, d.issuer, brokerOptions{
 		settings: map[string]string{
 			"oidc_groups_scope": "groups",
 			"public_url":        lc.base,
@@ -174,19 +177,41 @@ func count(ctx context.Context, t *testing.T, sel string) int {
 	return len(read(ctx, t, chromedp.Nodes(chromedp.CSSAll(sel), chromedp.AtLeast(0))))
 }
 
-// cutProxy is the network between the browser and the broker: it passes
-// each TCP connection made to its address on to the broker's, until the
-// test cuts it. Cut, it drops every connection and refuses new ones until
-// restored. TLS runs through it end to end.
+// cutProxy is a network between a client and a server: it passes each TCP
+// connection made to its address on to the server's, until the test cuts
+// it. Cut, it drops every connection and refuses new ones until restored.
+// TLS runs through it end to end.
 type cutProxy struct {
-	target string
-	lis    net.Listener
-	ctx    context.Context
+	lis net.Listener
+	ctx context.Context
 
-	mu    sync.Mutex
-	isCut bool
-	conns map[net.Conn]struct{}
-	wg    sync.WaitGroup
+	mu     sync.Mutex
+	target string // empty until forwardTo names it: connections are dropped
+	isCut  bool
+	conns  map[net.Conn]struct{}
+	wg     sync.WaitGroup
+}
+
+// holdAddr holds a loopback port of the kernel's choosing for a broker
+// whose address must be named before it starts, in Dex's config and its
+// own settings: the broker binds a port of its own, and the proxy passes
+// connections on to it once forwardTo names it. The held port is never
+// free, so no other test can take it while the broker starts.
+func holdAddr(t *testing.T) *cutProxy {
+	t.Helper()
+	return startCutProxy(t, "127.0.0.1:0", "")
+}
+
+// addr is the proxy's own address.
+func (p *cutProxy) addr() string {
+	return p.lis.Addr().String()
+}
+
+// forwardTo passes the connections that come from now on to target.
+func (p *cutProxy) forwardTo(target string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.target = target
 }
 
 func startCutProxy(t *testing.T, addr, target string) *cutProxy {
@@ -264,8 +289,15 @@ func (p *cutProxy) accept() {
 // forward passes what comes on c to the broker and back, until either
 // side ends or the proxy is cut.
 func (p *cutProxy) forward(c net.Conn) {
+	p.mu.Lock()
+	target := p.target
+	p.mu.Unlock()
+	if target == "" {
+		p.drop(c)
+		return
+	}
 	var d net.Dialer
-	up, err := d.DialContext(p.ctx, "tcp", p.target)
+	up, err := d.DialContext(p.ctx, "tcp", target)
 	if err != nil {
 		p.drop(c)
 		return
