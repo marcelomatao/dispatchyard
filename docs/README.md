@@ -7,3 +7,4 @@ User docs, built into the docs site. Design documents and plans are kept separat
 - [Joining machines](machines.md): setting up the brokers for node agents and joining a machine with a one-time code.
 - [Plugins](plugins.md): approving signed plugins and what each is granted.
 - [The OpenBao vault plugin](vault.md): the broker's secrets and model keys from OpenBao.
+- [Blockers in Slack](slack.md): posting blockers that need a person to a Slack channel.

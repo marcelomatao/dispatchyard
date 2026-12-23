@@ -7,7 +7,9 @@
 #                Linux (P0-02)
 #   modules      the module cache checked against go.sum, go.mod and go.sum
 #                tidy, and a build that may not change either file, so a
-#                swapped or unrecorded dependency fails here
+#                swapped or unrecorded dependency fails here; and the
+#                broker compiling none of the libraries approved for one
+#                plugin's program only
 #   release-config  goreleaser check on .goreleaser.yaml and the other release
 #                tests, with GoReleaser installed so they cannot skip (P0-05);
 #                the release itself is release.yml
@@ -120,6 +122,17 @@ jobs:
         run: |
           go build -mod=readonly ./...
           go vet -mod=readonly -tags=integration,e2e ./...
+      # Libraries approved for one plugin's own program only, so none of
+      # them may be compiled into the broker (phase 2 library review).
+      - name: The broker compiles no plugin's libraries
+        run: |
+          deps=$(go list -deps ./cmd/dispatchyard)
+          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go)(/|$)' || true)
+          if [ -n "$bad" ]; then
+            echo "the broker compiles libraries approved for plugins only:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
 
   release-config:
     runs-on: ubuntu-latest

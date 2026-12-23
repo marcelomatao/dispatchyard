@@ -53,7 +53,7 @@ func newToolSet(opts ServerOptions) *tools {
 		})
 		ts.leases = lease.NewService(opts.Log, lease.Options{Clock: opts.Clock, Policy: opts.LeasePolicy})
 		if opts.Keys != nil {
-			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock})
+			ts.blockers = blocker.NewService(opts.Log, opts.Keys, blocker.Options{Clock: opts.Clock, Raised: opts.Raised})
 			ts.answers = answer.NewService(opts.Log, opts.Keys, opts.Signer, answer.ServiceOptions{Clock: opts.Clock})
 			ts.delegations = delegation.NewService(opts.Log, delegation.Options{Clock: opts.Clock})
 		}

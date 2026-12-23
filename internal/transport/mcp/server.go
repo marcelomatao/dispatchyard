@@ -55,6 +55,9 @@ type ServerOptions struct {
 	// with the broker's key. Nil records none; wait_for_answer still reads
 	// the answers recorded elsewhere.
 	Signer *answer.Signer
+	// Raised, when set, is called with each new blocker raise_blocker
+	// records, as blocker.Options.Raised says.
+	Raised func(context.Context, blocker.Blocker)
 	// SubscribeWait is how long a subscribe call that has caught up waits
 	// for a new event before it returns with none; zero means 25 seconds.
 	SubscribeWait time.Duration
