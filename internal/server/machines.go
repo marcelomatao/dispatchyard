@@ -70,6 +70,7 @@ func (m Machines) start(ctx context.Context, store eventlog.Store, cert tls.Cert
 	leases := node.LeasesHandler(m.CA, clock, lease.NewService(store, lease.Options{Clock: clock, Policy: policy}))
 	mux.Handle(node.StartPath, leases)
 	mux.Handle(node.PeakPath, leases)
+	mux.Handle(node.PodsPath, node.PodsHandler(m.CA, clock, lease.NewService(store, lease.Options{Clock: clock, Policy: policy})))
 	srv := httptransport.NewServer(mux)
 	srv.TLSConfig = &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequestClientCert,

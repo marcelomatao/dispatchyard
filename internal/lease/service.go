@@ -39,6 +39,9 @@ var (
 	ErrMove = errors.New("lease: the lease cannot make that move")
 	// ErrInvalid is returned for a caller or an input that cannot be taken.
 	ErrInvalid = errors.New("lease: invalid input")
+	// ErrHoldsMachine is the ErrMove of a granted lease that holds a
+	// machine, which its agent does not start itself.
+	ErrHoldsMachine = fmt.Errorf("%w: the lease holds a machine", ErrMove)
 )
 
 // DefaultGrantLapse is how long a grant waits for its step to start.

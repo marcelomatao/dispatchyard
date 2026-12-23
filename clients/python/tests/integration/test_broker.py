@@ -16,10 +16,12 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from dispatchyard import (
     AnswerRefused, Client, ConnectionLost, Evidence, LeaseQueued, ToolError, key_id, parse_key, socket, stdio,
 )
+from dispatchyard import _grantwatch
 
 BIN = os.environ.get("DISPATCHYARD_BIN", "")
 
@@ -132,6 +134,30 @@ class Broker(unittest.TestCase):
             c.with_lease(s.session_id, "test", "dispatchyard", "make check", ran.append)
         self.assertEqual(ran, [])
         self.assertIn("no machine", got.exception.reason)
+        with self.assertRaises(ToolError):
+            c.release(got.exception.lease_id)
+
+    def test_a_queued_lease_waits_then_is_given_up(self):
+        # Given a wait, the helper hears the broker's events through
+        # subscribe's lease kind, the lease's own queuing among them, and
+        # keeps the lease queued until the wait ends; with no machine
+        # reported, it then gives the lease up.
+        c = self.client(socket(self.mcp))
+        s = c.register("python lease wait test")
+        watches, until = [], _grantwatch.GrantWatch.until
+
+        def watched(w, held):
+            watches.append(w)
+            return until(w, held)
+        ran, start = [], time.monotonic()
+        with mock.patch.object(_grantwatch.GrantWatch, "until", watched), self.assertRaises(LeaseQueued) as got:
+            c.with_lease(s.session_id, "test", "dispatchyard", "make check", ran.append, wait=2)
+        self.assertGreaterEqual(time.monotonic() - start, 1.5)
+        self.assertEqual(ran, [])
+        self.assertEqual(len(watches), 1)
+        heard = [(e.kind, e.type) for e in watches[0].events if e.subject == got.exception.lease_id]
+        self.assertIn(("lease", "dev.dispatchyard.lease.queued"), heard)
+        self.assertFalse(got.exception.released)
         with self.assertRaises(ToolError):
             c.release(got.exception.lease_id)
 

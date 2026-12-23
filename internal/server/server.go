@@ -200,7 +200,8 @@ func Run(ctx context.Context, cfg Config) error {
 		}, events)
 		sock := mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
 			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
-			Routes: map[string]http.Handler{"GET " + httptransport.EventsPath: api},
+			Stepper: cfg.Sessions.stepper(log),
+			Routes:  map[string]http.Handler{"GET " + httptransport.EventsPath: api},
 		})
 		sock.RegisterOnShutdown(events.Close)
 		httpSrvs = append(httpSrvs, sock)

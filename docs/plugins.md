@@ -94,3 +94,13 @@ only, for now.
 A network need is recorded and granted like any other, but nothing yet
 stops a plugin from reaching other addresses: run plugins whose publishers
 you trust.
+
+## The contract tests
+
+Every plugin of a kind must pass its kind's contract tests, in
+`internal/plugins/contract`: `Vault`, `Notifier` and `Runner`. Each starts
+from a plugin the host has started and configured, and checks the promises
+its kind's protocol makes, such as the codes it refuses with, that a
+runner's stream ends with how its step ended, and that a stopped step ends
+by a signal. A plugin's integration tests call the suite of its kind, and a
+plugin written elsewhere can do the same.

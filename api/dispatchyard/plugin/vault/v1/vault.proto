@@ -15,12 +15,15 @@ option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugi
 service Vault {
   // IssueKey issues a key for one model account, for one lease. The
   // vault returns it wrapped: a single-use token that the step trades at
-  // the vault for the key itself, so the broker never holds the key.
+  // the vault for the key itself, so the broker never holds the key. An
+  // account the vault has no engine for is refused with NOT_FOUND.
   rpc IssueKey(IssueKeyRequest) returns (IssueKeyResponse);
-  // RevokeKey ends a key before its time, when its lease ends.
+  // RevokeKey ends a key before its time, when its lease ends. An id that
+  // is not one of the vault's keys is refused with INVALID_ARGUMENT.
   rpc RevokeKey(RevokeKeyRequest) returns (RevokeKeyResponse);
   // ReadSecret reads one of the broker's own secrets, such as its
-  // database password, by name.
+  // database password, by name. A name that is not one, such as a path,
+  // is refused with INVALID_ARGUMENT.
   rpc ReadSecret(ReadSecretRequest) returns (ReadSecretResponse);
 }
 

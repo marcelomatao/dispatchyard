@@ -116,6 +116,12 @@ trustedCA:
   key: ca.crt
 
 server:
+  # How many brokers run. One leads: it sweeps the leases and takes the
+  # checkpoints, and the others take over within about 20 seconds once it
+  # goes. Every broker serves agents, people and machines. More than one
+  # needs a data volume every broker can mount: persistence.accessModes
+  # [ReadWriteMany], or an existingClaim that is.
+  replicas: 1
   # The port the broker listens on inside the pod.
   port: 8443
   resources:
@@ -237,12 +243,20 @@ plugins:
     ports: []
 
 # The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
-# (the signed checkpoints), which the broker writes. It must persist, and
-# only one broker may use it, so the chart runs one replica.
+# (the signed checkpoints), which every broker of the release reads and
+# writes. It must persist. With more than one broker it must be one they all
+# mount: a customer's key is made once, by whichever broker needs it first,
+# and the others read it from there.
 persistence:
-  # An existing claim to use instead of the one the chart makes.
+  # An existing claim to use instead of the one the chart makes. With more
+  # than one replica it must be ReadWriteMany.
   existingClaim: ""
   size: 1Gi
+  # The claim's access modes. More than one replica needs ReadWriteMany.
+  accessModes: [ReadWriteOnce]
+  # For tests only: more than one replica on a ReadWriteOnce claim, which
+  # works only while every broker runs on the same node.
+  allowReadWriteOnceForTests: false
   # Empty uses the cluster's default storage class.
   storageClassName: ""
   # The broker's user, 65532, must be able to write the volume's root. Set

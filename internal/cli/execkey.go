@@ -122,10 +122,21 @@ func doJSON(client *http.Client, req *http.Request, out any) error {
 	}
 	if resp.StatusCode != http.StatusOK {
 		line, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
-		return fmt.Errorf("%s: %s", resp.Status, cleanLine(line))
+		return &refusal{status: resp.Status, code: resp.StatusCode, header: resp.Header, line: cleanLine(line)}
 	}
 	return json.Unmarshal(b, out)
 }
+
+// refusal is an answer other than 200: its status, headers and first
+// line, made safe to print.
+type refusal struct {
+	status string
+	code   int
+	header http.Header
+	line   string
+}
+
+func (r *refusal) Error() string { return r.status + ": " + r.line }
 
 func isLoopback(host string) bool {
 	if strings.EqualFold(host, "localhost") {

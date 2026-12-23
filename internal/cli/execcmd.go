@@ -34,14 +34,23 @@ capitals, or as each NAME that --key-env gives. Neither the broker nor
 the model sees the key. Without the key, when the broker has a vault,
 nothing runs.
 
+With a broker, a lease that holds a machine with no node agent of its
+own, which the broker's settings name under runners, runs there
+instead: the broker runs COMMAND on that machine through its runner,
+under the cap, and this command writes what the step writes and exits
+with its code, or 128 and the number of the signal that ended it.
+COMMAND need not be on this machine. Interrupting this command stops
+the step.
+
 Flags:
 `
 
 // defaultNodeSocket is where the node agent's socket is by default.
 const defaultNodeSocket = "/run/dispatchyard/node.sock"
 
-// runExec runs exec. It returns only when the step did not start.
-func runExec(ctx context.Context, args []string, stderr io.Writer) int {
+// runExec runs exec. It returns only when the step did not start here:
+// it failed to, or it ran on its machine through the broker.
+func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("dispatchyard exec", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -69,16 +78,50 @@ func runExec(ctx context.Context, args []string, stderr io.Writer) int {
 	case fs.NArg() == 0:
 		printf(stderr, "dispatchyard exec: give the command after --\n\n")
 	default:
-		path, err := exec.LookPath(fs.Arg(0))
-		if err != nil {
-			printf(stderr, "dispatchyard exec: %v\n", err)
+		// A machine lease's program need not be here when a runner runs
+		// its step there, which only the broker's answer tells.
+		path, lookErr := exec.LookPath(fs.Arg(0))
+		if lookErr != nil && !b.set() {
+			printf(stderr, "dispatchyard exec: %v\n", lookErr)
+			return 127
+		}
+		if lookErr != nil {
+			// Only a machine lease's step can run with no program here;
+			// sending it first starts nothing else, since the broker
+			// refuses any other lease without starting it.
+			if len(names) == 0 {
+				code, err := runOnBroker(ctx, b, *id, fs.Args(), stdout, stderr)
+				if _, refused := errors.AsType[notRun](err); !refused {
+					if err != nil {
+						printf(stderr, "dispatchyard exec: %v\n", err)
+						return 1
+					}
+					return code
+				}
+			}
+			printf(stderr, "dispatchyard exec: %v\n", lookErr)
 			return 127
 		}
 		env, err := prepare(ctx, *socket, b, names, *id)
+		if errors.Is(err, errHoldsMachine) {
+			// Its machine has no node agent of its own here: the broker
+			// runs the step there, through that machine's runner.
+			if len(names) > 0 {
+				printf(stderr, "dispatchyard exec: lease %s holds a machine, not a model account, so --key-env has no key to give\n", *id)
+				return 2
+			}
+			code, err := runOnBroker(ctx, b, *id, fs.Args(), stdout, stderr)
+			if err != nil {
+				printf(stderr, "dispatchyard exec: %v\n", err)
+				return 1
+			}
+			return code
+		}
 		if err != nil {
 			printf(stderr, "dispatchyard exec: %v\n", err)
 			return 1
 		}
+
 		// The process is in the step's cgroup, or has its key, now; the
 		// step replaces it.
 		err = syscall.Exec(path, fs.Args(), env) //nolint:gosec // the command its caller asked to run

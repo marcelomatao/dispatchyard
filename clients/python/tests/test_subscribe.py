@@ -98,7 +98,7 @@ class Subscribe(unittest.TestCase):
 
     def test_needs_kinds_and_a_function(self):
         c = client(LogBroker(LOG))
-        for kinds, fn in (([], print), (["lease"], print), (["agent"], None)):
+        for kinds, fn in (([], print), (["board"], print), (["agent"], None)):
             with self.subTest(kinds=kinds), self.assertRaises(ValueError):
                 c.subscribe(kinds, fn)
 

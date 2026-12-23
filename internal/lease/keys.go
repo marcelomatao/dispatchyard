@@ -94,7 +94,7 @@ func startable(v *View, h Holder, id string) (Lease, error) {
 	case !ok || h.Agent == "" || l.Agent != h.Agent:
 		return Lease{}, ErrNoLease
 	case l.Account == "" && l.State == Granted:
-		return Lease{}, fmt.Errorf("%w: lease %s holds machine %s, whose node agent starts it", ErrMove, id, l.Machine)
+		return Lease{}, fmt.Errorf("%w: lease %s holds machine %s, whose node agent or runner starts it", ErrHoldsMachine, id, l.Machine)
 	case l.State != Granted:
 		return Lease{}, fmt.Errorf("%w: lease %s is %s, not granted", ErrMove, id, l.State)
 	}

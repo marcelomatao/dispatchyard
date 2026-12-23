@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from .errors import ConnectionLost, ProtocolError
 
-KINDS = ("agent", "blocker", "answer")
+KINDS = ("agent", "blocker", "answer", "lease")
 META_AFTER = "dev.dispatchyard/after"
 META_POSITION = "dev.dispatchyard/position"
 MAX_POSITION = 1 << 53

@@ -1,5 +1,10 @@
-Dispatchyard's broker is installed as {{ include "dispatchyard.fullname" . }} in {{ .Release.Namespace }}: one
-replica, serving only over TLS on the Service's port {{ .Values.service.port }}.
+Dispatchyard's broker is installed as {{ include "dispatchyard.fullname" . }} in {{ .Release.Namespace }}:
+{{- if gt (int .Values.server.replicas) 1 }} {{ .Values.server.replicas }}
+brokers, one leading at a time,{{ else }} one
+broker,{{ end }} serving only over TLS on the Service's port {{ .Values.service.port }}.
+{{- if .Values.machines.enabled }}
+Node agents join at {{ .Values.publicURL }}:{{ .Values.machines.servicePort }}.
+{{- end }}
 
   Board:         {{ .Values.publicURL }}/board
   MCP endpoint:  {{ .Values.publicURL }}{{ .Values.agents.mcpPath }}
