@@ -161,6 +161,12 @@ type Settings struct {
 	// directory for temporary files.
 	PluginsFile string `json:"plugins_file"`
 	PluginsDir  string `json:"plugins_dir"`
+	// VaultPlugin is the name, in plugins_file, of the vault plugin the
+	// broker takes its own secrets from in cluster mode: the key it signs
+	// answers with, secret "answer_key" (its 32-byte seed in base64), when
+	// answer_key_file is not set, and the database password, secret
+	// "postgres_password", when postgres_dsn holds none.
+	VaultPlugin string `json:"vault_plugin"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -199,6 +205,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"postgres_schema", s.PostgresSchema}, {"master_key_file", s.MasterKeyFile}, {"keys_dir", s.KeysDir},
 		{"answer_key_file", s.AnswerKeyFile},
 		{"checkpoint_key_file", s.CheckpointKeyFile}, {"checkpoint_dir", s.CheckpointDir},
+		{"vault_plugin", s.VaultPlugin},
 	} {
 		if f.v != "" {
 			p.invalidf("%s has no effect in local mode, which keeps its log and keys in data_dir: "+
@@ -270,8 +277,12 @@ func (s Settings) checkCluster(p *problems) {
 	if s.KeysDir == "" {
 		p.invalidf("keys_dir is not set: cluster mode keeps the customers' wrapped keys in that folder")
 	}
-	if s.AnswerKeyFile == "" {
-		p.invalidf("answer_key_file is not set: cluster mode signs answers with the key in that file")
+	if s.AnswerKeyFile == "" && s.VaultPlugin == "" {
+		p.invalidf("answer_key_file is not set: cluster mode signs answers with the key in that file, " +
+			"or in the vault that vault_plugin names")
+	}
+	if s.VaultPlugin != "" && s.PluginsFile == "" {
+		p.invalidf("vault_plugin is set without plugins_file, which approves it")
 	}
 	s.checkCheckpoints(p)
 	if s.Listen == "" {

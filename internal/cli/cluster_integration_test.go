@@ -65,7 +65,7 @@ func TestIntegrationClusterKeepsAgentsInPostgres(t *testing.T) {
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
 		AnswerKeyFile: filepath.Join(dir, "answer.key"),
 	}
-	sessions, people, closeSessions, err := openClusterSessions(t.Context(), s)
+	sessions, people, closeSessions, err := openClusterSessions(t.Context(), s, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestIntegrationClusterSessionsRefuse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := good
 			tc.change(&s)
-			_, _, closeSessions, err := openClusterSessions(t.Context(), s)
+			_, _, closeSessions, err := openClusterSessions(t.Context(), s, nil)
 			if err == nil {
 				closeSessions()
 				t.Fatal("openClusterSessions() = nil error")

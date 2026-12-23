@@ -351,7 +351,13 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
 	}
-	sessions, people, closeSessions, err := openClusterSessions(ctx, s)
+	vault, err := openVault(ctx, s)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer vault.close()
+	sessions, people, closeSessions, err := openClusterSessions(ctx, s, vault)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
@@ -411,15 +417,17 @@ func signInConfig(s config.Settings) (oidc.Config, error) {
 // signs answers, and the event log in Postgres, connected as the app role,
 // in a schema that `dispatchyard migrate` set up. It also opens people's
 // sign-in sessions in the same schema, so every broker of the cluster
-// shares them and a restart keeps them. closeSessions closes both.
-func openClusterSessions(ctx context.Context, s config.Settings) (_ server.AgentSessions, people oidc.Store, closeSessions func(), _ error) {
+// shares them and a restart keeps them. closeSessions closes both. The key
+// that signs answers, and the database password when postgres_dsn holds
+// none, come from vault when it is not nil.
+func openClusterSessions(ctx context.Context, s config.Settings, vault *brokerVault) (_ server.AgentSessions, people oidc.Store, closeSessions func(), _ error) {
 	keys, err := openClusterKeys(s)
 	if err != nil {
 		return server.AgentSessions{}, nil, nil, fmt.Errorf("open the keys that seal blockers: %w", err)
 	}
 	// The key must exist: every broker of the cluster signs with the one
 	// key clients trust, so a broker never makes its own.
-	signer, err := answer.LoadKeyFile(s.AnswerKeyFile)
+	signer, err := answerSigner(ctx, s, vault)
 	if err != nil {
 		return server.AgentSessions{}, nil, nil, fmt.Errorf("open the key that signs answers: %w", err)
 	}
@@ -427,6 +435,11 @@ func openClusterSessions(ctx context.Context, s config.Settings) (_ server.Agent
 	if err != nil {
 		// pgx's parse errors may quote the DSN, password and all.
 		return server.AgentSessions{}, nil, nil, errors.New("open the event log: postgres_dsn is not a Postgres connection string")
+	}
+	if cfg.ConnConfig.Password == "" && vault != nil {
+		if cfg.ConnConfig.Password, err = vault.secret(ctx, "postgres_password"); err != nil {
+			return server.AgentSessions{}, nil, nil, fmt.Errorf("open the event log: %w", err)
+		}
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
