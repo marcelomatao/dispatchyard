@@ -22,6 +22,9 @@ const (
 	KindAgent   EventKind = "agent"
 	KindBlocker EventKind = "blocker"
 	KindAnswer  EventKind = "answer"
+	// KindLease is leases requested, queued, granted, started, taken back
+	// and released. A broker before version 2 of subscribe refuses it.
+	KindLease EventKind = "lease"
 )
 
 // Event is one event of the broker's log, as subscribe delivers it.

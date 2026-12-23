@@ -61,16 +61,21 @@ export class BlockerExpired extends DispatchyardError {
   override name = "BlockerExpired";
 }
 
-/** The broker had no room for a step: its lease was given up, and the step
- * did not run. */
+/** The broker had no room for a step: its lease was given up, or released
+ * while it waited (released), and the step did not run. */
 export class LeaseQueued extends DispatchyardError {
   override name = "LeaseQueued";
   readonly leaseId: string;
   readonly reason: string;
-  constructor(leaseId: string, reason: string) {
-    super(`dispatchyard: lease ${leaseId} was queued (${reason}) and given up; the step did not run`);
+  /** Whether the lease was released while it waited, rather than given up. */
+  readonly released: boolean;
+  constructor(leaseId: string, reason: string, opts: { released?: boolean } = {}) {
+    super(opts.released
+      ? `dispatchyard: lease ${leaseId} was released while queued (${reason}); the step did not run`
+      : `dispatchyard: lease ${leaseId} was queued (${reason}) and given up; the step did not run`);
     this.leaseId = leaseId;
     this.reason = reason;
+    this.released = opts.released ?? false;
   }
 }
 

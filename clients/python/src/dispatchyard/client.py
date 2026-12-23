@@ -7,7 +7,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import _change, _mcp, _subscribe, _wire
+from . import _change, _grantwatch, _mcp, _subscribe, _wire
 from .errors import (
     AnswerRefused, BlockerExpired, ClientClosed, ConnectionLost, DispatchyardError, LeaseQueued, ProtocolError,
     RPCError, ToolError, TransportError,
@@ -248,16 +248,31 @@ class Client:
 
     @contextlib.contextmanager
     def lease(self, session_id: str, kind: str, repo: str, command: str, *, estimate: dict | None = None,
-              repo_dir: str | None = None):
+              repo_dir: str | None = None, wait: float | None = None):
         """Hold a lease for the length of a with block, and always release
         it, however the block ends. When the broker queues the lease, it is
-        given up and LeaseQueued is raised before the block runs. An
+        given up and LeaseQueued is raised before the block runs, unless
+        wait gives it that many seconds: the block then runs once the lease
+        is granted, heard through subscribe. When the wait ends first, the
+        lease is given up; when its owner releases it meanwhile, nothing
+        more is released; either way LeaseQueued is raised. Waiting needs a
+        broker whose subscribe has the lease kind (version 2), and the
+        socket or https endpoint. An
         exception from the block is raised as it is, even if the release
         fails too; otherwise a failed release is raised. With repo_dir, the
         step's working copy, the release carries the size of the change made
         by the commits under the lease, read from git, each count git cannot
         give left out."""
-        held = self.request_lease(session_id, kind, repo, command, estimate=estimate)
+        watch = _grantwatch.GrantWatch(self, session_id, wait) if wait is not None and wait > 0 else None
+        try:
+            held = self.request_lease(session_id, kind, repo, command, estimate=estimate)
+            if held.state not in ("granted", "running") and watch is not None:
+                held = watch.until(held)
+        finally:
+            if watch is not None:
+                watch.stop()
+        if held.state == "released":
+            raise LeaseQueued(held.lease_id, held.reason, released=True)
         if held.state not in ("granted", "running"):
             with contextlib.suppress(DispatchyardError):
                 self.release(held.lease_id)
@@ -272,10 +287,11 @@ class Client:
         self.release(held.lease_id, change=_change.change_since(repo_dir, base) if repo_dir else None)
 
     def with_lease(self, session_id: str, kind: str, repo: str, command: str, step, *,
-                   estimate: dict | None = None, repo_dir: str | None = None):
+                   estimate: dict | None = None, repo_dir: str | None = None, wait: float | None = None):
         """Run step(lease) under a lease, as lease does, and return what it
         returns."""
-        with self.lease(session_id, kind, repo, command, estimate=estimate, repo_dir=repo_dir) as held:
+        with self.lease(session_id, kind, repo, command, estimate=estimate, repo_dir=repo_dir,
+                        wait=wait) as held:
             return step(held)
 
     def answer(self, blocker_id: str, reason: str, *, option: str | None = None,
@@ -385,7 +401,8 @@ class Client:
 
     def subscribe(self, kinds: list[str], fn, *, after: int | None = None,
                   stop: threading.Event | None = None) -> None:
-        """Call fn with each event of kinds ("agent", "blocker", "answer"), in
+        """Call fn with each event of kinds ("agent", "blocker", "answer",
+        "lease"; a broker answers lease from version 2), in
         the log's order and each once, until stop is set (then it returns),
         fn raises (which it raises) or the client is closed (ClientClosed).
         It calls subscribe again as each call returns, after the position the
@@ -396,7 +413,8 @@ class Client:
         subscribe's progress notifications on, so subscribe needs the
         socket or https endpoint."""
         if not kinds or any(k not in _subscribe.KINDS for k in kinds):
-            raise ValueError("dispatchyard: subscribe needs one or more of the kinds agent, blocker, answer")
+            raise ValueError("dispatchyard: subscribe needs one or more of the kinds agent, blocker, answer, "
+                             "lease")
         if not callable(fn):
             raise ValueError("dispatchyard: subscribe needs a function to call with the events")
         _subscribe.Subscription(self, kinds, fn, after, stop or threading.Event()).run()

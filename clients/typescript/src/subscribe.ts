@@ -6,7 +6,7 @@
 import { ProtocolError } from "./errors.ts";
 import type { Message } from "./mcp.ts";
 
-export const KINDS = ["agent", "blocker", "answer"] as const;
+export const KINDS = ["agent", "blocker", "answer", "lease"] as const;
 export type EventKind = (typeof KINDS)[number];
 export const META_AFTER = "dev.dispatchyard/after";
 export const META_POSITION = "dev.dispatchyard/position";

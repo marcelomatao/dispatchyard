@@ -152,6 +152,31 @@ test("a queued lease is given up", opts, async (t: any) => {
   await assert.rejects(c.release(queued.leaseId), ToolError);
 });
 
+test("a queued lease waits, then is given up", opts, async (t: any) => {
+  // Given a wait, the helper hears the broker's events through subscribe's
+  // lease kind, the lease's own queuing among them, and keeps the lease
+  // queued until the wait ends; with no machine reported, it then gives the
+  // lease up.
+  const b = await broker(t);
+  const c: any = await connect(t, socket(b.mcp), b.key);
+  const s = await c.register("typescript lease wait test");
+  const heard: any[] = [];
+  const subscribe = c.subscribe.bind(c);
+  c.subscribe = (kinds: any, fn: any, o: any) => subscribe(kinds, (e: any) => (heard.push(e), fn(e)), o);
+  let ran = false;
+  const start = Date.now();
+  const err = await c.withLease({ sessionId: s.sessionId, kind: "test", repo: "dispatchyard", command: "make check",
+    wait: 2000 }, () => { ran = true; }).then(() => null, (e: Error) => e);
+  assert.ok(err instanceof LeaseQueued, String(err));
+  const queued = err as LeaseQueued;
+  assert.ok(Date.now() - start >= 1500);
+  assert.equal(ran, false);
+  assert.equal(queued.released, false);
+  assert.ok(heard.some((e) => e.kind === "lease" && e.subject === queued.leaseId &&
+    e.type === "dev.dispatchyard.lease.queued"), JSON.stringify(heard.map((e) => [e.kind, e.type])));
+  await assert.rejects(c.release(queued.leaseId), ToolError);
+});
+
 test("subscribe over stdio is refused by the broker", opts, async (t: any) => {
   const b = await broker(t);
   const c = await connect(t, stdio(BIN, ["mcp", "--socket", b.mcp]), b.key);
