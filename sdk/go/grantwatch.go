@@ -18,7 +18,7 @@ const (
 type grantWatch struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	done   chan error // Subscribe's end
+	done   chan struct{} // closed when Subscribe returns
 
 	mu     sync.Mutex
 	events []Event
@@ -40,9 +40,12 @@ const markEvery = 500 * time.Millisecond
 // up at once, as with no wait.
 func (c *Client) watchGrants(ctx context.Context, session string, wait time.Duration) *grantWatch {
 	wctx, cancel := context.WithTimeout(ctx, wait)
-	w := &grantWatch{ctx: wctx, cancel: cancel, done: make(chan error, 1), more: make(chan struct{}, 1)}
+	w := &grantWatch{ctx: wctx, cancel: cancel, done: make(chan struct{}), more: make(chan struct{}, 1)}
 	go func() {
-		w.done <- c.Subscribe(wctx, SubscribeInput{Kinds: []EventKind{KindAgent, KindLease}}, w.add)
+		defer close(w.done)
+		// However the subscription ends, the watch ends with it, and a
+		// queued lease is given up: its error changes nothing.
+		_ = c.Subscribe(wctx, SubscribeInput{Kinds: []EventKind{KindAgent, KindLease}}, w.add)
 	}()
 	t := time.NewTimer(0)
 	defer t.Stop()
@@ -51,8 +54,7 @@ func (c *Client) watchGrants(ctx context.Context, session string, wait time.Dura
 		case <-w.more:
 			w.signal() // left set for until
 			return w
-		case err := <-w.done:
-			w.done <- err
+		case <-w.done:
 			w.stop()
 			return w
 		case <-wctx.Done():
