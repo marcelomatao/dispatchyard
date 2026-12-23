@@ -9,6 +9,7 @@ import (
 
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/openbao/baotest"
 )
 
@@ -62,4 +63,17 @@ func TestIntegrationTheBrokersSecretsComeFromOpenBao(t *testing.T) {
 	if _, err := v.IssueKey(t.Context(), &vaultv1.IssueKeyRequest{Account: "other"}); err == nil {
 		t.Error("a key for an account with no engine")
 	}
+}
+
+// The plugin passes the contract every vault plugin must pass.
+func TestIntegrationOpenBaoPassesTheVaultContract(t *testing.T) {
+	o := baotest.New(t, nil)
+	_, a := o.Install(t)
+	h := &plugins.Host{Dir: baotest.PluginsDir(t), Approvals: a, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	p, err := h.Start(t.Context(), "openbao")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Stop() })
+	contract.Vault(t, p.Conn, baotest.Account)
 }
