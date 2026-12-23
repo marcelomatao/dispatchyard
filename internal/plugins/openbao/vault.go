@@ -196,3 +196,27 @@ func (v *Vault) RevokeKey(ctx context.Context, r *vaultv1.RevokeKeyRequest) (*va
 	}
 	return &vaultv1.RevokeKeyResponse{}, nil
 }
+
+// ReadSecret reads field "value" of the broker's secret name.
+func (v *Vault) ReadSecret(ctx context.Context, r *vaultv1.ReadSecretRequest) (*vaultv1.ReadSecretResponse, error) {
+	cfg, err := v.config()
+	if err != nil {
+		return nil, err
+	}
+	if !namePattern.MatchString(r.GetName()) {
+		return nil, status.Error(codes.InvalidArgument, "openbao: a secret's name is lower-case letters, digits, _ and -")
+	}
+	var s struct {
+		Data struct {
+			Data map[string]any `json:"data"`
+		} `json:"data"`
+	}
+	if err := cfg.bao.do(ctx, "GET", cfg.mount+"/data/"+cfg.prefix+"/"+r.GetName(), "", nil, &s); err != nil {
+		return nil, status.Error(codes.Unavailable, err.Error())
+	}
+	value, ok := s.Data.Data["value"].(string)
+	if !ok {
+		return nil, status.Errorf(codes.NotFound, "openbao: secret %q has no text field value", r.GetName())
+	}
+	return &vaultv1.ReadSecretResponse{Value: value}, nil
+}

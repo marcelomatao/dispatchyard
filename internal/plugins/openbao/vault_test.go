@@ -142,6 +142,20 @@ func TestRevokeKeyRevokesOnlyKeys(t *testing.T) {
 	}
 }
 
+func TestReadSecret(t *testing.T) {
+	v := configured(t, &fakeBao{})
+	r, err := v.ReadSecret(t.Context(), &vaultv1.ReadSecretRequest{Name: "postgres_password"})
+	if err != nil || r.GetValue() != "pg-pass" {
+		t.Fatalf("ReadSecret = %v, %v", r, err)
+	}
+	if _, err := v.ReadSecret(t.Context(), &vaultv1.ReadSecretRequest{Name: "../sys"}); code(err) != codes.InvalidArgument {
+		t.Errorf("a path for a name: %v, want InvalidArgument", err)
+	}
+	if _, err := v.ReadSecret(t.Context(), &vaultv1.ReadSecretRequest{Name: "missing"}); code(err) != codes.Unavailable {
+		t.Errorf("a missing secret: %v, want Unavailable", err)
+	}
+}
+
 func TestConfigureRefuses(t *testing.T) {
 	good := map[string]string{"address": "https://bao.example.com:8200", "token": "t",
 		"accounts": `{"openai":"openai/creds/step"}`, "secrets": "secret/dispatchyard"}
