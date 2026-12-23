@@ -135,9 +135,13 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 			return fmt.Errorf("%w %s: %w", ErrRunner, r.Name, err)
 		}
 		if pod := e.GetStarted().GetPodUid(); pod != "" {
-			// The pod its node's agent holds at the lease's memory.
+			// The pod its node's agent holds at the lease's memory. A pod
+			// that cannot be recorded would run with nothing holding it, so
+			// its run is ended, which stops the step.
 			if err := s.leases.Placed(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, pod); err != nil {
-				s.log.WarnContext(ctx, "steprun: record a step's pod; its node agent does not hold it", "lease_id", id, "err", err)
+				s.log.WarnContext(ctx, "steprun: record a step's pod; the step is stopped", "lease_id", id, "err", err)
+				return fmt.Errorf("%w %s: the step's pod could not be recorded for its node agent to hold, "+
+					"so the step was stopped: %w", ErrRunner, r.Name, err)
 			}
 		}
 		if x := e.GetExited(); x != nil && x.GetPeakMemoryBytes() > 0 {

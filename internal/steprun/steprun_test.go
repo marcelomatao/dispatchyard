@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -53,10 +54,14 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	if mode == "fail" {
 		return status.Error(codes.Unavailable, "ssh: dial 192.0.2.5:22: refused")
 	}
-	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: testPod}}}); err != nil {
+	pod := testPod
+	if mode == "bad pod" {
+		pod = "not-a-pod"
+	}
+	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod}}}); err != nil {
 		// A run cancelled before the step started is cancelled all the
 		// same: say so, as a held step would.
-		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf") {
+		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf" || mode == "bad pod") {
 			f.cancelled <- r.GetLeaseId()
 		}
 		return err
@@ -64,7 +69,7 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	switch mode {
 	case "eof":
 		return nil
-	case "hold", "deaf":
+	case "hold", "deaf", "bad pod":
 		select {
 		case <-f.stopped:
 			return s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
@@ -279,7 +284,10 @@ func TestRunSaysWhenTheRunnerDidNotFinish(t *testing.T) {
 			w.runner.mode = mode
 			h := w.holder(t, "build-bot")
 			id := w.granted(t, h, "builder-1")
-			err := w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+			// A run left going would wait for the step: a deadline ends it.
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			err := w.svc.Run(ctx, h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
 			if !errors.Is(err, ErrRunner) {
 				t.Errorf("Run = %v, want ErrRunner", err)
 			}
@@ -305,5 +313,26 @@ func TestRunRefusesALeaseNotGranted(t *testing.T) {
 	case id := <-w.runner.began:
 		t.Errorf("the runner ran %s", id)
 	default:
+	}
+}
+
+// A step whose pod cannot be recorded, so that no node agent would hold
+// it at its memory, is stopped: its run is cancelled and Run says why.
+func TestRunStopsAStepWhosePodCannotBeHeld(t *testing.T) {
+	w := newWorld(t)
+	w.runner.mode = "bad pod"
+	h := w.holder(t, "build-bot")
+	id := w.granted(t, h, "builder-1")
+	err := w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+	if !errors.Is(err, ErrRunner) || !strings.Contains(err.Error(), "could not be recorded") {
+		t.Fatalf("Run = %v, want ErrRunner saying the pod could not be recorded", err)
+	}
+	select {
+	case got := <-w.runner.cancelled:
+		if got != id {
+			t.Errorf("cancelled %s, want %s", got, id)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the runner's run was not cancelled")
 	}
 }
