@@ -1,0 +1,88 @@
+package cli
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/join"
+	"github.com/marcelomatao/dispatchyard/internal/node"
+	"github.com/marcelomatao/dispatchyard/internal/observe"
+)
+
+// nodeFlags adds node's flags to fs: the node agent, which reports this
+// machine's room to the brokers and keeps its certificate renewed.
+func nodeFlags(fs *flag.FlagSet) runFunc {
+	broker := fs.String("broker", "", "the brokers' machines' `address`, https://HOST:PORT")
+	dir := fs.String("dir", defaultNodeDir, "the `folder` the machine's identity is kept in, as node join saved it")
+	caFile := fs.String("broker-ca", "", "a PEM `file` of the CA that issued the brokers' TLS certificate; "+
+		"empty trusts the system's")
+	disk := fs.String("disk", "/", "the file system whose room is the machine's disk, by a `path` on it")
+	every := fs.Duration("every", node.DefaultEvery, "how often to report the machine's room")
+	return func(ctx context.Context, _ string, _, stderr io.Writer) int {
+		u, err := brokerURL(*broker)
+		if err == nil && (*every < time.Second || *every > time.Hour) {
+			err = errors.New("--every must be 1s to 1h")
+		}
+		if err != nil {
+			printf(stderr, "dispatchyard node: %v\n", err)
+			return 2
+		}
+		roots, err := loadRoots(*caFile)
+		if err != nil {
+			printf(stderr, "dispatchyard node: %v\n", err)
+			return 2
+		}
+		log := observe.NewLogger(stderr, nil)
+		agent := &node.Agent{Broker: u, Roots: roots, Dir: *dir, Every: *every, Meter: node.NewMeter(*disk, log), Logger: log}
+		log.InfoContext(ctx, "node agent started", "broker", u.Host, "dir", *dir)
+		err = agent.Run(ctx)
+		switch {
+		case errors.Is(err, join.ErrExpired):
+			log.ErrorContext(ctx, "node agent stopped", "err", err)
+			return 1
+		case err != nil:
+			log.ErrorContext(ctx, "node agent failed", "err", err)
+			return 1
+		}
+		log.InfoContext(ctx, "node agent stopped")
+		return 0
+	}
+}
+
+// defaultNodeDir is where the node's identity is kept by default.
+const defaultNodeDir = "/var/lib/dispatchyard/node"
+
+// brokerURL checks s is the brokers' machines' address, https://HOST:PORT.
+func brokerURL(s string) (*url.URL, error) {
+	u, err := url.Parse(s)
+	if s == "" || err != nil || u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") != "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("--broker must be https://HOST:PORT")
+	}
+	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
+}
+
+// loadRoots reads the PEM certificates of file, or none for the system's
+// when file is empty.
+func loadRoots(file string) (*x509.CertPool, error) {
+	if file == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(file) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(b) {
+		return nil, fmt.Errorf("--broker-ca %s holds no PEM certificate", file)
+	}
+	return roots, nil
+}
