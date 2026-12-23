@@ -161,6 +161,10 @@ type Settings struct {
 	// directory for temporary files.
 	PluginsFile string `json:"plugins_file"`
 	PluginsDir  string `json:"plugins_dir"`
+	// NotifierPlugin is the name, in plugins_file, of the notifier plugin
+	// that tells people of each blocker only a person may answer, in
+	// either mode; empty tells no one but the board.
+	NotifierPlugin string `json:"notifier_plugin"`
 }
 
 // Validate checks the settings as a whole and returns nil only when the broker
@@ -318,6 +322,9 @@ func (s Settings) checkMachines(p *problems) {
 func (s Settings) checkPlugins(p *problems) {
 	if s.PluginsDir != "" && s.PluginsFile == "" {
 		p.invalidf("plugins_dir is set without plugins_file: no plugin would start there")
+	}
+	if s.NotifierPlugin != "" && s.PluginsFile == "" {
+		p.invalidf("notifier_plugin is set without plugins_file, which approves it")
 	}
 	if s.PluginsDir != "" && !filepath.IsAbs(s.PluginsDir) {
 		p.invalidf("plugins_dir %q is not an absolute path", s.PluginsDir)

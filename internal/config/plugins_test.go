@@ -26,5 +26,13 @@ func TestValidatePlugins(t *testing.T) {
 				t.Errorf("%s, %s: %v, want an ErrInvalid about plugins_dir", name, what, err)
 			}
 		}
+		notifier := func(s *Settings) { s.NotifierPlugin = "slack" }
+		if err := with(with(s, plugins), notifier).Validate(); err != nil {
+			t.Errorf("%s, a notifier: %v", name, err)
+		}
+		err := with(s, notifier).Validate()
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "notifier_plugin is set without plugins_file") {
+			t.Errorf("%s, a notifier without the file: %v", name, err)
+		}
 	}
 }
