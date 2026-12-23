@@ -1,4 +1,6 @@
-package node
+// Package peercred says which process is at the other end of a unix
+// socket, as the kernel says, and not as the process claims.
+package peercred
 
 import (
 	"errors"
@@ -7,11 +9,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// peerPID returns the process that connected on conn, as the kernel says.
-func peerPID(conn net.Conn) (int, error) {
+// PID returns the process that connected on conn, as the kernel says.
+func PID(conn net.Conn) (int, error) {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
-		return 0, errors.New("node: not a unix socket")
+		return 0, errors.New("peercred: not a unix socket")
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {

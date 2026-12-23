@@ -1,4 +1,4 @@
-package node
+package peercred
 
 import (
 	"net"
@@ -8,7 +8,7 @@ import (
 )
 
 // The kernel names the process that connected: here, this one.
-func TestPeerPID(t *testing.T) {
+func TestPID(t *testing.T) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "unix", filepath.Join(t.TempDir(), "s"))
 	if err != nil {
@@ -23,7 +23,7 @@ func TestPeerPID(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		pid, err := peerPID(conn)
+		pid, err := PID(conn)
 		if err != nil {
 			pid = -1
 		}
@@ -36,7 +36,7 @@ func TestPeerPID(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	if pid := <-got; pid != os.Getpid() {
-		t.Errorf("peerPID = %d, want %d", pid, os.Getpid())
+		t.Errorf("PID = %d, want %d", pid, os.Getpid())
 	}
 	tcp, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -48,7 +48,7 @@ func TestPeerPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = c2.Close() }()
-	if _, err := peerPID(c2); err == nil {
-		t.Error("peerPID of a TCP connection")
+	if _, err := PID(c2); err == nil {
+		t.Error("PID of a TCP connection")
 	}
 }

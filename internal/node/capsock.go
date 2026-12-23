@@ -11,6 +11,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/peercred"
 )
 
 // CapRequest is what dispatchyard exec asks the node agent on its socket:
@@ -84,7 +86,7 @@ func (s *capServer) answer(ctx context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(capTimeout))
 	reply := func(a CapAnswer) { _ = json.NewEncoder(conn).Encode(a) }
-	pid, err := peerPID(conn)
+	pid, err := peercred.PID(conn)
 	if err != nil {
 		reply(CapAnswer{Error: "the agent cannot tell which process is asking"})
 		return
