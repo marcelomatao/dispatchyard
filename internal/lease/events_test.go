@@ -38,6 +38,8 @@ func TestEventDataIsTheDocumentedJSON(t *testing.T) {
 			`{"lease_id":"l1","reason":"released","used":{"memory_bytes":2048,"disk_bytes":0,"cpu_millis":0,"tokens":0}}`},
 		TypeTakenBack: {takenBack(acme, "l1", "builder-1 is tight on memory", t0), "broker",
 			`{"lease_id":"l1","reason":"builder-1 is tight on memory"}`},
+		TypeMeasured: {measured(acme, "builder-1", "l1", 4096, t0), "machine:builder-1",
+			`{"lease_id":"l1","machine":"builder-1","peak_memory_bytes":4096}`},
 	}
 	for typ, tc := range tests {
 		if tc.e.Type != typ {

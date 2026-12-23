@@ -44,6 +44,10 @@ const (
 	// the step made, as its agent says at release. A count left out is
 	// unknown.
 	TypeChangeClaimed = "dev.dispatchyard.lease.change_claimed"
+	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes"}, the most
+	// memory the step used, as the node agent of the machine the lease
+	// holds measured it, once the step ended.
+	TypeMeasured = "dev.dispatchyard.lease.measured"
 )
 
 // The reasons a lease is released.
@@ -177,6 +181,17 @@ func kept(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event 
 type changeData struct {
 	LeaseID string `json:"lease_id"`
 	Change  Change `json:"change"`
+}
+
+type measuredData struct {
+	LeaseID         string `json:"lease_id"`
+	Machine         string `json:"machine"`
+	PeakMemoryBytes uint64 `json:"peak_memory_bytes"`
+}
+
+func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Time) eventlog.Event {
+	return newEvent(c, "machine:"+machine, TypeMeasured, id, at,
+		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak})
 }
 
 func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, at time.Time) eventlog.Event {
