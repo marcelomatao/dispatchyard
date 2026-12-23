@@ -1,0 +1,10 @@
+{
+  "name": "slack",
+  "kind": "notifier",
+  "version": "0.1.0",
+  "needs": [
+    {"name": "token", "kind": "secret", "why": "a Slack bot token that may post to the channel (chat:write)"},
+    {"name": "channel", "kind": "setting", "why": "the id of the channel blockers are posted to, such as C0123ABCD"},
+    {"name": "api", "kind": "setting", "why": "Slack's Web API, https://slack.com/api"}
+  ]
+}

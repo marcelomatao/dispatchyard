@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	notifierv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // An agent's question is text to show: it mentions no one, makes no link,
@@ -50,5 +51,15 @@ func TestConfigureRefuses(t *testing.T) {
 		if _, err := configure(g); err == nil {
 			t.Errorf("%s: configured", name)
 		}
+	}
+}
+
+func TestManifest(t *testing.T) {
+	m, err := plugins.ParseManifest(Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != Name || m.Kind != Kind || m.Version != Version || len(m.Needs) != 3 {
+		t.Errorf("manifest %+v", m)
 	}
 }
