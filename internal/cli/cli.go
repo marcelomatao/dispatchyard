@@ -17,6 +17,7 @@ Commands:
   mcp        serve the broker's MCP tools to an agent on stdin and stdout
   migrate    set up the cluster's Postgres schema, as the role that owns it
   node       run the node agent on this machine
+  exec       run a leased step under its lease's memory cap
   ctl        talk to a running broker
   login      sign in to a cluster's broker through its sign-in provider
   blockers   list, show and answer agents' blockers
@@ -82,6 +83,9 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		}
 		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags.\n", "log verify")
 		return 2
+	}
+	if args[0] == "exec" {
+		return runExec(ctx, args[1:], stderr)
 	}
 	if args[0] == "node" && len(args) >= 2 && args[1] == "join" {
 		return runNodeJoin(ctx, args[2:], stdout, stderr)

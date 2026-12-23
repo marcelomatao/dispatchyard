@@ -26,6 +26,10 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		"empty trusts the system's")
 	disk := fs.String("disk", "/", "the file system whose room is the machine's disk, by a `path` on it")
 	every := fs.Duration("every", node.DefaultEvery, "how often to report the machine's room")
+	cgroupRoot := fs.String("cgroup-root", "", "a cgroup v2 `folder` the agent owns, to cap leased steps in; "+
+		"empty caps none")
+	socket := fs.String("socket", defaultNodeSocket, "the unix socket `path` dispatchyard exec asks on, "+
+		"with --cgroup-root")
 	return func(ctx context.Context, _ string, _, stderr io.Writer) int {
 		u, err := brokerURL(*broker)
 		if err == nil && (*every < time.Second || *every > time.Hour) {
@@ -42,9 +46,15 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		}
 		log := observe.NewLogger(stderr, nil)
 		agent := &node.Agent{Broker: u, Roots: roots, Dir: *dir, Every: *every, Meter: node.NewMeter(*disk, log), Logger: log}
+		if *cgroupRoot != "" {
+			agent.Socket, agent.CgroupRoot = *socket, *cgroupRoot
+		}
 		log.InfoContext(ctx, "node agent started", "broker", u.Host, "dir", *dir)
 		err = agent.Run(ctx)
 		switch {
+		case errors.Is(err, node.ErrNoCgroups):
+			log.ErrorContext(ctx, "node agent cannot cap steps", "err", err)
+			return 2
 		case errors.Is(err, join.ErrExpired):
 			log.ErrorContext(ctx, "node agent stopped", "err", err)
 			return 1
