@@ -30,7 +30,8 @@ const (
 )
 
 // The plugin, run by the plugin host with the service account's rights
-// only, passes the contract every runner must pass, and runs steps as jobs on a real cluster: one that ends streams its
+// only, passes the contract every runner must pass, and runs steps as
+// jobs on a real cluster: one that ends streams its
 // output and its exit code, its pod has the lease's caps, and one that is
 // stopped ends, with its job gone.
 func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
