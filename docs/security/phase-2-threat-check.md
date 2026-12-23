@@ -9,8 +9,8 @@
 
 Checked: 2026-12-23, against `main` at `4e673f7`, whose required CI jobs passed.
 Plan tasks P2-01 to P2-26, less P2-23 and P2-24, which change code outside this
-repository. P2-21, the chart with two or more brokers, is not on `main` yet and is
-not checked here.
+repository. P2-21, the chart with two or more brokers, merged after that as #43
+(`e1f0c31`) and is checked in its own section below.
 
 This page takes each row of the design's threat table, says what phase 2 changed,
 names the control as it is built and the tests that prove it, and lists what is
@@ -45,6 +45,31 @@ the phase 1 page that still applies.
 | T11 | **A poisoned release** | Partly | `go.mod` matches the phase 2 library review (go-spiffe v2.10.0, go-systemd v22.8.0, godbus v5.2.4, x/crypto v0.61.0, client-go/api/apimachinery v0.37.4, the S3 SDK); none of the refused libraries is present. CI's `modules` job fails if the broker compiles client-go, x/crypto/ssh, go-systemd, godbus, go-plugin, openbao or minio; depguard forbids aws `config`, `processcreds` and `clientcmd`. Test images are pinned by digest. The change size (P2-26) runs `git -C DIR` with fixed arguments and hex-checked ids and is stored as the agent's claim (`sdk/go/change.go`). | CI jobs `modules`, `release-config`, `image`; `TestChangeWithoutABaseOrANumber`, `TestWithLeaseSendsTheChangeSize`, `TestReleaseTakesTheChangeSize`, `TestChangeSizes` | 4 |
 | T12 | **Secrets in blocker text** (phase 2's new fields) | Yes | A lease's `repo` and `command` are masked and bounded (256 and 1024 characters); lease reasons are fixed strings; machine, account and provider names are `[A-Za-z0-9._-]`, at most 63 bytes (`lease/service.go`, `resource/check.go`). Slack gets the already-masked question, cut at 1000 runes, never the evidence; its errors carry only Slack's code. Each plugin stderr line goes to the masking logger. Step output from `/leases/v1/run` streams only to the caller, at most 64 KiB a line, and is never logged. The wrap and the key are never logged or recorded. | `TestRequestChecksAndMasksTheStep`, `TestMessage`, I: `TestIntegrationABlockerIsPostedToTheChosenChannel`, `TestLeaseRunSplitsOutputAndKeepsTheAnswerOpen`, `TestNewLoggerMasks`, `TestHandlerMasksEveryLoggedCorpusKey` | P1: 15, 20 |
 
+
+## The chart with two or more brokers (P2-21)
+
+Checked 2026-12-23 against `e1f0c31`. With `server.replicas` above 1, every broker
+mounts one data volume, which the chart refuses unless it is ReadWriteMany or an
+existing claim; `persistence.allowReadWriteOnceForTests` lifts that for tests on one
+node only. Nothing new is shared beyond what one broker already held: the same keys
+folder, checkpoint folder and Postgres log.
+
+- **Keys made by two brokers at once:** the key store links each new key in and never
+  renames over one, so when two brokers make a customer's key at the same moment one
+  wins and both read the winner (`sealing/filekeystore.go`). Proved by
+  `TestFileKeyStoreSharedByTwoBrokers`, which fails if the link is changed to a rename.
+- **Grants and checkpoints while the leader changes (T5, T8):** only the leader sweeps,
+  admits the queue and takes checkpoints, with fenced writes (P2-20). The install test
+  force-deletes the leading broker's pod while 8 leases are asked for, at most 2 at once:
+  each was granted and released once, never more than 2 held, a new holder and term
+  took over and granted the rest (`deploy/helm/tests/takeover` [install]).
+- **Agents' MCP sessions:** they live in one broker's memory, so the Service keeps each
+  client on one broker (`sessionAffinity: ClientIP`); a client behind a NAT that
+  changes its address, or a broker that stops, starts a new session.
+- **Open:** brokers on different nodes and a real ReadWriteMany volume were not
+  tested (the install test runs on one node); the volume's own access control, and
+  that every broker can read every customer's wrapped keys, are as they were with one
+  broker.
 
 ## Open items
 
@@ -100,4 +125,4 @@ Severity is for a cluster broker that one team uses.
 
 ## Not checked
 
-- P2-21, the chart with two or more brokers, which is not on `main` yet.
+- Two or more brokers on different nodes, or on a real ReadWriteMany volume.
