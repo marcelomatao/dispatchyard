@@ -37,6 +37,7 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/blockers/{id}/answer":  role.Answer,
 		"POST /board/blockers/{id}/answer": role.Answer,
 		"GET /board/agents":                role.Read,
+		"GET /board/leases":                role.Read,
 		"GET /board/machines":              role.Read,
 		// Making a join code adds a machine: admins.
 		"GET /board/machines/join":  role.Manage,
@@ -113,6 +114,7 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("GET /board/blockers/{id}/answer", bd.answerForm)
 	r.HandleFunc("POST /board/blockers/{id}/answer", bd.answer)
 	r.HandleFunc("GET /board/agents", bd.agents)
+	r.HandleFunc("GET /board/leases", bd.leases)
 	r.HandleFunc("GET /board/machines", bd.machines)
 	r.HandleFunc("GET /board/machines/join", bd.joinForm)
 	r.HandleFunc("POST /board/machines/join", bd.makeJoinCode)

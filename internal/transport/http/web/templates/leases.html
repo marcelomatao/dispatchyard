@@ -1,0 +1,75 @@
+{{define "content"}}
+{{template "lease-list" .Page}}
+{{end}}
+
+{{define "lease-list"}}<section id="lease-list">
+<h2>Queue</h2>
+{{with .Queue}}
+<p>Steps get room by urgency, then by age; a step further back that fits goes before one ahead that does not.</p>
+<table id="queue">
+<thead><tr><th>Place</th><th>Agent</th><th>Step</th><th>Urgency</th><th>Repository</th><th>Command</th><th>Asked</th><th>Why it waits</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="lease-{{.ID}}">
+<td>{{.Place}}</td><td>{{.Agent}}</td><td>{{.Kind}}</td><td>{{.Urgency}}</td>
+<td class="agent-text">{{.Repo}}</td><td class="agent-text"><code>{{.Command}}</code></td>
+<td>{{with .Requested}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{.Why}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No step is waiting.</p>
+{{end}}
+<h2>Holding room</h2>
+{{with .Holding}}
+<table id="holding">
+<thead><tr><th>Agent</th><th>Owner</th><th>Step</th><th>Holds</th><th>State</th><th>Since</th><th>Command</th><th>The owner is asked</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="lease-{{.ID}}">
+<td>{{.Agent}}</td><td>{{.Owner}}</td><td>{{.Kind}}</td><td>{{.Holds}}</td>
+<td>{{if eq .State "taken_back"}}taken back: {{.Why}}{{else}}{{.State}}{{end}}</td>
+<td>{{with .Moved}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td class="agent-text"><code>{{.Command}}</code></td>
+<td>{{if .Asked}}{{.Asked}}{{with .Asks}}, since <time datetime="{{.ISO}}">{{.Text}}</time>{{end}}
+{{- end}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No lease holds room.</p>
+{{end}}
+<h2>Released</h2>
+{{with .Released}}
+<table id="released">
+<thead><tr><th>Agent</th><th>Step</th><th>Held</th><th>Released</th><th>Why</th><th>Change</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr id="lease-{{.ID}}">
+<td>{{.Agent}}</td><td>{{.Kind}}</td><td>{{.Holds}}</td>
+<td>{{with .Moved}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{.Why}}</td><td>{{.Change}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+{{else}}
+<p>No lease was released yet.</p>
+{{end}}
+{{with .Older}}<p>{{.}} leases released longer ago are not shown.</p>{{end}}
+{{with .Changes}}
+<h2>Size of changes</h2>
+<p>Lines added and removed per commit, as the agents said at release.</p>
+<table id="changes">
+<thead><tr><th>Step</th><th>Releases</th><th>Commits</th><th>Mean</th><th>Median</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr><td>{{.Kind}}</td><td>{{.Releases}}</td><td>{{.Commits}}</td><td>{{.Mean}}</td><td>{{.Median}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{end}}
+</section>{{end}}
