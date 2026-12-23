@@ -105,7 +105,8 @@ func hostKeyAlgorithms(lines, addr string) ([]string, error) {
 			continue
 		}
 		if key.Type() == ssh.KeyAlgoRSA {
-			algos = append(algos, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA)
+			// Not ssh-rsa, whose signatures are SHA-1.
+			algos = append(algos, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
 		} else {
 			algos = append(algos, key.Type())
 		}

@@ -49,7 +49,7 @@ itself before you trust it. The runner asks each machine for the kinds of
 host key granted for it, so granting the ed25519 key alone is enough:
 
 ```sh
-ssh-keyscan -t ed25519 10.0.0.5 10.0.0.6 > runner-known-hosts
+ssh-keyscan -t ed25519 192.0.2.5 192.0.2.6 > runner-known-hosts
 ```
 
 Approve it in the plugins file (see [Plugins](plugins.md)):
@@ -60,10 +60,10 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
   "publisher": "dispatchyard",
   "program": "/usr/lib/dispatchyard/plugins/dispatchyard-ssh-runner",
   "grants": {
-    "machines": "builder-1=dy@10.0.0.5\nbuilder-2=dy@10.0.0.6:2222",
-    "known_hosts": "10.0.0.5 ssh-ed25519 AAAA...\n[10.0.0.6]:2222 ssh-ed25519 AAAA...",
+    "machines": "builder-1=dy@192.0.2.5\nbuilder-2=dy@192.0.2.6:2222",
+    "known_hosts": "192.0.2.5 ssh-ed25519 AAAA...\n[192.0.2.6]:2222 ssh-ed25519 AAAA...",
     "key": "/etc/dispatchyard/runner-key",
-    "ssh": "the builders' ssh ports, 10.0.0.5:22 and 10.0.0.6:2222"
+    "ssh": "the builders' ssh ports, 192.0.2.5:22 and 192.0.2.6:2222"
   }
 }
 ```
