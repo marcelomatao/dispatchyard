@@ -1,6 +1,9 @@
 {{define "content"}}
-{{with .Page}}
-<section id="machine-list">
+{{template "machine-list" .Page}}
+{{end}}
+
+{{define "machine-list"}}<section id="machine-list">
+{{with .}}
 {{with .Machines}}
 <table id="machines">
 <thead><tr><th>Machine</th><th>Memory free</th><th>Disk free</th><th>Processor free</th><th>Graphics cards</th><th>Reported</th><th>By</th></tr></thead>
@@ -39,6 +42,5 @@
 {{else}}
 <p>No model account has reported yet.</p>
 {{end}}
-</section>
 {{end}}
-{{end}}
+</section>{{end}}
