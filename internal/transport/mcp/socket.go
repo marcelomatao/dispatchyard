@@ -29,6 +29,9 @@ type SocketOptions struct {
 	// patterns, with the same checks as Path; they find the connection's
 	// peer with SocketPeer.
 	Routes map[string]http.Handler
+	// Starter, when set, starts model calls' leases at LeaseStartPath,
+	// with the same checks as Path, for the socket's caller.
+	Starter Starter
 }
 
 type peerKey struct{}
@@ -86,6 +89,12 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 		log.Error("mcp: the answer keys cannot be published", "err", err)
 	case keys != nil:
 		mux.Handle(AnswerKeysPath, ownerOnly(keys))
+	}
+	if opts.Starter != nil {
+		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, log, func(r *http.Request) (Caller, bool) {
+			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
+			return localCaller(peer.UID), ok
+		})))
 	}
 	for pattern, h := range opts.Routes {
 		mux.Handle(pattern, ownerOnly(h))
