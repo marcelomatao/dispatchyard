@@ -82,10 +82,10 @@ program in a pod does.
 - The step's command is its arguments, with no shell between them.
 - The lease's memory and processor time are the pod's requests, and its
   processor time is its limit too. It has no memory limit: a memory limit
-  would kill the step when it reached it. Holding it at its memory is to be
-  the node agent's job on Kubernetes, which is not built yet: until it is,
-  a step can use more memory than its lease and crowd out others on its
-  node.
+  would kill the step when it reached it. The node agent of the step's
+  node holds the pod at its memory instead ([Node agents on
+  Kubernetes](kubernetes-nodes.md)); on a node with none, a step can use
+  more memory than its lease and crowd out others there.
 - It runs as user and group 65532, never root, and gets no service account
   token, no service links, no extra privileges, no capabilities and the
   runtime's default seccomp profile, which the restricted level allows.

@@ -157,9 +157,9 @@ type Caps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Memory the step is held at: above it the step is slowed and its
 	// memory reclaimed, never killed for it. The ssh runner holds the step
-	// there. The Kubernetes runner only asks the scheduler for it, as the
-	// pod's request, until the node agents on Kubernetes hold its pods
-	// there: until then, a step on Kubernetes is not held at its memory.
+	// there. The Kubernetes runner asks the scheduler for it, as the pod's
+	// request, and the node agent of the pod's node holds the pod there:
+	// on a node with no node agent, the step is not held at its memory.
 	MemoryHighBytes uint64 `protobuf:"varint,1,opt,name=memory_high_bytes,json=memoryHighBytes,proto3" json:"memory_high_bytes,omitempty"`
 	// Processor time, in thousandths of a core.
 	CpuMillis     uint64 `protobuf:"varint,2,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`

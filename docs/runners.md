@@ -38,9 +38,9 @@ and only node agents report. So each machine a runner runs steps on runs
 and machine name as in `runners`, only to report its memory, processor
 and disk. The node agent caps nothing there: the runner does. On a
 machine reached over ssh, install and join the node agent as on any
-other machine. On Kubernetes, node agents are to run on every node as a
-DaemonSet, which is not built yet: until it is, a Kubernetes node gets
-no lease.
+other machine. On Kubernetes, the node agents run on every node as a
+DaemonSet, and hold the runner's pods at their memory too: see [Node
+agents on Kubernetes](kubernetes-nodes.md).
 
 ## Run a step
 
