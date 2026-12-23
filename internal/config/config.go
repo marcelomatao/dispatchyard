@@ -297,9 +297,9 @@ func (s Settings) checkMachines(p *problems) {
 	if s.MachineListen == "" {
 		return
 	}
-	if _, _, err := net.SplitHostPort(s.MachineListen); err != nil {
+	if _, port, err := net.SplitHostPort(s.MachineListen); err != nil {
 		p.invalidf("machine_listen %q is not a host:port, such as \":8444\"", s.MachineListen)
-	} else if s.MachineListen == s.Listen {
+	} else if s.MachineListen == s.Listen && port != "0" {
 		p.invalidf("machine_listen is listen: machines are served on a port of their own")
 	}
 }

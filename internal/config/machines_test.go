@@ -17,6 +17,10 @@ func TestValidateMachines(t *testing.T) {
 	if err := with(goodCluster(), machines).Validate(); err != nil {
 		t.Errorf("all three: %v", err)
 	}
+	freePorts := func(s *Settings) { s.Listen, s.MachineListen = "127.0.0.1:0", "127.0.0.1:0" }
+	if err := with(with(goodCluster(), machines), freePorts).Validate(); err != nil {
+		t.Errorf("two free ports: %v", err)
+	}
 	for name, change := range map[string]func(*Settings){
 		"no listen":          func(s *Settings) { s.MachineListen = "" },
 		"no key":             func(s *Settings) { s.MachineCAKeyFile = "" },
