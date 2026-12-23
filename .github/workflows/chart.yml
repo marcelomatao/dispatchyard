@@ -1,6 +1,8 @@
 # The Helm chart's tests (P1-28): lint and render every value set, good and
-# bad, and install the chart on a throwaway kind cluster. They run on changes
-# to the chart, the binary or what it reads from its settings, and nightly.
+# bad, and install the chart on a throwaway kind cluster, where the takeover
+# drill removes the leading broker (P2-21). They run on changes to the chart,
+# the binary, what it reads from its settings, what the drill reads from the
+# log, and nightly.
 name: chart
 
 on:
@@ -10,6 +12,9 @@ on:
       - "cmd/**"
       - "internal/config/**"
       - "internal/server/**"
+      - "internal/eventlog/**"
+      - "internal/lease/**"
+      - "sdk/go/**"
       - ".github/workflows/chart.yml"
   push:
     branches: [main]
@@ -18,6 +23,9 @@ on:
       - "cmd/**"
       - "internal/config/**"
       - "internal/server/**"
+      - "internal/eventlog/**"
+      - "internal/lease/**"
+      - "sdk/go/**"
       - ".github/workflows/chart.yml"
   schedule:
     - cron: "41 3 * * *" # 03:41 UTC every night
@@ -82,6 +90,8 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
             -ldflags "-s -w -X main.version=ci" \
             -o "$RUNNER_TEMP/image/linux/amd64/dispatchyard" ./cmd/dispatchyard
+      - name: Build the takeover drill, which runs inside the kind node
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/takeover" ./deploy/helm/tests/takeover
       - name: Build the image, locally only
         run: |
           docker build --platform linux/amd64 -f deploy/container/Dockerfile \
@@ -89,4 +99,5 @@ jobs:
       - name: Install the chart on kind and check the broker
         env:
           BINARY: ${{ runner.temp }}/image/linux/amd64/dispatchyard
+          TAKEOVER: ${{ runner.temp }}/takeover
         run: deploy/helm/tests/test-install.sh

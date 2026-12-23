@@ -10,6 +10,11 @@ metadata:
     app.kubernetes.io/component: server
 spec:
   type: {{ .Values.service.type }}
+  {{- if gt (int .Values.server.replicas) 1 }}
+  # An MCP session lives in the broker that opened it, so a client's
+  # requests stay with one broker while it serves.
+  sessionAffinity: ClientIP
+  {{- end }}
   selector:
     {{- include "dispatchyard.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: server

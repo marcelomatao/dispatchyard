@@ -1,0 +1,4 @@
+# expect: server.replicas is 2 but persistence.accessModes has no ReadWriteMany
+# Brokers on other nodes could not mount a ReadWriteOnce volume.
+server:
+  replicas: 2

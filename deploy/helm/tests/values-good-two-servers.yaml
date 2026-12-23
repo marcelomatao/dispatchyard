@@ -1,0 +1,5 @@
+# Two brokers on a ReadWriteMany volume: one leads, the other takes over.
+server:
+  replicas: 2
+persistence:
+  accessModes: [ReadWriteMany]
