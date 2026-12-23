@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"os"
@@ -127,5 +128,27 @@ func TestRunClusterRefusesBadConfig(t *testing.T) {
 				t.Errorf("the error shows the client secret: %v", err)
 			}
 		})
+	}
+}
+
+// A listener RunCluster is given in place of an address is served on, and
+// closed however it returns, even when the config is refused first.
+func TestRunClusterClosesTheListenerItIsGiven(t *testing.T) {
+	var lc net.ListenConfig
+	lis, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = RunCluster(t.Context(), ClusterConfig{Listener: lis})
+	if err == nil || !strings.Contains(err.Error(), "mcp_resource") {
+		t.Fatalf("RunCluster() error = %v, want one about the MCP resource, not about a listen address", err)
+	}
+	// A listener left open would wait for a connection: a deadline ends it.
+	if err := lis.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Second)); err != nil &&
+		!errors.Is(err, net.ErrClosed) {
+		t.Fatal(err)
+	}
+	if _, err := lis.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("the listener after RunCluster returned: Accept() = %v, want it closed", err)
 	}
 }

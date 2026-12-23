@@ -25,6 +25,11 @@ import (
 type ClusterConfig struct {
 	// Listen is the host:port to serve HTTPS on; port 0 picks a free port.
 	Listen string
+	// Listener, when set, is served on instead of opening Listen, and is
+	// closed when RunCluster returns. It lets a caller that must name the
+	// address before the broker starts hold the port from the moment it
+	// picks it.
+	Listener net.Listener
 	// TLSCertFile and TLSKeyFile are the PEM files of the certificate and
 	// its private key.
 	TLSCertFile string
@@ -66,7 +71,7 @@ type ClusterConfig struct {
 // by the board's live route, the admin API,
 // over gRPC and as JSON under /v1/, the event stream at /events/v1, with
 // the admin API's sign-in, and the MCP tools to agents, over
-// HTTPS, TLS 1.3 only, on cfg.Listen until ctx is done, then stops, letting
+// HTTPS, TLS 1.3 only, on cfg.Listener or cfg.Listen until ctx is done, then stops, letting
 // running requests finish for up to ten seconds. Every page but sign-in
 // needs a signed-in person with a role that opens it; every admin call but
 // Health a person's ID token from the sign-in provider, issued to the
@@ -74,7 +79,11 @@ type ClusterConfig struct {
 // that allows the call; and every MCP request a registered agent's access
 // token for the broker's resource. It returns nil after a clean stop.
 func RunCluster(ctx context.Context, cfg ClusterConfig) error {
-	if cfg.Listen == "" {
+	if cfg.Listener != nil {
+		// Closed however RunCluster returns; closing it after the server
+		// has is harmless.
+		defer func() { _ = cfg.Listener.Close() }()
+	} else if cfg.Listen == "" {
 		return errors.New("server: no listen address")
 	}
 	if cfg.Agents.Resource == "" {
@@ -185,10 +194,12 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return errors.Join(err, stopAdminAndMachines())
 	}
 	defer stopLeading()
-	var lc net.ListenConfig
-	lis, err := lc.Listen(ctx, "tcp", cfg.Listen)
-	if err != nil {
-		return errors.Join(fmt.Errorf("server: listen for https: %w", err), stopAdminAndMachines())
+	lis := cfg.Listener
+	if lis == nil {
+		var lc net.ListenConfig
+		if lis, err = lc.Listen(ctx, "tcp", cfg.Listen); err != nil {
+			return errors.Join(fmt.Errorf("server: listen for https: %w", err), stopAdminAndMachines())
+		}
 	}
 
 	var wg sync.WaitGroup
