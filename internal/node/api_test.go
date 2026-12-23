@@ -24,6 +24,8 @@ var nodeAPI = []string{
 	"Cap", "Leases", "LeasesHandler", "Peak", "PeakPath", "StartPath",
 	// Capping a step holds it at its memory cap; it never stops it.
 	"ErrNoCgroups",
+	// The brokers' refusal of a call the agent made.
+	"RefusedError", "RefusedError.Error",
 }
 
 // sources parses the package's own files, not its tests.

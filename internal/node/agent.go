@@ -115,11 +115,20 @@ func (a *Agent) report(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(Report{Memory: m.Memory, Disk: m.Disk, CPU: m.CPU, GPUs: m.GPUs})
+	return a.post(ctx, ReportPath, Report{Memory: m.Memory, Disk: m.Disk, CPU: m.CPU, GPUs: m.GPUs}, nil)
+}
+
+// post sends in as JSON to the brokers' path, with the machine's current
+// certificate, and decodes the answer into out unless it is nil. An answer
+// other than 200 or 204 is an error that carries the brokers' message and
+// its status.
+func (a *Agent) post(ctx context.Context, path string, in, out any) error {
+	b, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Broker.ResolveReference(&url.URL{Path: ReportPath}).String(), bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Broker.ResolveReference(&url.URL{Path: path}).String(),
+		bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -129,12 +138,27 @@ func (a *Agent) report(ctx context.Context) error {
 		return fmt.Errorf("node: reach the broker: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusNoContent {
-		var e struct{ Error string }
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxReport))
-		_ = json.Unmarshal(raw, &e)
-		return fmt.Errorf("node: the broker refused the report (%d): %s", resp.StatusCode, e.Error)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReport))
+	if err != nil {
+		return fmt.Errorf("node: read the broker's answer: %w", err)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		var e struct{ Error string }
+		_ = json.Unmarshal(raw, &e)
+		return &RefusedError{Status: resp.StatusCode, Message: e.Error}
+	}
+	if out != nil {
+		return json.Unmarshal(raw, out)
+	}
 	return nil
+}
+
+// RefusedError is the brokers' refusal of a node agent's call.
+type RefusedError struct {
+	Status  int
+	Message string
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("node: the broker refused (%d): %s", e.Status, e.Message)
 }
