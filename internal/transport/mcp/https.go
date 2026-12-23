@@ -26,6 +26,10 @@ type HTTPSOptions struct {
 	// to anyone at AnswerKeysPath on the resource's host. None serves
 	// nothing there.
 	AnswerKeys []answer.PublicKey
+	// Starter, when set, starts model calls' leases at LeaseStartPath on
+	// the resource's host, behind the guard, for the agent whose token it
+	// checked.
+	Starter Starter
 }
 
 // NewHTTPSHandler returns the MCP endpoint of cluster mode: the MCP
@@ -85,6 +89,14 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (*HTTPSHa
 		mcpHandler.ServeHTTP(w, r)
 	}))))
 	paths := []string{path, meta.Path()}
+	if opts.Starter != nil {
+		mux.Handle("POST "+LeaseStartPath, onlyHost(g.Wrap(leaseStartHandler(opts.Starter, log,
+			func(r *http.Request) (Caller, bool) {
+				c, _, ok := httpsCall(r)
+				return c, ok
+			}))))
+		paths = append(paths, LeaseStartPath)
+	}
 	keys, err := answerKeysHandler(opts.AnswerKeys)
 	if err != nil {
 		return nil, fmt.Errorf("mcptransport: publish the answer keys: %w", err)
@@ -107,7 +119,8 @@ type HTTPSHandler struct {
 func (h *HTTPSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
 // Paths returns the paths the handler serves: the resource's, its
-// metadata's and, with answer keys, AnswerKeysPath.
+// metadata's, with answer keys AnswerKeysPath, and with a Starter
+// LeaseStartPath.
 func (h *HTTPSHandler) Paths() []string { return slices.Clone(h.paths) }
 
 // resourceHost returns u's host in lower case with the https port, 443,

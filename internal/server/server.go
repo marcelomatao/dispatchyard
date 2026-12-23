@@ -199,7 +199,7 @@ func Run(ctx context.Context, cfg Config) error {
 			Auth: cfg.Authenticator, Peer: mcptransport.SocketPeer,
 		}, events)
 		sock := mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
-			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(),
+			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
 			Routes: map[string]http.Handler{"GET " + httptransport.EventsPath: api},
 		})
 		sock.RegisterOnShutdown(events.Close)

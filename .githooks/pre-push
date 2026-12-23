@@ -14,11 +14,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$zero" ] && continue                   # deleting a branch
   case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac # tags and other refs
 
-  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-    commits="$(git rev-list --reverse --no-merges "$local_sha" --not --remotes)"
-  else
-    commits="$(git rev-list --reverse --no-merges "$remote_sha..$local_sha")"
-  fi
+  # The commits no remote branch has yet. A commit that one has, such as
+  # main's commits merged into a branch to bring it up to date, was checked
+  # when it was published there, by this hook or by CI before it merged.
+  commits="$(git rev-list --reverse --no-merges "$local_sha" --not --remotes)"
   for c in $commits; do
     "$guards/check-commit.sh" --commit "$c" || refused=1
   done

@@ -19,6 +19,7 @@ import (
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // DefaultGrace is how long a step has to end once asked to stop.
@@ -117,7 +118,7 @@ func Serve(ctx context.Context, path string, r Server) error {
 	if err != nil {
 		return fmt.Errorf("runner: %w", err)
 	}
-	s := grpc.NewServer()
+	s := grpc.NewServer(plugins.ServerOptions()...)
 	healthpb.RegisterHealthServer(s, health.NewServer())
 	pluginv1.RegisterPluginServer(s, r)
 	runnerv1.RegisterRunnerServer(s, r)

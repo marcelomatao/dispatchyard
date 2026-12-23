@@ -101,7 +101,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		return fmt.Errorf("server: %w", err)
 	}
 	mcpHandler, err := mcptransport.NewHTTPSHandler(mcpSrv, guard, mcptransport.HTTPSOptions{
-		Logger: log, AnswerKeys: cfg.Sessions.answerKeys(),
+		Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
 	})
 	if err != nil {
 		return fmt.Errorf("server: %w", err)
