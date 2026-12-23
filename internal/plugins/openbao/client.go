@@ -75,7 +75,9 @@ func (c *client) do(ctx context.Context, method, path, wrapTTL string, body, out
 		rd = bytes.NewReader(b)
 	}
 	u := c.base.ResolveReference(&url.URL{Path: "/v1/" + strings.TrimPrefix(path, "/")})
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
+	// The host is the OpenBao address an admin granted, checked in
+	// newClient, and the path one of the plugin's own.
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd) //nolint:gosec // see above
 	if err != nil {
 		return err
 	}
@@ -87,7 +89,7 @@ func (c *client) do(ctx context.Context, method, path, wrapTTL string, body, out
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Do(req) //nolint:gosec // the admin's OpenBao, as above
 	if err != nil {
 		return fmt.Errorf("openbao: %s %s: %w", method, path, err)
 	}
