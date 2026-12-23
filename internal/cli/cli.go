@@ -83,6 +83,9 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags.\n", "log verify")
 		return 2
 	}
+	if args[0] == "node" && len(args) >= 2 && args[1] == "join" {
+		return runNodeJoin(ctx, args[2:], stdout, stderr)
+	}
 	if args[0] == "keys" {
 		if len(args) >= 2 && args[1] == "checkpoint" {
 			return runKeysCheckpoint(args[2:], stdout, stderr)
