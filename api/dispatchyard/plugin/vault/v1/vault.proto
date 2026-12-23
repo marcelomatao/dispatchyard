@@ -1,0 +1,56 @@
+// Version 1 of the vault plugins' protocol: what a plugin of kind "vault"
+// serves beside dispatchyard.plugin.v1.Plugin. A vault issues each model
+// call's lease a short-lived key for one model account, which the broker
+// passes on without being able to read it, and holds the broker's own
+// secrets. Field numbers are never reused; a change that is not backward
+// compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.vault.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1;vaultv1";
+
+service Vault {
+  // IssueKey issues a key for one model account, for one lease. The
+  // vault returns it wrapped: a single-use token that the step trades at
+  // the vault for the key itself, so the broker never holds the key.
+  rpc IssueKey(IssueKeyRequest) returns (IssueKeyResponse);
+  // RevokeKey ends a key before its time, when its lease ends.
+  rpc RevokeKey(RevokeKeyRequest) returns (RevokeKeyResponse);
+  // ReadSecret reads one of the broker's own secrets, such as its
+  // database password, by name.
+  rpc ReadSecret(ReadSecretRequest) returns (ReadSecretResponse);
+}
+
+message IssueKeyRequest {
+  // The lease the key is for, and the model account it opens.
+  string lease_id = 1;
+  string account = 2;
+  // How long the step has to trade the wrapped key for the key.
+  uint32 unwrap_within_seconds = 3;
+}
+
+message IssueKeyResponse {
+  // The single-use token that unwraps to the key, at the vault.
+  string wrapped = 1;
+  // The vault's own id of the key, which RevokeKey takes; not a secret.
+  string key_id = 2;
+  // When the key stops working, if it is not revoked before.
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message RevokeKeyRequest {
+  string key_id = 1;
+}
+
+message RevokeKeyResponse {}
+
+message ReadSecretRequest {
+  string name = 1;
+}
+
+message ReadSecretResponse {
+  string value = 1;
+}
