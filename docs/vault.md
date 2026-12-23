@@ -28,7 +28,10 @@ bao kv put secret/dispatchyard/postgres_password value='...'
 base64. Every broker of the cluster reads the same one.
 
 For each model account, set up an engine that makes its keys, such as a
-plugin for your model provider, at a path like `openai/creds/step`.
+plugin for your model provider, at a path like `openai/creds/step`. Give
+its keys a short `max_ttl`, such as an hour: a key the broker cannot
+revoke lives no longer than that, and the plugin sets no ceiling of its
+own.
 
 Give the plugin a token with this policy and no other, changing the paths to
 yours:
