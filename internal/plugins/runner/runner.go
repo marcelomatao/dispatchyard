@@ -1,0 +1,127 @@
+// Package runner holds what every runner plugin shares: the checks on a
+// step it is asked to run, the steps it runs now by lease, and serving it
+// on the broker's socket. Each runner is its own program, so the
+// libraries one runner needs are never compiled into the broker.
+package runner
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
+
+	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+)
+
+// DefaultGrace is how long a step has to end once asked to stop.
+const DefaultGrace = 10 * time.Second
+
+// maxLeaseID bounds a lease id, which names a unit or a job.
+const maxLeaseID = 40
+
+// Check refuses, as InvalidArgument, a request that names no lease or
+// machine, a lease id that is not letters, digits and underscores, or no
+// program.
+func Check(r *runnerv1.RunRequest) error {
+	if err := CheckLease(r.GetLeaseId()); err != nil {
+		return err
+	}
+	if r.GetMachine() == "" {
+		return status.Error(codes.InvalidArgument, "runner: the request names no machine")
+	}
+	if len(r.GetArgv()) == 0 || r.GetArgv()[0] == "" {
+		return status.Error(codes.InvalidArgument, "runner: the request names no program")
+	}
+	return nil
+}
+
+// CheckLease refuses, as InvalidArgument, an id that could not name one
+// unit or job.
+func CheckLease(id string) error {
+	ok := id != "" && len(id) <= maxLeaseID
+	for _, c := range id {
+		ok = ok && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_')
+	}
+	if !ok {
+		return status.Errorf(codes.InvalidArgument, "runner: lease id %q is not one", id)
+	}
+	return nil
+}
+
+// Grace is r's grace, or DefaultGrace when it gives none.
+func Grace(r *runnerv1.StopRequest) time.Duration {
+	if d := r.GetGrace().AsDuration(); d > 0 {
+		return d
+	}
+	return DefaultGrace
+}
+
+// Steps are the steps a runner runs now, by lease.
+type Steps struct {
+	mu      sync.Mutex
+	running map[string]func(grace time.Duration)
+}
+
+// Begin records that lease's step runs, and stop stops it. It refuses,
+// as AlreadyExists, a lease whose step still runs. Call done when the
+// step has ended.
+func (s *Steps) Begin(lease string, stop func(grace time.Duration)) (done func(), err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.running[lease]; ok {
+		return nil, status.Errorf(codes.AlreadyExists, "runner: lease %s already runs a step", lease)
+	}
+	if s.running == nil {
+		s.running = map[string]func(time.Duration){}
+	}
+	s.running[lease] = stop
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.running, lease)
+	}, nil
+}
+
+// Stop stops lease's step, giving it grace to end. It refuses, as
+// NotFound, a lease with no running step.
+func (s *Steps) Stop(lease string, grace time.Duration) error {
+	s.mu.Lock()
+	stop, ok := s.running[lease]
+	s.mu.Unlock()
+	if !ok {
+		return status.Errorf(codes.NotFound, "runner: lease %s runs no step", lease)
+	}
+	stop(grace)
+	return nil
+}
+
+// Server is what a runner plugin serves.
+type Server interface {
+	pluginv1.PluginServer
+	runnerv1.RunnerServer
+}
+
+// Serve serves r on the unix socket at path until ctx ends, then stops
+// once the calls under way are done.
+func Serve(ctx context.Context, path string, r Server) error {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", path)
+	if err != nil {
+		return fmt.Errorf("runner: %w", err)
+	}
+	s := grpc.NewServer()
+	healthpb.RegisterHealthServer(s, health.NewServer())
+	pluginv1.RegisterPluginServer(s, r)
+	runnerv1.RegisterRunnerServer(s, r)
+	stop := context.AfterFunc(ctx, s.GracefulStop)
+	defer stop()
+	return s.Serve(ln)
+}
