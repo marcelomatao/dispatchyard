@@ -1,0 +1,96 @@
+// Version 1 of the runner plugins' protocol: what a plugin of kind
+// "runner" serves beside dispatchyard.plugin.v1.Plugin. A runner runs one
+// leased step on the machine its lease holds, under the lease's caps, on
+// machines no node agent caps steps on itself: over ssh in a systemd
+// scope, or as a Kubernetes job. Field numbers are never reused; a change
+// that is not backward compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.runner.v1;
+
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1;runnerv1";
+
+service Runner {
+  // Run starts one leased step, capped, and streams what it writes and
+  // then how it ended; the stream ends when the step does. A lease runs
+  // one step at a time: a second Run for a lease whose step still runs is
+  // refused with ALREADY_EXISTS. Cancelling the call stops the step.
+  rpc Run(RunRequest) returns (stream RunEvent);
+  // Stop asks a lease's running step to end, and kills it once grace has
+  // passed. A lease with no running step is refused with NOT_FOUND.
+  rpc Stop(StopRequest) returns (StopResponse);
+}
+
+message RunRequest {
+  // The lease the step runs under: letters, digits and underscores.
+  string lease_id = 1;
+  // The machine the lease holds, by the name the runner's grants give
+  // it. A machine the grants do not name is refused with NOT_FOUND.
+  string machine = 2;
+  // The program and its arguments, run with no shell between them. The
+  // step gets no variables from the broker: a runner runs machine leases,
+  // never a model call's, so no key passes through it.
+  repeated string argv = 3;
+  Caps caps = 4;
+}
+
+// Caps are what a step may use, from its lease. Zero is no cap.
+message Caps {
+  // Memory the step is held at: above it the step is slowed and its
+  // memory reclaimed, never killed for it.
+  uint64 memory_high_bytes = 1;
+  // Processor time, in thousandths of a core.
+  uint64 cpu_millis = 2;
+}
+
+message RunEvent {
+  oneof event {
+    Started started = 1;
+    Output output = 2;
+    Exited exited = 3;
+  }
+}
+
+// Started says the step started, capped, and where: the systemd unit or
+// the Kubernetes job it runs as. A step stopped before it starts ends
+// with Exited and no Started.
+message Started {
+  string unit = 1;
+}
+
+// Output is what the step wrote, in the order it wrote it on each stream.
+message Output {
+  Stream stream = 1;
+  bytes data = 2;
+}
+
+enum Stream {
+  STREAM_UNSPECIFIED = 0;
+  STREAM_STDOUT = 1;
+  STREAM_STDERR = 2;
+}
+
+// Exited is how the step ended: the last event of a stream that ends
+// without an error. A stream that ends with an error after Started has
+// none: the runner could not tell how the step ended, and it may still
+// run.
+message Exited {
+  // The step's exit code, or -1 when a signal ended it.
+  int32 code = 1;
+  // The signal that ended it, such as "KILL", or empty.
+  string signal = 2;
+  // The most memory the step held, as the runner saw it; zero when it
+  // could not tell.
+  uint64 peak_memory_bytes = 3;
+}
+
+message StopRequest {
+  string lease_id = 1;
+  // How long the step has to end once asked, before it is killed. Unset
+  // or zero is ten seconds.
+  google.protobuf.Duration grace = 2;
+}
+
+message StopResponse {}
