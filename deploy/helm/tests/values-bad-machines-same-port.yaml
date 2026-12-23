@@ -1,0 +1,7 @@
+# expect: machines.port is server.port
+# Machines are served on a port of their own.
+machines:
+  enabled: true
+  port: 8443
+  caSecret:
+    name: dispatchyard-machine-ca

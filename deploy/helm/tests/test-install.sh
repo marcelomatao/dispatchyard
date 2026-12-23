@@ -11,7 +11,8 @@
 # dy-deps, the broker's keys with the binary, then installs the chart into
 # the namespace dy, which enforces the restricted Pod Security Standard. It
 # checks the health endpoint over TLS, that the board sends people to sign
-# in, that an MCP call with no token gets 401, and that the broker runs as
+# in, that an MCP call with no token gets 401, that the machines' port
+# refuses a report with no machine certificate, and that the broker runs as
 # 65532 on a read-only root filesystem; then upgrades, which runs migrate
 # again, and uninstalls. Every password and secret is random, made here.
 set -euo pipefail
@@ -67,6 +68,7 @@ step "the operator's keys, made as the README says"
 head -c 32 /dev/urandom >"$work/master.key"
 head -c 32 /dev/urandom >"$work/answer.key"
 "$BINARY" keys checkpoint --out "$work/cp1.key"
+"$BINARY" keys machine-ca --trust-domain dy.test --out "$work"
 # With no line break at the end: a Secret made from a file keeps it, and
 # the client secret and passwords reach the pods as variables, as they are.
 for f in client-secret app-password owner-password; do
@@ -170,6 +172,8 @@ k -n dy create secret generic dispatchyard-test-ca --from-file=ca.crt=/work/ca.c
 k -n dy create configmap dispatchyard-test-ca --from-file=ca.crt=/work/ca.crt
 k -n dy create secret generic dispatchyard-keys --from-file=master.key=/work/master.key \
 	--from-file=answer.key=/work/answer.key --from-file=cp1.key=/work/cp1.key
+k -n dy create secret generic dispatchyard-machine-ca --from-file=machine-ca.crt=/work/machine-ca.crt \
+	--from-file=machine-ca.key=/work/machine-ca.key
 
 step "the namespace refuses a pod below the restricted level"
 if out="$(k -n dy run pss-probe --image="$IMAGE" --restart=Never --dry-run=server 2>&1)"; then
@@ -196,9 +200,9 @@ stop_forward() { docker exec "$node" pkill -f 'kubectl.* port-forward' || true; 
 # inside the node, whose Host header is the broker's public host.
 check_broker() {
 	docker exec -d "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf -n dy \
-		port-forward svc/dispatchyard 443:443
+		port-forward svc/dispatchyard 443:443 8444:8444
 	local curl=(docker exec "$node" curl -sS --max-time 10 --cacert /work/ca.crt
-		--resolve dispatchyard.dy.svc:443:127.0.0.1)
+		--resolve dispatchyard.dy.svc:443:127.0.0.1 --resolve dispatchyard.dy.svc:8444:127.0.0.1)
 	local health=""
 	for _ in $(seq 1 30); do
 		health="$("${curl[@]}" -f https://dispatchyard.dy.svc/v1/health 2>/dev/null)" && break
@@ -220,8 +224,19 @@ check_broker() {
 		-H 'Accept: application/json, text/event-stream' \
 		--data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' https://dispatchyard.dy.svc/mcp)"
 	echo "mcp without a token: $mcp"
+	[ "$mcp" = 401 ] || { echo "an MCP call with no token was not refused with 401"; stop_forward; return 1; }
+
+	# The machines' port answers over TLS with the broker's certificate,
+	# and refuses a report from a machine with no certificate of its own.
+	local report
+	report="$("${curl[@]}" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+		--data '{}' https://dispatchyard.dy.svc:8444/machines/v1/report)"
+	echo "machine report without a certificate: $report"
 	stop_forward
-	[ "$mcp" = 401 ] || { echo "an MCP call with no token was not refused with 401"; return 1; }
+	case "$report" in
+	401 | 403) ;;
+	*) echo "the machines' port did not refuse a report with no machine certificate"; return 1 ;;
+	esac
 }
 
 # check_runtime checks, in the container runtime, that the broker runs as
@@ -246,8 +261,8 @@ check_runtime() {
 	modes="$(docker exec "$node" sh -c "stat -c '%n %a %u' /var/lib/kubelet/pods/$uid/volumes/kubernetes.io~empty-dir/keys/*" |
 		awk '{ n = $1; sub(/.*\//, "", n); print n, $2, $3 }' | sort)"
 	echo "copied keys: $modes"
-	[ "$modes" = "$(printf 'answer.key 400 65532\ncp1.key 400 65532\nmaster.key 400 65532')" ] ||
-		{ echo "the copied keys are not answer.key, cp1.key and master.key, mode 400, owned by 65532"; return 1; }
+	[ "$modes" = "$(printf 'answer.key 400 65532\ncp1.key 400 65532\nmachine-ca.crt 400 65532\nmachine-ca.key 400 65532\nmaster.key 400 65532')" ] ||
+		{ echo "the copied keys are not answer.key, cp1.key, machine-ca.crt, machine-ca.key and master.key, mode 400, owned by 65532"; return 1; }
 }
 
 step "the broker answers over TLS and refuses what it should"

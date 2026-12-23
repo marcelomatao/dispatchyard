@@ -149,9 +149,136 @@
       },
       "additionalProperties": false
     },
+    "leasePolicy": {
+      "type": "object",
+      "properties": {
+        "floors": {
+          "type": "object",
+          "propertyNames": {"enum": ["build", "test", "render", "model_call"]},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "memory_bytes": {"type": "integer", "minimum": 0},
+              "disk_bytes": {"type": "integer", "minimum": 0}
+            },
+            "additionalProperties": false
+          }
+        },
+        "tight_at_percent": {"type": "integer", "minimum": 1, "maximum": 100},
+        "eased_at_percent": {"type": "integer", "minimum": 1, "maximum": 100},
+        "leases_per_agent": {"type": "integer", "minimum": 1},
+        "leases_per_customer": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "checkpointCopy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "endpoint": {"type": "string", "pattern": "^(https://[^/?#@]+/?)?$"},
+        "region": {"type": "string"},
+        "bucket": {"type": "string"},
+        "accessKeyID": {"type": "string"},
+        "secretAccessKey": {
+          "type": "object",
+          "properties": {
+            "secretName": {"$ref": "#/definitions/name"},
+            "key": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "lockDays": {"type": "integer", "minimum": 0, "maximum": 36500},
+        "egress": {
+          "type": "object",
+          "properties": {
+            "to": {"$ref": "#/definitions/peers"},
+            "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}, "minItems": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "plugins": {
+      "type": "object",
+      "properties": {
+        "approvals": {
+          "type": "object",
+          "properties": {
+            "publishers": {"type": "array", "items": {"type": "object"}},
+            "plugins": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {"type": "string", "minLength": 1},
+                  "publisher": {"type": "string", "minLength": 1},
+                  "program": {"type": "string", "pattern": "^/opt/dispatchyard/plugins/[^\\s]+$"},
+                  "grants": {"type": "object", "additionalProperties": {"type": "string"}}
+                },
+                "additionalProperties": false,
+                "required": ["name", "publisher", "program"]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "programs": {"type": "object"},
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$"},
+              "secretName": {"$ref": "#/definitions/name"},
+              "key": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": false,
+            "required": ["file", "secretName", "key"]
+          }
+        },
+        "vault": {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string"},
+            "address": {"type": "string", "pattern": "^(https://[^/?#@]+/?)?$"}
+          },
+          "additionalProperties": false
+        },
+        "notifier": {"type": "string"},
+        "egress": {
+          "type": "object",
+          "properties": {
+            "to": {"$ref": "#/definitions/peers"},
+            "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "server": {
       "type": "object",
       "properties": {"port": {"$ref": "#/definitions/port"}, "resources": {"type": "object"}},
+      "additionalProperties": false
+    },
+    "machines": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "port": {"$ref": "#/definitions/port"},
+        "servicePort": {"$ref": "#/definitions/port"},
+        "caSecret": {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/definitions/name"},
+            "certKey": {"type": "string", "minLength": 1},
+            "keyKey": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "ingressFrom": {"$ref": "#/definitions/peers"}
+      },
       "additionalProperties": false
     },
     "service": {
