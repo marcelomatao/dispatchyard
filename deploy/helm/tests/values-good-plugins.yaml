@@ -1,0 +1,29 @@
+# Two approved plugins from an image volume: a vault the broker takes its
+# secrets from, and a notifier whose token is a secret grant.
+plugins:
+  approvals:
+    publishers:
+      - {name: acme, key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+    plugins:
+      - name: openbao
+        publisher: acme
+        program: /opt/dispatchyard/plugins/dispatchyard-openbao
+        grants: {address: "https://bao.example.com:8200"}
+      - name: slack
+        publisher: acme
+        program: /opt/dispatchyard/plugins/dispatchyard-slack
+        grants: {channel: "#blockers", token: /etc/dispatchyard/keys/plugin-slack-token, api: "slack.com:443"}
+  programs:
+    image:
+      reference: registry.example.com/dispatchyard-plugins@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  secrets:
+    - {file: slack-token, secretName: dispatchyard-slack, key: token}
+  vault:
+    name: openbao
+    address: https://bao.example.com:8200
+  notifier: slack
+  egress:
+    to:
+      - ipBlock:
+          cidr: 192.0.2.80/32
+    ports: [443, 8200]

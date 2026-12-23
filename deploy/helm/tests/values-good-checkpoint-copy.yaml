@@ -1,0 +1,15 @@
+# Checkpoints copied to a locked bucket, whose secret key comes from a
+# Secret and joins the keys copy-keys makes owner-only.
+checkpointCopy:
+  enabled: true
+  endpoint: https://objects.example.com
+  region: us-east-1
+  bucket: dy-checkpoints
+  accessKeyID: AKIAEXAMPLEONLY
+  secretAccessKey:
+    secretName: dispatchyard-object-store
+  lockDays: 400
+  egress:
+    to:
+      - ipBlock:
+          cidr: 192.0.2.40/32

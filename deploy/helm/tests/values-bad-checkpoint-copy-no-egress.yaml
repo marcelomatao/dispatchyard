@@ -1,0 +1,10 @@
+# expect: checkpointCopy.egress.to is not set
+# The broker may reach nothing it does not list, the object store included.
+checkpointCopy:
+  enabled: true
+  region: us-east-1
+  bucket: dy-checkpoints
+  accessKeyID: AKIAEXAMPLEONLY
+  secretAccessKey:
+    secretName: dispatchyard-object-store
+  lockDays: 400

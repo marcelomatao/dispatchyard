@@ -1,0 +1,5 @@
+# expect: value must be one of 'build', 'test', 'render', 'model_call'
+# A kind of step the broker does not know is refused before it starts.
+leasePolicy:
+  floors:
+    deploy: {memory_bytes: 1}

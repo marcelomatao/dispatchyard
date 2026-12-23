@@ -1,8 +1,8 @@
 # Helm chart
 
 The chart in [`dispatchyard/`](dispatchyard) runs Dispatchyard's broker in cluster mode: one replica on
-Postgres, serving only over TLS, with sign-in for people and access tokens for agents. The node agent, which
-runs on every machine, comes in phase 2.
+Postgres, serving only over TLS, with sign-in for people and access tokens for agents. It can also serve node
+agents on a port of their own, copy checkpoints to a locked bucket, and start approved plugins.
 
 It is not published to any chart repository yet: install it from this folder.
 
@@ -17,7 +17,12 @@ The chart does not render, so `helm install` stops before anything is made, with
 - Postgres: `postgres.host`, the app and owner password Secrets, and `postgres.sslmode` set to
   `verify-full`, unless `postgres.allowInsecureSSLModeForTests` is true;
 - the keys Secret (`keys.secretName`) and the checkpoint key's id (`keys.checkpointKeyID`);
-- the network policy's Postgres and issuer peers (`networkPolicy.postgres.to`, `networkPolicy.issuers.to`).
+- the network policy's Postgres and issuer peers (`networkPolicy.postgres.to`, `networkPolicy.issuers.to`);
+- with `machines.enabled`, the machines' CA Secret, and a machines' port other than the HTTPS one;
+- with `checkpointCopy.enabled`, the bucket, region, access key and its Secret, a lock of 1 to 36500 days,
+  the store's peers, and an endpoint that is https;
+- with plugins approved, the programs volume; a vault or notifier that is not an approved plugin; and a vault
+  address that is not https.
 
 `values.schema.json` also refuses an unknown value, a wrong type, and Postgres names other than plain
 lower-case names.
@@ -100,6 +105,36 @@ Register `https://<publicURL's host>/auth/callback` as the redirect URL at the s
 provider or the agents' token issuers use a private CA, put its certificates in a ConfigMap named by
 `trustedCA.configMapName`; the broker then trusts those in place of the image's own.
 
+### Optional parts
+
+**Lease policy.** `leasePolicy` is the lease policy file as an object: the floors of each kind of step, the
+bands of a machine's use and the limits per agent and customer. A key left out keeps the broker's default.
+
+**Machines.** With `machines.enabled`, the broker serves node agents on `machines.port` (8444), and the
+Service has that port too. Make the machines' CA once and keep it with the other keys: a new CA ends every
+machine's certificate.
+
+```bash
+dispatchyard keys machine-ca --trust-domain dy.example.com --out .
+kubectl -n dispatchyard create secret generic dispatchyard-machine-ca \
+  --from-file=machine-ca.crt --from-file=machine-ca.key
+```
+
+Then set `machines.caSecret.name: dispatchyard-machine-ca` and list the node agents in
+`machines.ingressFrom`. Node agents join at `https://<publicURL's host>:8444` (see `docs/machines.md`), so the
+broker's TLS certificate must name that host for them too.
+
+**A locked copy of the checkpoints.** With `checkpointCopy.enabled`, each signed checkpoint is also written to
+a bucket made with object lock, locked for `checkpointCopy.lockDays`. The secret access key comes from a Secret
+and joins the keys `copy-keys` makes owner-only. List the store in `checkpointCopy.egress.to`.
+
+**Plugins.** `plugins.approvals` is the plugins file (`docs/plugins.md`). The programs are not in the broker's
+image: give a volume that holds them, with each one's manifest and signature beside it, in `plugins.programs`,
+such as an image volume, and name each program by its path under `/opt/dispatchyard/plugins`. The broker copies
+each program it checked into a volume of its own and runs it from there. A secret grant names a file
+`/etc/dispatchyard/keys/plugin-FILE`, filled from `plugins.secrets`. `plugins.vault` and `plugins.notifier` name
+the vault and notifier among the approved plugins, and `plugins.egress` lists what they may reach.
+
 ## Install
 
 Every value is documented in [`values.yaml`](dispatchyard/values.yaml). A minimal set:
@@ -145,13 +180,16 @@ What it makes:
   NetworkPolicy of its own; both are deleted once it succeeds;
 - the broker's Deployment, one replica with the `Recreate` strategy, since only one broker may write the data
   volume;
-- one Service port, the HTTPS listener: the board, the admin API (gRPC and JSON under `/v1/`), `/events/v1`,
-  the MCP endpoint and the answer key set at `/.well-known/dispatchyard-answer-keys`;
+- a Service with the HTTPS listener: the board, the admin API (gRPC and JSON under `/v1/`), `/events/v1`,
+  the MCP endpoint and the answer key set at `/.well-known/dispatchyard-answer-keys`; and the machines' port
+  when machines are served;
 - a PersistentVolumeClaim for `keys_dir` and `checkpoint_dir`, kept when the release is uninstalled;
-- a ConfigMap with the settings file, the roles file and the agents file, none of which holds a secret;
+- a ConfigMap with the settings file, the roles file and the agents file, and, when they are set, the lease
+  policy, the checkpoint copy's file and the plugins file, none of which holds a secret;
 - NetworkPolicies: every pod of the release is denied all traffic but what is listed. The broker takes only
-  its HTTPS port, from `networkPolicy.ingressFrom` (empty: no one), and reaches only DNS, Postgres and the
-  issuers.
+  its HTTPS port, from `networkPolicy.ingressFrom` (empty: no one), and the machines' port from
+  `machines.ingressFrom`, and reaches only DNS, Postgres, the issuers, and the object store and plugins' peers
+  when they are listed.
 
 The Postgres URL in the settings names no password: each pod gets its role's password as `PGPASSWORD`. The
 owner's password reaches only the migrate Job. The probes call `/v1/health` over HTTPS, which answers without
@@ -175,8 +213,9 @@ running, and the Job stays for its log (`kubectl -n dispatchyard logs job/dispat
   chart promises; each bad set fails with the message its `# expect:` line gives.
 - [`tests/test-install.sh`](tests/test-install.sh): installs the chart on a throwaway kind cluster, with
   Postgres over TLS and Dex, into a namespace that enforces the restricted level. It checks that the broker
-  answers over TLS, sends people to sign in, refuses an MCP call with no token with 401, and runs as 65532 on
-  a read-only root filesystem, then upgrades, which runs migrate again, and uninstalls.
+  answers over TLS, sends people to sign in, refuses an MCP call with no token with 401, serves the machines'
+  port and refuses a report there with no machine certificate, and runs as 65532 on a read-only root
+  filesystem, then upgrades, which runs migrate again, and uninstalls.
 
 The `chart` workflow runs both on changes to `deploy/`, `cmd/`, `internal/config/`, `internal/server/` and
 itself, and nightly, with Helm and kind checked against their pinned SHA-256.
@@ -184,7 +223,9 @@ itself, and nightly, with Helm and kind checked against their pinned SHA-256.
 ## Not supported yet
 
 - **More than one replica.** The wrapped keys and checkpoints are files on one volume (P2-21).
-- **The node agent.** It comes in phase 2.
+- **The node agent on Kubernetes.** The chart serves node agents but does not run them (P2-13).
+- **The checkpoint copy and plugins on a cluster.** The render test checks what the chart writes for them; the
+  install test does not run an object store or a plugin.
 - **Storage that needs `fsGroup`** for user 65532 to write the data volume: `fsGroup` can make the
   customers' key files in `keys_dir` group-readable, which the broker refuses.
 - **A published chart or image.** Releases come later; set `image.tag` or `image.digest`.

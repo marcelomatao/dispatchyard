@@ -1,0 +1,6 @@
+# expect: plugins.programs is not set
+# An approved plugin needs its program.
+plugins:
+  approvals:
+    publishers: [{name: acme, key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}]
+    plugins: [{name: slack, publisher: acme, program: /opt/dispatchyard/plugins/slack}]

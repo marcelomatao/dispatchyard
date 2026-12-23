@@ -1,0 +1,9 @@
+# A lease policy: the broker reads it from its own file in the ConfigMap.
+leasePolicy:
+  floors:
+    build: {memory_bytes: 8589934592, disk_bytes: 21474836480}
+    model_call: {memory_bytes: 0, disk_bytes: 0}
+  tight_at_percent: 85
+  eased_at_percent: 70
+  leases_per_agent: 4
+  leases_per_customer: 40
