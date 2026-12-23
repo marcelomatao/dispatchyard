@@ -68,6 +68,32 @@ only for now.
 
 The node agent runs nothing and stops nothing on anyone's behalf.
 
+## Cap leased steps
+
+To hold each leased step at its memory cap, give the node agent a cgroup
+v2 folder of its own and run it as root, so it can move steps into it:
+
+```sh
+dispatchyard node --broker https://dy.example.com:8444 --cgroup-root /sys/fs/cgroup/dispatchyard
+```
+
+It then listens on `/run/dispatchyard/node.sock` (`--socket`). An agent
+runs a step under a lease granted on this machine with:
+
+```sh
+dispatchyard exec --lease LEASE_ID -- make test
+```
+
+`dispatchyard exec` asks the node agent to cap its own process under the
+lease, then becomes the command. The node agent caps the process that
+asks, which the kernel names, never one a request names. It puts it in a
+cgroup of its own with `memory.high` set to the room the broker held for
+the lease, so a step that tries to use more is held at the cap and
+slowed, never killed. When the step and all it started have ended, the
+node agent records the most memory they used (`memory.peak`, Linux 5.19
+or later) with the lease. If the node agent refuses or cannot be
+reached, `dispatchyard exec` runs nothing.
+
 ## Renewal
 
 A certificate lasts an hour. The running node agent renews it with the

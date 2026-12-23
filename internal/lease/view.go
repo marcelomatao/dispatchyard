@@ -45,6 +45,9 @@ type Lease struct {
 	// Change is the size of the change its step made, as its agent
 	// claimed it at release; nil if it claimed none.
 	Change *Change `json:"change,omitempty"`
+	// Peak is the most memory its step used, as the node agent of its
+	// machine measured it; nil until measured.
+	Peak *uint64 `json:"peak,omitempty"`
 }
 
 // View is one customer's leases, built from the log, with the agents'
@@ -155,6 +158,17 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: a change claimed for lease %q, which is not released or has one", d.LeaseID)
 		}
 		l.Change = &d.Change
+	case TypeMeasured:
+		var d measuredData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		l, ok := v.leases[d.LeaseID]
+		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Peak != nil {
+			return fmt.Errorf("lease: lease %q measured by machine %q, which it does not hold, or twice",
+				d.LeaseID, d.Machine)
+		}
+		l.Peak = &d.PeakMemoryBytes
 	case TypeKept:
 		var d startedData
 		l, err := v.held(e, &d, &d.LeaseID)

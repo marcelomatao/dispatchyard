@@ -42,18 +42,8 @@ func ReportHandler(ca *machine.CA, clock func() time.Time, to Reporter) http.Han
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+ReportPath, func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-			fail(w, http.StatusUnauthorized, "a report needs the machine's certificate over mutual TLS")
-			return
-		}
-		id, err := ca.Verify(r.TLS.PeerCertificates, clock())
-		if err != nil {
-			fail(w, http.StatusUnauthorized, err.Error())
-			return
-		}
-		c, name, err := machine.Parse(ca.TrustDomain(), id)
-		if err != nil {
-			fail(w, http.StatusUnauthorized, err.Error())
+		c, name, ok := authenticate(w, r, ca, clock)
+		if !ok {
 			return
 		}
 		var in Report
@@ -63,7 +53,7 @@ func ReportHandler(ca *machine.CA, clock func() time.Time, to Reporter) http.Han
 			fail(w, http.StatusBadRequest, "the body is not a report")
 			return
 		}
-		err = to.ReportMachine(r.Context(), c, "machine:"+name, resource.Machine{
+		err := to.ReportMachine(r.Context(), c, "machine:"+name, resource.Machine{
 			Name: name, Memory: in.Memory, Disk: in.Disk, CPU: in.CPU, GPUs: in.GPUs,
 		})
 		switch {
@@ -76,6 +66,27 @@ func ReportHandler(ca *machine.CA, clock func() time.Time, to Reporter) http.Han
 		}
 	})
 	return mux
+}
+
+// authenticate returns the customer and the name of the machine whose
+// certificate r presents over mutual TLS, checked by ca as of clock, or
+// answers r itself and returns false.
+func authenticate(w http.ResponseWriter, r *http.Request, ca *machine.CA, clock func() time.Time,
+) (eventlog.CustomerID, string, bool) {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		fail(w, http.StatusUnauthorized, "this route needs the machine's certificate over mutual TLS")
+		return "", "", false
+	}
+	id, err := ca.Verify(r.TLS.PeerCertificates, clock())
+	if err == nil {
+		var c eventlog.CustomerID
+		var name string
+		if c, name, err = machine.Parse(ca.TrustDomain(), id); err == nil {
+			return c, name, true
+		}
+	}
+	fail(w, http.StatusUnauthorized, err.Error())
+	return "", "", false
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {

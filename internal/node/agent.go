@@ -21,8 +21,9 @@ import (
 // DefaultEvery is how often the agent reports by default.
 const DefaultEvery = 15 * time.Second
 
-// Agent is the node agent: it reports the machine's room to the brokers
-// and keeps its certificate renewed. It takes no requests of its own.
+// Agent is the node agent: it reports the machine's room to the brokers,
+// keeps its certificate renewed and, on its socket, caps the processes that
+// ask to be capped under their leases. It runs nothing and stops nothing.
 type Agent struct {
 	// Broker is the brokers' machines' address, https://host:port.
 	Broker *url.URL
@@ -36,12 +37,18 @@ type Agent struct {
 	}
 	// Every is how often it reports; zero means DefaultEvery.
 	Every time.Duration
+	// Socket, when set, is the unix socket dispatchyard exec asks on to
+	// cap the step it is about to become, in a cgroup under CgroupRoot, a
+	// cgroup v2 folder the agent owns.
+	Socket, CgroupRoot string
 	// Logger receives what fails. Nil discards it.
 	Logger *slog.Logger
 
 	mu sync.Mutex
 	id *join.Identity
 	hc *http.Client
+	// madeCgroup is the kernel's part in tests: see cgroups.made.
+	madeCgroup func(dir string)
 }
 
 // Run reports the machine's room every a.Every and renews its certificate
@@ -83,6 +90,24 @@ func (a *Agent) Run(ctx context.Context) error {
 		})
 		stop()
 	}()
+	if a.Socket != "" {
+		groups, err := openCgroups(a.CgroupRoot)
+		if err != nil {
+			return err
+		}
+		groups.made = a.madeCgroup
+		ln, err := listenCaps(ctx, a.Socket)
+		if err != nil {
+			return err
+		}
+		caps := &capServer{agent: a, groups: groups, log: log}
+		served := make(chan struct{})
+		go func() {
+			caps.serve(ctx, ln)
+			close(served)
+		}()
+		defer func() { <-served }()
+	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -115,11 +140,20 @@ func (a *Agent) report(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(Report{Memory: m.Memory, Disk: m.Disk, CPU: m.CPU, GPUs: m.GPUs})
+	return a.post(ctx, ReportPath, Report{Memory: m.Memory, Disk: m.Disk, CPU: m.CPU, GPUs: m.GPUs}, nil)
+}
+
+// post sends in as JSON to the brokers' path, with the machine's current
+// certificate, and decodes the answer into out unless it is nil. An answer
+// other than 200 or 204 is an error that carries the brokers' message and
+// its status.
+func (a *Agent) post(ctx context.Context, path string, in, out any) error {
+	b, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Broker.ResolveReference(&url.URL{Path: ReportPath}).String(), bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.Broker.ResolveReference(&url.URL{Path: path}).String(),
+		bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -129,12 +163,27 @@ func (a *Agent) report(ctx context.Context) error {
 		return fmt.Errorf("node: reach the broker: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusNoContent {
-		var e struct{ Error string }
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxReport))
-		_ = json.Unmarshal(raw, &e)
-		return fmt.Errorf("node: the broker refused the report (%d): %s", resp.StatusCode, e.Error)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReport))
+	if err != nil {
+		return fmt.Errorf("node: read the broker's answer: %w", err)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		var e struct{ Error string }
+		_ = json.Unmarshal(raw, &e)
+		return &RefusedError{Status: resp.StatusCode, Message: e.Error}
+	}
+	if out != nil {
+		return json.Unmarshal(raw, out)
+	}
 	return nil
+}
+
+// RefusedError is the brokers' refusal of a node agent's call.
+type RefusedError struct {
+	Status  int
+	Message string
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("node: the broker refused (%d): %s", e.Status, e.Message)
 }

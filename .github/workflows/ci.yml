@@ -17,6 +17,9 @@
 #   object-store the copies of checkpoints to a bucket with a write-once lock,
 #                against versitygw with object lock (P2-19): the integration
 #                tests that skip elsewhere for want of an object store
+#   caps         a leased step run through dispatchyard exec and held at its
+#                memory cap by the node agent in a real cgroup v2 folder
+#                (P2-10): the integration test that skips elsewhere
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -250,5 +253,39 @@ jobs:
             ./internal/checkpoint/ ./internal/server/ | tee test.log
           if grep -q -- '--- SKIP' test.log; then
             echo "a locked-copy test skipped, though the object store is set"
+            exit 1
+          fi
+
+  caps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      # A cgroup v2 folder this job's user owns: runner holds the job's
+      # shell, and caps is where the node agent makes the steps' cgroups,
+      # so moving a step between them needs no root.
+      - name: A cgroup folder to cap steps in
+        run: |
+          set -eu
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          grep -qw memory /sys/fs/cgroup/cgroup.subtree_control
+          sudo mkdir /sys/fs/cgroup/dytest /sys/fs/cgroup/dytest/runner /sys/fs/cgroup/dytest/caps
+          echo +memory | sudo tee /sys/fs/cgroup/dytest/cgroup.subtree_control
+          sudo chown -R "$(id -u):$(id -g)" /sys/fs/cgroup/dytest
+      - name: A step held at its cap, in a real cgroup
+        shell: bash
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/dytest/runner/cgroup.procs
+          DISPATCHYARD_TEST_CGROUP=/sys/fs/cgroup/dytest/caps go test -tags integration -count=1 -v \
+            -run 'TestIntegrationCaps' ./internal/cli/ | tee test.log
+          if grep -q -- '--- SKIP' test.log; then
+            echo "a caps test skipped, though the cgroup is set"
             exit 1
           fi

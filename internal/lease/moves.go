@@ -26,6 +26,53 @@ func (s *Service) Start(ctx context.Context, c eventlog.CustomerID, actor, id st
 	return s.move(ctx, c, id, Running, func(Lease) eventlog.Event { return started(c, actor, id, s.clock()) })
 }
 
+// StartOn moves customer c's granted lease id to running, by the node
+// agent of machine, the machine the grant holds: its step started under
+// its cap. It returns the lease and its cap, the room admission held for
+// it. A lease that does not hold machine gives ErrNoLease.
+func (s *Service) StartOn(ctx context.Context, c eventlog.CustomerID, machine, id string) (Lease, Amounts, error) {
+	var out Lease
+	var limit Amounts
+	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		if !ok || machine == "" || l.Machine != machine {
+			return nil, ErrNoLease
+		}
+		if !l.State.CanMoveTo(Running) {
+			return nil, fmt.Errorf("%w: lease %s is %s, not to be %s", ErrMove, id, l.State, Running)
+		}
+		limit = v.policy.size(l.Step.Kind, l.Estimate)
+		return []eventlog.Event{started(c, "machine:"+machine, id, s.clock())}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, Amounts{}, fmt.Errorf("lease: start: %w", err)
+	}
+	return out, limit, nil
+}
+
+// Measured records the most memory the step of customer c's lease id
+// used, as the node agent of machine, the machine the lease holds,
+// measured it once the step ended. A lease measured already gives
+// ErrMove; one that does not hold machine, ErrNoLease.
+func (s *Service) Measured(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error {
+	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		switch {
+		case !ok || machine == "" || l.Machine != machine:
+			return nil, ErrNoLease
+		case l.Peak != nil:
+			return nil, fmt.Errorf("%w: lease %s is measured already", ErrMove, id)
+		case l.State == Granted || l.State == Requested || l.State == Queued:
+			return nil, fmt.Errorf("%w: lease %s is %s: its step never started", ErrMove, id, l.State)
+		}
+		return []eventlog.Event{measured(c, machine, id, peak, s.clock())}, nil
+	}, func(*View) {})
+	if err != nil {
+		return fmt.Errorf("lease: measured: %w", err)
+	}
+	return nil
+}
+
 // Release hands back the room of h's own lease id, with what its step
 // used and the size of the change it made, as far as the agent knows
 // them. The change is recorded as the agent's claim, in an event of its

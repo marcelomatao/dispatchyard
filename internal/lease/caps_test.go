@@ -1,0 +1,60 @@
+package lease
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+)
+
+// The node agent of the machine a lease holds starts its step and gets
+// the room admission held as its cap, then records the step's peak once;
+// another machine can do neither, and a lease that never started cannot
+// be measured.
+func TestStartOnAndMeasured(t *testing.T) {
+	clock := &testClock{now: t0}
+	store := memory.New()
+	h := session(t, store, clock, "build-bot")
+	floors := DefaultPolicy()
+	floor := floors.Floors[testStep().Kind]
+	svc := NewService(store, Options{Clock: clock.Now})
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{MemoryBytes: floor.MemoryBytes + 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Grant(t.Context(), acme, l.ID, "builder-1", ""); err != nil && !errors.Is(err, ErrMove) {
+		t.Fatal(err)
+	}
+	if err := svc.Measured(t.Context(), acme, "builder-1", l.ID, 42); !errors.Is(err, ErrMove) {
+		t.Errorf("a lease that never started measured: %v, want ErrMove", err)
+	}
+	if _, _, err := svc.StartOn(t.Context(), acme, "builder-2", l.ID); !errors.Is(err, ErrNoLease) {
+		t.Errorf("another machine started it: %v, want ErrNoLease", err)
+	}
+	got, limit, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != Running || limit.MemoryBytes != floor.MemoryBytes+100 {
+		t.Errorf("StartOn = %s with cap %+v", got.State, limit)
+	}
+	if _, _, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("started twice: %v, want ErrMove", err)
+	}
+	if err := svc.Measured(t.Context(), acme, "builder-2", l.ID, 42); !errors.Is(err, ErrNoLease) {
+		t.Errorf("another machine measured it: %v, want ErrNoLease", err)
+	}
+	if err := svc.Measured(t.Context(), acme, "builder-1", l.ID, 4096); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Measured(t.Context(), acme, "builder-1", l.ID, 1); !errors.Is(err, ErrMove) {
+		t.Errorf("measured twice: %v, want ErrMove", err)
+	}
+	var peak *uint64
+	if err := svc.Read(t.Context(), acme, func(v *View) {
+		got, _ := v.Lease(l.ID)
+		peak = got.Peak
+	}); err != nil || peak == nil || *peak != 4096 {
+		t.Errorf("the peak in the view: %v, %v", peak, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/join"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/node"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -22,7 +24,7 @@ import (
 // The machines' port serves joins and renewals over TLS with the
 // cluster's certificate; the zero Machines serves nothing.
 func TestMachinesServeJoins(t *testing.T) {
-	none, err := Machines{}.start(t.Context(), memory.New(), tls.Certificate{}, nil, slog.New(slog.DiscardHandler))
+	none, err := Machines{}.start(t.Context(), memory.New(), tls.Certificate{}, nil, lease.Policy{}, slog.New(slog.DiscardHandler))
 	if err != nil || none.joins != nil || none.stop(t.Context()) != nil {
 		t.Fatalf("the zero Machines: %+v, %v", none, err)
 	}
@@ -44,7 +46,7 @@ func TestMachinesServeJoins(t *testing.T) {
 	var addr string
 	store := memory.New()
 	m, err := Machines{Listen: "127.0.0.1:0", CA: ca, Ready: func(a string) { addr = a }}.start(
-		t.Context(), store, pair, nil, slog.New(slog.DiscardHandler))
+		t.Context(), store, pair, nil, lease.Policy{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +68,24 @@ func TestMachinesServeJoins(t *testing.T) {
 	}
 	if _, err := c.Renew(t.Context(), id); err != nil {
 		t.Errorf("Renew: %v", err)
+	}
+	// The lease routes are served: a lease this machine does not hold is
+	// not found.
+	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{id.TLS()},
+	}}}
+	defer hc.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+addr+"/machines/v1/leases/lse_none/start", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("start of a lease the machine does not hold: %d, want 404", resp.StatusCode)
 	}
 	dir := filepath.Join(t.TempDir(), "node")
 	if err := join.SaveIdentity(dir, id); err != nil {
