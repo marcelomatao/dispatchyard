@@ -9,18 +9,23 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/marcelomatao/dispatchyard/internal/join"
 )
 
-const nodeJoinUsage = `usage: dispatchyard node join --broker https://HOST:PORT --code CODE [--dir DIR]
+const nodeJoinUsage = `usage: dispatchyard node join --broker https://HOST:PORT (--code CODE | --code-file FILE)
+                              [--dir DIR] [--once]
 
 Join this machine to a customer with the one-time code an admin made on
 the board's Join a machine page. It makes a key of its own, trades the
 code and the key's request for a certificate that names the machine, and
 saves both in DIR, for its owner only. The node agent renews the
 certificate by itself from then on. HOST:PORT is the broker's machines'
-address, its machine_listen setting.
+address, its machine_listen setting. --code-file reads the code from a
+file, such as a Secret's on Kubernetes, so it is in no command line, and
+--once does nothing when DIR already holds an identity, so the join can
+run each time a node agent's pod starts.
 
 Flags:
 `
@@ -35,6 +40,8 @@ func runNodeJoin(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	broker := fs.String("broker", "", "the broker's machines' `address`, https://HOST:PORT")
 	code := fs.String("code", "", "the one-time join `code`")
+	codeFile := fs.String("code-file", "", "a `file` holding the one-time join code, in place of --code")
+	once := fs.Bool("once", false, "do nothing if --dir already holds a machine's identity")
 	dir := fs.String("dir", defaultNodeDir, "the `folder` the machine's identity is kept in")
 	caFile := fs.String("broker-ca", "", "a PEM `file` of the CA that issued the broker's TLS certificate; "+
 		"empty trusts the system's")
@@ -50,9 +57,23 @@ func runNodeJoin(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		printf(stderr, "dispatchyard node join: unexpected argument %q\n\n", fs.Arg(0))
 	case err != nil:
 		printf(stderr, "dispatchyard node join: %v\n\n", err)
-	case *code == "":
-		printf(stderr, "dispatchyard node join: give the join code with --code\n\n")
+	case *code != "" && *codeFile != "":
+		printf(stderr, "dispatchyard node join: give --code or --code-file, not both\n\n")
+	case *code == "" && *codeFile == "":
+		printf(stderr, "dispatchyard node join: give the join code with --code or --code-file\n\n")
 	default:
+		if _, err := os.Stat(filepath.Join(*dir, join.IdentityFile)); *once && err == nil {
+			printf(stdout, "%s already holds a machine's identity: nothing to do\n", *dir)
+			return 0
+		}
+		if *codeFile != "" {
+			b, err := os.ReadFile(*codeFile)
+			if err != nil {
+				printf(stderr, "dispatchyard node join: read --code-file: %v\n", err)
+				return 2
+			}
+			*code = strings.TrimSpace(string(b))
+		}
 		return nodeJoin(ctx, u, *code, *dir, *caFile, stdout, stderr)
 	}
 	fs.Usage()
