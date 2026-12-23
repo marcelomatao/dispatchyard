@@ -170,6 +170,9 @@ func (w *world) nothingStarted(t *testing.T) {
 
 func TestIntegrationAPluginGetsOnlyWhatWasApproved(t *testing.T) {
 	w := newWorld(t, fakeManifest, grants(t))
+	if err := w.host.Check(); err != nil {
+		t.Fatalf("Check = %v", err)
+	}
 	p, err := w.host.Start(t.Context(), "fake")
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +203,9 @@ func TestIntegrationAPluginGetsOnlyWhatWasApproved(t *testing.T) {
 func TestIntegrationAPluginAskingMoreThanGrantedDoesNotStart(t *testing.T) {
 	more := strings.Replace(fakeManifest, `]}`, `,{"name":"api","kind":"network","why":"to post"}]}`, 1)
 	w := newWorld(t, more, grants(t))
+	if err := w.host.Check(); !errors.Is(err, ErrNotApproved) {
+		t.Errorf("Check = %v, want ErrNotApproved", err)
+	}
 	if _, err := w.host.Start(t.Context(), "fake"); !errors.Is(err, ErrNotApproved) || !strings.Contains(err.Error(), "api") {
 		t.Fatalf("Start = %v, want ErrNotApproved naming api", err)
 	}
@@ -237,6 +243,9 @@ func TestIntegrationAnUnsignedPluginDoesNotStart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t, fakeManifest, grants(t))
 			spoil(t, w)
+			if err := w.host.Check(); !errors.Is(err, ErrUnsigned) {
+				t.Errorf("Check = %v, want ErrUnsigned", err)
+			}
 			if _, err := w.host.Start(t.Context(), "fake"); !errors.Is(err, ErrUnsigned) {
 				t.Fatalf("Start = %v, want ErrUnsigned", err)
 			}

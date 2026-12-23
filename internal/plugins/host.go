@@ -89,6 +89,21 @@ func (h *Host) Start(ctx context.Context, name string) (*Plugin, error) {
 	return p, nil
 }
 
+// Check checks every approved plugin's signature and grants, as Start
+// would, without starting any, so that a broker refuses at start a
+// plugins file that could not start them.
+func (h *Host) Check() error {
+	var errs []error
+	for _, a := range h.Approvals.Plugins {
+		_, m, err := h.verify(a)
+		if err == nil {
+			_, err = a.granted(m)
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
 func (h *Host) timeout(d, def time.Duration) time.Duration {
 	if d > 0 {
 		return d

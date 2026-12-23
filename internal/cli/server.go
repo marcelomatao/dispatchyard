@@ -62,7 +62,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
 			"serves on its listen address, over TLS, with sign-in for people")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
-		var policyFile, copyFile string
+		var policyFile, copyFile, pluginsFile, pluginsDir string
 		if *configPath != "" || os.Getenv("DISPATCHYARD_MODE") != "" {
 			s, err := config.Load(*configPath, os.Environ())
 			if err != nil {
@@ -76,6 +76,11 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				*dataDir = s.DataDir
 			}
 			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
+			pluginsFile, pluginsDir = s.PluginsFile, s.PluginsDir
+		}
+		if err := checkPlugins(pluginsFile, pluginsDir); err != nil {
+			printf(stderr, "dispatchyard server: %v\n", err)
+			return 2
 		}
 		copyOpts, copying, err := config.LoadCheckpointCopy(copyFile)
 		if err != nil {
@@ -312,6 +317,10 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 	}
 	policy, err := config.LoadLeasePolicy(s.LeasePolicyFile)
 	if err != nil {
+		printf(stderr, "dispatchyard server: %v\n", err)
+		return 2
+	}
+	if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
 	}
