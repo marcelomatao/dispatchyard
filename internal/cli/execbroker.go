@@ -48,10 +48,18 @@ func startModelCall(ctx context.Context, o brokerOptions, id string) (mcptranspo
 	}
 	var out mcptransport.LeaseStarted
 	if err := doJSON(client, req, &out); err != nil {
+		if r, ok := errors.AsType[*refusal](err); ok && r.code == http.StatusConflict &&
+			r.header.Get(mcptransport.HoldsHeader) == "machine" {
+			return mcptransport.LeaseStarted{}, errHoldsMachine
+		}
 		return mcptransport.LeaseStarted{}, fmt.Errorf("the broker did not start lease %s: %w", id, err)
 	}
 	return out, nil
 }
+
+// errHoldsMachine is the broker's word that a lease holds a machine, so
+// that its step is run there, by the broker's runner for that machine.
+var errHoldsMachine = errors.New("the lease holds a machine")
 
 // client returns the HTTP client and base URL that reach the broker, and
 // the agent's token for a cluster's broker.

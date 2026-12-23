@@ -85,7 +85,7 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		return 2
 	}
 	if args[0] == "exec" {
-		return runExec(ctx, args[1:], stderr)
+		return runExec(ctx, args[1:], stdout, stderr)
 	}
 	if args[0] == "node" && len(args) >= 2 && args[1] == "join" {
 		return runNodeJoin(ctx, args[2:], stdout, stderr)
