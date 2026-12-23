@@ -156,7 +156,10 @@ func (x *RunRequest) GetCaps() *Caps {
 type Caps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Memory the step is held at: above it the step is slowed and its
-	// memory reclaimed, never killed for it.
+	// memory reclaimed, never killed for it. The ssh runner holds the step
+	// there. The Kubernetes runner only asks the scheduler for it, as the
+	// pod's request, until the node agents on Kubernetes hold its pods
+	// there: until then, a step on Kubernetes is not held at its memory.
 	MemoryHighBytes uint64 `protobuf:"varint,1,opt,name=memory_high_bytes,json=memoryHighBytes,proto3" json:"memory_high_bytes,omitempty"`
 	// Processor time, in thousandths of a core.
 	CpuMillis     uint64 `protobuf:"varint,2,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`
@@ -307,7 +310,8 @@ func (*RunEvent_Output) isRunEvent_Event() {}
 func (*RunEvent_Exited) isRunEvent_Event() {}
 
 // Started says the step started, capped, and where: the systemd unit or
-// the Kubernetes job it runs as.
+// the Kubernetes job it runs as. A step stopped before it starts ends
+// with Exited and no Started.
 type Started struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Unit          string                 `protobuf:"bytes,1,opt,name=unit,proto3" json:"unit,omitempty"`

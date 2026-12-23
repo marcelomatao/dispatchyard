@@ -22,7 +22,7 @@ func TestJobForRunsTheStepOnceOnItsNode(t *testing.T) {
 	spec := j.Spec.Template.Spec
 	c := spec.Containers[0]
 	if *j.Spec.BackoffLimit != 0 || spec.RestartPolicy != corev1.RestartPolicyNever ||
-		spec.NodeSelector[corev1.LabelHostname] != "builder-1" || *spec.AutomountServiceAccountToken ||
+		nodeOf(spec) != "builder-1" || *spec.AutomountServiceAccountToken ||
 		c.Image != testImage || strings.Join(c.Command, " ") != "make check" || len(c.Args) != 0 {
 		t.Errorf("the job: %+v", j.Spec)
 	}
@@ -60,4 +60,14 @@ func TestJobNamesAreOneALease(t *testing.T) {
 			t.Errorf("job %s of %q: %v", name, id, errs)
 		}
 	}
+}
+
+// nodeOf is the one node spec's affinity requires, by its name.
+func nodeOf(spec corev1.PodSpec) string {
+	terms := spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+	if len(terms) != 1 || len(terms[0].MatchFields) != 1 || terms[0].MatchFields[0].Key != "metadata.name" ||
+		len(terms[0].MatchFields[0].Values) != 1 {
+		return ""
+	}
+	return terms[0].MatchFields[0].Values[0]
 }
