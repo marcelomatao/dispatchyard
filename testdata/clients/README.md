@@ -105,6 +105,26 @@ from the meanings listed in the file. A queued case also names the `reason` the
 helper's error must carry. The helper asks for the lease once, with the step's
 `session_id`, `kind`, `repo` and `command`.
 
+`wait_cases` are cases of the helper given a wait (`wait_ms`), in each client's own
+unit of time: Go's `RequestLeaseInput.Wait`, Python's `wait` in seconds, TypeScript's
+`wait` in milliseconds. A helper given a wait subscribes to the `agent` and `lease`
+kinds before it asks for the lease, and sends heartbeats for the step's session until
+the subscription delivers its first event, so that no event about the lease can come
+before the subscription starts. Once the lease is queued, the helper runs the step when
+an event of type `dev.dispatchyard.lease.granted` names the lease as its `subject`. It
+sends no release, and raises its queued error with the event's `reason`, when an event
+of type `dev.dispatchyard.lease.released` does. It releases the lease and raises its
+queued error with the queued answer's `reason` when the wait ends first.
+
+The test's fake broker keeps a log of events, at positions from 1:
+
+- `heartbeat` adds an event of kind `agent`, type `dev.dispatchyard.agent.heartbeat`,
+  for the session, and answers with the session;
+- `request_lease` adds the case's `events`, in order, and answers as the case says;
+- `subscribe` starts after its `_meta` `after`, or, with none, after the log's last
+  position when the call comes. It sends the events after that of the kinds asked for,
+  each as a progress notification, and answers at once with the log's last position.
+
 The file is written by hand; it holds no keys.
 
 ## `changes.json`

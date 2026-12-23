@@ -72,5 +72,63 @@
       "released": "lse_both",
       "result": "step_error"
     }
+  ],
+  "wait_about": "Cases of a helper given a wait, which hears of the grant through subscribe. See README.md, section leases.json.",
+  "wait_cases": [
+    {
+      "name": "queued, then granted while it waits: the step runs",
+      "request_lease": {"result": {"lease_id": "lse_wait", "state": "queued", "reason": "every machine is tight"}},
+      "wait_ms": 10000,
+      "events": [
+        {"kind": "lease", "type": "dev.dispatchyard.lease.requested", "subject": "lse_wait", "data": {"lease_id": "lse_wait"}},
+        {"kind": "lease", "type": "dev.dispatchyard.lease.queued", "subject": "lse_wait", "data": {"lease_id": "lse_wait", "reason": "every machine is tight"}},
+        {"kind": "lease", "type": "dev.dispatchyard.lease.granted", "subject": "lse_other", "data": {"lease_id": "lse_other", "machine": "builder-1"}},
+        {"kind": "lease", "type": "dev.dispatchyard.lease.granted", "subject": "lse_wait", "data": {"lease_id": "lse_wait", "machine": "builder-1"}}
+      ],
+      "step": "succeeds",
+      "release": {"result": {"lease_id": "lse_wait", "state": "released", "reason": "released"}},
+      "step_runs": true,
+      "released": "lse_wait",
+      "result": "ok"
+    },
+    {
+      "name": "queued, and only another lease is granted before the wait ends: given up",
+      "request_lease": {"result": {"lease_id": "lse_slow", "state": "queued", "reason": "every machine is tight"}},
+      "wait_ms": 300,
+      "events": [
+        {"kind": "lease", "type": "dev.dispatchyard.lease.granted", "subject": "lse_other", "data": {"lease_id": "lse_other", "machine": "builder-1"}}
+      ],
+      "step": "succeeds",
+      "release": {"result": {"lease_id": "lse_slow", "state": "released", "reason": "released"}},
+      "step_runs": false,
+      "released": "lse_slow",
+      "result": "queued",
+      "reason": "every machine is tight"
+    },
+    {
+      "name": "queued, and released by its owner while it waits: nothing more is released",
+      "request_lease": {"result": {"lease_id": "lse_gone", "state": "queued", "reason": "every machine is tight"}},
+      "wait_ms": 10000,
+      "events": [
+        {"kind": "lease", "type": "dev.dispatchyard.lease.released", "subject": "lse_gone", "data": {"lease_id": "lse_gone", "reason": "released by its owner"}}
+      ],
+      "step": "succeeds",
+      "release": {"error": "release must not be called"},
+      "step_runs": false,
+      "released": "",
+      "result": "queued",
+      "reason": "released by its owner"
+    },
+    {
+      "name": "granted at once, with a wait: the step runs",
+      "request_lease": {"result": {"lease_id": "lse_now", "state": "granted"}},
+      "wait_ms": 10000,
+      "events": [],
+      "step": "succeeds",
+      "release": {"result": {"lease_id": "lse_now", "state": "released", "reason": "released"}},
+      "step_runs": true,
+      "released": "lse_now",
+      "result": "ok"
+    }
   ]
 }
