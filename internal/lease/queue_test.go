@@ -110,13 +110,15 @@ func cmpUrgency(u string) string {
 // A new step waits behind the queued steps as urgent as it or more, even
 // when there is room, and says how many; a more urgent one goes first.
 func TestRequestWaitsBehindTheQueue(t *testing.T) {
-	svc, _, h := oneAtATime(t)
+	svc, clock, h := oneAtATime(t)
 	ctx := t.Context()
 	first, _ := svc.Request(ctx, h, testStep(), Amounts{})
+	clock.Advance(time.Second)
 	waiting, _ := svc.Request(ctx, h, testStep(), Amounts{})
 	if _, err := svc.Release(ctx, h, first.ID, Amounts{}, Change{}); err != nil {
 		t.Fatal(err)
 	}
+	clock.Advance(time.Second)
 	// There is room now, but the waiting step is ahead.
 	l, err := svc.Request(ctx, h, testStep(), Amounts{})
 	if err != nil || l.State != Queued || l.Reason != "1 step is ahead of it in the queue" {
