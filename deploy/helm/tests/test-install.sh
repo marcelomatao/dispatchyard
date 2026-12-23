@@ -202,7 +202,7 @@ check_broker() {
 	docker exec -d "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf -n dy \
 		port-forward svc/dispatchyard 443:443 8444:8444
 	local curl=(docker exec "$node" curl -sS --max-time 10 --cacert /work/ca.crt
-		--resolve dispatchyard.dy.svc:443:127.0.0.1)
+		--resolve dispatchyard.dy.svc:443:127.0.0.1 --resolve dispatchyard.dy.svc:8444:127.0.0.1)
 	local health=""
 	for _ in $(seq 1 30); do
 		health="$("${curl[@]}" -f https://dispatchyard.dy.svc/v1/health 2>/dev/null)" && break
