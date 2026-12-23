@@ -8,6 +8,7 @@ package contract
 import (
 	"context"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -34,5 +35,13 @@ func refused(t *testing.T, what string, err error, want codes.Code) {
 	}
 }
 
-// ctx is t's context, for calls a suite makes.
-func ctx(t *testing.T) context.Context { return t.Context() }
+// CallWait bounds a suite's call that is not a step's run: a plugin that
+// never answers fails, and does not hang the test.
+const CallWait = 30 * time.Second
+
+// ctx is the context of one call a suite makes, within CallWait.
+func ctx(t *testing.T) context.Context {
+	c, cancel := context.WithTimeout(t.Context(), CallWait)
+	t.Cleanup(cancel)
+	return c
+}

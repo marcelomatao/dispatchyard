@@ -3,6 +3,7 @@
 package openbao_test
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"testing"
@@ -75,5 +76,12 @@ func TestIntegrationOpenBaoPassesTheVaultContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = p.Stop() })
-	contract.Vault(t, p.Conn, baotest.Account)
+	type login struct{ user, pass string }
+	contract.Vault(t, p.Conn, baotest.Account, &contract.KeyUse{
+		Unwrap: func(ctx context.Context, wrapped string) (any, error) {
+			user, pass, err := o.Unwrap(ctx, wrapped)
+			return login{user, pass}, err
+		},
+		Works: func(t *testing.T, key any) bool { l := key.(login); return o.Connects(t, l.user, l.pass) },
+	})
 }

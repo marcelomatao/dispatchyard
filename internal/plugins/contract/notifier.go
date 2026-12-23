@@ -13,7 +13,7 @@ import (
 // plugin that can reach where it posts:
 //   - a blocker that needs a person is told;
 //   - a request that names no blocker, no customer or no question is
-//     InvalidArgument, and tells no one.
+//     InvalidArgument.
 func Notifier(t *testing.T, conn grpc.ClientConnInterface) {
 	t.Helper()
 	describes(t, conn, "notifier")
