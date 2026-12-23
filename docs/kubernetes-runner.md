@@ -76,8 +76,8 @@ program in a pod does.
 ## What a step's job looks like
 
 - It runs once (`backoffLimit: 0`, `restartPolicy: Never`), named
-  `dy-` and the lease's id, on the lease's node by its
-  `kubernetes.io/hostname` label.
+  `dy-` and the lease's id, on the lease's node, which its
+  affinity names by the node's own name.
 - The step's command is its arguments, with no shell between them.
 - The lease's memory and processor time are the pod's requests, and its
   processor time is its limit too. It has no memory limit: a memory limit

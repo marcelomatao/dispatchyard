@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,6 +42,19 @@ func Check(r *runnerv1.RunRequest) error {
 	if len(r.GetArgv()) == 0 || r.GetArgv()[0] == "" {
 		return status.Error(codes.InvalidArgument, "runner: the request names no program")
 	}
+	if strings.HasPrefix(r.GetArgv()[0], "-") {
+		return status.Error(codes.InvalidArgument, "runner: the program's name starts with -")
+	}
+	size := 0
+	for _, a := range r.GetArgv() {
+		size += len(a) + 1
+		if strings.IndexByte(a, 0) >= 0 {
+			return status.Error(codes.InvalidArgument, "runner: a word of the command holds a NUL")
+		}
+	}
+	if size > MaxArgv {
+		return status.Errorf(codes.InvalidArgument, "runner: the command is over %d bytes", MaxArgv)
+	}
 	return nil
 }
 
@@ -56,6 +70,9 @@ func CheckLease(id string) error {
 	}
 	return nil
 }
+
+// MaxArgv bounds a step's command line, its words and a byte each.
+const MaxArgv = 64 << 10
 
 // Grace is r's grace, or DefaultGrace when it gives none.
 func Grace(r *runnerv1.StopRequest) time.Duration {

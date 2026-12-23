@@ -22,6 +22,9 @@ import (
 // logsGrace is how long the step's log may run on once its pod ended.
 const logsGrace = 5 * time.Second
 
+// maxGrace bounds the grace a stop gives a step.
+const maxGrace = time.Hour
+
 // cannotStart are the reasons a container waits that no wait mends.
 var cannotStart = map[string]bool{
 	"ImagePullBackOff": true, "InvalidImageName": true, "ErrImageNeverPull": true,
@@ -76,32 +79,51 @@ func (s *step) run(ctx context.Context, stop <-chan time.Duration) error {
 	return s.send(exitedEvent(e))
 }
 
-// started returns the name of the step's pod once it runs or ended, or
-// "" when the step was stopped before.
+// started returns the name of the step's pod once its step runs or
+// ended, or "" when the step was stopped before; a pod made by then is
+// deleted, with the stop's grace.
 func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, error) {
 	tick := time.NewTicker(s.pollEvery)
 	defer tick.Stop()
 	deadline := time.After(s.startTimeout)
+	var failing failures
+	var made string
 	for {
 		p, err := s.pod(ctx)
-		if err != nil && !apierrors.IsNotFound(err) {
-			return "", status.Errorf(codes.Unavailable, "kuberunner: job %s: %v", s.job, err)
+		switch {
+		case err != nil && !apierrors.IsNotFound(err):
+			logf(err, "read job %s's pod", s.job)
+			if failing.over() {
+				return "", status.Errorf(codes.Unavailable, "kuberunner: the cluster did not answer for job %s", s.job)
+			}
+		default:
+			failing = failures{}
 		}
 		if p != nil {
-			switch p.Status.Phase {
-			case corev1.PodRunning, corev1.PodSucceeded, corev1.PodFailed:
+			made = p.Name
+			if stepBegan(p) {
 				return p.Name, nil
+			}
+			if p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded {
+				logf(fmt.Errorf("%s %s", p.Status.Reason, p.Status.Message), "job %s's pod ended before its step began", s.job)
+				return "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s's pod ended before its step began: %s", s.job, p.Status.Reason)
 			}
 			for _, c := range p.Status.ContainerStatuses {
 				if w := c.State.Waiting; w != nil && cannotStart[w.Reason] {
-					return "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s cannot start: %s: %s", s.job, w.Reason, w.Message)
+					logf(fmt.Errorf("%s", w.Message), "job %s cannot start", s.job)
+					return "", status.Errorf(codes.FailedPrecondition, "kuberunner: job %s cannot start: %s", s.job, w.Reason)
 				}
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-stop:
+		case grace := <-stop:
+			if made != "" {
+				// It may begin before the delete reaches it: the kubelet
+				// then gives it the grace.
+				s.stop(ctx, made, grace)
+			}
 			s.stopped = "TERM"
 			return "", nil
 		case <-deadline:
@@ -109,6 +131,29 @@ func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, 
 		case <-tick.C:
 		}
 	}
+}
+
+// stepBegan reports whether p's step container runs or ran.
+func stepBegan(p *corev1.Pod) bool {
+	for _, c := range p.Status.ContainerStatuses {
+		if c.Name == container && (c.State.Running != nil || c.State.Terminated != nil) {
+			return true
+		}
+	}
+	return false
+}
+
+// failures counts the cluster's failed answers in a row: a step is not
+// given up on for one.
+type failures struct{ since time.Time }
+
+// over records one more failure, and reports whether they have gone on
+// for longer than twice an API call's timeout.
+func (f *failures) over() bool {
+	if f.since.IsZero() {
+		f.since = time.Now()
+	}
+	return time.Since(f.since) > 2*apiTimeout
 }
 
 // pod is the step's pod, or a NotFound error while there is none.
@@ -132,6 +177,7 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 	defer tick.Stop()
 	cancelled := ctx.Done()
 	var giveUp <-chan time.Time
+	var failing failures
 	for {
 		gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), apiTimeout)
 		p, err := pods.Get(gctx, pod, metav1.GetOptions{})
@@ -139,19 +185,31 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 		switch {
 		case apierrors.IsNotFound(err) && s.stopped != "":
 			return &runnerv1.Exited{Code: -1, Signal: s.stopped}, nil
+		case apierrors.IsNotFound(err):
+			return nil, status.Errorf(codes.Unavailable, "kuberunner: job %s's pod is gone; its step may have run to its end", s.job)
 		case err != nil:
-			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s: %v", pod, err)
+			// One failed answer, as while the control plane restarts, does
+			// not end a step that may run for hours.
+			logf(err, "read pod %s", pod)
+			if failing.over() {
+				return nil, status.Errorf(codes.Unavailable, "kuberunner: the cluster did not answer for job %s; its step may still run", s.job)
+			}
+		default:
+			failing = failures{}
 		}
-		if e := s.exited(p); e != nil {
-			return e, nil
+		if p != nil {
+			if e := s.exited(p); e != nil {
+				return e, nil
+			}
+			if p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded {
+				// Ended with no word from the step, as when the kubelet
+				// evicts the pod.
+				logf(fmt.Errorf("%s", p.Status.Message), "pod %s ended without its step", pod)
+				return nil, status.Errorf(codes.Unavailable, "kuberunner: job %s's pod ended without its step: %s",
+					s.job, p.Status.Reason)
+			}
 		}
-		if p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded {
-			// Ended with no word from the step, as when the kubelet
-			// refuses or evicts the pod.
-			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s ended without its step: %s %s",
-				pod, p.Status.Reason, p.Status.Message)
-		}
-		if giveUp == nil && (p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodUnknown) {
+		if p != nil && giveUp == nil && (p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodUnknown) {
 			// Deleted by someone else, or its node out of reach: give it
 			// a while to say how the step ended.
 			giveUp = time.After(2 * apiTimeout)
@@ -168,7 +226,7 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 				giveUp = s.stop(ctx, pod, runner.DefaultGrace)
 			}
 		case <-giveUp:
-			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s did not end", pod)
+			return nil, status.Errorf(codes.Unavailable, "kuberunner: job %s's pod did not end; its step may still run", s.job)
 		case <-tick.C:
 		}
 	}
@@ -201,10 +259,13 @@ func (s *step) stop(ctx context.Context, pod string, grace time.Duration) <-chan
 	orphan := metav1.DeletePropagationOrphan
 	err := s.cfg.client.BatchV1().Jobs(s.cfg.namespace).Delete(ctx, s.job, metav1.DeleteOptions{PropagationPolicy: &orphan})
 	logf(err, "keep job %s from making another pod", s.job)
-	secs := int64(grace / time.Second)
+	// Whole seconds, at least one: zero would remove the pod while its
+	// step may still run.
+	grace = min(grace, maxGrace)
+	secs := max(1, int64((grace+time.Second-1)/time.Second))
 	err = s.cfg.client.CoreV1().Pods(s.cfg.namespace).Delete(ctx, pod, metav1.DeleteOptions{GracePeriodSeconds: &secs})
 	logf(err, "delete pod %s", pod)
-	return time.After(grace + apiTimeout)
+	return time.After(time.Duration(secs)*time.Second + apiTimeout)
 }
 
 // remove deletes the step's job and its pod, once the step has ended.

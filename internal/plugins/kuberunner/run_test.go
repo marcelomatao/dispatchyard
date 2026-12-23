@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,6 +49,14 @@ func newKubeWorld(t *testing.T) *kubeWorld {
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
 	t.Cleanup(func() { cancel(); <-served })
+	// The first call would fail if made before the socket is there.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "s")); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
 	conn, err := grpc.NewClient("unix://"+filepath.Join(dir, "s"), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +174,7 @@ func TestRunRunsAStepAsAJobOnItsNode(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "make", "check")
 	w.job(t, jobA1)
-	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodRunning})
+	w.pod(t, jobA1, runningStatus())
 	w.running(t)
 	w.pod(t, jobA1, terminated(3, "Error"))
 	r := wait(t, done)
@@ -198,7 +207,7 @@ func TestStopDeletesThePodWithTheGrace(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "sleep", "60")
 	w.job(t, jobA1)
-	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodRunning})
+	w.pod(t, jobA1, runningStatus())
 	w.running(t)
 	second, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-1", Argv: []string{"x"}})
 	if err == nil {
@@ -254,7 +263,7 @@ func TestExitedTellsAKillFromAFailure(t *testing.T) {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
-	if s.exited(pod(corev1.PodStatus{Phase: corev1.PodRunning})) != nil {
+	if s.exited(pod(runningStatus())) != nil {
 		t.Error("a running step has exited")
 	}
 }
@@ -281,7 +290,7 @@ func TestRunEndsWithAPodThatEndedWithoutItsStep(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "make")
 	w.job(t, jobA1)
-	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodRunning})
+	w.pod(t, jobA1, runningStatus())
 	w.running(t)
 	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted", Message: "the node was low on memory"})
 	if r := wait(t, done); status.Code(r.err) != codes.Unavailable || !strings.Contains(r.err.Error(), "Evicted") {
@@ -304,5 +313,111 @@ func TestAJobWhoseMakingFailedIsDeleted(t *testing.T) {
 	}
 	if !deleted {
 		t.Error("the job that may have been made was not deleted")
+	}
+}
+
+// runningStatus is a pod's status while its step runs.
+func runningStatus() corev1.PodStatus {
+	return corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: container,
+		State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}
+}
+
+// podGrace is the grace the runner last deleted a pod with, or -1.
+func (w *kubeWorld) podGrace() int64 {
+	grace := int64(-1)
+	for _, a := range w.client.Actions() {
+		if d, ok := a.(k8stesting.DeleteActionImpl); ok && d.GetResource().Resource == "pods" &&
+			d.DeleteOptions.GracePeriodSeconds != nil {
+			grace = *d.DeleteOptions.GracePeriodSeconds
+		}
+	}
+	return grace
+}
+
+// listed waits until the runner has listed the job's pods n times.
+func (w *kubeWorld) listed(t *testing.T, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		seen := 0
+		for _, a := range w.client.Actions() {
+			if a.GetVerb() == "list" && a.GetResource().Resource == "pods" {
+				seen++
+			}
+		}
+		if seen >= n {
+			return
+		}
+	}
+	t.Fatal("the runner never looked for the pod")
+}
+
+// A grace under a second is a second: zero would remove the pod while
+// its step may still run.
+func TestASubSecondGraceIsASecond(t *testing.T) {
+	w := newKubeWorld(t)
+	done := w.start(t, "lse_A1", "sleep", "60")
+	w.job(t, jobA1)
+	w.pod(t, jobA1, runningStatus())
+	w.running(t)
+	if _, err := w.runner.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1", Grace: durationpb.New(300 * time.Millisecond)}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, done)
+	if g := w.podGrace(); g != 1 {
+		t.Errorf("the pod was deleted with grace %d, want 1", g)
+	}
+}
+
+// A step stopped before it begins never says it started, and its pod,
+// made by then, is deleted with the grace.
+func TestAStepStoppedBeforeItBeginsHasItsPodDeleted(t *testing.T) {
+	w := newKubeWorld(t)
+	done := w.start(t, "lse_A1", "make")
+	w.job(t, jobA1)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodPending})
+	w.listed(t, 2)
+	if _, err := w.runner.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1", Grace: durationpb.New(3 * time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	r := wait(t, done)
+	if r.err != nil || r.unit != "" || r.exited.GetSignal() != "TERM" {
+		t.Errorf("a step stopped before it began: %+v, %v", r, r.exited)
+	}
+	if g := w.podGrace(); g != 3 {
+		t.Errorf("its pod was deleted with grace %d, want 3", g)
+	}
+}
+
+// A pod the kubelet refused before its step began ends the run with no
+// Started, saying why, and nothing of the kubelet's own words.
+func TestAPodRefusedBeforeItsStepBeganNeverStarted(t *testing.T) {
+	w := newKubeWorld(t)
+	done := w.start(t, "lse_A1", "make")
+	w.job(t, jobA1)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodFailed, Reason: "OutOfcpu", Message: "node builder-1.internal has no cpu"})
+	r := wait(t, done)
+	if status.Code(r.err) != codes.FailedPrecondition || r.unit != "" || !strings.Contains(r.err.Error(), "OutOfcpu") ||
+		strings.Contains(r.err.Error(), "builder-1.internal") {
+		t.Errorf("a refused pod: %v, started %q", r.err, r.unit)
+	}
+}
+
+// One failed answer from the cluster does not end a running step.
+func TestOneFailedAnswerDoesNotEndAStep(t *testing.T) {
+	w := newKubeWorld(t)
+	var failed atomic.Bool
+	w.client.PrependReactor("get", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if failed.CompareAndSwap(false, true) {
+			return true, nil, errors.New("the control plane is restarting at https://10.96.0.1:443")
+		}
+		return false, nil, nil
+	})
+	done := w.start(t, "lse_A1", "make")
+	w.job(t, jobA1)
+	w.pod(t, jobA1, runningStatus())
+	w.running(t)
+	w.pod(t, jobA1, terminated(0, "Completed"))
+	if r := wait(t, done); r.err != nil || r.exited.GetCode() != 0 || !failed.Load() {
+		t.Errorf("a step through one failed answer: %v, %v; failed %v", r.err, r.exited, failed.Load())
 	}
 }

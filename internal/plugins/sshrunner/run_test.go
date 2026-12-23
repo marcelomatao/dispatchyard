@@ -202,9 +202,11 @@ func TestStopEndsAStepAndKillsOneThatWillNotEnd(t *testing.T) {
 		go func() { r, err := w.run(t.Context(), lease, argv...); c <- result{r, err} }()
 		return c
 	}
-	polite := start("lse_P", "sleep", "60")
-	stubborn := start("lse_S", "sh", "-c", `trap "" TERM; echo ready; sleep 60`)
-	time.Sleep(500 * time.Millisecond)
+	// Each step marks a file once it runs, past its gate.
+	dir := t.TempDir()
+	polite := start("lse_P", "sh", "-c", `touch "$1"; exec sleep 60`, "sh", filepath.Join(dir, "P"))
+	stubborn := start("lse_S", "sh", "-c", `trap "" TERM; touch "$1"; sleep 60`, "sh", filepath.Join(dir, "S"))
+	waitFor(t, func() bool { return exists(filepath.Join(dir, "P")) && exists(filepath.Join(dir, "S")) })
 	if _, err := w.run(t.Context(), "lse_P", "true"); status.Code(err) != codes.AlreadyExists {
 		t.Errorf("a second step under a running lease: %v, want AlreadyExists", err)
 	}
@@ -233,8 +235,12 @@ func TestRunGivesUpOnAStepThatDoesNotEnd(t *testing.T) {
 	w := newRunnerWorld(t)
 	w.fake.deaf = true
 	done := make(chan error, 1)
-	go func() { _, err := w.run(t.Context(), "lse_D", "sleep", "3"); done <- err }()
-	waitFor(t, func() bool { return w.fake.started("dy-lse_D.scope") })
+	ran := filepath.Join(t.TempDir(), "ran")
+	go func() {
+		_, err := w.run(t.Context(), "lse_D", "sh", "-c", `touch "$1"; exec sleep 3`, "sh", ran)
+		done <- err
+	}()
+	waitFor(t, func() bool { return exists(ran) })
 	if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_D", Grace: durationpb.New(100 * time.Millisecond)}); err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +267,8 @@ func TestAStepStoppedBeforeItsGateOpensNeverRuns(t *testing.T) {
 	}
 	mark := filepath.Join(t.TempDir(), "ran")
 	got, err := w.run(t.Context(), "lse_E", "touch", mark)
-	if err != nil || got.exited.GetSignal() != "TERM" {
-		t.Errorf("a step stopped before it ran: %v, %v", got, err)
+	if err != nil || got.exited.GetSignal() != "TERM" || got.unit != "" {
+		t.Errorf("a step stopped before it ran: %+v, %v; want TERM and no start", got, err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(mark); err == nil {
@@ -275,8 +281,12 @@ func TestAStepStoppedBeforeItsGateOpensNeverRuns(t *testing.T) {
 func TestALostConnectionIsNoExit(t *testing.T) {
 	w := newRunnerWorld(t)
 	done := make(chan error, 1)
-	go func() { _, err := w.run(t.Context(), "lse_F", "sleep", "3"); done <- err }()
-	waitFor(t, func() bool { return w.fake.started("dy-lse_F.scope") })
+	ran := filepath.Join(t.TempDir(), "ran")
+	go func() {
+		_, err := w.run(t.Context(), "lse_F", "sh", "-c", `touch "$1"; exec sleep 3`, "sh", ran)
+		done <- err
+	}()
+	waitFor(t, func() bool { return exists(ran) })
 	w.sshd.drop()
 	select {
 	case err := <-done:
@@ -340,4 +350,9 @@ func waitFor(t *testing.T, ok func() bool) {
 func TestRunnerPassesTheContract(t *testing.T) {
 	w := newRunnerWorld(t)
 	contract.Runner(t, w.conn, "builder-1")
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

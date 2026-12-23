@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,9 @@ func TestCheckRefusesARequestThatCannotRun(t *testing.T) {
 		"no machine":   {LeaseId: "l_01", Argv: []string{"make"}},
 		"no program":   {LeaseId: "l_01", Machine: "builder-1"},
 		"an empty one": {LeaseId: "l_01", Machine: "builder-1", Argv: []string{""}},
+		"an option":    {LeaseId: "l_01", Machine: "builder-1", Argv: []string{"-a", "x", "make"}},
+		"a NUL":        {LeaseId: "l_01", Machine: "builder-1", Argv: []string{"echo", "a\x00b"}},
+		"too big":      {LeaseId: "l_01", Machine: "builder-1", Argv: []string{"echo", strings.Repeat("x", MaxArgv)}},
 	} {
 		if err := Check(r); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("%s: Check = %v, want InvalidArgument", name, err)

@@ -65,8 +65,16 @@ func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
 				Spec: corev1.PodSpec{
-					RestartPolicy:                corev1.RestartPolicyNever,
-					NodeSelector:                 map[string]string{corev1.LabelHostname: r.GetMachine()},
+					RestartPolicy: corev1.RestartPolicyNever,
+					// By the node's own name, which the grants give; a
+					// hostname label may differ from it.
+					Affinity: &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+						RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+							NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchFields: []corev1.NodeSelectorRequirement{{
+								Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{r.GetMachine()},
+							}}}},
+						},
+					}},
 					AutomountServiceAccountToken: &no,
 					EnableServiceLinks:           &no,
 					Containers: []corev1.Container{{

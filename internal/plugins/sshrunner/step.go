@@ -86,14 +86,10 @@ func (s *step) run(ctx context.Context, c *ssh.Client, req *runnerv1.RunRequest,
 		_ = stdin.Close()
 		return status.Errorf(codes.FailedPrecondition, "%v", err)
 	}
-	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: s.unit}}}); err != nil {
-		_ = stdin.Close()
-		return err
-	}
 	select {
 	case <-stop:
 		// Stopped while it was made ready: the gate stays shut, and the
-		// step never runs.
+		// step never runs, nor says it started.
 		_ = stdin.Close()
 		s.setupDone()
 		return s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
@@ -104,11 +100,16 @@ func (s *step) run(ctx context.Context, c *ssh.Client, req *runnerv1.RunRequest,
 	}
 	_ = stdin.Close()
 	s.setupDone()
+	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: s.unit}}}); err != nil {
+		s.signal(ctx, syscall.SIGKILL)
+		return err
+	}
 	var copies sync.WaitGroup
 	copies.Go(func() { s.copy(out, runnerv1.Stream_STREAM_STDOUT) })
 	copies.Go(func() { s.copy(stderr, runnerv1.Stream_STREAM_STDERR) })
 	sampling, stopSampling := context.WithCancel(ctx)
-	go s.sample(sampling)
+	var sampled sync.WaitGroup
+	sampled.Go(func() { s.sample(sampling) })
 	waited := make(chan error, 1)
 	go func() { waited <- sess.Wait() }()
 	err = s.wait(ctx, waited, stop)
@@ -117,6 +118,7 @@ func (s *step) run(ctx context.Context, c *ssh.Client, req *runnerv1.RunRequest,
 		_ = s.conn.Close()
 	}
 	stopSampling()
+	sampled.Wait()
 	copies.Wait()
 	// What the step left behind in its scope goes with it.
 	s.signal(ctx, syscall.SIGKILL)
