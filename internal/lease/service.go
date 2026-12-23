@@ -81,8 +81,8 @@ func NewService(store eventlog.Store, opts Options) *Service {
 }
 
 // Request opens a lease for h's step, with the step's own estimate, and
-// admits it at once: it returns the lease granted, or queued with why it
-// waits. The session must be a live one of h's agent
+// admits it at once unless queued steps are ahead of it: it returns the
+// lease granted, or queued with why it waits. The session must be a live one of h's agent
 // (ErrNoSession, ErrStaleSession). The repo and command are text from the agent:
 // known secret shapes in them are masked before they are stored.
 func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amounts) (Lease, error) {
@@ -91,6 +91,9 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 	}
 	if !slices.Contains(kinds, step.Kind) {
 		return Lease{}, fmt.Errorf("%w: kind %q, want one of %v", ErrInvalid, step.Kind, kinds)
+	}
+	if step.Urgency != "" && !slices.Contains(Urgencies(), step.Urgency) {
+		return Lease{}, fmt.Errorf("%w: urgency %q, want one of %v", ErrInvalid, step.Urgency, Urgencies())
 	}
 	if err := checkText("repo", step.Repo, MaxRepo); err != nil {
 		return Lease{}, err
@@ -109,7 +112,12 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 			return nil, ErrStaleSession
 		}
 		now := s.clock()
-		d := v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested})
+		// A step waits behind the queued steps ahead of it, which get room
+		// first, in the leader's next sweep.
+		d := decision{reason: aheadReason(v.ahead(step.Urgency))}
+		if v.ahead(step.Urgency) == 0 {
+			d = v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested})
+		}
 		next := queued(h.Customer, id, d.reason, now)
 		if d.reason == "" {
 			next = granted(h.Customer, id, d.machine, d.account, now.Add(s.lapse), now)
