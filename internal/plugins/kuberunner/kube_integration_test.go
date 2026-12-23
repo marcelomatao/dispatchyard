@@ -37,7 +37,7 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 	if api == "" || ns == "" || node == "" {
 		t.Skip(kubeAPIEnv + ", " + kubeNamespaceEnv + " and " + kubeNodeEnv + " are not set: no cluster to run steps on")
 	}
-	grants := map[string]string{"api": api, "namespace": ns, "image": testImage, "cluster": api}
+	grants := map[string]string{"api": api, "namespace": ns, "image": testImage, "nodes": node, "cluster": api}
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-kubernetes-runner",
 		"dispatchyard-kubernetes-runner", Manifest, grants)
 	client := runnerv1.NewRunnerClient(plugintest.Start(t, a).Conn)
@@ -64,7 +64,8 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 				return out.String(), exited
 			}
 			if err != nil {
-				t.Errorf("the stream: %v", err)
+				// The test may be over by now: say it in the output.
+				out.WriteString("\nthe stream ended: " + err.Error())
 				return out.String(), exited
 			}
 			out.Write(e.GetOutput().GetData())
@@ -92,7 +93,7 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 	case <-time.After(3 * time.Minute):
 		t.Fatal("the step never started")
 	}
-	pods, err := cfg.client.CoreV1().Pods(ns).List(t.Context(), metav1.ListOptions{LabelSelector: labelJob + "=dy-lse-kube2"})
+	pods, err := cfg.client.CoreV1().Pods(ns).List(t.Context(), metav1.ListOptions{LabelSelector: labelJob + "=" + jobName("lse_KUBE2")})
 	if err != nil || len(pods.Items) != 1 {
 		t.Fatalf("the step's pod: %v, %v", pods, err)
 	}
@@ -111,7 +112,7 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 	case <-time.After(2 * time.Minute):
 		t.Fatal("the stopped step did not end")
 	}
-	for _, job := range []string{"dy-lse-kube1", "dy-lse-kube2"} {
+	for _, job := range []string{jobName("lse_KUBE1"), jobName("lse_KUBE2")} {
 		if _, err := cfg.client.BatchV1().Jobs(ns).Get(t.Context(), job, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 			t.Errorf("job %s after its step ended: %v, want it gone", job, err)
 		}

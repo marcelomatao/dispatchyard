@@ -454,6 +454,7 @@ jobs:
           set -eu
           kind create cluster --name dy-runner --image "$KIND_NODE_IMAGE" --wait 180s
           kubectl create namespace steps
+          kubectl label namespace steps pod-security.kubernetes.io/enforce=restricted
           kubectl apply -f - <<'EOF'
           apiVersion: v1
           kind: ServiceAccount
@@ -462,9 +463,11 @@ jobs:
           apiVersion: rbac.authorization.k8s.io/v1
           kind: Role
           metadata: {name: runner, namespace: steps}
+          # The role docs/kubernetes-runner.md gives, and get on jobs for
+          # the test's own checks.
           rules:
-            - {apiGroups: [batch], resources: [jobs], verbs: [create, get, delete]}
-            - {apiGroups: [""], resources: [pods], verbs: [get, list, delete, deletecollection]}
+            - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get]}
+            - {apiGroups: [""], resources: [pods], verbs: [get, list, delete]}
             - {apiGroups: [""], resources: [pods/log], verbs: [get]}
           ---
           apiVersion: rbac.authorization.k8s.io/v1
@@ -478,7 +481,8 @@ jobs:
           kubectl -n steps create token runner --duration=1h | sudo tee "$sa/token" >/dev/null
           kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
             | base64 -d | sudo tee "$sa/ca.crt" >/dev/null
-          sudo chmod 0644 "$sa/token" "$sa/ca.crt"
+          sudo chown "$(id -u):$(id -g)" "$sa/token" "$sa/ca.crt"
+          sudo chmod 0600 "$sa/token" "$sa/ca.crt"
           {
             echo "DISPATCHYARD_TEST_KUBE_API=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
             echo "DISPATCHYARD_TEST_KUBE_NAMESPACE=steps"
