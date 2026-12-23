@@ -360,7 +360,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
 	}
-	vault, err := openVault(ctx, s)
+	vault, err := openVault(ctx, s, log)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1

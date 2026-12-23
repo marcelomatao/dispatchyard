@@ -10,6 +10,7 @@ import (
 
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // Serve serves v on the unix socket at path until ctx ends, then stops
@@ -20,7 +21,7 @@ func Serve(ctx context.Context, path string, v *Vault) error {
 	if err != nil {
 		return err
 	}
-	s := grpc.NewServer()
+	s := grpc.NewServer(plugins.ServerOptions()...)
 	healthpb.RegisterHealthServer(s, health.NewServer())
 	pluginv1.RegisterPluginServer(s, v)
 	vaultv1.RegisterVaultServer(s, v)

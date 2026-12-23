@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
@@ -23,7 +24,7 @@ type brokerVault struct {
 
 // openVault starts the vault plugin that the settings s name, if any. The
 // broker keeps it running until close.
-func openVault(ctx context.Context, s config.Settings) (*brokerVault, error) {
+func openVault(ctx context.Context, s config.Settings, log *slog.Logger) (*brokerVault, error) {
 	if s.VaultPlugin == "" {
 		return nil, nil
 	}
@@ -31,7 +32,7 @@ func openVault(ctx context.Context, s config.Settings) (*brokerVault, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := plugins.Host{Approvals: a, Dir: s.PluginsDir}
+	h := plugins.Host{Approvals: a, Dir: s.PluginsDir, Logger: log}
 	p, err := h.Start(ctx, s.VaultPlugin)
 	if err != nil {
 		return nil, fmt.Errorf("start the vault plugin: %w", err)
