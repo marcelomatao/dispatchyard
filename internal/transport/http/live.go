@@ -26,6 +26,7 @@ const (
 	liveAgents   = "agents"
 	liveEvents   = "events"
 	liveMachines = "machines"
+	liveLeases   = "leases"
 )
 
 // liveQuery is what a live request asks for, checked.
@@ -33,6 +34,7 @@ type liveQuery struct {
 	view  string
 	state string // the blockers' state
 	from  int    // the blockers' page
+	token string // the person's form token, which the leases' forms post
 }
 
 // live streams one section of a customer's page as the customer's log
@@ -55,10 +57,12 @@ func (b *board) live(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (q.view == liveBlockers && b.Blockers == nil) || (q.view == liveAgents && b.Sessions == nil) ||
-		(q.view == liveEvents && b.Events == nil) || (q.view == liveMachines && b.Resources == nil) {
+		(q.view == liveEvents && b.Events == nil) || (q.view == liveMachines && b.Resources == nil) ||
+		(q.view == liveLeases && b.Leases == nil) {
 		plainError(w, "not available: this broker keeps no "+q.view, http.StatusServiceUnavailable)
 		return
 	}
+	q.token = formToken(r)
 	id, _ := role.FromContext(r.Context()) // requireRole put it there
 	release, ok := b.stream.enter(streamerOf(id))
 	if !ok {
@@ -117,12 +121,12 @@ func parseLive(v url.Values) (liveQuery, error) {
 			return liveQuery{}, fmt.Errorf("from is not a page the list gave")
 		}
 		q.from = from
-	case liveAgents, liveEvents, liveMachines:
+	case liveAgents, liveEvents, liveMachines, liveLeases:
 		if v.Has("state") || v.Has("from") {
 			return liveQuery{}, fmt.Errorf("state and from are the blockers' alone")
 		}
 	default:
-		return liveQuery{}, fmt.Errorf("no such view: the views are blockers, agents, machines and events")
+		return liveQuery{}, fmt.Errorf("no such view: the views are blockers, agents, leases, machines and events")
 	}
 	return q, nil
 }
@@ -153,6 +157,16 @@ func (b *board) liveSource(c eventlog.CustomerID, q liveQuery, from cursor) stre
 				return "", err
 			}
 			return renderSection("machines", "machine-list", p)
+		}
+	case liveLeases:
+		// A report moves the queue as much as a lease does, so every
+		// event renders the leases again.
+		render = func(ctx context.Context) (string, error) {
+			p, err := b.listLeases(ctx, c, q.token)
+			if err != nil {
+				return "", err
+			}
+			return renderSection("leases", "lease-list", p)
 		}
 	default:
 		render = func(ctx context.Context) (string, error) {

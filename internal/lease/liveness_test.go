@@ -87,11 +87,15 @@ func TestASilentAgentsOwnerIsAsked(t *testing.T) {
 }
 
 // The owner answers: keep, which holds the lease and asks no more for
-// this silence, or release.
+// this silence, or release. Neither is taken while the owner is not
+// asked: a lease whose agent is heard from is the agent's.
 func TestTheOwnerAnswers(t *testing.T) {
-	svc, clock, store, _, l := running(t)
+	svc, clock, store, h, l := running(t)
 	if _, err := svc.Keep(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
 		t.Errorf("keep before anyone was asked: %v, want ErrMove", err)
+	}
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("release before anyone was asked: %v, want ErrMove", err)
 	}
 	silence(t, store, clock)
 	ask(t, svc, 1)
@@ -103,6 +107,16 @@ func TestTheOwnerAnswers(t *testing.T) {
 		t.Errorf("keep = %+v, %v; want it running, no longer asked", got, err)
 	}
 	ask(t, svc, 0)
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+		t.Errorf("release once kept: %v, want ErrMove", err)
+	}
+	// The agent is heard from again, then falls silent again.
+	if _, err := agentsession.New(store, agentsession.Options{Clock: clock.Now}).Heartbeat(t.Context(),
+		agentsession.Agent{Customer: acme, Name: h.Agent, Owner: h.Owner}, h.SessionID, ""); err != nil {
+		t.Fatal(err)
+	}
+	silence(t, store, clock)
+	ask(t, svc, 1)
 	got, err = svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID)
 	if err != nil || got.State != Released || got.Reason != ReasonOwner {
 		t.Errorf("release = %+v, %v; want it released by its owner", got, err)
