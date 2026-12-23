@@ -13,15 +13,17 @@ plugin host; neither is compiled into the broker.
 ## Name the machines
 
 In cluster mode, the setting `runners` names each machine whose steps a
-runner runs, and the runner plugin that runs them, as `machine=plugin`
-pairs by commas. Each plugin is one that `plugins_file` approves, of kind
+runner runs, by its customer, and the runner plugin that runs them, as
+`customer/machine=plugin` pairs by commas. Only that customer's leases on
+that machine go to the runner: another customer's `builder-1` is another
+machine. Each plugin is one that `plugins_file` approves, of kind
 `runner`, and the broker starts it once however many machines it runs:
 
 ```json
 {
   "mode": "cluster",
   "plugins_file": "/etc/dispatchyard/plugins.json",
-  "runners": "builder-1=ssh,builder-2=ssh"
+  "runners": "acme/builder-1=ssh,acme/builder-2=ssh"
 }
 ```
 

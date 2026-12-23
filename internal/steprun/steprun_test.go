@@ -93,17 +93,22 @@ func newWorld(t *testing.T) *world {
 	store := memory.New()
 	return &world{store: store, leases: lease.NewService(store, lease.Options{}), runner: f,
 		svc: New(store, Options{WatchEvery: 20 * time.Millisecond,
-			Runners: map[string]Runner{"builder-1": {Name: "ssh", Client: runnerv1.NewRunnerClient(conn)}}})}
+			Runners: map[Machine]Runner{{Customer: acme, Name: "builder-1"}: {Name: "ssh", Client: runnerv1.NewRunnerClient(conn)}}})}
 }
 
 func (w *world) holder(t *testing.T, agent string) lease.Holder {
 	t.Helper()
+	return w.holderOf(t, acme, agent)
+}
+
+func (w *world) holderOf(t *testing.T, c eventlog.CustomerID, agent string) lease.Holder {
+	t.Helper()
 	s, err := agentsession.New(w.store, agentsession.Options{}).Register(t.Context(),
-		agentsession.Agent{Customer: acme, Name: agent, Owner: "ops"}, "")
+		agentsession.Agent{Customer: c, Name: agent, Owner: "ops"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return lease.Holder{Customer: acme, SessionID: s.ID, Agent: agent, Owner: "ops"}
+	return lease.Holder{Customer: c, SessionID: s.ID, Agent: agent, Owner: "ops"}
 }
 
 func (w *world) granted(t *testing.T, h lease.Holder, machine string) string {
@@ -112,7 +117,7 @@ func (w *world) granted(t *testing.T, h lease.Holder, machine string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.leases.Grant(t.Context(), acme, l.ID, machine, ""); err != nil && !errors.Is(err, lease.ErrMove) {
+	if _, err := w.leases.Grant(t.Context(), h.Customer, l.ID, machine, ""); err != nil && !errors.Is(err, lease.ErrMove) {
 		t.Fatal(err)
 	}
 	return l.ID
@@ -161,6 +166,11 @@ func TestRunRefusesWhatItCannotRun(t *testing.T) {
 	none := func(*runnerv1.RunEvent) error { return nil }
 	if err := w.svc.Run(t.Context(), w.holder(t, "docs-bot"), id, []string{"make"}, none); !errors.Is(err, lease.ErrNoLease) {
 		t.Errorf("another agent's lease: %v, want ErrNoLease", err)
+	}
+	// Another customer's builder-1 is another machine, with no runner.
+	globex := w.holderOf(t, "globex", "build-bot")
+	if err := w.svc.Run(t.Context(), globex, w.granted(t, globex, "builder-1"), []string{"make"}, none); !errors.Is(err, ErrNoRunner) {
+		t.Errorf("another customer's machine of the same name: %v, want ErrNoRunner", err)
 	}
 	other := w.granted(t, h, "builder-9")
 	if err := w.svc.Run(t.Context(), h, other, []string{"make"}, none); !errors.Is(err, ErrNoRunner) {

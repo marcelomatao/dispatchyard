@@ -97,10 +97,10 @@ func TestAStepperOnlyWithRunners(t *testing.T) {
 	if s := (AgentSessions{Store: memory.New()}).stepper(); s != nil {
 		t.Errorf("a stepper with no runners: %v", s)
 	}
-	if s := (AgentSessions{Runners: map[string]steprun.Runner{"builder-1": {Name: "ssh"}}}).stepper(); s != nil {
+	if s := (AgentSessions{Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(); s != nil {
 		t.Errorf("a stepper with no log: %v", s)
 	}
-	if s := (AgentSessions{Store: memory.New(), Runners: map[string]steprun.Runner{"builder-1": {Name: "ssh"}}}).stepper(); s == nil {
+	if s := (AgentSessions{Store: memory.New(), Runners: map[steprun.Machine]steprun.Runner{{Customer: "acme", Name: "builder-1"}: {Name: "ssh"}}}).stepper(); s == nil {
 		t.Error("no stepper with a runner")
 	}
 }

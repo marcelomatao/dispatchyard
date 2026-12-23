@@ -52,7 +52,7 @@ type AgentSessions struct {
 	// Runners are the runner plugins that run the steps of leases on
 	// their machines, by machine, for steps sent to the broker. None
 	// serves no such path.
-	Runners map[string]steprun.Runner
+	Runners map[steprun.Machine]steprun.Runner
 }
 
 // modelKeys is the service that starts model calls and revokes their keys,

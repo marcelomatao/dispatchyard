@@ -15,8 +15,10 @@ import (
 	"google.golang.org/grpc/status"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/sshrunner"
+	"github.com/marcelomatao/dispatchyard/internal/steprun"
 )
 
 // The broker starts each runner plugin its settings name once, however
@@ -43,12 +45,13 @@ func TestIntegrationTheBrokerStartsEachRunnerOnce(t *testing.T) {
 			"ssh":         "192.0.2.5:22, 192.0.2.6:22",
 		})
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	runners, stop, err := openRunners(t.Context(), file, plugintest.Dir(t), map[string]string{"builder-1": "ssh", "builder-2": "ssh"}, log)
+	runners, stop, err := openRunners(t.Context(), file, plugintest.Dir(t), map[config.RunnerMachine]string{{Customer: "acme", Machine: "builder-1"}: "ssh", {Customer: "acme", Machine: "builder-2"}: "ssh"}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	if len(runners) != 2 || runners["builder-1"].Name != "ssh" || runners["builder-2"].Name != "ssh" {
+	if len(runners) != 2 || runners[steprun.Machine{Customer: "acme", Name: "builder-1"}].Name != "ssh" ||
+		runners[steprun.Machine{Customer: "acme", Name: "builder-2"}].Name != "ssh" {
 		t.Errorf("runners %v", runners)
 	}
 	for m, r := range runners {
@@ -56,7 +59,7 @@ func TestIntegrationTheBrokerStartsEachRunnerOnce(t *testing.T) {
 			t.Errorf("%s's runner: Stop = %v, want NotFound from the plugin", m, err)
 		}
 	}
-	if _, _, err := openRunners(t.Context(), file, plugintest.Dir(t), map[string]string{"builder-1": "kube"}, log); err == nil {
+	if _, _, err := openRunners(t.Context(), file, plugintest.Dir(t), map[config.RunnerMachine]string{{Customer: "acme", Machine: "builder-1"}: "kube"}, log); err == nil {
 		t.Error("a runner the plugins file does not approve started")
 	}
 }

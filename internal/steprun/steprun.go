@@ -36,10 +36,17 @@ type Runner struct {
 	Client runnerv1.RunnerClient
 }
 
+// Machine is a customer's machine, by its name in that customer's log:
+// two customers may each have a builder-1.
+type Machine struct {
+	Customer eventlog.CustomerID
+	Name     string
+}
+
 // Options configure a Service.
 type Options struct {
 	// Runners are the runner plugins, by the machines they run steps on.
-	Runners map[string]Runner
+	Runners map[Machine]Runner
 	Lease   lease.Options
 	// WatchEvery is how often a running step's lease is looked at; zero
 	// means DefaultWatchEvery.
@@ -49,7 +56,7 @@ type Options struct {
 // Service runs leased steps through runners.
 type Service struct {
 	leases  *lease.Service
-	runners map[string]Runner
+	runners map[Machine]Runner
 	every   time.Duration
 }
 
@@ -82,7 +89,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 	if !ok || h.Agent == "" || l.Agent != h.Agent {
 		return lease.ErrNoLease
 	}
-	r, has := s.runners[l.Machine]
+	r, has := s.runners[Machine{Customer: h.Customer, Name: l.Machine}]
 	if l.Machine != "" && !has {
 		return fmt.Errorf("%w: machine %s", ErrNoRunner, l.Machine)
 	}
