@@ -76,3 +76,45 @@ With `vault_plugin` set, the broker signs answers with the vault's
 `answer_key` when `answer_key_file` is not set, and takes the database
 password from the vault's `postgres_password` when `postgres_dsn` holds none.
 It starts the plugin before anything else and stops it when it stops.
+
+## Keys for model calls
+
+Name the address where steps reach OpenBao in the broker's settings too:
+
+```json
+{
+  "vault_plugin": "openbao",
+  "vault_address": "https://bao.example.com:8200"
+}
+```
+
+`vault_address` is https, or http on a loopback address only. Without it,
+model calls start with no key.
+
+An agent runs a model call's step with `dispatchyard exec`, naming its
+lease and the broker. On a cluster's broker it signs in with its own access
+token, the one it uses for the MCP tools, from a file:
+
+```sh
+dispatchyard exec --lease "$LEASE_ID" \
+  --broker https://dispatchyard.example.com --token-file /run/agent/token \
+  --key-env OPENAI_API_KEY=api_key -- python eval.py
+```
+
+On a local broker it gives the MCP socket instead, with
+`--broker-socket PATH`. `exec` asks the broker to start the lease, which
+only the agent that holds it may do. The broker asks the plugin for a new
+key for the lease's model account and passes on its wrap, a single-use token
+that is good for two minutes. `exec` trades the wrap at `vault_address` for
+the key and runs the command with the key in its environment: each of the
+key's text fields as `DISPATCHYARD_KEY_` and the field's name in capitals,
+or under the names `--key-env NAME=FIELD` gives. If the key cannot be had,
+the command does not run.
+
+The broker records the key's id at OpenBao, never the key or its wrap, and
+revokes the key once the lease is released, whether by its agent, by its
+owner or because its grant lapsed. The model never sees the key: it is not
+in any MCP tool's result, and the wrap reaches only `exec`.
+
+A model call's lease is granted only once its model account has reported
+the room it has left.
