@@ -49,10 +49,29 @@ The machine makes its own key, and the key never leaves it. Its identity
 is kept in `/var/lib/dispatchyard/node` (`--dir`), for its owner only. Its
 SPIFFE ID is `spiffe://TRUST-DOMAIN/customer/CUSTOMER/machine/MACHINE`.
 
+## Run the node agent
+
+Once the machine has joined, run the node agent on it, as a service that
+restarts when it stops:
+
+```sh
+dispatchyard node --broker https://dy.example.com:8444
+```
+
+Every fifteen seconds (`--every`) it measures the machine's memory, its
+disk (the file system at `--disk`, `/` by default), its processor and,
+when `nvidia-smi` is on the PATH, its NVIDIA cards, and reports them with
+the machine's certificate. The brokers record each report as the room of
+the machine the certificate names, never a name the report gives, and
+the board's Machines page shows it as it arrives. It measures on Linux
+only for now.
+
+The node agent runs nothing and stops nothing on anyone's behalf.
+
 ## Renewal
 
-A certificate lasts an hour. The node agent renews it with the
+A certificate lasts an hour. The running node agent renews it with the
 certificate itself, over mutual TLS, two thirds into its life, with a new
 key each time. Only the machine's latest certificate renews. If the
-brokers cannot be reached until the certificate expires, the machine
-joins again with a new code.
+brokers cannot be reached until the certificate expires, the node agent
+exits with an error and the machine joins again with a new code.

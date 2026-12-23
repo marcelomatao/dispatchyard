@@ -1,9 +1,12 @@
 package httptransport
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
@@ -36,7 +39,7 @@ type machinesPage struct {
 }
 
 // machines shows customer c's machines and model accounts, each with the
-// room its latest report gives.
+// room its latest report gives, kept up to date by the live route.
 func (b *board) machines(w http.ResponseWriter, r *http.Request) {
 	c, ok := b.customerOf(w, r)
 	if !ok {
@@ -46,8 +49,24 @@ func (b *board) machines(w http.ResponseWriter, r *http.Request) {
 		b.fail(w, r, http.StatusServiceUnavailable, "Not available: this broker keeps no machines.")
 		return
 	}
+	live, err := b.liveURL(r.Context(), c, url.Values{"view": {liveMachines}})
+	if err != nil {
+		b.internal(w, r, "machines not followed", err)
+		return
+	}
+	out, err := b.listMachines(r.Context(), c)
+	if err != nil {
+		b.internal(w, r, "machines not read", err)
+		return
+	}
+	b.render(w, r, http.StatusOK, "machines", view{Title: "Machines", Customer: c, Page: out, Live: live})
+}
+
+// listMachines returns customer c's machines and model accounts as the
+// page shows them.
+func (b *board) listMachines(ctx context.Context, c eventlog.CustomerID) (machinesPage, error) {
 	var out machinesPage
-	err := b.Resources.Read(r.Context(), c, func(v *resource.View) {
+	err := b.Resources.Read(ctx, c, func(v *resource.View) {
 		for _, m := range v.Machines() {
 			row := machineRow{
 				Name: m.Name, Memory: gibOf(m.Memory), Disk: gibOf(m.Disk),
@@ -69,11 +88,7 @@ func (b *board) machines(w http.ResponseWriter, r *http.Request) {
 			out.Accounts = append(out.Accounts, row)
 		}
 	})
-	if err != nil {
-		b.internal(w, r, "machines not read", err)
-		return
-	}
-	b.render(w, r, http.StatusOK, "machines", view{Title: "Machines", Customer: c, Page: out})
+	return out, err
 }
 
 // gibOf is an amount of bytes free of its total, in GiB.

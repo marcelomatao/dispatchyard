@@ -25,6 +25,7 @@ const (
 	liveBlockers = "blockers"
 	liveAgents   = "agents"
 	liveEvents   = "events"
+	liveMachines = "machines"
 )
 
 // liveQuery is what a live request asks for, checked.
@@ -54,7 +55,7 @@ func (b *board) live(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (q.view == liveBlockers && b.Blockers == nil) || (q.view == liveAgents && b.Sessions == nil) ||
-		(q.view == liveEvents && b.Events == nil) {
+		(q.view == liveEvents && b.Events == nil) || (q.view == liveMachines && b.Resources == nil) {
 		plainError(w, "not available: this broker keeps no "+q.view, http.StatusServiceUnavailable)
 		return
 	}
@@ -116,12 +117,12 @@ func parseLive(v url.Values) (liveQuery, error) {
 			return liveQuery{}, fmt.Errorf("from is not a page the list gave")
 		}
 		q.from = from
-	case liveAgents, liveEvents:
+	case liveAgents, liveEvents, liveMachines:
 		if v.Has("state") || v.Has("from") {
 			return liveQuery{}, fmt.Errorf("state and from are the blockers' alone")
 		}
 	default:
-		return liveQuery{}, fmt.Errorf("no such view: the views are blockers, agents and events")
+		return liveQuery{}, fmt.Errorf("no such view: the views are blockers, agents, machines and events")
 	}
 	return q, nil
 }
@@ -142,6 +143,16 @@ func (b *board) liveSource(c eventlog.CustomerID, q liveQuery, from cursor) stre
 				return "", err
 			}
 			return renderSection("agents", "agent-list", p)
+		}
+	case liveMachines:
+		// Reports are no kind a follower may ask for, so every event
+		// renders the machines again.
+		render = func(ctx context.Context) (string, error) {
+			p, err := b.listMachines(ctx, c)
+			if err != nil {
+				return "", err
+			}
+			return renderSection("machines", "machine-list", p)
 		}
 	default:
 		render = func(ctx context.Context) (string, error) {

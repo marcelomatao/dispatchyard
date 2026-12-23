@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"log/slog"
 	"net/url"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,6 +14,8 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/join"
+	"github.com/marcelomatao/dispatchyard/internal/node"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -38,8 +42,9 @@ func TestMachinesServeJoins(t *testing.T) {
 		t.Fatal(err)
 	}
 	var addr string
+	store := memory.New()
 	m, err := Machines{Listen: "127.0.0.1:0", CA: ca, Ready: func(a string) { addr = a }}.start(
-		t.Context(), memory.New(), pair, nil, slog.New(slog.DiscardHandler))
+		t.Context(), store, pair, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,5 +66,36 @@ func TestMachinesServeJoins(t *testing.T) {
 	}
 	if _, err := c.Renew(t.Context(), id); err != nil {
 		t.Errorf("Renew: %v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "node")
+	if err := join.SaveIdentity(dir, id); err != nil {
+		t.Fatal(err)
+	}
+	// The machine renewed: the agent's saved identity is the older one,
+	// which still reports until it expires.
+	agent := &node.Agent{Broker: c.Broker, Roots: roots, Dir: dir, Every: 10 * time.Millisecond,
+		Meter: node.NewMeter(t.TempDir(), nil)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- agent.Run(ctx) }()
+	res := resource.NewService(store, nil)
+	deadline := time.Now().Add(5 * time.Second)
+	var reported bool
+	for !reported && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		if err := res.Read(t.Context(), "acme", func(v *resource.View) {
+			for _, m := range v.Machines() {
+				reported = reported || (m.Name == "builder-1" && m.ReportedBy == "machine:builder-1" && m.Memory.Total > 0)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("the agent stopped with %v", err)
+	}
+	if !reported {
+		t.Error("the agent's report is not on the machines' view")
 	}
 }

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/x509"
 	"errors"
 	"flag"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/marcelomatao/dispatchyard/internal/join"
 )
@@ -37,7 +35,7 @@ func runNodeJoin(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	broker := fs.String("broker", "", "the broker's machines' `address`, https://HOST:PORT")
 	code := fs.String("code", "", "the one-time join `code`")
-	dir := fs.String("dir", "/var/lib/dispatchyard/node", "the `folder` the machine's identity is kept in")
+	dir := fs.String("dir", defaultNodeDir, "the `folder` the machine's identity is kept in")
 	caFile := fs.String("broker-ca", "", "a PEM `file` of the CA that issued the broker's TLS certificate; "+
 		"empty trusts the system's")
 	if err := fs.Parse(args); err != nil {
@@ -46,12 +44,12 @@ func runNodeJoin(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 		return 2
 	}
-	u, err := url.Parse(*broker)
+	u, err := brokerURL(*broker)
 	switch {
 	case fs.NArg() > 0:
 		printf(stderr, "dispatchyard node join: unexpected argument %q\n\n", fs.Arg(0))
-	case *broker == "" || err != nil || u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") != "":
-		printf(stderr, "dispatchyard node join: --broker must be https://HOST:PORT\n\n")
+	case err != nil:
+		printf(stderr, "dispatchyard node join: %v\n\n", err)
 	case *code == "":
 		printf(stderr, "dispatchyard node join: give the join code with --code\n\n")
 	default:
@@ -67,19 +65,12 @@ func nodeJoin(ctx context.Context, broker *url.URL, code, dir, caFile string, st
 			"remove it first to join again\n", dir)
 		return 2
 	}
-	c := &join.Client{Broker: broker}
-	if caFile != "" {
-		b, err := os.ReadFile(caFile) //nolint:gosec // the operator names the file
-		if err != nil {
-			printf(stderr, "dispatchyard node join: %v\n", err)
-			return 2
-		}
-		c.Roots = x509.NewCertPool()
-		if !c.Roots.AppendCertsFromPEM(b) {
-			printf(stderr, "dispatchyard node join: --broker-ca %s holds no PEM certificate\n", caFile)
-			return 2
-		}
+	roots, err := loadRoots(caFile)
+	if err != nil {
+		printf(stderr, "dispatchyard node join: %v\n", err)
+		return 2
 	}
+	c := &join.Client{Broker: broker, Roots: roots}
 	id, err := c.Join(ctx, code)
 	if err != nil {
 		printf(stderr, "dispatchyard node join: %v\n", err)
