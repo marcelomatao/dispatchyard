@@ -33,10 +33,11 @@ const capTimeout = 30 * time.Second
 
 // capServer answers CapRequests on the agent's socket.
 type capServer struct {
-	agent  *Agent
-	groups *cgroups
-	log    *slog.Logger
-	wg     sync.WaitGroup
+	agent   *Agent
+	groups  *cgroups
+	pending *pending
+	log     *slog.Logger
+	wg      sync.WaitGroup
 }
 
 // listenCaps opens the socket at path, for every local user, since a
@@ -57,8 +58,12 @@ func listenCaps(ctx context.Context, path string) (net.Listener, error) {
 }
 
 // serve answers on ln until ctx is done, then waits for the steps it
-// watches to stop being watched.
+// watches to stop being watched. It watches first the steps capped before
+// it started, by an agent that stopped: their caps held all along.
 func (s *capServer) serve(ctx context.Context, ln net.Listener) {
+	for id, dir := range s.groups.capped() {
+		s.wg.Go(func() { s.watch(ctx, id, dir) })
+	}
 	go func() {
 		<-ctx.Done()
 		_ = ln.Close()
@@ -109,22 +114,31 @@ func (s *capServer) answer(ctx context.Context, conn net.Conn) {
 	s.watch(ctx, req.Lease, dir)
 }
 
-// watch waits for the step in dir to end, records its peak and removes
-// its cgroup.
+// watch waits for the step in dir to end, keeps its peak until the
+// brokers take it, and removes its cgroup. Its cap holds whether or not
+// the brokers can be reached: it is the kernel's to keep.
 func (s *capServer) watch(ctx context.Context, id, dir string) {
 	if err := waitEmpty(ctx, dir); err != nil {
 		return
 	}
 	p, err := peak(dir)
 	if err == nil {
-		err = s.agent.post(ctx, leasePath(PeakPath, id), Peak{MemoryBytes: p}, nil)
+		err = s.pending.keep(id, p)
 	}
 	if err != nil {
-		s.log.WarnContext(ctx, "record a step's peak", "lease", id, "err", err)
+		// The cgroup stays, so the next start of the agent tries again.
+		s.log.ErrorContext(ctx, "keep a step's peak", "lease", id, "err", err)
+		return
 	}
 	if err := os.Remove(dir); err != nil {
 		s.log.WarnContext(ctx, "remove a step's cgroup", "lease", id, "err", err)
 	}
+	s.pending.flush(ctx, s.agent.sendPeak)
+}
+
+// sendPeak sends lease id's peak to the brokers.
+func (a *Agent) sendPeak(ctx context.Context, id string, p Peak) error {
+	return a.post(ctx, leasePath(PeakPath, id), p, nil)
 }
 
 // leasePath is route with the lease id in place of {id}.

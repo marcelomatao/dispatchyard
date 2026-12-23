@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -42,10 +45,39 @@ func (m *Meter) Measure(ctx context.Context) (resource.Machine, error) {
 	if err != nil {
 		return out, err
 	}
-	m.mu.Lock()
-	out.CPU = cpuFree(m.last, cur, runtime.NumCPU())
-	m.last = cur
-	m.mu.Unlock()
+	m.state.mu.Lock()
+	out.CPU = cpuFree(m.state.last, cur, runtime.NumCPU())
+	m.state.last = cur
+	m.state.mu.Unlock()
 	out.GPUs = m.gpus(ctx)
 	return out, nil
+}
+
+// meterState is what the meter keeps between measurements.
+type meterState struct {
+	mu   sync.Mutex
+	last cpuTimes // the processor's time at the last measurement
+}
+
+// gpuTimeout bounds one reading of the graphics cards.
+const gpuTimeout = 5 * time.Second
+
+// gpus reads the NVIDIA cards, or none when the tool is missing or fails,
+// which is logged: a card the agent cannot read is no room it can offer.
+// The tool runs with GPUQuery, fixed, and nothing else.
+func (m *Meter) gpus(ctx context.Context) []resource.GPU {
+	if m.GPUTool == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, gpuTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, m.GPUTool, GPUQuery...).Output() //nolint:gosec // nvidia-smi from the PATH, fixed arguments
+	if err == nil {
+		var g []resource.GPU
+		if g, err = parseNvidiaSMI(string(out)); err == nil {
+			return g
+		}
+	}
+	m.logger.WarnContext(ctx, "read the graphics cards", "tool", m.GPUTool, "err", err)
+	return nil
 }

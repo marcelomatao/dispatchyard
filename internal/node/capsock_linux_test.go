@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,8 +49,9 @@ func (h *heldLeases) Measured(_ context.Context, _ eventlog.CustomerID, _, _ str
 }
 
 // joinedAgent is the agent of acme's builder-1, joined to a broker that
-// serves the routes it calls, with leases.
-func joinedAgent(t *testing.T, leases Leases) *Agent {
+// serves the routes it calls, with leases, and drops every connection
+// while down is set, as if out of reach.
+func joinedAgent(t *testing.T, leases Leases, down *atomic.Bool) *Agent {
 	t.Helper()
 	ca := newCA(t, td)
 	joins, err := join.NewService(memory.New(), join.Options{CA: ca})
@@ -62,7 +64,15 @@ func joinedAgent(t *testing.T, leases Leases) *Agent {
 	mux.Handle(ReportPath, ReportHandler(ca, nil, &recorder{}))
 	mux.Handle(StartPath, LeasesHandler(ca, nil, leases))
 	mux.Handle(PeakPath, LeasesHandler(ca, nil, leases))
-	srv := httptest.NewUnstartedServer(mux)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequestClientCert}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
@@ -114,7 +124,7 @@ func ask(t *testing.T, socket string, req CapRequest) CapAnswer {
 // another machine is refused, and no cgroup is made for it.
 func TestTheAgentCapsTheProcessThatAsks(t *testing.T) {
 	leases := &heldLeases{}
-	a := joinedAgent(t, leases)
+	a := joinedAgent(t, leases, new(atomic.Bool))
 	a.CgroupRoot = fakeCgroup(t, "memory\n")
 	a.Socket = filepath.Join(t.TempDir(), "node.sock")
 	a.madeCgroup = func(dir string) {

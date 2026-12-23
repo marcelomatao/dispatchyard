@@ -127,9 +127,9 @@ func TestTheNodeAgentRunsAndStopsNothing(t *testing.T) {
 		"unix":     {"Kill", "Tgkill", "Exec", "PidfdSendSignal"},
 	}
 	allowed := map[string]bool{
-		"meter.go:exec.CommandContext": true, // nvidia-smi, fixed arguments
-		"meter.go:exec.LookPath":       true, // finding nvidia-smi
-		"capsock.go:net.ListenConfig":  true, // the cap socket, unix only: see below
+		"meter_linux.go:exec.CommandContext": true, // nvidia-smi, fixed arguments
+		"meter.go:exec.LookPath":             true, // finding nvidia-smi
+		"capsock.go:net.ListenConfig":        true, // the cap socket, unix only: see below
 	}
 	for name, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -171,7 +171,7 @@ func TestTheNodeAgentRunsAndStopsNothing(t *testing.T) {
 	// The one program it runs gets the fixed query and nothing from
 	// outside.
 	var calls int
-	ast.Inspect(files["meter.go"], func(n ast.Node) bool {
+	ast.Inspect(files["meter_linux.go"], func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -186,7 +186,7 @@ func TestTheNodeAgentRunsAndStopsNothing(t *testing.T) {
 		return true
 	})
 	if calls != 1 {
-		t.Errorf("meter.go runs %d programs, want nvidia-smi alone", calls)
+		t.Errorf("meter_linux.go runs %d programs, want nvidia-smi alone", calls)
 	}
 }
 

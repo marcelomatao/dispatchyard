@@ -90,6 +90,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		})
 		stop()
 	}()
+	flush := func() {}
 	if a.Socket != "" {
 		groups, err := openCgroups(a.CgroupRoot)
 		if err != nil {
@@ -100,7 +101,12 @@ func (a *Agent) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		caps := &capServer{agent: a, groups: groups, log: log}
+		kept, err := newPending(a.Dir, log)
+		if err != nil {
+			return err
+		}
+		caps := &capServer{agent: a, groups: groups, pending: kept, log: log}
+		flush = func() { kept.flush(ctx, a.sendPeak) }
 		served := make(chan struct{})
 		go func() {
 			caps.serve(ctx, ln)
@@ -114,6 +120,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		if err := a.report(ctx); err != nil && ctx.Err() == nil {
 			log.WarnContext(ctx, "report the machine's room", "err", err)
 		}
+		// The peaks the brokers could not take before, such as in an
+		// outage.
+		flush()
 		select {
 		case <-ctx.Done():
 			return <-renewed
