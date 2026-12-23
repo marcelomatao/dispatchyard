@@ -34,6 +34,10 @@ type Options struct {
 	// Checks are the checks before a blocker is recorded; zero fields take
 	// their defaults.
 	Checks Checks
+	// Raised, when set, is called with each new blocker once it is
+	// recorded, masked as the log keeps it, and never with a repeat. It
+	// must return soon: the agent's call waits for it.
+	Raised func(context.Context, Blocker)
 }
 
 // Raised is what Service.Raise did.
@@ -54,6 +58,7 @@ type Service struct {
 	keys   Opener
 	intake *Intake
 	checks Checks
+	raised func(context.Context, Blocker)
 
 	mu         sync.Mutex
 	byCustomer map[eventlog.CustomerID]*customerLog
@@ -72,7 +77,7 @@ func NewService(store eventlog.Store, keys Keys, opts Options) *Service {
 		clock = time.Now
 	}
 	return &Service{
-		store: store, keys: keys, intake: NewIntake(keys, clock), checks: opts.Checks.withDefaults(),
+		store: store, keys: keys, intake: NewIntake(keys, clock), checks: opts.Checks.withDefaults(), raised: opts.Raised,
 		byCustomer: make(map[eventlog.CustomerID]*customerLog),
 	}
 }
@@ -114,6 +119,9 @@ func (s *Service) Raise(ctx context.Context, caller Caller, input Input) (Raised
 	})
 	if err != nil {
 		return Raised{}, err
+	}
+	if !out.Duplicate && s.raised != nil {
+		s.raised(ctx, b)
 	}
 	return out, nil
 }
