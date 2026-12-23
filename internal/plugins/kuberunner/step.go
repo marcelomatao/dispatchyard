@@ -33,8 +33,11 @@ var cannotStart = map[string]bool{
 
 // step is one step running as a job.
 type step struct {
-	cfg                     *config
-	job                     string
+	cfg *config
+	job string
+	// jobUID is the uid the cluster gave this run's job: a pod an earlier
+	// run's job of the same name left, still going away, is not this one's.
+	jobUID                  string
 	stream                  grpc.ServerStreamingServer[runnerv1.RunEvent]
 	pollEvery, startTimeout time.Duration
 	sendMu                  sync.Mutex
@@ -160,7 +163,11 @@ func (f *failures) over() bool {
 func (s *step) pod(ctx context.Context) (*corev1.Pod, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
-	list, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).List(ctx, metav1.ListOptions{LabelSelector: labelJob + "=" + s.job})
+	selector := labelJob + "=" + s.job
+	if s.jobUID != "" {
+		selector = labelJobUID + "=" + s.jobUID
+	}
+	list, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return nil, err
 	}

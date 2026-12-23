@@ -18,6 +18,8 @@ const (
 	labelManaged = "app.kubernetes.io/managed-by"
 	labelLease   = "dispatchyard.dev/lease"
 	labelJob     = "batch.kubernetes.io/job-name"
+	// labelJobUID names the one job, of all of a name, that made a pod.
+	labelJobUID = "batch.kubernetes.io/controller-uid"
 	// container is the step's container in its pod.
 	container = "step"
 )
