@@ -13,6 +13,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/join"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/node"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
@@ -40,12 +41,12 @@ type machines struct {
 	stop  func(context.Context) error
 }
 
-// start opens m's listener and serves the join, renewal and report routes
-// on it, recording them in store. The listener asks for client certificates but
+// start opens m's listener and serves the join, renewal, report and lease
+// routes on it, recording them in store, with leases sized by policy. The listener asks for client certificates but
 // does not check them itself: the service checks them, and says why it
 // refuses one. With no CA it serves nothing and returns no service.
 func (m Machines) start(ctx context.Context, store eventlog.Store, cert tls.Certificate, clock func() time.Time,
-	log *slog.Logger,
+	policy lease.Policy, log *slog.Logger,
 ) (machines, error) {
 	none := machines{stop: func(context.Context) error { return nil }}
 	if m.CA == nil {
@@ -66,6 +67,9 @@ func (m Machines) start(ctx context.Context, store eventlog.Store, cert tls.Cert
 	mux.Handle(join.JoinPath, joins.Handler())
 	mux.Handle(join.RenewPath, joins.Handler())
 	mux.Handle(node.ReportPath, node.ReportHandler(m.CA, clock, resource.NewService(store, clock)))
+	leases := node.LeasesHandler(m.CA, clock, lease.NewService(store, lease.Options{Clock: clock, Policy: policy}))
+	mux.Handle(node.StartPath, leases)
+	mux.Handle(node.PeakPath, leases)
 	srv := httptransport.NewServer(mux)
 	srv.TLSConfig = &tls.Config{
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequestClientCert,

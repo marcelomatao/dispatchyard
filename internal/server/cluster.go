@@ -136,7 +136,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		Log: cfg.Sessions.Store, Customers: admin.customers, Logger: log,
 	})
 	bearer := httptransport.Caller{Auth: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles}}
-	machines, err := cfg.Machines.start(ctx, cfg.Sessions.Store, cert, cfg.Sessions.Clock, log)
+	machines, err := cfg.Machines.start(ctx, cfg.Sessions.Store, cert, cfg.Sessions.Clock, cfg.Sessions.Policy, log)
 	if err != nil {
 		return errors.Join(err, stopAdmin())
 	}
