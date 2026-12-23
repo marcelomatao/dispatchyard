@@ -78,6 +78,10 @@ var webRoutes = []webRoute{
 		allowed: readers,
 	},
 	{
+		pattern: "GET /board/leases", method: http.MethodGet, path: "/board/leases", status: http.StatusSeeOther,
+		allowed: readers,
+	},
+	{
 		pattern: "GET /board/machines", method: http.MethodGet, path: "/board/machines", status: http.StatusSeeOther,
 		allowed: readers,
 	},
@@ -98,6 +102,16 @@ var webRoutes = []webRoute{
 	// The post carries no form token, so even an operator is refused.
 	{
 		pattern: "POST /board/blockers/{id}/answer", method: http.MethodPost, path: "/board/blockers/blk_1/answer",
+		status: http.StatusForbidden, allowed: []string{"operator"},
+	},
+	// An owner's answer about a lease: operators, and the post carries no
+	// form token, so even an operator is refused.
+	{
+		pattern: "POST /board/leases/{id}/keep", method: http.MethodPost, path: "/board/leases/lse_1/keep",
+		status: http.StatusForbidden, allowed: []string{"operator"},
+	},
+	{
+		pattern: "POST /board/leases/{id}/release", method: http.MethodPost, path: "/board/leases/lse_1/release",
 		status: http.StatusForbidden, allowed: []string{"operator"},
 	},
 	// The board here serves no machines, so an admin is told so; the post
