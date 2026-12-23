@@ -18,6 +18,10 @@ import (
 var nodeAPI = []string{
 	"Agent", "Agent.Run", "DefaultEvery", "GPUQuery", "Meter", "Meter.Measure", "NewMeter",
 	"Report", "ReportHandler", "ReportPath", "Reporter",
+	// The brokers' routes a node agent calls to mark a lease's step as
+	// started under its cap, and to record its peak. They run nothing:
+	// dispatchyard exec starts the step itself, as whoever runs it.
+	"Cap", "Leases", "LeasesHandler", "Peak", "PeakPath", "StartPath",
 }
 
 // sources parses the package's own files, not its tests.
