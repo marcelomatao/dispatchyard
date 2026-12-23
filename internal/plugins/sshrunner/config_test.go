@@ -3,14 +3,17 @@ package sshrunner
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 func TestParseMachinesReadsOneMachineALine(t *testing.T) {
@@ -24,7 +27,7 @@ func TestParseMachinesReadsOneMachineALine(t *testing.T) {
 		"b3":        {user: "u", addr: "host.example:22"},
 	}
 	for name, m := range want {
-		if got[name] != m {
+		if got[name].user != m.user || got[name].addr != m.addr {
 			t.Errorf("machine %s = %+v, want %+v", name, got[name], m)
 		}
 	}
@@ -101,5 +104,46 @@ func TestRemoteCommandWaitsForTheGate(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != gateFailed || strings.Contains(string(out), "ran") {
 		t.Errorf("with the gate shut: %v, %q; want exit %d and no step", err, out, gateFailed)
+	}
+}
+
+// A machine is asked for the kinds of host key granted for it, by its
+// plain or hashed name; a machine with none granted is refused.
+func TestHostKeyAlgorithmsAreTheGrantedKinds(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := ssh.NewSignerFromKey(priv)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, _ := ssh.NewSignerFromKey(rsaKey)
+	line := func(host string, k ssh.Signer) string {
+		return host + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k.PublicKey())))
+	}
+	lines := strings.Join([]string{
+		line(knownhosts.HashHostname("10.0.0.5"), ed),
+		line("[10.0.0.6]:2222", rs),
+		line("10.0.0.*", ed),
+		"@revoked " + line("10.0.0.7", ed),
+	}, "\n")
+	for addr, want := range map[string][]string{
+		"10.0.0.5:22":   {ssh.KeyAlgoED25519},
+		"10.0.0.6:2222": {ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA},
+		"10.0.0.7:22":   nil,
+		"10.0.0.6:22":   nil,
+	} {
+		got, err := hostKeyAlgorithms(lines, addr)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, %v; want %v", addr, got, err, want)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "known_hosts")
+	_, key := testKey(t)
+	if _, err := configure(map[string]string{"machines": "m=dy@10.0.0.7", "known_hosts": lines, "key": key}, file); err == nil ||
+		!strings.Contains(err.Error(), "no key for machine m") {
+		t.Errorf("a machine with no host key granted: %v", err)
 	}
 }

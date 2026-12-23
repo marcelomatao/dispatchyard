@@ -129,7 +129,8 @@ func dial(ctx context.Context, m machine, cfg *config) (*ssh.Client, error) {
 	conn, chans, reqs, err := ssh.NewClientConn(nc, m.addr, &ssh.ClientConfig{
 		User:            m.user,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(cfg.signer)},
-		HostKeyCallback: cfg.hostKey,
+		HostKeyCallback:   cfg.hostKey,
+		HostKeyAlgorithms: m.algos,
 	})
 	if err != nil {
 		return nil, errors.Join(err, nc.Close())
