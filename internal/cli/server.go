@@ -475,7 +475,11 @@ func openClusterSessions(ctx context.Context, s config.Settings, vault *brokerVa
 		pool.Close()
 		return server.AgentSessions{}, nil, nil, fmt.Errorf("open people's sessions: %w", err)
 	}
-	return server.AgentSessions{Store: store, Keys: keys, Signer: signer}, people, func() {
+	sessions := server.AgentSessions{Store: store, Keys: keys, Signer: signer}
+	if vault != nil && s.VaultAddress != "" {
+		sessions.Vault, sessions.VaultAddress = vault, s.VaultAddress
+	}
+	return sessions, people, func() {
 		store.Close()
 		pool.Close()
 	}, nil

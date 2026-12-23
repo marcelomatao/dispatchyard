@@ -225,6 +225,7 @@ func (s *Settings) fields() map[string]*string {
 		"plugins_file":         &s.PluginsFile,
 		"plugins_dir":          &s.PluginsDir,
 		"vault_plugin":         &s.VaultPlugin,
+		"vault_address":        &s.VaultAddress,
 		"notifier_plugin":      &s.NotifierPlugin,
 
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,

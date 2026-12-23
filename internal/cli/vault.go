@@ -3,11 +3,15 @@ package cli
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"time"
 
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/modelkey"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
@@ -44,6 +48,27 @@ func (v *brokerVault) close() {
 	if v != nil {
 		_ = v.plugin.Stop()
 	}
+}
+
+// IssueKey issues a key for a model call's lease, wrapped: the broker
+// never sees the key.
+func (v *brokerVault) IssueKey(ctx context.Context, id, account string, within time.Duration) (modelkey.Issued, error) {
+	r, err := v.vault.IssueKey(ctx, &vaultv1.IssueKeyRequest{
+		LeaseId: id, Account: account, UnwrapWithinSeconds: uint32(within / time.Second), //nolint:gosec // minutes, well under 2^32 s
+	})
+	if err != nil {
+		return modelkey.Issued{}, err
+	}
+	if r.GetWrapped() == "" || r.GetKeyId() == "" {
+		return modelkey.Issued{}, errors.New("the vault plugin gave no wrap or no key id")
+	}
+	return modelkey.Issued{Wrapped: r.GetWrapped(), Key: lease.Key{ID: r.GetKeyId(), ExpiresAt: r.GetExpiresAt().AsTime()}}, nil
+}
+
+// RevokeKey revokes a model call's key.
+func (v *brokerVault) RevokeKey(ctx context.Context, keyID string) error {
+	_, err := v.vault.RevokeKey(ctx, &vaultv1.RevokeKeyRequest{KeyId: keyID})
+	return err
 }
 
 func (v *brokerVault) secret(ctx context.Context, name string) (string, error) {

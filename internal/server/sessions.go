@@ -10,6 +10,7 @@ import (
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/modelkey"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
@@ -43,6 +44,26 @@ type AgentSessions struct {
 	// Raised, when set, is called with each new blocker, as
 	// blocker.Options.Raised says: the notifier, for one.
 	Raised func(context.Context, blocker.Blocker)
+	// Vault issues the keys of model calls' leases, which steps trade at
+	// VaultAddress. Nil starts model calls with no key.
+	Vault        modelkey.Vault
+	VaultAddress string
+}
+
+// modelKeys is the service that starts model calls and revokes their keys,
+// on store.
+func (a AgentSessions) modelKeys(store eventlog.Store) *modelkey.Service {
+	return modelkey.New(store, modelkey.Options{Vault: a.Vault, Address: a.VaultAddress,
+		Lease: lease.Options{Clock: a.Clock, Policy: a.Policy}})
+}
+
+// starter starts model calls' leases for the transports, or nil with no
+// log.
+func (a AgentSessions) starter() mcptransport.Starter {
+	if a.Store == nil {
+		return nil
+	}
+	return a.modelKeys(a.Store)
 }
 
 // mcpOptions are the MCP server's options for these sessions.
@@ -63,7 +84,8 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 // startSweeper marks stale the sessions of customers whose heartbeats
 // stopped, asks the owners of those sessions' leases what happened,
 // releases the leases whose grant lapsed before the step started, and
-// takes back a lease on each machine that got tight, until ctx ends or stop is called; stop waits for it to end.
+// takes back a lease on each machine that got tight, and revokes the keys
+// of released model calls, until ctx ends or stop is called; stop waits for it to end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -81,6 +103,7 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	leases := lease.NewService(a.Store, lease.Options{Clock: a.Clock, Policy: a.Policy})
+	keys := a.modelKeys(a.Store)
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -105,6 +128,9 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				}
 				if _, err := leases.TakeBack(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: take back from tight machines", "customer", string(c), "err", err)
+				}
+				if _, err := keys.RevokeReleased(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "leases: revoke the keys of released model calls", "customer", string(c), "err", err)
 				}
 			}
 		}
