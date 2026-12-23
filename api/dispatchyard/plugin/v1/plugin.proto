@@ -1,0 +1,47 @@
+// Version 1 of Dispatchyard's plugin protocol. A plugin is a separate
+// program that the broker starts with an empty environment and nothing but
+// the path of a unix socket, in DISPATCHYARD_PLUGIN_SOCKET, that the plugin
+// listens on. It serves gRPC's health service and Plugin there, and the
+// service of its kind (a vault, a runner, a notifier and so on), each in a
+// package of its own. Field numbers are never reused; a change that is not
+// backward compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.v1;
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1;pluginv1";
+
+// Plugin is what every plugin serves, whatever its kind.
+service Plugin {
+  // Describe says which plugin this is. The broker checks the answer
+  // against the plugin's signed manifest before it uses the plugin.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+  // Configure hands the plugin what an admin granted it: one value for
+  // each of its manifest's needs, and nothing else. The broker calls it
+  // once, before any call of the plugin's kind.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  // The plugin's name, kind and version, as its manifest gives them.
+  string name = 1;
+  string kind = 2;
+  string version = 3;
+}
+
+message ConfigureRequest {
+  // What the admin granted, by the name of the need in the manifest.
+  repeated Grant grants = 1;
+}
+
+// Grant is the value an admin gave one of the plugin's needs.
+message Grant {
+  // The need's name, as the manifest gives it.
+  string need = 1;
+  // The value: a setting, an address or a secret, as the need's kind says.
+  string value = 2;
+}
+
+message ConfigureResponse {}
