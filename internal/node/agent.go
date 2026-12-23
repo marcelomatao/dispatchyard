@@ -42,6 +42,9 @@ type Agent struct {
 	// cap the step it is about to become, in a cgroup under CgroupRoot, a
 	// cgroup v2 folder the agent owns.
 	Socket, CgroupRoot string
+	// SocketGroup, when set, is the group id whose members alone may use
+	// Socket; nil lets every local user use it.
+	SocketGroup *int
 	// PodsRoot, when set, is the cgroup v2 folder that holds the pods the
 	// kubelet runs on this Kubernetes node: the agent holds each of its
 	// leases' pods at the lease's memory there.
@@ -124,9 +127,13 @@ func (a *Agent) Run(ctx context.Context) error {
 			return err
 		}
 		groups.made = a.madeCgroup
-		ln, err := listenCaps(ctx, a.Socket)
+		ln, err := listenCaps(ctx, a.Socket, a.SocketGroup)
 		if err != nil {
 			return err
+		}
+		if a.SocketGroup == nil {
+			log.WarnContext(ctx, "every local user can ask on the node agent's socket; give it a group to limit it",
+				"socket", a.Socket)
 		}
 		kept, err := newPending(a.Dir, log)
 		if err != nil {

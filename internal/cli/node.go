@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/user"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +32,8 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		"empty caps none")
 	socket := fs.String("socket", defaultNodeSocket, "the unix socket `path` dispatchyard exec asks on, "+
 		"with --cgroup-root")
+	socketGroup := fs.String("socket-group", "", "the `group`, by name or id, whose members alone may ask on --socket; "+
+		"empty lets every local user ask")
 	minCap := fs.Uint64("min-cap", node.DefaultMinCap, "the least memory, in `bytes`, a step is held at, "+
 		"whatever cap the broker answers")
 	podsRoot := fs.String("kubernetes-pods", "", "on a Kubernetes node, the cgroup v2 `folder` of the kubelet's pods, "+
@@ -55,6 +59,14 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		agent := &node.Agent{Broker: u, Roots: roots, Dir: *dir, Every: *every, Meter: node.NewMeter(*disk, log), Logger: log}
 		if *cgroupRoot != "" {
 			agent.Socket, agent.CgroupRoot = *socket, *cgroupRoot
+		}
+		if *socketGroup != "" {
+			gid, err := lookupGroup(*socketGroup)
+			if err != nil {
+				printf(stderr, "dispatchyard node: --socket-group: %v\n", err)
+				return 2
+			}
+			agent.SocketGroup = &gid
 		}
 		agent.PodsRoot, agent.MinCap = *podsRoot, *minCap
 		log.InfoContext(ctx, "node agent started", "broker", u.Host, "dir", *dir)
@@ -103,4 +115,17 @@ func loadRoots(file string) (*x509.CertPool, error) {
 		return nil, fmt.Errorf("--broker-ca %s holds no PEM certificate", file)
 	}
 	return roots, nil
+}
+
+// lookupGroup is the id of the group named name, or name itself when it
+// is a number.
+func lookupGroup(name string) (int, error) {
+	if id, err := strconv.Atoi(name); err == nil && id >= 0 {
+		return id, nil
+	}
+	g, err := user.LookupGroup(name)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(g.Gid)
 }

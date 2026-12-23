@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -262,5 +263,44 @@ func TestTheAgentNeverCapsBelowItsFloor(t *testing.T) {
 				t.Errorf("memory.high = %s, want %d", high, tc.want)
 			}
 		})
+	}
+}
+
+// With a socket group, only that group's members may ask: the socket is
+// the group's, and open to its owner and the group alone. A member is
+// capped as before.
+func TestTheSocketCanBeKeptToAGroup(t *testing.T) {
+	leases := &heldLeases{}
+	a := joinedAgent(t, leases, new(atomic.Bool))
+	a.CgroupRoot = fakeCgroup(t, "memory\n")
+	a.Socket = filepath.Join(t.TempDir(), "node.sock")
+	gid := os.Getgid()
+	a.SocketGroup = &gid
+	a.madeCgroup = func(dir string) {
+		_ = os.WriteFile(filepath.Join(dir, "cgroup.events"), []byte("populated 1\n"), 0o600)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run = %v", err)
+		}
+	}()
+	var info os.FileInfo
+	for i := 0; i < 100; i++ {
+		var err error
+		if info, err = os.Stat(a.Socket); err == nil && info.Mode().Perm() == 0o660 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if info.Mode().Perm() != 0o660 || !ok || int(st.Gid) != gid {
+		t.Fatalf("the socket: mode %v, %+v; want 0660 and group %d", info.Mode().Perm(), info.Sys(), gid)
+	}
+	if got := ask(t, a.Socket, CapRequest{Lease: "lse_1"}); got.Error != "" {
+		t.Errorf("a member's ask = %+v", got)
 	}
 }

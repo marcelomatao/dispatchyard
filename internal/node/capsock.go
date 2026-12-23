@@ -42,9 +42,10 @@ type capServer struct {
 	wg      sync.WaitGroup
 }
 
-// listenCaps opens the socket at path, for every local user, since a
-// process can only ask to cap itself.
-func listenCaps(ctx context.Context, path string) (net.Listener, error) {
+// listenCaps opens the socket at path for the members of group gid, or,
+// with no group, for every local user, since a process can only ask to
+// cap itself.
+func listenCaps(ctx context.Context, path string, gid *int) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("node: remove the old socket %s: %w", path, err)
 	}
@@ -52,6 +53,15 @@ func listenCaps(ctx context.Context, path string) (net.Listener, error) {
 	ln, err := lc.Listen(ctx, "unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("node: open the socket %s: %w", path, err)
+	}
+	if gid != nil {
+		if err := os.Chown(path, -1, *gid); err != nil {
+			return nil, errors.Join(fmt.Errorf("node: give the socket %s to group %d: %w", path, *gid, err), ln.Close())
+		}
+		if err := os.Chmod(path, 0o660); err != nil { //nolint:gosec // the group's members may cap their own process
+			return nil, errors.Join(fmt.Errorf("node: open the socket %s: %w", path, err), ln.Close())
+		}
+		return ln, nil
 	}
 	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // every local user may cap their own process
 		return nil, errors.Join(fmt.Errorf("node: open the socket %s: %w", path, err), ln.Close())

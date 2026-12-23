@@ -77,8 +77,10 @@ v2 folder of its own and run it as root, so it can move steps into it:
 dispatchyard node --broker https://dy.example.com:8444 --cgroup-root /sys/fs/cgroup/dispatchyard
 ```
 
-It then listens on `/run/dispatchyard/node.sock` (`--socket`). An agent
-runs a step under a lease granted on this machine with:
+It then listens on `/run/dispatchyard/node.sock` (`--socket`), for every
+local user unless `--socket-group` names the group, by name or id, whose
+members alone may use it, such as the group the agents' steps run as. An
+agent runs a step under a lease granted on this machine with:
 
 ```sh
 dispatchyard exec --lease LEASE_ID -- make test
