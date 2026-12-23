@@ -154,3 +154,22 @@ func TestViewRefusesKeyEventsThatDisagree(t *testing.T) {
 		t.Error("a key for no lease was applied")
 	}
 }
+
+// A granted machine lease is not its agent's to start: the error says
+// it holds a machine, so its step can go to its runner.
+func TestStartableSaysAMachineLeaseHoldsAMachine(t *testing.T) {
+	clock := &testClock{now: t0}
+	store := memory.New()
+	h := session(t, store, clock, "build-bot")
+	svc := NewService(store, Options{Clock: clock.Now})
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Grant(t.Context(), acme, l.ID, "builder-1", ""); err != nil && !errors.Is(err, ErrMove) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Startable(t.Context(), h, l.ID); !errors.Is(err, ErrHoldsMachine) || !errors.Is(err, ErrMove) {
+		t.Errorf("Startable = %v, want ErrHoldsMachine, an ErrMove", err)
+	}
+}

@@ -10,3 +10,4 @@ User docs, built into the docs site. Design documents and plans are kept separat
 - [Blockers in Slack](slack.md): posting blockers that need a person to a Slack channel.
 - [Steps on machines over ssh](ssh-runner.md): the ssh runner plugin, setting up its machines and approving it.
 - [Steps on Kubernetes](kubernetes-runner.md): the Kubernetes runner plugin, its service account and approving it.
+- [Steps through the broker](runners.md): the `runners` setting, and how `dispatchyard exec` sends a machine lease's step to its runner.
