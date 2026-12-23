@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -39,7 +38,10 @@ type Runner struct {
 	// scopes reaches the login user's manager on a machine; tests put a
 	// stand-in here.
 	scopes func(context.Context, *ssh.Client) (scopes, error)
-	steps  runner.Steps
+	// setupTimeout bounds the time from login to the gate opening;
+	// giveUpAfter is how long a killed step's session has to end.
+	setupTimeout, giveUpAfter time.Duration
+	steps                     runner.Steps
 
 	mu  sync.Mutex
 	cfg *config
@@ -106,12 +108,24 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 		return status.Errorf(codes.Unavailable, "sshrunner: machine %s: %v", req.GetMachine(), err)
 	}
 	defer func() { _ = c.Close() }()
+	// Until the gate opens, a cancelled call or a machine that stops
+	// answering ends the run by closing the connection, which ends every
+	// read and call on it.
+	timer := time.AfterFunc(r.setupTimeout, func() { _ = c.Close() })
+	unwatch := context.AfterFunc(ctx, func() { _ = c.Close() })
+	setupDone := func() { timer.Stop(); unwatch() }
+	defer setupDone()
+	if shell, err := output(c, `echo "$SHELL"`); err != nil || !posixShell(shell) {
+		return status.Errorf(codes.FailedPrecondition,
+			"sshrunner: machine %s: the login shell %q is not a POSIX shell, which the runner's quoting needs (%v)", req.GetMachine(), shell, err)
+	}
 	sc, err := r.scopes(ctx, c)
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "sshrunner: machine %s: %v", req.GetMachine(), err)
 	}
 	defer sc.close()
-	s := &step{scopes: sc, unit: "dy-" + req.GetLeaseId() + ".scope", stream: stream}
+	s := &step{scopes: sc, unit: "dy-" + req.GetLeaseId() + ".scope", stream: stream, conn: c,
+		setupDone: setupDone, giveUpAfter: r.giveUpAfter}
 	return s.run(ctx, c, req, stop)
 }
 
@@ -127,8 +141,8 @@ func dial(ctx context.Context, m machine, cfg *config) (*ssh.Client, error) {
 	deadline, _ := ctx.Deadline()
 	_ = nc.SetDeadline(deadline)
 	conn, chans, reqs, err := ssh.NewClientConn(nc, m.addr, &ssh.ClientConfig{
-		User:            m.user,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(cfg.signer)},
+		User:              m.user,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(cfg.signer)},
 		HostKeyCallback:   cfg.hostKey,
 		HostKeyAlgorithms: m.algos,
 	})
@@ -139,20 +153,30 @@ func dial(ctx context.Context, m machine, cfg *config) (*ssh.Client, error) {
 	return ssh.NewClient(conn, chans, reqs), nil
 }
 
-// pidOf reads the step's process id, the gate's first line.
+// pidOf reads the step's process id, the gate's first line, which is
+// at most a few digits.
 func pidOf(out *bufio.Reader) (uint32, error) {
-	line, err := out.ReadString('\n')
-	if err != nil {
-		return 0, fmt.Errorf("sshrunner: the step's process id: %w", err)
+	var line []byte
+	for len(line) < 32 {
+		b, err := out.ReadByte()
+		if err != nil {
+			return 0, fmt.Errorf("sshrunner: the step's process id: %w", err)
+		}
+		if b == '\n' {
+			break
+		}
+		line = append(line, b)
 	}
-	pid, err := strconv.ParseUint(strings.TrimSpace(line), 10, 32)
+	pid, err := strconv.ParseUint(strings.TrimSpace(string(line)), 10, 32)
 	if err != nil || pid == 0 {
 		return 0, fmt.Errorf("sshrunner: the step's process id: %q", line)
 	}
 	return uint32(pid), nil
 }
 
-// exited is how a step's session ended.
+// exited is how a step's session ended. A session that ended without
+// saying how, as when the connection drops, is no exit: the step may
+// still run.
 func exited(err error, peak uint64) (*runnerv1.Exited, error) {
 	var exit *ssh.ExitError
 	switch {
@@ -162,8 +186,9 @@ func exited(err error, peak uint64) (*runnerv1.Exited, error) {
 		return &runnerv1.Exited{Code: -1, Signal: exit.Signal(), PeakMemoryBytes: peak}, nil
 	case errors.As(err, &exit):
 		return &runnerv1.Exited{Code: int32(exit.ExitStatus()), PeakMemoryBytes: peak}, nil //nolint:gosec // an exit status fits
-	case errors.Is(err, io.EOF), errors.As(err, new(*ssh.ExitMissingError)):
-		return &runnerv1.Exited{Code: -1, PeakMemoryBytes: peak}, nil
+	case errors.Is(err, errGaveUp):
+		return nil, status.Error(codes.Unavailable, err.Error())
 	}
-	return nil, status.Errorf(codes.Unavailable, "sshrunner: %v", err)
+	return nil, status.Errorf(codes.Unavailable,
+		"sshrunner: the connection to the machine ended before the step said how it ended, and it may still run: %v", err)
 }

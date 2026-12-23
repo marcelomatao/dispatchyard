@@ -22,9 +22,13 @@ import (
 // scopeTimeout bounds each call to the user's manager.
 const scopeTimeout = 30 * time.Second
 
-// giveUpAfter is how long the runner waits for a killed step's session
-// to end before it drops the connection.
-const giveUpAfter = 30 * time.Second
+// Defaults of Runner: how long a machine has from login to the gate
+// opening, and a killed step's session to end before the runner drops
+// the connection.
+const (
+	defaultSetupTimeout = time.Minute
+	defaultGiveUpAfter  = 30 * time.Second
+)
 
 // scopes are the systemd scopes a step is held in: on a machine, those of
 // the login user's own manager.
@@ -39,13 +43,23 @@ type scopes interface {
 	close()
 }
 
+// errGaveUp is the end of a step whose session did not end once it was
+// killed.
+var errGaveUp = errors.New("sshrunner: the step's session did not end after it was killed")
+
 // step is one step running on a machine.
 type step struct {
 	scopes scopes
 	unit   string
 	stream grpc.ServerStreamingServer[runnerv1.RunEvent]
-	sendMu sync.Mutex
-	peak   atomic.Uint64
+	// conn is the step's connection: closing it ends every read on it.
+	conn io.Closer
+	// setupDone is called once the gate opens, or the step ends before.
+	setupDone func()
+	// giveUpAfter is how long a killed step's session has to end.
+	giveUpAfter time.Duration
+	sendMu      sync.Mutex
+	peak        atomic.Uint64
 }
 
 // run starts the step's session, puts its process in its scope before
@@ -73,13 +87,23 @@ func (s *step) run(ctx context.Context, c *ssh.Client, req *runnerv1.RunRequest,
 		return status.Errorf(codes.FailedPrecondition, "%v", err)
 	}
 	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: s.unit}}}); err != nil {
-		_ = s.scopes.kill(context.WithoutCancel(ctx), s.unit, syscall.SIGKILL)
+		_ = stdin.Close()
 		return err
+	}
+	select {
+	case <-stop:
+		// Stopped while it was made ready: the gate stays shut, and the
+		// step never runs.
+		_ = stdin.Close()
+		s.setupDone()
+		return s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
+	default:
 	}
 	if _, err := io.WriteString(stdin, "go\n"); err != nil {
 		return status.Errorf(codes.Unavailable, "sshrunner: open the gate: %v", err)
 	}
 	_ = stdin.Close()
+	s.setupDone()
 	var copies sync.WaitGroup
 	copies.Go(func() { s.copy(out, runnerv1.Stream_STREAM_STDOUT) })
 	copies.Go(func() { s.copy(stderr, runnerv1.Stream_STREAM_STDERR) })
@@ -88,8 +112,14 @@ func (s *step) run(ctx context.Context, c *ssh.Client, req *runnerv1.RunRequest,
 	waited := make(chan error, 1)
 	go func() { waited <- sess.Wait() }()
 	err = s.wait(ctx, waited, stop)
+	if errors.Is(err, errGaveUp) {
+		// Its output would never end: drop the connection, which ends it.
+		_ = s.conn.Close()
+	}
 	stopSampling()
 	copies.Wait()
+	// What the step left behind in its scope goes with it.
+	s.signal(ctx, syscall.SIGKILL)
 	e, err := exited(err, s.peak.Load())
 	if err != nil {
 		return err
@@ -102,23 +132,31 @@ func (s *step) run(ctx context.Context, c *ssh.Client, req *runnerv1.RunRequest,
 func (s *step) wait(ctx context.Context, waited <-chan error, stop <-chan time.Duration) error {
 	cancelled := ctx.Done()
 	var kill, giveUp <-chan time.Time
+	// A second stop changes nothing: the first one's grace holds.
+	stopping := false
 	for {
 		select {
 		case err := <-waited:
 			return err
 		case grace := <-stop:
-			s.signal(ctx, syscall.SIGTERM)
-			kill = time.After(grace)
+			if !stopping {
+				stopping = true
+				s.signal(ctx, syscall.SIGTERM)
+				kill = time.After(grace)
+			}
 		case <-cancelled:
 			cancelled = nil
-			s.signal(ctx, syscall.SIGTERM)
-			kill = time.After(runner.DefaultGrace)
+			if !stopping {
+				stopping = true
+				s.signal(ctx, syscall.SIGTERM)
+				kill = time.After(runner.DefaultGrace)
+			}
 		case <-kill:
 			kill = nil
 			s.signal(ctx, syscall.SIGKILL)
-			giveUp = time.After(giveUpAfter)
+			giveUp = time.After(s.giveUpAfter)
 		case <-giveUp:
-			return status.Errorf(codes.Unavailable, "sshrunner: the step's session did not end after it was killed")
+			return errGaveUp
 		}
 	}
 }

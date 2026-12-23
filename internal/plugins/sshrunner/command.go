@@ -1,12 +1,24 @@
 package sshrunner
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // gate is what the step's shell runs first: it says its process id,
 // which the step keeps, and waits for a line on its input, which the
 // runner sends once the process is in its scope, so nothing of the step
 // runs uncapped. The step itself gets no input.
 const gate = `echo $$; IFS= read -r go || exit 111; exec "$@" </dev/null`
+
+// posixShells are the login shells whose quoting the runner's command
+// line is written for.
+var posixShells = []string{"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "yash", "busybox"}
+
+// posixShell reports whether path is one of posixShells.
+func posixShell(path string) bool {
+	return path != "" && slices.Contains(posixShells, path[strings.LastIndexByte(path, '/')+1:])
+}
 
 // gateFailed is the exit code of a step whose gate never opened.
 const gateFailed = 111
