@@ -22,6 +22,8 @@ var nodeAPI = []string{
 	// started under its cap, and to record its peak. They run nothing:
 	// dispatchyard exec starts the step itself, as whoever runs it.
 	"Cap", "Leases", "LeasesHandler", "Peak", "PeakPath", "StartPath",
+	// Capping a step holds it at its memory cap; it never stops it.
+	"ErrNoCgroups",
 }
 
 // sources parses the package's own files, not its tests.
