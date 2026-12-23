@@ -40,12 +40,15 @@ type AgentSessions struct {
 	// Policy is what admission decides leases by. One with no floors
 	// means lease.DefaultPolicy.
 	Policy lease.Policy
+	// Raised, when set, is called with each new blocker, as
+	// blocker.Options.Raised says: the notifier, for one.
+	Raised func(context.Context, blocker.Blocker)
 }
 
 // mcpOptions are the MCP server's options for these sessions.
 func (a AgentSessions) mcpOptions(version string, log *slog.Logger) mcptransport.ServerOptions {
 	return mcptransport.ServerOptions{Version: version, Logger: log, Log: a.Store, Clock: a.Clock, Keys: a.Keys,
-		Signer: a.Signer, LeasePolicy: a.Policy}
+		Signer: a.Signer, LeasePolicy: a.Policy, Raised: a.Raised}
 }
 
 // answerKeys are the public keys to publish for agents to check answers
