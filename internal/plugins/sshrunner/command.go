@@ -6,10 +6,16 @@ import (
 )
 
 // gate is what the step's shell runs first: it says its process id,
-// which the step keeps, and waits for a line on its input, which the
+// which the step keeps, after pidMark, since a login shell's start-up
+// files may print first, and waits for a line on its input, which the
 // runner sends once the process is in its scope, so nothing of the step
-// runs uncapped. The step itself gets no input.
-const gate = `echo $$; IFS= read -r go || exit 111; exec "$@" </dev/null`
+// runs uncapped. The step itself gets no input. Its program does not
+// start with "-", which runner.Check refuses, so no shell's exec reads it
+// as an option (dash's exec takes no "--").
+const gate = `echo "` + pidMark + `$$"; IFS= read -r go || exit 111; exec "$@" </dev/null`
+
+// pidMark comes before the process id on the gate's line.
+const pidMark = "dispatchyard-pid "
 
 // posixShells are the login shells whose quoting the runner's command
 // line is written for.
