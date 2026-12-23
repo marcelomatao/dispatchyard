@@ -57,6 +57,8 @@ func TestParseManifestRefuses(t *testing.T) {
 		"a need twice":   `{"name":"x","kind":"notifier","version":"1","needs":[{"name":"a","kind":"setting"},{"name":"a","kind":"secret"}]}`,
 		"a need's kind":  `{"name":"x","kind":"notifier","version":"1","needs":[{"name":"a","kind":"root"}]}`,
 		"an extra field": `{"name":"x","kind":"notifier","version":"1","run_as":"root"}`,
+		"a key's case":   `{"name":"x","kind":"notifier","version":"1","Needs":[]}`,
+		"two values":     `{"name":"x","kind":"notifier","version":"1"} {}`,
 	} {
 		if _, err := ParseManifest([]byte(bad)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)

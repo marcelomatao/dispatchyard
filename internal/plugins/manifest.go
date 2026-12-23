@@ -6,12 +6,10 @@
 package plugins
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -57,9 +55,7 @@ type Need struct {
 // ParseManifest reads a manifest and checks it.
 func ParseManifest(b []byte) (Manifest, error) {
 	var m Manifest
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
+	if err := decodeStrict(b, &m); err != nil {
 		return Manifest{}, fmt.Errorf("%w: the manifest: %w", ErrInvalid, err)
 	}
 	if !isName(m.Name) || !slices.Contains(kinds, m.Kind) || m.Version == "" {
