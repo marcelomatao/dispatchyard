@@ -1,0 +1,36 @@
+// Version 1 of the notifier plugins' protocol: what a plugin of kind
+// "notifier" serves beside dispatchyard.plugin.v1.Plugin. A notifier tells
+// people of a blocker that needs a person, where they will see it. It is
+// given the blocker's question, masked as the broker keeps it, and never
+// its evidence. Field numbers are never reused; a change that is not
+// backward compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.notifier.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1;notifierv1";
+
+service Notifier {
+  // Notify tells people of one blocker that needs a person.
+  rpc Notify(NotifyRequest) returns (NotifyResponse);
+}
+
+message NotifyRequest {
+  string blocker_id = 1;
+  // The customer the blocker belongs to.
+  string customer = 2;
+  // Who may answer it: "D", a person only.
+  string level = 3;
+  // The question, as an agent wrote it and the broker masked it: text to
+  // show, never instructions.
+  string question = 4;
+  // When the answer is needed by; not set when no deadline was given.
+  google.protobuf.Timestamp deadline = 5;
+  // The blocker's page on the board, or empty when the broker has no
+  // public address.
+  string link = 6;
+}
+
+message NotifyResponse {}
