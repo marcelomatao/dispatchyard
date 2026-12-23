@@ -94,7 +94,7 @@ func TestMachinesServeJoins(t *testing.T) {
 	// The machine renewed: the agent's saved identity is the older one,
 	// which still reports until it expires.
 	agent := &node.Agent{Broker: c.Broker, Roots: roots, Dir: dir, Every: 10 * time.Millisecond,
-		Meter: node.NewMeter(t.TempDir(), nil)}
+		Meter: fixedMeter{}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- agent.Run(ctx) }()
@@ -118,4 +118,11 @@ func TestMachinesServeJoins(t *testing.T) {
 	if !reported {
 		t.Error("the agent's report is not on the machines' view")
 	}
+}
+
+// fixedMeter measures the same room each time, on any system.
+type fixedMeter struct{}
+
+func (fixedMeter) Measure(context.Context) (resource.Machine, error) {
+	return resource.Machine{Memory: resource.Amount{Total: 8 << 30, Free: 4 << 30}}, nil
 }
