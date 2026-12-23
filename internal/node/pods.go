@@ -131,8 +131,9 @@ func (p *podHolder) hold(ctx context.Context) {
 			p.held[l.LeaseID] = h
 		}
 		// A lease granted no memory holds none: the pod is only measured.
-		// Held, it is held again each time, whatever rewrote its limit.
-		if want := strconv.FormatUint(l.MemoryBytes, 10); l.MemoryBytes > 0 && readTrim(filepath.Join(h.dir, "memory.high")) != want {
+		// Held, it is held again each time, whatever rewrote its limit, and
+		// never below the agent's own floor.
+		if want := strconv.FormatUint(p.agent.atLeast(l.MemoryBytes), 10); l.MemoryBytes > 0 && readTrim(filepath.Join(h.dir, "memory.high")) != want {
 			if err := write(filepath.Join(h.dir, "memory.high"), want); err != nil && !errors.Is(err, os.ErrNotExist) {
 				p.log.ErrorContext(ctx, "hold a pod at its lease's memory", "lease", l.LeaseID, "err", err)
 			}

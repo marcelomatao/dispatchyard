@@ -8,6 +8,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
 func machineReport(t *testing.T, name string, memFree, memTotal, diskFree, diskTotal uint64, at time.Time) eventlog.Event {
@@ -122,7 +123,7 @@ func TestAdmit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v := NewView()
 			applyAll(t, v, tc.events(t))
-			if got := v.admit(tc.lease); got != tc.want {
+			if got := v.admit(tc.lease, time.Time{}); got != tc.want {
 				t.Errorf("admit = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -138,7 +139,7 @@ func TestAdmitCountsTheRoomOfGrantsTheReportCannotShow(t *testing.T) {
 	applyAll(t, v, path("l1", Granted)) // granted 1 s after the report, not started: holds 4 GiB
 	applyAll(t, v, path("l2", Granted))
 	applyAll(t, v, path("l3", Granted))
-	if got := v.admit(leaseOf("new", "other", "test", Amounts{})); got.machine != "" {
+	if got := v.admit(leaseOf("new", "other", "test", Amounts{}), time.Time{}); got.machine != "" {
 		t.Errorf("admit = %+v, want it to wait: 20 GiB less 12 held leaves 8, and 4 more reaches the tight line", got)
 	}
 	// The steps start and a new report shows their use: the room is no
@@ -147,7 +148,7 @@ func TestAdmitCountsTheRoomOfGrantsTheReportCannotShow(t *testing.T) {
 		applyAll(t, v, []eventlog.Event{moveEvent(id, Running, t0.Add(time.Minute))})
 	}
 	applyAll(t, v, []eventlog.Event{machineReport(t, "builder-1", 20*gib, 100*gib, 100*gib, 200*gib, t0.Add(time.Hour))})
-	if got := v.admit(leaseOf("new", "other", "test", Amounts{})); got.machine != "builder-1" {
+	if got := v.admit(leaseOf("new", "other", "test", Amounts{}), time.Time{}); got.machine != "builder-1" {
 		t.Errorf("admit = %+v, want builder-1, whose report now holds the running steps", got)
 	}
 }
@@ -159,15 +160,15 @@ func TestAdmitKeepsThePerAgentAndPerCustomerLimits(t *testing.T) {
 	applyAll(t, v, path("l1", Granted))
 	applyAll(t, v, path("l2", Running))
 	applyAll(t, v, path("l3", Released))
-	got := v.admit(leaseOf("new", "build-bot", "test", Amounts{}))
+	got := v.admit(leaseOf("new", "build-bot", "test", Amounts{}), time.Time{})
 	if got.machine != "" || !strings.Contains(got.reason, "build-bot holds 2 leases") {
 		t.Errorf("a third lease of build-bot: %+v, want it to wait on its limit", got)
 	}
-	if got := v.admit(leaseOf("new", "docs-bot", "test", Amounts{})); got.machine != "builder-1" {
+	if got := v.admit(leaseOf("new", "docs-bot", "test", Amounts{}), time.Time{}); got.machine != "builder-1" {
 		t.Errorf("docs-bot's first lease: %+v, want builder-1", got)
 	}
 	v.leases["l4"] = &Lease{ID: "l4", Agent: "docs-bot", State: Granted, Machine: "builder-1", Step: testStep()}
-	if got := v.admit(leaseOf("new", "lead-bot", "test", Amounts{})); !strings.Contains(got.reason, "customer holds 3 leases") {
+	if got := v.admit(leaseOf("new", "lead-bot", "test", Amounts{}), time.Time{}); !strings.Contains(got.reason, "customer holds 3 leases") {
 		t.Errorf("a fourth lease of the customer: %+v, want it to wait on the customer's limit", got)
 	}
 }
@@ -190,12 +191,12 @@ func TestAdmitNeverPassesABand(t *testing.T) {
 		for k := range r.IntN(4) {
 			id := "g" + string(rune('a'+k))
 			applyAll(t, v, []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, t0.Add(time.Second))})
-			if d := v.admit(Lease{ID: id, Agent: "x", Step: testStep(), State: Requested}); d.machine != "" {
+			if d := v.admit(Lease{ID: id, Agent: "x", Step: testStep(), State: Requested}, time.Time{}); d.machine != "" {
 				applyAll(t, v, []eventlog.Event{granted(acme, id, d.machine, "", t0.Add(time.Hour), t0.Add(2*time.Second))})
 			}
 		}
 		l := leaseOf("new", "y", []string{"build", "test", "render"}[r.IntN(3)], Amounts{MemoryBytes: uint64(r.IntN(16)) * gib})
-		d := v.admit(l)
+		d := v.admit(l, time.Time{})
 		if d.machine == "" {
 			continue
 		}
@@ -207,5 +208,35 @@ func TestAdmitNeverPassesABand(t *testing.T) {
 			fraction(m.Disk.Total-(disk-size.DiskBytes), m.Disk.Total) >= p.EnterTight {
 			t.Fatalf("case %d: %+v admitted on %+v, past a band", i, l, m)
 		}
+	}
+}
+
+// A machine whose last report is older than StaleAfter gets no grant: its
+// agent may have stopped. Once it reports again, the queue is admitted on
+// it.
+func TestAStaleMachineGetsNoGrant(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	svc := NewService(store, Options{Clock: clock.Now})
+	machines := resource.NewService(store, clock.Now)
+	report := func() {
+		t.Helper()
+		if err := machines.ReportMachine(t.Context(), acme, "node:builder-1", resource.Machine{
+			Name: "builder-1", Memory: resource.Amount{Total: 64 * gib, Free: 40 * gib},
+			Disk: resource.Amount{Total: 500 * gib, Free: 300 * gib},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report()
+	clock.Advance(5*time.Minute + time.Second)
+	h := session(t, store, clock, "build-bot")
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil || l.State != Queued || !strings.Contains(l.Reason, "in the last 5m0s") {
+		t.Fatalf("a request with only a stale machine: %+v, %v; want queued, saying why", l, err)
+	}
+	report()
+	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
+		t.Fatalf("Admit after a fresh report = %d, %v; want 1", n, err)
 	}
 }

@@ -54,6 +54,11 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 		return status.Error(codes.Unavailable, "ssh: dial 192.0.2.5:22: refused")
 	}
 	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: testPod}}}); err != nil {
+		// A run cancelled before the step started is cancelled all the
+		// same: say so, as a held step would.
+		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf") {
+			f.cancelled <- r.GetLeaseId()
+		}
 		return err
 	}
 	switch mode {

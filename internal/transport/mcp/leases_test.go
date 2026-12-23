@@ -151,3 +151,28 @@ func TestRequestLeaseGivesTheQueuedStepsPlace(t *testing.T) {
 		t.Errorf("an unknown urgency: %v", err)
 	}
 }
+
+// request_lease passes on the broker's refusal of a request that would
+// queue past the agent's most waiting, or of an estimate over its bound,
+// as a tool error the agent can read.
+func TestRequestLeaseSaysWhyItRefuses(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	p := lease.DefaultPolicy()
+	p.QueuedPerAgent = 1
+	ts := newToolSet(ServerOptions{Log: store, Clock: clock.Now, LeasePolicy: p})
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := requestLeaseIn{SessionID: reg.SessionID, Kind: "test", Repo: "r", Command: "c"}
+	if got, err := callAs(t, ts.requestLease(), &buildBot, in); err != nil || got.State != string(lease.Queued) {
+		t.Fatalf("the first request, with no machine: %+v, %v; want queued", got, err)
+	}
+	if _, err := callAs(t, ts.requestLease(), &buildBot, in); err == nil || !strings.Contains(err.Error(), "waiting, its most") {
+		t.Errorf("a request past the agent's queue: %v, want a refusal that says why", err)
+	}
+	in.Estimate.MemoryBytes = 1 << 50
+	if _, err := callAs(t, ts.requestLease(), &buildBot, in); err == nil || !strings.Contains(err.Error(), "times the test floor") {
+		t.Errorf("an estimate over its bound: %v, want a refusal that says why", err)
+	}
+}

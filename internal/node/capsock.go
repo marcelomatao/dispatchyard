@@ -105,13 +105,18 @@ func (s *capServer) answer(ctx context.Context, conn net.Conn) {
 		reply(CapAnswer{Error: err.Error()})
 		return
 	}
-	dir, err := s.groups.capProcess(req.Lease, limit.MemoryBytes, pid)
+	memoryHigh := s.agent.atLeast(limit.MemoryBytes)
+	if memoryHigh != limit.MemoryBytes {
+		s.log.WarnContext(ctx, "a cap below the agent's floor was raised to it", "lease", req.Lease,
+			"answered", limit.MemoryBytes, "held_at", memoryHigh)
+	}
+	dir, err := s.groups.capProcess(req.Lease, memoryHigh, pid)
 	if err != nil {
 		s.log.ErrorContext(ctx, "cap a step", "lease", req.Lease, "err", err)
 		reply(CapAnswer{Error: "the agent could not cap the step: " + err.Error()})
 		return
 	}
-	reply(CapAnswer{MemoryBytes: limit.MemoryBytes})
+	reply(CapAnswer{MemoryBytes: memoryHigh})
 	_ = conn.Close()
 	s.watch(ctx, req.Lease, dir)
 }

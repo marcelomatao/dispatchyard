@@ -34,6 +34,8 @@ type heldLeases struct {
 	// often they were read.
 	pods  []lease.PodHeld
 	asked int
+	// memory is the cap StartOn answers; nil answers 64 MiB.
+	memory *uint64
 }
 
 func (h *heldLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine string) ([]lease.PodHeld, error) {
@@ -53,6 +55,9 @@ func (h *heldLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, 
 		return lease.Lease{}, lease.Amounts{}, lease.ErrNoLease
 	}
 	h.started++
+	if h.memory != nil {
+		return lease.Lease{ID: id}, lease.Amounts{MemoryBytes: *h.memory}, nil
+	}
 	return lease.Lease{ID: id}, lease.Amounts{MemoryBytes: 64 << 20}, nil
 }
 
@@ -208,5 +213,54 @@ func TestTheAgentCapsTheProcessThatAsks(t *testing.T) {
 	defer leases.mu.Unlock()
 	if leases.peak != 777 || leases.started != 1 {
 		t.Errorf("peak %d after %d starts", leases.peak, leases.started)
+	}
+}
+
+// A broker that answers a cap below the agent's own floor, 0 included,
+// does not hold the step there: the agent writes its floor, and says so
+// in its answer. A cap above the floor is written as answered.
+func TestTheAgentNeverCapsBelowItsFloor(t *testing.T) {
+	for _, tc := range []struct {
+		answered, want uint64
+	}{
+		{0, 32 << 20},
+		{1, 32 << 20},
+		{4096, 32 << 20},
+		{32 << 20, 32 << 20},
+		{96 << 20, 96 << 20},
+	} {
+		t.Run(strconv.FormatUint(tc.answered, 10), func(t *testing.T) {
+			leases := &heldLeases{memory: &tc.answered}
+			a := joinedAgent(t, leases, new(atomic.Bool))
+			a.MinCap = 32 << 20
+			a.CgroupRoot = fakeCgroup(t, "memory\n")
+			a.Socket = filepath.Join(t.TempDir(), "node.sock")
+			a.madeCgroup = func(dir string) {
+				_ = os.WriteFile(filepath.Join(dir, "cgroup.events"), []byte("populated 1\n"), 0o600)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- a.Run(ctx) }()
+			defer func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Errorf("Run = %v", err)
+				}
+			}()
+			for i := 0; i < 100; i++ {
+				if info, err := os.Stat(a.Socket); err == nil && info.Mode().Perm() == 0o666 {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			got := ask(t, a.Socket, CapRequest{Lease: "lse_1"})
+			if got.Error != "" || got.MemoryBytes != tc.want {
+				t.Fatalf("ask = %+v, want held at %d", got, tc.want)
+			}
+			high := read(t, filepath.Join(a.CgroupRoot, "dy-lse_1", "memory.high"))
+			if high != strconv.FormatUint(tc.want, 10) {
+				t.Errorf("memory.high = %s, want %d", high, tc.want)
+			}
+		})
 	}
 }

@@ -46,6 +46,10 @@ type Agent struct {
 	// kubelet runs on this Kubernetes node: the agent holds each of its
 	// leases' pods at the lease's memory there.
 	PodsRoot string
+	// MinCap is the least memory, in bytes, the agent holds a step at,
+	// whatever cap the broker answers: a lower one is raised to it, so a
+	// broker cannot hold a step at a crawl. Zero means DefaultMinCap.
+	MinCap uint64
 	// Logger receives what fails. Nil discards it.
 	Logger *slog.Logger
 
@@ -54,6 +58,24 @@ type Agent struct {
 	hc *http.Client
 	// madeCgroup is the kernel's part in tests: see cgroups.made.
 	madeCgroup func(dir string)
+}
+
+// DefaultMinCap is the least memory a step is held at when the agent is
+// given no MinCap: 64 MiB.
+const DefaultMinCap = 64 << 20
+
+// minCap is the least memory a step is held at.
+func (a *Agent) minCap() uint64 {
+	if a.MinCap == 0 {
+		return DefaultMinCap
+	}
+	return a.MinCap
+}
+
+// atLeast is the cap the agent writes for one the broker answered: never
+// below the agent's own floor, which the broker does not set.
+func (a *Agent) atLeast(memoryBytes uint64) uint64 {
+	return max(memoryBytes, a.minCap())
 }
 
 // Run reports the machine's room every a.Every and renews its certificate

@@ -89,7 +89,9 @@ lease, then becomes the command. The node agent caps the process that
 asks, which the kernel names, never one a request names. It puts it in a
 cgroup of its own with `memory.high` set to the room the broker held for
 the lease, so a step that tries to use more is held at the cap and
-slowed, never killed. When the step and all it started have ended, the
+slowed, never killed. The node agent never holds a step below a floor of
+its own, 64 MiB unless `--min-cap` gives another number of bytes: a lower
+cap from the broker is raised to it, and the agent logs that it did. When the step and all it started have ended, the
 node agent records the most memory they used (`memory.peak`, Linux 5.19
 or later) with the lease. If the node agent refuses or cannot be
 reached, `dispatchyard exec` runs nothing.

@@ -75,6 +75,27 @@ func (v *View) ahead(u string) int {
 	return n
 }
 
+// roomToQueue refuses one more queued lease for agent when the agent or
+// its customer already has the policy's most waiting.
+func (v *View) roomToQueue(agent string) error {
+	mine, all := 0, 0
+	for _, l := range v.leases {
+		if l.State == Queued {
+			all++
+			if l.Agent == agent {
+				mine++
+			}
+		}
+	}
+	switch {
+	case mine >= v.policy.QueuedPerAgent:
+		return fmt.Errorf("%w: %s has %d waiting, its most", ErrQueueFull, agent, mine)
+	case all >= v.policy.QueuedPerCustomer:
+		return fmt.Errorf("%w: the customer has %d waiting, its most", ErrQueueFull, all)
+	}
+	return nil
+}
+
 // aheadReason says why a step waits behind n others.
 func aheadReason(n int) string {
 	if n == 1 {
@@ -90,9 +111,9 @@ func (s *Service) Admit(ctx context.Context, c eventlog.CustomerID) (int, error)
 	n := 0
 	for {
 		events, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+			now := s.clock()
 			for _, l := range v.Queue() {
-				if d := v.admit(l); d.reason == "" {
-					now := s.clock()
+				if d := v.admit(l, now); d.reason == "" {
 					return []eventlog.Event{granted(c, l.ID, d.machine, d.account, now.Add(s.lapse), now)}, nil
 				}
 			}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
@@ -24,6 +25,10 @@ type leasePolicyFile struct {
 	EasedAtPercent    *int                  `json:"eased_at_percent"`
 	LeasesPerAgent    *int                  `json:"leases_per_agent"`
 	LeasesPerCustomer *int                  `json:"leases_per_customer"`
+	EstimateTimes     *int                  `json:"estimate_times"`
+	QueuedPerAgent    *int                  `json:"queued_per_agent"`
+	QueuedPerCustomer *int                  `json:"queued_per_customer"`
+	StaleAfterSeconds *int                  `json:"stale_after_seconds"`
 }
 
 // LoadLeasePolicy reads what admission decides by from the JSON file at
@@ -32,7 +37,12 @@ type leasePolicyFile struct {
 // "render" or "model_call", an object with "memory_bytes" and
 // "disk_bytes"), "tight_at_percent" and "eased_at_percent" (the bands of a
 // machine's use, eased below tight), "leases_per_agent" and
-// "leases_per_customer". A key left out keeps its default. Keys and kinds
+// "leases_per_customer" (leases holding room at once), "estimate_times"
+// (how many times its floor a step's estimate may be), and
+// "queued_per_agent" and "queued_per_customer" (leases waiting at once),
+// and "stale_after_seconds" (how old a machine's last report may be for a
+// grant on it).
+// A key left out keeps its default. Keys and kinds
 // match exactly, and anything unknown is an error, which wraps ErrInvalid.
 func LoadLeasePolicy(path string) (lease.Policy, error) {
 	p := lease.DefaultPolicy()
@@ -50,7 +60,8 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 	}
 	var probs problems
 	checkKeys(&probs, where, top, []string{"floors", "tight_at_percent", "eased_at_percent",
-		"leases_per_agent", "leases_per_customer"})
+		"leases_per_agent", "leases_per_customer", "estimate_times", "queued_per_agent", "queued_per_customer",
+		"stale_after_seconds"})
 	if len(probs) > 0 {
 		return lease.Policy{}, errors.Join(probs...)
 	}
@@ -78,6 +89,18 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 	}
 	if f.LeasesPerCustomer != nil {
 		p.PerCustomer = *f.LeasesPerCustomer
+	}
+	if f.EstimateTimes != nil {
+		p.EstimateTimes = *f.EstimateTimes
+	}
+	if f.QueuedPerAgent != nil {
+		p.QueuedPerAgent = *f.QueuedPerAgent
+	}
+	if f.QueuedPerCustomer != nil {
+		p.QueuedPerCustomer = *f.QueuedPerCustomer
+	}
+	if f.StaleAfterSeconds != nil {
+		p.StaleAfter = time.Duration(*f.StaleAfterSeconds) * time.Second
 	}
 	if len(probs) > 0 {
 		return lease.Policy{}, errors.Join(probs...)
