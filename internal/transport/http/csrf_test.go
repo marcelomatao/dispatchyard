@@ -84,6 +84,8 @@ func TestEveryWriteRouteRefusesForgedPosts(t *testing.T) {
 		"POST " + oidc.LogoutPath:          oidc.LogoutPath,
 		"POST /board/blockers/{id}/answer": answerRoute,
 		"POST /board/machines/join":        "/board/machines/join?customer=local",
+		"POST /board/leases/{id}/keep":     "/board/leases/lse_x/keep?customer=local",
+		"POST /board/leases/{id}/release":  "/board/leases/lse_x/release?customer=local",
 	}
 	for pattern := range webPermissions() {
 		if !strings.HasPrefix(pattern, "GET ") {

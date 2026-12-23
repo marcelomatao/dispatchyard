@@ -34,6 +34,8 @@
 <td>{{with .Moved}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
 <td class="agent-text"><code>{{.Command}}</code></td>
 <td>{{if .Asked}}{{.Asked}}{{with .Asks}}, since <time datetime="{{.ISO}}">{{.Text}}</time>{{end}}
+<form method="post" action="/board/leases/{{.ID}}/keep?customer={{$.Customer}}"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Keep the lease</button></form>
+<form method="post" action="/board/leases/{{.ID}}/release?customer={{$.Customer}}"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Release it</button></form>
 {{- end}}</td>
 </tr>
 {{- end}}

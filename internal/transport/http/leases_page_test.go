@@ -1,12 +1,17 @@
 package httptransport
 
 import (
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 // holder registers a session of build-bot of customer "local" and returns
@@ -82,5 +87,69 @@ func TestLeasesPage(t *testing.T) {
 	}
 	if empty := w.okPage(t, aViewerNow, "/board/leases?customer=acme"); !strings.Contains(empty.text(), "No step is waiting") {
 		t.Errorf("another customer's page: %s", empty.text())
+	}
+}
+
+// When a lease's agent goes silent, its owner is asked on the page, and an
+// operator answers for the owner: keep the lease, or release it. A viewer
+// may not, and a lease that moved on is refused.
+func TestLeasesPageAnswersForTheOwner(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	if err := w.resources.ReportMachine(ctx, "local", "node:builder-1", resource.Machine{
+		Name: "builder-1", Memory: resource.Amount{Total: 64 * gib, Free: 40 * gib},
+		Disk: resource.Amount{Total: 1000 * gib, Free: 600 * gib},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := w.holder(t)
+	var ids []string
+	for range 2 {
+		l, err := w.leases.Request(ctx, h, lease.Step{Kind: "test", Repo: "r", Command: "c"}, lease.Amounts{})
+		if err != nil || l.State != lease.Granted {
+			t.Fatalf("request: %+v, %v", l, err)
+		}
+		ids = append(ids, l.ID)
+	}
+	w.clock.Advance(time.Hour)
+	if _, err := agentsession.NewSweeper(w.store, agentsession.SweeperOptions{Clock: w.clock.Now,
+		Customers: []eventlog.CustomerID{"local"}}).Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.leases.AskOwners(ctx, "local"); err != nil || n != 2 {
+		t.Fatalf("asked %d owners, %v", n, err)
+	}
+
+	p := w.okPage(t, anOperatorNow, "/board/leases?customer=local")
+	if text := textOf(p.byID("lease-" + ids[0])); !strings.Contains(text, lease.ReasonSilent) {
+		t.Errorf("the asked lease's row: %s", text)
+	}
+	forms := postForms(p)
+	keep, release := "/board/leases/"+ids[0]+"/keep?customer=local", "/board/leases/"+ids[1]+"/release?customer=local"
+	if forms[keep] != anOperatorNow.session.FormToken || forms[release] != anOperatorNow.session.FormToken {
+		t.Fatalf("the page's forms: %v", forms)
+	}
+	form := url.Values{"token": {anOperatorNow.session.FormToken}}
+	same := http.Header{"Sec-Fetch-Site": {"same-origin"}}
+	if rec := w.serve(t, aViewerNow, http.MethodPost, keep, url.Values{"token": {aViewerNow.session.FormToken}}, same); rec.Code != http.StatusForbidden {
+		t.Errorf("a viewer's answer: %d, want 403", rec.Code)
+	}
+	for _, target := range []string{keep, release} {
+		if rec := w.serve(t, anOperatorNow, http.MethodPost, target, form, same); rec.Code != http.StatusSeeOther {
+			t.Fatalf("POST %s = %d: %s", target, rec.Code, rec.Body)
+		}
+	}
+	var kept, released lease.Lease
+	if err := w.leases.Read(ctx, "local", func(v *lease.View) { kept, _ = v.Lease(ids[0]); released, _ = v.Lease(ids[1]) }); err != nil {
+		t.Fatal(err)
+	}
+	if kept.Asked != "" || kept.State != lease.Granted || released.State != lease.Released || released.Reason != lease.ReasonOwner {
+		t.Errorf("kept %+v; released %+v", kept, released)
+	}
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, keep, form, same); rec.Code != http.StatusConflict {
+		t.Errorf("a second answer: %d, want 409", rec.Code)
+	}
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, "/board/leases/lse_nope/keep?customer=local", form, same); rec.Code != http.StatusNotFound {
+		t.Errorf("no such lease: %d, want 404", rec.Code)
 	}
 }
