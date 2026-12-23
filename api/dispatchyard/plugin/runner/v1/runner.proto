@@ -61,6 +61,10 @@ message RunEvent {
 // with Exited and no Started.
 message Started {
   string unit = 1;
+  // The uid of the Kubernetes pod the step runs in, which the node agent
+  // of its node holds at the lease's memory; empty for a step that is not
+  // in a pod.
+  string pod_uid = 2;
 }
 
 // Output is what the step wrote, in the order it wrote it on each stream.

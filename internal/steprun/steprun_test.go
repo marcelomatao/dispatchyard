@@ -25,6 +25,9 @@ import (
 
 const acme = eventlog.CustomerID("acme")
 
+// testPod is the pod the fake runner says each step runs in.
+const testPod = "3f6c1a2b-9d4e-4f5a-8b7c-0d1e2f3a4b5c"
+
 // fakeRunner runs a step as its mode says: "" streams a start, output
 // and an end with a peak; "hold" waits to be stopped or cancelled; "deaf"
 // waits to be cancelled, and its Stop finds no step; "eof" ends after its
@@ -50,7 +53,7 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	if mode == "fail" {
 		return status.Error(codes.Unavailable, "ssh: dial 192.0.2.5:22: refused")
 	}
-	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u"}}}); err != nil {
+	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: testPod}}}); err != nil {
 		return err
 	}
 	switch mode {
@@ -173,8 +176,8 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	if g := w.runner.got; g.GetMachine() != "builder-1" || g.GetArgv()[0] != "make" || g.GetCaps().GetMemoryHighBytes() < 1<<30 {
 		t.Errorf("the runner was asked %v", g)
 	}
-	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 {
-		t.Errorf("the lease: %s, peak %v", l.State, l.Peak)
+	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod {
+		t.Errorf("the lease: %s, peak %v, pod %q", l.State, l.Peak, l.Pod)
 	}
 }
 
