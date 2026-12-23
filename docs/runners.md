@@ -36,9 +36,11 @@ The broker grants a lease only on a machine that has reported its room,
 and only node agents report. So each machine a runner runs steps on runs
 `dispatchyard node` too, joined to the broker under the same customer
 and machine name as in `runners`, only to report its memory, processor
-and disk. The node agent caps nothing there: the runner does. On
-Kubernetes, the node agents run on every node. On a machine reached over
-ssh, install and join the node agent as on any other machine.
+and disk. The node agent caps nothing there: the runner does. On a
+machine reached over ssh, install and join the node agent as on any
+other machine. On Kubernetes, node agents are to run on every node as a
+DaemonSet, which is not built yet: until it is, a Kubernetes node gets
+no lease.
 
 ## Run a step
 
