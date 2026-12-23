@@ -98,6 +98,7 @@ func (d *testSSHD) grants(name, key string) map[string]string {
 		"machines":    name + "=tester@" + d.addr,
 		"known_hosts": "[" + host + "]:" + port + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(d.hostKey))),
 		"key":         key,
+		"ssh":         d.addr,
 	}
 }
 
