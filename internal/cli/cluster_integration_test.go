@@ -197,7 +197,9 @@ type testCluster struct {
 	client   *http.Client
 	as       *jose.JSONWebKey
 	issuer   string
-	stop     func()
+	// cert is the cluster's TLS certificate.
+	cert *x509.Certificate
+	stop func()
 }
 
 func startTestCluster(t *testing.T, sessions server.AgentSessions) *testCluster {
@@ -207,7 +209,9 @@ func startTestCluster(t *testing.T, sessions server.AgentSessions) *testCluster 
 
 // startTestClusterWith starts a cluster with these sessions and checkpoints.
 // Its stop may be called more than once.
-func startTestClusterWith(t *testing.T, sessions server.AgentSessions, checkpoints server.Checkpoints) *testCluster {
+func startTestClusterWith(t *testing.T, sessions server.AgentSessions, checkpoints server.Checkpoints,
+	opts ...func(*server.ClusterConfig),
+) *testCluster {
 	t.Helper()
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -238,24 +242,26 @@ func startTestClusterWith(t *testing.T, sessions server.AgentSessions, checkpoin
 	resource := "https://" + listen + "/mcp"
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	ready, result := make(chan string, 1), make(chan error, 1)
-	go func() {
-		result <- server.RunCluster(ctx, server.ClusterConfig{
-			Listen: listen, TLSCertFile: certFile, TLSKeyFile: keyFile,
-			SignIn: oidc.Config{
-				Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
-				PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
+	cfg := server.ClusterConfig{
+		Listen: listen, TLSCertFile: certFile, TLSKeyFile: keyFile,
+		SignIn: oidc.Config{
+			Issuer: provider.URL, ClientID: "dispatchyard", ClientSecret: "test-secret",
+			PublicURL: "https://dy.example.test", HTTPClient: provider.Client(),
+		},
+		Agents: agent.Config{
+			Resource: resource, AuthorizationServers: []string{as.URL}, HTTPClient: as.Client(),
+			Agents: []config.Agent{
+				{Name: "build-bot", Issuer: as.URL, ClientID: "build-bot", Owner: "ops", Customer: "acme"},
+				{Name: "globex-bot", Issuer: as.URL, ClientID: "globex-bot", Owner: "ops", Customer: "globex"},
 			},
-			Agents: agent.Config{
-				Resource: resource, AuthorizationServers: []string{as.URL}, HTTPClient: as.Client(),
-				Agents: []config.Agent{
-					{Name: "build-bot", Issuer: as.URL, ClientID: "build-bot", Owner: "ops", Customer: "acme"},
-					{Name: "globex-bot", Issuer: as.URL, ClientID: "globex-bot", Owner: "ops", Customer: "globex"},
-				},
-			},
-			Sessions: sessions, Checkpoints: checkpoints, Version: "test",
-			Ready: func(addr string) { ready <- addr },
-		})
-	}()
+		},
+		Sessions: sessions, Checkpoints: checkpoints, Version: "test",
+		Ready: func(addr string) { ready <- addr },
+	}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	go func() { result <- server.RunCluster(ctx, cfg) }()
 	select {
 	case <-ready:
 	case err := <-result:
@@ -265,7 +271,7 @@ func startTestClusterWith(t *testing.T, sessions server.AgentSessions, checkpoin
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}}
-	return &testCluster{resource: resource, client: client, as: jwk, issuer: as.URL, stop: sync.OnceFunc(func() {
+	return &testCluster{resource: resource, client: client, as: jwk, issuer: as.URL, cert: cert, stop: sync.OnceFunc(func() {
 		cancel()
 		if err := <-result; err != nil {
 			t.Errorf("RunCluster: %v", err)
