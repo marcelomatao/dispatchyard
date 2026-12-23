@@ -70,7 +70,7 @@ func (c *Client) trade(ctx context.Context, path string, current *Identity, body
 	}
 	hc := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg}}
 	defer hc.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Broker.JoinPath(path).String(), bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Broker.ResolveReference(&url.URL{Path: path}).String(), bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
