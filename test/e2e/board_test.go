@@ -149,6 +149,40 @@ func TestE2EBoardInABrowser(t *testing.T) {
 		t.Errorf("the timeline's top row is %q, want the answer to %s", top, high)
 	}
 
+	// The leases page: with no machine, two steps wait, the urgent one
+	// first, each with its place and why it waits.
+	call, stop := as.connectVia(t, ca, base+"/mcp", "")
+	var reg struct {
+		SessionID string `json:"session_id"`
+	}
+	call("register", map[string]any{}, &reg)
+	var leases []string
+	for _, urgency := range []string{"low", "high"} {
+		var out struct {
+			LeaseID string `json:"lease_id"`
+			Place   int    `json:"place"`
+		}
+		call("request_lease", map[string]any{"session_id": reg.SessionID, "kind": "test", "repo": "acme/app",
+			"command": "make check", "urgency": urgency, "output_version": "v2"}, &out)
+		leases = append(leases, out.LeaseID)
+	}
+	stop()
+	do(ctx, t, chromedp.Click(chromedp.CSS(`header a[href^="/board/leases"]`)),
+		chromedp.WaitVisible(chromedp.ID("queue")))
+	rows = nil
+	for _, n := range read(ctx, t, chromedp.Nodes(chromedp.CSSAll("#queue tbody tr"))) {
+		rows = append(rows, n.AttributeValue("id"))
+	}
+	if want := []string{"lease-" + leases[1], "lease-" + leases[0]}; !slices.Equal(rows, want) {
+		t.Errorf("the queue's rows = %v, want the urgent step first: %v", rows, want)
+	}
+	first := read(ctx, t, chromedp.Text(chromedp.ID("lease-"+leases[1])))
+	for _, want := range []string{"1", "high", "make check", "no machine has reported its room"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("the queue's first row reads %q, want it to show %q", first, want)
+		}
+	}
+
 	for _, m := range messages() {
 		if m.IsException() || m.Source == "security" || (m.Type == chromedp.ConsoleError && m.Source == "") {
 			t.Errorf("the browser's console: %s (%s)", m, m.URL)

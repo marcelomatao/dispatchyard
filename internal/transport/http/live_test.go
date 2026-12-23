@@ -16,6 +16,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
@@ -390,7 +391,7 @@ func TestLiveRefusesWhatItCannotServe(t *testing.T) {
 		want           int
 	}{
 		{"/board/live?customer=local", "", http.StatusBadRequest},
-		{"/board/live?customer=local&view=leases", "", http.StatusBadRequest},
+		{"/board/live?customer=local&view=queue", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=blockers&state=maybe", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=blockers&from=-1", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=agents&state=open", "", http.StatusBadRequest},
@@ -448,5 +449,24 @@ func TestLiveMachinesFollowTheLog(t *testing.T) {
 	list := section(t, st.next(t), "machine-list")
 	if row := list.byID("machine-builder-1"); row == nil || !strings.Contains(textOf(row), "3.0 of 8.0 GiB") {
 		t.Errorf("the machines section %q does not show the report", list.text())
+	}
+}
+
+// The leases page follows every event, since a machine's report moves the
+// queue as much as a lease does, and its answer forms carry the token of
+// the person who follows it.
+func TestLiveLeasesFollowTheLog(t *testing.T) {
+	w := newWorld(t)
+	h := w.holder(t)
+	lb := startLive(t, w, aViewerNow, EventsOptions{})
+	st := lb.open(t, "/board/live?customer=local&view=leases", "")
+	st.next(t)
+	l, err := w.leases.Request(t.Context(), h, lease.Step{Kind: "test", Repo: "r", Command: "make check"}, lease.Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := section(t, st.next(t), "lease-list")
+	if row := list.byID("lease-" + l.ID); row == nil || !strings.Contains(textOf(row), "no machine has reported its room") {
+		t.Errorf("the leases section %q does not show the queued step", list.text())
 	}
 }

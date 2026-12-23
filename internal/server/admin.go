@@ -8,6 +8,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
@@ -59,6 +60,9 @@ func boardOf(b grpctransport.Backend, store eventlog.Store, log *slog.Logger) ht
 	}
 	if store != nil {
 		board.Resources = resource.NewService(store, b.Clock)
+		// The board reads the queue and answers for owners; it admits
+		// nothing, so the lease policy does not matter here.
+		board.Leases = lease.NewService(store, lease.Options{Clock: b.Clock})
 	}
 	return board
 }

@@ -40,9 +40,14 @@ func (s *Service) Keep(ctx context.Context, c eventlog.CustomerID, actor, id str
 }
 
 // ReleaseFor releases customer c's lease id on actor's word, for its
-// owner. Who may answer for an owner is the caller's to check.
+// owner, once the owner was asked about it, as Keep does: a lease whose
+// agent is heard from is the agent's to release. Who may answer for an
+// owner is the caller's to check.
 func (s *Service) ReleaseFor(ctx context.Context, c eventlog.CustomerID, actor, id string) (Lease, error) {
 	return s.answer(ctx, c, actor, id, "release", func(v *View, l Lease) (eventlog.Event, error) {
+		if l.Asked == "" {
+			return eventlog.Event{}, fmt.Errorf("%w: the owner of lease %s was not asked", ErrMove, id)
+		}
 		if !l.State.CanMoveTo(Released) {
 			return eventlog.Event{}, fmt.Errorf("%w: lease %s is %s", ErrMove, id, l.State)
 		}
