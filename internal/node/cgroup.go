@@ -88,6 +88,25 @@ func (g *cgroups) capProcess(id string, memoryHigh uint64, pid int) (string, err
 	return dir, nil
 }
 
+// capped returns the leases' cgroups under the root, by lease id: those a
+// stopped agent made, whose caps still hold.
+func (g *cgroups) capped() map[string]string {
+	out := map[string]string{}
+	dirs, err := filepath.Glob(filepath.Join(g.root, "dy-*"))
+	if err != nil {
+		return out
+	}
+	for _, dir := range dirs {
+		id := strings.TrimPrefix(filepath.Base(dir), "dy-")
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			if _, err := leaseName(id); err == nil {
+				out[id] = dir
+			}
+		}
+	}
+	return out
+}
+
 // waitEmpty returns once no process is left in the cgroup dir, or ctx is
 // done.
 func waitEmpty(ctx context.Context, dir string) error {
