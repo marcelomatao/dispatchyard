@@ -153,25 +153,36 @@ func dial(ctx context.Context, m machine, cfg *config) (*ssh.Client, error) {
 	return ssh.NewClient(conn, chans, reqs), nil
 }
 
-// pidOf reads the step's process id, the gate's first line, which is
-// at most a few digits.
+// maxBeforeGate bounds what a login shell may print before the gate's
+// line.
+const maxBeforeGate = 64 << 10
+
+// pidOf reads the step's process id from the gate's line, past what the
+// login shell's start-up files printed, up to maxBeforeGate.
 func pidOf(out *bufio.Reader) (uint32, error) {
 	var line []byte
-	for len(line) < 32 {
+	for read := 0; read <= maxBeforeGate; {
 		b, err := out.ReadByte()
 		if err != nil {
 			return 0, fmt.Errorf("sshrunner: the step's process id: %w", err)
 		}
-		if b == '\n' {
-			break
+		read++
+		if b != '\n' {
+			if len(line) < 128 {
+				line = append(line, b)
+			}
+			continue
 		}
-		line = append(line, b)
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(string(line)), pidMark); ok {
+			pid, err := strconv.ParseUint(rest, 10, 32)
+			if err != nil || pid == 0 {
+				return 0, fmt.Errorf("sshrunner: the step's process id: %q", rest)
+			}
+			return uint32(pid), nil
+		}
+		line = line[:0]
 	}
-	pid, err := strconv.ParseUint(strings.TrimSpace(string(line)), 10, 32)
-	if err != nil || pid == 0 {
-		return 0, fmt.Errorf("sshrunner: the step's process id: %q", line)
-	}
-	return uint32(pid), nil
+	return 0, errors.New("sshrunner: the login shell printed too much before the step's process id")
 }
 
 // exited is how a step's session ended. A session that ended without

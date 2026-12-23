@@ -54,7 +54,8 @@ message RunEvent {
 }
 
 // Started says the step started, capped, and where: the systemd unit or
-// the Kubernetes job it runs as.
+// the Kubernetes job it runs as. A step stopped before it starts ends
+// with Exited and no Started.
 message Started {
   string unit = 1;
 }

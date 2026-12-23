@@ -269,13 +269,6 @@ func (f *fakeScopes) kill(_ context.Context, unit string, sig syscall.Signal) er
 
 func (f *fakeScopes) close() {}
 
-// started reports whether unit was made.
-func (f *fakeScopes) started(unit string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.pids[unit] != 0
-}
-
 func ecdsaKey() (*ecdsa.PublicKey, *ecdsa.PrivateKey, error) {
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
