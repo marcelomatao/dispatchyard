@@ -30,6 +30,9 @@ type HTTPSOptions struct {
 	// the resource's host, behind the guard, for the agent whose token it
 	// checked.
 	Starter Starter
+	// Stepper, when set, runs steps sent to LeaseRunPath through runners,
+	// behind the same checks.
+	Stepper Stepper
 }
 
 // NewHTTPSHandler returns the MCP endpoint of cluster mode: the MCP
@@ -96,6 +99,14 @@ func NewHTTPSHandler(s *mcp.Server, g *agent.Guard, opts HTTPSOptions) (*HTTPSHa
 				return c, ok
 			}))))
 		paths = append(paths, LeaseStartPath)
+	}
+	if opts.Stepper != nil {
+		mux.Handle("POST "+LeaseRunPath, onlyHost(g.Wrap(leaseRunHandler(opts.Stepper, log,
+			func(r *http.Request) (Caller, bool) {
+				c, _, ok := httpsCall(r)
+				return c, ok
+			}))))
+		paths = append(paths, LeaseRunPath)
 	}
 	keys, err := answerKeysHandler(opts.AnswerKeys)
 	if err != nil {

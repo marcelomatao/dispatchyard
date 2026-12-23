@@ -68,6 +68,11 @@ func leaseStartHandler(s Starter, log *slog.Logger, callerOf func(*http.Request)
 			// The id matched the pattern, so it is safe to echo.
 			http.Error(w, "no lease "+in.LeaseID+" of this agent", http.StatusNotFound)
 			return
+		case errors.Is(err, lease.ErrHoldsMachine):
+			// Its step runs on its machine, or goes to LeaseRunPath.
+			w.Header().Set(HoldsHeader, "machine")
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
 		case errors.Is(err, lease.ErrMove):
 			// Its message names the lease, its state and machine only.
 			http.Error(w, err.Error(), http.StatusConflict)

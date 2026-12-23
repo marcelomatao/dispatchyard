@@ -32,6 +32,8 @@ type SocketOptions struct {
 	// Starter, when set, starts model calls' leases at LeaseStartPath,
 	// with the same checks as Path, for the socket's caller.
 	Starter Starter
+	// Stepper, when set, runs steps sent to LeaseRunPath through runners.
+	Stepper Stepper
 }
 
 type peerKey struct{}
@@ -92,6 +94,12 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	}
 	if opts.Starter != nil {
 		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, log, func(r *http.Request) (Caller, bool) {
+			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
+			return localCaller(peer.UID), ok
+		})))
+	}
+	if opts.Stepper != nil {
+		mux.Handle("POST "+LeaseRunPath, ownerOnly(leaseRunHandler(opts.Stepper, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
 			return localCaller(peer.UID), ok
 		})))
