@@ -1,0 +1,133 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"sync"
+	"time"
+)
+
+// CapRequest is what dispatchyard exec asks the node agent on its socket:
+// to cap the asking process, itself, under a lease granted on this
+// machine. The agent caps the process that connected, which the kernel
+// names, never one the request names, and runs nothing.
+type CapRequest struct {
+	Lease string `json:"lease"`
+}
+
+// CapAnswer is the agent's answer: the cap the process is now held at, or
+// why it is not.
+type CapAnswer struct {
+	MemoryBytes uint64 `json:"memory_bytes,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// capTimeout bounds one request on the socket.
+const capTimeout = 30 * time.Second
+
+// capServer answers CapRequests on the agent's socket.
+type capServer struct {
+	agent  *Agent
+	groups *cgroups
+	log    *slog.Logger
+	wg     sync.WaitGroup
+}
+
+// listenCaps opens the socket at path, for every local user, since a
+// process can only ask to cap itself.
+func listenCaps(ctx context.Context, path string) (net.Listener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("node: remove the old socket %s: %w", path, err)
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("node: open the socket %s: %w", path, err)
+	}
+	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // every local user may cap their own process
+		return nil, errors.Join(fmt.Errorf("node: open the socket %s: %w", path, err), ln.Close())
+	}
+	return ln, nil
+}
+
+// serve answers on ln until ctx is done, then waits for the steps it
+// watches to stop being watched.
+func (s *capServer) serve(ctx context.Context, ln net.Listener) {
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			break
+		}
+		s.wg.Go(func() { s.answer(ctx, conn) })
+	}
+	s.wg.Wait()
+}
+
+// answer caps the process that connected under the lease it asks for,
+// then watches the step until it ends and records its peak.
+func (s *capServer) answer(ctx context.Context, conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(capTimeout))
+	reply := func(a CapAnswer) { _ = json.NewEncoder(conn).Encode(a) }
+	pid, err := peerPID(conn)
+	if err != nil {
+		reply(CapAnswer{Error: "the agent cannot tell which process is asking"})
+		return
+	}
+	var req CapRequest
+	if err := json.NewDecoder(io.LimitReader(conn, 4<<10)).Decode(&req); err != nil {
+		reply(CapAnswer{Error: "the request is not a cap request"})
+		return
+	}
+	if _, err := leaseName(req.Lease); err != nil {
+		reply(CapAnswer{Error: err.Error()})
+		return
+	}
+	var limit Cap
+	if err := s.agent.post(ctx, leasePath(StartPath, req.Lease), struct{}{}, &limit); err != nil {
+		reply(CapAnswer{Error: err.Error()})
+		return
+	}
+	dir, err := s.groups.capProcess(req.Lease, limit.MemoryBytes, pid)
+	if err != nil {
+		s.log.ErrorContext(ctx, "cap a step", "lease", req.Lease, "err", err)
+		reply(CapAnswer{Error: "the agent could not cap the step: " + err.Error()})
+		return
+	}
+	reply(CapAnswer{MemoryBytes: limit.MemoryBytes})
+	_ = conn.Close()
+	s.watch(ctx, req.Lease, dir)
+}
+
+// watch waits for the step in dir to end, records its peak and removes
+// its cgroup.
+func (s *capServer) watch(ctx context.Context, id, dir string) {
+	if err := waitEmpty(ctx, dir); err != nil {
+		return
+	}
+	p, err := peak(dir)
+	if err == nil {
+		err = s.agent.post(ctx, leasePath(PeakPath, id), Peak{MemoryBytes: p}, nil)
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "record a step's peak", "lease", id, "err", err)
+	}
+	if err := os.Remove(dir); err != nil {
+		s.log.WarnContext(ctx, "remove a step's cgroup", "lease", id, "err", err)
+	}
+}
+
+// leasePath is route with the lease id in place of {id}.
+func leasePath(route, id string) string {
+	return route[:len("/machines/v1/leases/")] + id + route[len("/machines/v1/leases/{id}"):]
+}

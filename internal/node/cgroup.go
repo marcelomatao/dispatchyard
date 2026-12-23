@@ -26,6 +26,9 @@ const pollEvery = 200 * time.Millisecond
 // that tries to use more is held at the cap and slowed, never killed.
 type cgroups struct {
 	root string
+	// made stands in, in tests, for the kernel, which fills a new cgroup
+	// with its files.
+	made func(dir string)
 }
 
 // openCgroups checks root is a cgroup v2 folder with the memory
@@ -71,6 +74,9 @@ func (g *cgroups) capProcess(id string, memoryHigh uint64, pid int) (string, err
 	dir := filepath.Join(g.root, name)
 	if err := os.Mkdir(dir, 0o755); err != nil { //nolint:gosec // cgroup folders are read by all
 		return "", fmt.Errorf("node: make the cgroup of lease %s: %w", id, err)
+	}
+	if g.made != nil {
+		g.made(dir)
 	}
 	err = write(filepath.Join(dir, "memory.high"), strconv.FormatUint(memoryHigh, 10))
 	if err == nil {

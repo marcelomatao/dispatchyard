@@ -21,8 +21,9 @@ import (
 // DefaultEvery is how often the agent reports by default.
 const DefaultEvery = 15 * time.Second
 
-// Agent is the node agent: it reports the machine's room to the brokers
-// and keeps its certificate renewed. It takes no requests of its own.
+// Agent is the node agent: it reports the machine's room to the brokers,
+// keeps its certificate renewed and, on its socket, caps the processes that
+// ask to be capped under their leases. It runs nothing and stops nothing.
 type Agent struct {
 	// Broker is the brokers' machines' address, https://host:port.
 	Broker *url.URL
@@ -36,12 +37,18 @@ type Agent struct {
 	}
 	// Every is how often it reports; zero means DefaultEvery.
 	Every time.Duration
+	// Socket, when set, is the unix socket dispatchyard exec asks on to
+	// cap the step it is about to become, in a cgroup under CgroupRoot, a
+	// cgroup v2 folder the agent owns.
+	Socket, CgroupRoot string
 	// Logger receives what fails. Nil discards it.
 	Logger *slog.Logger
 
 	mu sync.Mutex
 	id *join.Identity
 	hc *http.Client
+	// madeCgroup is the kernel's part in tests: see cgroups.made.
+	madeCgroup func(dir string)
 }
 
 // Run reports the machine's room every a.Every and renews its certificate
@@ -83,6 +90,24 @@ func (a *Agent) Run(ctx context.Context) error {
 		})
 		stop()
 	}()
+	if a.Socket != "" {
+		groups, err := openCgroups(a.CgroupRoot)
+		if err != nil {
+			return err
+		}
+		groups.made = a.madeCgroup
+		ln, err := listenCaps(ctx, a.Socket)
+		if err != nil {
+			return err
+		}
+		caps := &capServer{agent: a, groups: groups, log: log}
+		served := make(chan struct{})
+		go func() {
+			caps.serve(ctx, ln)
+			close(served)
+		}()
+		defer func() { <-served }()
+	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {

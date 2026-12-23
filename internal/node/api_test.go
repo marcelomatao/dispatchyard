@@ -26,6 +26,10 @@ var nodeAPI = []string{
 	"ErrNoCgroups",
 	// The brokers' refusal of a call the agent made.
 	"RefusedError", "RefusedError.Error",
+	// The one request the agent's socket takes: cap the process asking,
+	// itself, which the kernel names, under its lease. It names no
+	// process and no command.
+	"CapAnswer", "CapRequest",
 }
 
 // sources parses the package's own files, not its tests.
@@ -108,10 +112,11 @@ func TestTheNodeAgentsAPIIsListed(t *testing.T) {
 	}
 }
 
-// The node agent takes no requests: it listens on nothing and serves
-// nothing, so nobody, the brokers included, can reach it to ask it to run
-// or stop anything. It runs one program, nvidia-smi, with GPUQuery's
-// fixed arguments, and signals, kills or starts no process.
+// The node agent takes one request, on a local unix socket: to cap the
+// process that asks. It serves nothing else, so nobody, the brokers
+// included, can reach it to ask it to run or stop anything. It runs one
+// program, nvidia-smi, with GPUQuery's fixed arguments, and signals, kills
+// or starts no process.
 func TestTheNodeAgentRunsAndStopsNothing(t *testing.T) {
 	fset, files := sources(t)
 	forbidden := map[string][]string{
@@ -124,6 +129,7 @@ func TestTheNodeAgentRunsAndStopsNothing(t *testing.T) {
 	allowed := map[string]bool{
 		"meter.go:exec.CommandContext": true, // nvidia-smi, fixed arguments
 		"meter.go:exec.LookPath":       true, // finding nvidia-smi
+		"capsock.go:net.ListenConfig":  true, // the cap socket, unix only: see below
 	}
 	for name, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -147,6 +153,21 @@ func TestTheNodeAgentRunsAndStopsNothing(t *testing.T) {
 			return true
 		})
 	}
+	// The one socket it opens is a unix socket.
+	ast.Inspect(files["capsock.go"], func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Listen" {
+			if len(call.Args) != 3 {
+				t.Errorf("%s: Listen with %d arguments", fset.Position(call.Pos()), len(call.Args))
+			} else if lit, ok := call.Args[1].(*ast.BasicLit); !ok || lit.Value != `"unix"` {
+				t.Errorf("%s: the agent listens on something other than a unix socket", fset.Position(call.Pos()))
+			}
+		}
+		return true
+	})
 	// The one program it runs gets the fixed query and nothing from
 	// outside.
 	var calls int
