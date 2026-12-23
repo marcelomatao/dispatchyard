@@ -34,9 +34,15 @@ joinCodes:
 identityDir: /var/lib/dispatchyard/node
 
 # The cgroup v2 folder, on the node, of the kubelet's pods: kubepods.slice
-# with the systemd cgroup driver, kubepods with cgroupfs. The agent holds
+# with the systemd cgroup driver, kubepods with cgroupfs, and, where the
+# kubelet runs under a cgroup root of its own, as on kind,
+# kubelet.slice/kubelet-kubepods.slice. The agent holds
 # each lease's pod at its memory in the pod's own cgroup under it.
 podsCgroup: /sys/fs/cgroup/kubepods.slice
+
+# The agent's priority, so a node short of room keeps it, which reports
+# that room. Empty uses the cluster's default.
+priorityClassName: system-node-critical
 
 # How often the agent reports the node's room.
 every: 15s

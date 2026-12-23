@@ -54,9 +54,18 @@ helm install nodes deploy/helm/dispatchyard-node -n dispatchyard-nodes \
 
 Each agent joins with its own node's code the first time its pod starts,
 and keeps the machine's identity in `identityDir` on the node, renewing it
-by itself. Once a node has joined, its code is used up and can be taken
-out of the Secret. A node with no code waits, its pod restarting, until
+by itself. Once a node has joined, its code is used up: take it out of the
+Secret. Every node's agent pod can read the whole Secret as it joins, so
+add a new node's code only just before that node joins, and keep no
+unused code there. A node with no code waits, its pod restarting, until
 one is added. A new node needs a new code.
+
+A node is one customer's: its agent joins in the customer its code was
+made in, and holds only that customer's leases' pods.
+
+If a node is down longer than its certificate lasts, its agent cannot
+renew it, and the join refuses to start with an expired identity: remove
+the identity folder on the node and give it a new code.
 
 If the brokers' certificate on the machines' port is not one the image
 trusts, put its CA in a ConfigMap and set `broker.caConfigMap.name`.
@@ -69,16 +78,18 @@ pods, and should hold nothing else. Its pod:
 
 - runs as root, with no capabilities, no privilege escalation, a read-only
   root file system and the runtime's default seccomp profile;
-- mounts the kubelet's pods' cgroup folder (`podsCgroup`), its identity
-  folder, and the node's root read-only, only to measure its disk;
+- mounts the kubelet's pods' cgroup folder (`podsCgroup`) and its
+  identity folder, whose file system is the disk it reports;
 - gets no service account token and no service links.
 
 ## The pods' cgroup folder
 
 `podsCgroup` is where the kubelet puts pods' cgroups on the node:
 `/sys/fs/cgroup/kubepods.slice` with the systemd cgroup driver, the
-default, and `/sys/fs/cgroup/kubepods` with cgroupfs. Either needs
-cgroup v2. The agent refuses to start on a folder that is not one with the
+default, and `/sys/fs/cgroup/kubepods` with cgroupfs. Where the kubelet
+runs under a cgroup root of its own, as on kind, it is
+`/sys/fs/cgroup/kubelet.slice/kubelet-kubepods.slice`. Each needs cgroup
+v2. The agent refuses to start on a folder that is not one with the
 memory controller.
 
 ## What is not held
@@ -87,4 +98,9 @@ memory controller.
 - The agent holds a pod within two seconds of the broker hearing of it.
   A step that fills its memory in less time is held only from then.
 - The kubelet's MemoryQoS feature, off by default, sets `memory.high` on
-  containers. The agent sets it on the pod, which holds them all.
+  containers. The agent sets it on the pod, which holds them all, and
+  sets it again whenever it finds it changed.
+- A lease granted no memory holds its pod at none: the pod is measured
+  only.
+- A pod whose lease ended while its node's agent was restarting has no
+  peak recorded.

@@ -22,6 +22,9 @@ spec:
         {{- include "dispatchyard-node.selectorLabels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
       enableServiceLinks: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -85,8 +88,9 @@ spec:
             - /var/lib/dispatchyard/node
             - --every
             - {{ .Values.every | quote }}
+            # The node's disk, by the file system its identity folder is on.
             - --disk
-            - /host/root
+            - /var/lib/dispatchyard/node
             - --kubernetes-pods
             - /host/pods-cgroup
             {{- if .Values.broker.caConfigMap.name }}
@@ -101,9 +105,6 @@ spec:
             {{- include "dispatchyard-node.mounts" . | nindent 12 }}
             - name: pods-cgroup
               mountPath: /host/pods-cgroup
-            - name: root
-              mountPath: /host/root
-              readOnly: true
       volumes:
         - name: identity
           hostPath:
@@ -116,10 +117,6 @@ spec:
         - name: pods-cgroup
           hostPath:
             path: {{ .Values.podsCgroup | quote }}
-            type: Directory
-        - name: root
-          hostPath:
-            path: /
             type: Directory
         {{- if .Values.broker.caConfigMap.name }}
         - name: broker-ca

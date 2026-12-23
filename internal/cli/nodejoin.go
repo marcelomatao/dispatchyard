@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/join"
 )
@@ -63,6 +64,16 @@ func runNodeJoin(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		printf(stderr, "dispatchyard node join: give the join code with --code or --code-file\n\n")
 	default:
 		if _, err := os.Stat(filepath.Join(*dir, join.IdentityFile)); *once && err == nil {
+			id, err := join.LoadIdentity(*dir)
+			switch {
+			case err != nil:
+				printf(stderr, "dispatchyard node join: %v\n", err)
+				return 1
+			case !time.Now().Before(id.Cert.NotAfter):
+				printf(stderr, "dispatchyard node join: %s holds an identity that expired at %s, which the node agent "+
+					"cannot renew: remove it and join with a new code\n", *dir, id.Cert.NotAfter.UTC().Format(time.RFC3339))
+				return 1
+			}
 			printf(stdout, "%s already holds a machine's identity: nothing to do\n", *dir)
 			return 0
 		}

@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"net/http/httptest"
 	"os"
@@ -87,6 +89,36 @@ func TestNodeJoin(t *testing.T) {
 	if exit := Run(t.Context(), []string{"node", "join", "--broker", srv.URL, "--code-file", codeFile, "--dir", dir2,
 		"--broker-ca", brokerCA, "--once"}, "dev", &stdout, &stderr); exit != 0 {
 		t.Errorf("--code-file: exit %d:\n%s", exit, stderr.String())
+	}
+	// With --once, an expired identity is no reason to do nothing: it
+	// can no longer be renewed.
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, id.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := x509.ParseCertificateRequest(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid, err := machine.ID(td, "acme", "builder-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := ca.Issue(csr, mid, time.Now().Add(-2*time.Hour), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Cert, err = x509.ParseCertificate(raw); err != nil {
+		t.Fatal(err)
+	}
+	expired := filepath.Join(t.TempDir(), "node")
+	if err := join.SaveIdentity(expired, id); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	if exit := Run(t.Context(), []string{"node", "join", "--broker", srv.URL, "--code-file", codeFile, "--dir", expired, "--once"},
+		"dev", &stdout, &stderr); exit != 1 || !strings.Contains(stderr.String(), "expired") {
+		t.Errorf("--once with an expired identity: exit %d, %q", exit, stderr.String())
 	}
 	for name, bad := range map[string][]string{
 		"both codes":   {"node", "join", "--broker", srv.URL, "--code", code, "--code-file", codeFile},

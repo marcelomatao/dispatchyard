@@ -27,6 +27,10 @@ func SaveIdentity(dir string, id *Identity) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("join: make %s: %w", dir, err)
 	}
+	// A folder made before, as a node's hostPath is, is its owner's too.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("join: %s: %w", dir, err)
+	}
 	key, err := x509.MarshalPKCS8PrivateKey(id.Key)
 	if err != nil {
 		return err

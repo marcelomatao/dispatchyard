@@ -20,10 +20,12 @@ fail() { echo "FAIL $*"; failed=1; }
 out="$("$helm" template t "$chart" --namespace dy-nodes "${good[@]}" --set broker.caConfigMap.name=brokers-ca)"
 for want in "kind: DaemonSet" "--kubernetes-pods" "/etc/dispatchyard/join-codes/\$(NODE_NAME)" "--once" \
 	"automountServiceAccountToken: false" "allowPrivilegeEscalation: false" "readOnlyRootFilesystem: true" \
-	"path: \"/sys/fs/cgroup/kubepods.slice\"" "--broker-ca" "operator: Exists"; do
+	"path: \"/sys/fs/cgroup/kubepods.slice\"" "--broker-ca" "operator: Exists" \
+	"priorityClassName: \"system-node-critical\""; do
 	if grep -qF -- "$want" <<<"$out"; then pass "renders $want"; else fail "does not render $want"; fi
 done
 if grep -q "privileged: true" <<<"$out"; then fail "a container is privileged"; else pass "no container is privileged"; fi
+if grep -qE 'path: "?/"?$' <<<"$out"; then fail "the node's root is mounted"; else pass "the node's root is not mounted"; fi
 
 bad() {
 	local name="$1" want="$2"

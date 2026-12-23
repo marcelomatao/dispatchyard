@@ -34,6 +34,7 @@
     "identityDir": {"type": "string"},
     "podsCgroup": {"type": "string"},
     "every": {"type": "string", "pattern": "^[0-9]+(s|m|h)$"},
+    "priorityClassName": {"type": "string"},
     "resources": {"type": "object"},
     "tolerations": {"type": "array"},
     "nodeSelector": {"type": "object"}
