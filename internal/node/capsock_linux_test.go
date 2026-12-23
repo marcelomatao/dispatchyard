@@ -157,8 +157,9 @@ func TestTheAgentCapsTheProcessThatAsks(t *testing.T) {
 			t.Errorf("Run = %v", err)
 		}
 	}()
+	// The socket is made, then opened to every user: wait for both.
 	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(a.Socket); err == nil {
+		if info, err := os.Stat(a.Socket); err == nil && info.Mode().Perm() == 0o666 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
