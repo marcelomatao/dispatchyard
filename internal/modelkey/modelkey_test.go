@@ -22,6 +22,8 @@ type fakeVault struct {
 	within          time.Duration
 	failIssue       bool
 	failRevoke      bool
+	// tries counts the revokes asked for, done or not.
+	tries int
 }
 
 func (f *fakeVault) IssueKey(_ context.Context, id, account string, within time.Duration) (Issued, error) {
@@ -35,6 +37,7 @@ func (f *fakeVault) IssueKey(_ context.Context, id, account string, within time.
 }
 
 func (f *fakeVault) RevokeKey(_ context.Context, keyID string) error {
+	f.tries++
 	if f.failRevoke {
 		return errors.New("sealed")
 	}
@@ -43,6 +46,7 @@ func (f *fakeVault) RevokeKey(_ context.Context, keyID string) error {
 }
 
 type fixture struct {
+	now    time.Time
 	store  *memory.Store
 	leases *lease.Service
 	vault  *fakeVault
@@ -51,9 +55,10 @@ type fixture struct {
 
 func newFixture(t *testing.T, vault bool) *fixture {
 	t.Helper()
-	f := &fixture{store: memory.New(), vault: &fakeVault{}}
-	f.leases = lease.NewService(f.store, lease.Options{})
-	opts := Options{Address: "https://bao.example.com:8200"}
+	f := &fixture{now: time.Now(), store: memory.New(), vault: &fakeVault{}}
+	clock := func() time.Time { return f.now }
+	f.leases = lease.NewService(f.store, lease.Options{Clock: clock})
+	opts := Options{Address: "https://bao.example.com:8200", Lease: lease.Options{Clock: clock}}
 	if vault {
 		opts.Vault = f.vault
 	}
@@ -162,8 +167,47 @@ func TestVaultFailures(t *testing.T) {
 		t.Errorf("a failed revoke: %d, %v", n, err)
 	}
 	f.vault.failRevoke = false
+	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 0 || f.vault.tries != 1 {
+		t.Errorf("the revoke tried again at once: %d, %v, %d tries", n, err, f.vault.tries)
+	}
+	f.now = f.now.Add(retryFirst)
 	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 1 {
-		t.Errorf("the revoke tried again: %d, %v", n, err)
+		t.Errorf("the revoke tried again later: %d, %v", n, err)
+	}
+}
+
+// A vault that does not revoke ends the pass, so a vault that is down
+// holds up the sweep for one call only, and the key that failed waits
+// longer each time while the others get their turn.
+func TestAFailedRevokeEndsThePass(t *testing.T) {
+	f := newFixture(t, true)
+	h := f.holder(t, "build-bot")
+	for range 3 {
+		id := f.granted(t, h)
+		if _, err := f.svc.Start(t.Context(), h, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.vault.failRevoke = true
+	if n, err := f.svc.RevokeReleased(t.Context(), acme); err == nil || n != 0 || f.vault.tries != 1 {
+		t.Fatalf("a vault that is down: %d, %v, %d tries; want one try", n, err, f.vault.tries)
+	}
+	if _, err := f.svc.RevokeReleased(t.Context(), acme); err == nil || f.vault.tries != 2 {
+		t.Fatalf("the next pass: %v, %d tries; want the next key tried once", err, f.vault.tries)
+	}
+	f.vault.failRevoke = false
+	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 1 {
+		t.Errorf("the pass once the vault is back: %d, %v; want the key not waiting", n, err)
+	}
+	f.now = f.now.Add(retryFirst)
+	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 2 {
+		t.Errorf("the pass after the wait: %d, %v; want the two that waited", n, err)
+	}
+	if got := f.svc.retry; len(got) != 0 {
+		t.Errorf("waits kept after the keys were revoked: %v", got)
 	}
 }
 
@@ -197,6 +241,29 @@ func TestAKeyForALeaseThatCannotStartIsRevoked(t *testing.T) {
 	}
 	if !slices.Equal(f.vault.revoked, f.vault.issued) || len(f.vault.issued) != 1 {
 		t.Errorf("issued %v, revoked %v", f.vault.issued, f.vault.revoked)
+	}
+}
+
+// When that key cannot be revoked either, the error names it for the
+// broker's log, and its text, which the agent is answered with, is the
+// start's alone.
+func TestAKeyThatCannotBeRevokedIsNamed(t *testing.T) {
+	f := newFixture(t, true)
+	h := f.holder(t, "build-bot")
+	id := f.granted(t, h)
+	f.vault.failRevoke = true
+	racing := &startingVault{fakeVault: f.vault, start: func() {
+		if _, err := f.leases.StartAccount(t.Context(), h, id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	_, err := New(f.store, Options{Vault: racing}).Start(t.Context(), h, id)
+	u, ok := errors.AsType[*UnrevokedError](err)
+	if !ok || !errors.Is(err, lease.ErrMove) || u.KeyID != "openai/creds/"+id || u.Revoke == nil {
+		t.Fatalf("start: %#v, want an UnrevokedError naming the key", err)
+	}
+	if strings.Contains(err.Error(), "sealed") {
+		t.Errorf("the start's error carries the vault's: %v", err)
 	}
 }
 

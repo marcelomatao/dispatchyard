@@ -59,6 +59,10 @@ func leaseStartHandler(s Starter, log *slog.Logger, callerOf func(*http.Request)
 			return
 		}
 		st, err := s.Start(r.Context(), lease.Holder{Customer: c.Customer, Agent: c.Agent, Owner: c.Owner}, in.LeaseID)
+		if u, ok := errors.AsType[*modelkey.UnrevokedError](err); ok {
+			log.ErrorContext(r.Context(), "leases: a key issued for a lease that did not start could not be revoked; it lives until it expires",
+				"lease_id", in.LeaseID, "key_id", u.KeyID, "err", u.Revoke)
+		}
 		switch {
 		case errors.Is(err, lease.ErrNoLease):
 			// The id matched the pattern, so it is safe to echo.

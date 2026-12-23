@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -56,6 +57,12 @@ type Service struct {
 	vault   Vault
 	address string
 	within  time.Duration
+	clock   func() time.Time
+
+	mu sync.Mutex
+	// retry is when each lease whose key the vault did not revoke is tried
+	// again, and how long it waited last.
+	retry map[string]retryAt
 }
 
 // New returns a Service on store.
@@ -64,7 +71,46 @@ func New(store eventlog.Store, opts Options) *Service {
 	if within <= 0 {
 		within = DefaultUnwrapWithin
 	}
-	return &Service{leases: lease.NewService(store, opts.Lease), vault: opts.Vault, address: opts.Address, within: within}
+	clock := opts.Lease.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+	return &Service{leases: lease.NewService(store, opts.Lease), vault: opts.Vault, address: opts.Address,
+		within: within, clock: clock, retry: map[string]retryAt{}}
+}
+
+// Bounds of a revoke.
+const (
+	// RevokeTimeout bounds one call to the vault to revoke a key.
+	RevokeTimeout = 10 * time.Second
+	// The first and the longest wait before a key the vault did not
+	// revoke is tried again.
+	retryFirst = 5 * time.Second
+	retryMost  = time.Hour
+)
+
+type retryAt struct {
+	at   time.Time
+	wait time.Duration
+}
+
+// UnrevokedError is Start's error when its lease could not start once
+// its key was issued, and the key could not be revoked either, so it
+// lives until it expires. Its text is the start's alone: the revoke's
+// error, which may name the vault's insides, is for the broker's log.
+type UnrevokedError struct {
+	KeyID         string
+	Start, Revoke error
+}
+
+func (e *UnrevokedError) Error() string { return e.Start.Error() }
+func (e *UnrevokedError) Unwrap() error { return e.Start }
+
+// revoke revokes keyID within RevokeTimeout, even after ctx is cancelled.
+func (s *Service) revoke(ctx context.Context, keyID string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RevokeTimeout)
+	defer cancel()
+	return s.vault.RevokeKey(ctx, keyID)
 }
 
 // Started is a model call's lease once its step started: the lease, and
@@ -94,8 +140,8 @@ func (s *Service) Start(ctx context.Context, h lease.Holder, id string) (Started
 		return Started{}, fmt.Errorf("%w for lease %s: %w", ErrVault, id, err)
 	}
 	if l, err = s.leases.StartAccount(ctx, h, id, &issued.Key); err != nil {
-		if rerr := s.vault.RevokeKey(context.WithoutCancel(ctx), issued.Key.ID); rerr != nil {
-			err = errors.Join(err, fmt.Errorf("modelkey: revoke the unused key %s: %w", issued.Key.ID, rerr))
+		if rerr := s.revoke(ctx, issued.Key.ID); rerr != nil {
+			return Started{}, &UnrevokedError{KeyID: issued.Key.ID, Start: err, Revoke: rerr}
 		}
 		return Started{}, err
 	}
@@ -104,7 +150,10 @@ func (s *Service) Start(ctx context.Context, h lease.Holder, id string) (Started
 
 // RevokeReleased revokes the key of each of customer c's released leases
 // whose key is not revoked yet, records each revoke, and returns how many.
-// A key the vault does not revoke stays listed, to try again.
+// A key the vault does not revoke is tried again later, waiting twice as
+// long each time up to an hour. The first one it does not revoke ends the
+// pass, since the vault may be down: the sweep that calls it waits at
+// most RevokeTimeout for it.
 func (s *Service) RevokeReleased(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	if s.vault == nil {
 		return 0, nil
@@ -116,10 +165,17 @@ func (s *Service) RevokeReleased(ctx context.Context, c eventlog.CustomerID) (in
 	n := 0
 	var errs []error
 	for _, l := range due {
-		if err := s.vault.RevokeKey(ctx, l.KeyID); err != nil {
-			errs = append(errs, fmt.Errorf("modelkey: revoke key %s of lease %s: %w", l.KeyID, l.ID, err))
+		if !s.due(l.ID) {
 			continue
 		}
+		if err := s.revoke(ctx, l.KeyID); err != nil {
+			s.later(l.ID)
+			errs = append(errs, fmt.Errorf("modelkey: revoke key %s of lease %s: %w", l.KeyID, l.ID, err))
+			break
+		}
+		s.mu.Lock()
+		delete(s.retry, l.ID)
+		s.mu.Unlock()
 		if err := s.leases.KeyRevoked(ctx, c, l.ID); err != nil {
 			errs = append(errs, err)
 			continue
@@ -127,4 +183,20 @@ func (s *Service) RevokeReleased(ctx context.Context, c eventlog.CustomerID) (in
 		n++
 	}
 	return n, errors.Join(errs...)
+}
+
+// due reports whether lease id's key may be tried now.
+func (s *Service) due(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.retry[id]
+	return !ok || !s.clock().Before(r.at)
+}
+
+// later puts off lease id's next try, twice as long as the last.
+func (s *Service) later(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wait := min(max(2*s.retry[id].wait, retryFirst), retryMost)
+	s.retry[id] = retryAt{at: s.clock().Add(wait), wait: wait}
 }

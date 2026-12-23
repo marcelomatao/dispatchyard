@@ -3,6 +3,7 @@ package mcptransport
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +32,10 @@ func (f *fakeStarter) Start(_ context.Context, h lease.Holder, id string) (model
 		return modelkey.Started{}, lease.ErrNoLease
 	case "lse_started":
 		return modelkey.Started{}, fmt.Errorf("%w: lease lse_started is running, not granted", lease.ErrMove)
+	case "lse_orphan":
+		return modelkey.Started{}, &modelkey.UnrevokedError{KeyID: "openai/creds/k1",
+			Start:  fmt.Errorf("%w: lease lse_orphan is released, not granted", lease.ErrMove),
+			Revoke: errors.New("PUT https://bao.internal:8200/v1/sys/leases/revoke: sealed")}
 	case "lse_sealed":
 		return modelkey.Started{}, fmt.Errorf("%w: sealed", modelkey.ErrVault)
 	}
@@ -76,6 +81,7 @@ func TestLeaseStartOnTheSocket(t *testing.T) {
 	for body, code := range map[string]int{
 		`{"lease_id":"lse_other"}`:    http.StatusNotFound,
 		`{"lease_id":"lse_started"}`:  http.StatusConflict,
+		`{"lease_id":"lse_orphan"}`:   http.StatusConflict,
 		`{"lease_id":"lse_sealed"}`:   http.StatusServiceUnavailable,
 		`{"lease_id":"lse_broken"}`:   http.StatusInternalServerError,
 		`{"lease_id":"a b"}`:          http.StatusBadRequest,
@@ -83,7 +89,8 @@ func TestLeaseStartOnTheSocket(t *testing.T) {
 		`not json`:                    http.StatusBadRequest,
 	} {
 		rec := startOnSocket(t, h, body, &me)
-		if rec.Code != code || strings.Contains(rec.Body.String(), "secret-path") || strings.Contains(rec.Body.String(), "sealed") {
+		if rec.Code != code || strings.Contains(rec.Body.String(), "secret-path") || strings.Contains(rec.Body.String(), "sealed") ||
+			strings.Contains(rec.Body.String(), "bao.internal") {
 			t.Errorf("%s: %d %q, want %d and nothing from the error", body, rec.Code, rec.Body, code)
 		}
 	}
