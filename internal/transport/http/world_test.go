@@ -10,12 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/join"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -53,6 +57,7 @@ type world struct {
 	resources *resource.Service
 	blockers  *blocker.Service
 	answers   *answer.Service
+	joins     *join.Service
 }
 
 func newWorld(t *testing.T) *world {
@@ -78,8 +83,20 @@ func newWorld(t *testing.T) *world {
 	w.resources = resource.NewService(store, w.clock.Now)
 	w.blockers = blocker.NewService(store, keys, blocker.Options{Clock: w.clock.Now})
 	w.answers = answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: w.clock.Now})
+	td := spiffeid.RequireTrustDomainFromString("dy.example.test")
+	caCert, caKey, err := machine.GenerateCA(td, boardNow, 365*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := machine.NewCA(td, caCert, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.joins, err = join.NewService(store, join.Options{CA: ca, Clock: w.clock.Now}); err != nil {
+		t.Fatal(err)
+	}
 	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Resources: w.resources, Events: store,
-		Clock: w.clock.Now,
+		Joins: w.joins, Clock: w.clock.Now,
 	}
 	return w
 }

@@ -100,6 +100,16 @@ var webRoutes = []webRoute{
 		pattern: "POST /board/blockers/{id}/answer", method: http.MethodPost, path: "/board/blockers/blk_1/answer",
 		status: http.StatusForbidden, allowed: []string{"operator"},
 	},
+	// The board here serves no machines, so an admin is told so; the post
+	// carries no form token, so even an admin is refused.
+	{
+		pattern: "GET /board/machines/join", method: http.MethodGet, path: "/board/machines/join",
+		status: http.StatusServiceUnavailable, allowed: []string{"admin", "admin and operator"},
+	},
+	{
+		pattern: "POST /board/machines/join", method: http.MethodPost, path: "/board/machines/join",
+		status: http.StatusForbidden, allowed: []string{"admin", "admin and operator"},
+	},
 	{pattern: "GET " + EventsPath, method: http.MethodGet, path: EventsPath, status: http.StatusOK, api: true},
 }
 

@@ -48,6 +48,7 @@ func TestEveryPostFormSendsTheFormToken(t *testing.T) {
 		{aViewerNow, "/board/agents" + q, http.StatusOK, 1},
 		{aViewerNow, "/board/events" + q, http.StatusOK, 1},
 		{aViewerNow, "/board/measures" + q, http.StatusOK, 1},
+		{anAdminNow, "/board/machines/join" + q, http.StatusOK, 2},
 		{aViewerNow, "/board/blockers/blk_nope" + q, http.StatusNotFound, 1},
 		{noRole, "/board", http.StatusForbidden, 1},
 	} {
@@ -81,6 +82,7 @@ func TestEveryWriteRouteRefusesForgedPosts(t *testing.T) {
 	targets := map[string]string{
 		"POST " + oidc.LogoutPath:          oidc.LogoutPath,
 		"POST /board/blockers/{id}/answer": answerRoute,
+		"POST /board/machines/join":        "/board/machines/join?customer=local",
 	}
 	for pattern := range webPermissions() {
 		if !strings.HasPrefix(pattern, "GET ") {
@@ -142,6 +144,7 @@ func TestGetRoutesChangeNothing(t *testing.T) {
 		"GET /board/blockers/{id}/answer": {"/board/blockers/" + id + "/answer" + q + "&option=yes&token=" + everyone.session.FormToken},
 		"GET /board/agents":               {"/board/agents" + q},
 		"GET /board/machines":             {"/board/machines" + q},
+		"GET /board/machines/join":        {"/board/machines/join" + q},
 		"GET /board/measures":             {"/board/measures" + q},
 		"GET /board/events":               {"/board/events" + q},
 		"GET " + livePath:                 {livePath + q + "&view=blockers"},

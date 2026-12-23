@@ -1,0 +1,19 @@
+{{define "content"}}
+{{with .Page}}
+{{if .Code}}
+<p>Run this on the machine within the time below. The code works once, and this page will not show it again.</p>
+<pre id="join-command">dispatchyard node join --code {{.Code}} --broker https://BROKER:PORT</pre>
+<p>BROKER:PORT is the broker's machines' address, its machine_listen setting.</p>
+<p id="join-expires">It stops working at <time datetime="{{.Expires.ISO}}">{{.Expires.Text}}</time>.</p>
+{{else}}
+<p>Make a one-time code that joins a machine to this customer. Its node agent trades the code for a certificate that names the machine.</p>
+{{with .Error}}<p id="form-error" class="error">{{.}}</p>{{end}}
+<form method="post" action="{{.Action}}" class="once">
+<input type="hidden" name="token" value="{{.Token}}">
+<p><label for="machine">Machine name</label><br>
+<input type="text" name="machine" id="machine" maxlength="63" required value="{{.Machine}}"></p>
+<p><button type="submit">Make the code</button></p>
+</form>
+{{end}}
+{{end}}
+{{end}}
