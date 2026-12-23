@@ -9,3 +9,4 @@ User docs, built into the docs site. Design documents and plans are kept separat
 - [The OpenBao vault plugin](vault.md): the broker's secrets and model keys from OpenBao.
 - [Blockers in Slack](slack.md): posting blockers that need a person to a Slack channel.
 - [Steps on machines over ssh](ssh-runner.md): the ssh runner plugin, setting up its machines and approving it.
+- [Steps through the broker](runners.md): the `runners` setting, and how `dispatchyard exec` sends a machine lease's step to its runner.
