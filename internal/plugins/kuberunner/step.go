@@ -55,6 +55,9 @@ func (s *step) run(ctx context.Context, stop <-chan time.Duration) error {
 	copying.Go(func() { s.copyLog(logs, pod) })
 	e, err := s.ended(ctx, pod, stop)
 	if err != nil {
+		// Nothing is sent once the call has ended.
+		stopLogs()
+		copying.Wait()
 		return err
 	}
 	finished := make(chan struct{})
@@ -135,10 +138,15 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 		}
 		select {
 		case grace := <-stop:
-			giveUp = s.stop(ctx, pod, grace)
+			// A second stop changes nothing: the first one's grace holds.
+			if giveUp == nil {
+				giveUp = s.stop(ctx, pod, grace)
+			}
 		case <-cancelled:
 			cancelled = nil
-			giveUp = s.stop(ctx, pod, runner.DefaultGrace)
+			if giveUp == nil {
+				giveUp = s.stop(ctx, pod, runner.DefaultGrace)
+			}
 		case <-giveUp:
 			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s did not end after it was stopped", pod)
 		case <-tick.C:
