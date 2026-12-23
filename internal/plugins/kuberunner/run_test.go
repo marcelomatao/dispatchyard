@@ -18,6 +18,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -29,6 +30,7 @@ import (
 type kubeWorld struct {
 	client *fake.Clientset
 	runner runnerv1.RunnerClient
+	made   map[string]bool
 }
 
 func newKubeWorld(t *testing.T) *kubeWorld {
@@ -36,7 +38,7 @@ func newKubeWorld(t *testing.T) *kubeWorld {
 	client := fake.NewClientset()
 	r := New()
 	r.pollEvery, r.startTimeout = 10*time.Millisecond, 5*time.Second
-	r.cfg = &config{client: client, namespace: "steps", image: testImage}
+	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true}}
 	dir, err := os.MkdirTemp("", "dyk") // short, for a unix socket's path
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +53,7 @@ func newKubeWorld(t *testing.T) *kubeWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &kubeWorld{client: client, runner: runnerv1.NewRunnerClient(conn)}
+	return &kubeWorld{client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}}
 }
 
 // ran is what a Run streamed.
@@ -110,15 +112,35 @@ func (w *kubeWorld) pod(t *testing.T, job string, st corev1.PodStatus) {
 	t.Helper()
 	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: job + "-x1", Namespace: "steps", Labels: map[string]string{labelJob: job}},
 		Status: st}
-	if _, err := w.client.CoreV1().Pods("steps").Get(t.Context(), p.Name, metav1.GetOptions{}); err == nil {
+	// The test's own reads would look like the runner's: it keeps what it
+	// made instead.
+	if w.made[p.Name] {
 		if _, err := w.client.CoreV1().Pods("steps").UpdateStatus(t.Context(), p, metav1.UpdateOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
+	w.made[p.Name] = true
 	if _, err := w.client.CoreV1().Pods("steps").Create(t.Context(), p, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// jobA1 is lease lse_A1's job.
+var jobA1 = jobName("lse_A1")
+
+// running waits until the runner has seen the step's pod run: it then
+// reads the pod by name.
+func (w *kubeWorld) running(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		for _, a := range w.client.Actions() {
+			if a.GetVerb() == "get" && a.GetResource().Resource == "pods" {
+				return
+			}
+		}
+	}
+	t.Fatal("the runner never saw the pod run")
 }
 
 func terminated(code int32, reason string) corev1.PodStatus {
@@ -142,15 +164,15 @@ func wait(t *testing.T, c <-chan *ran) *ran {
 func TestRunRunsAStepAsAJobOnItsNode(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "make", "check")
-	w.job(t, "dy-lse-a1")
-	w.pod(t, "dy-lse-a1", corev1.PodStatus{Phase: corev1.PodRunning})
-	time.Sleep(50 * time.Millisecond)
-	w.pod(t, "dy-lse-a1", terminated(3, "Error"))
+	w.job(t, jobA1)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodRunning})
+	w.running(t)
+	w.pod(t, jobA1, terminated(3, "Error"))
 	r := wait(t, done)
-	if r.err != nil || r.unit != "job/dy-lse-a1" || r.out.String() != "fake logs" || r.exited.GetCode() != 3 {
+	if r.err != nil || r.unit != "job/"+jobA1 || r.out.String() != "fake logs" || r.exited.GetCode() != 3 {
 		t.Errorf("ran %+v, %q, %v", r, r.out.String(), r.exited)
 	}
-	if _, err := w.client.BatchV1().Jobs("steps").Get(t.Context(), "dy-lse-a1", metav1.GetOptions{}); err == nil {
+	if _, err := w.client.BatchV1().Jobs("steps").Get(t.Context(), jobA1, metav1.GetOptions{}); err == nil {
 		t.Error("the job is still there after its step ended")
 	}
 }
@@ -159,13 +181,13 @@ func TestRunRunsAStepAsAJobOnItsNode(t *testing.T) {
 func TestRunEndsAStepThatCannotStart(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "make")
-	w.job(t, "dy-lse-a1")
-	w.pod(t, "dy-lse-a1", corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+	w.job(t, jobA1)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
 		Name: container, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}}}}})
 	if r := wait(t, done); status.Code(r.err) != codes.FailedPrecondition || !strings.Contains(r.err.Error(), "ImagePullBackOff") {
 		t.Errorf("a step whose image cannot be pulled: %v", r.err)
 	}
-	if _, err := w.client.BatchV1().Jobs("steps").Get(t.Context(), "dy-lse-a1", metav1.GetOptions{}); err == nil {
+	if _, err := w.client.BatchV1().Jobs("steps").Get(t.Context(), jobA1, metav1.GetOptions{}); err == nil {
 		t.Error("the job is still there")
 	}
 }
@@ -175,10 +197,10 @@ func TestRunEndsAStepThatCannotStart(t *testing.T) {
 func TestStopDeletesThePodWithTheGrace(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "sleep", "60")
-	w.job(t, "dy-lse-a1")
-	w.pod(t, "dy-lse-a1", corev1.PodStatus{Phase: corev1.PodRunning})
-	time.Sleep(50 * time.Millisecond)
-	second, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "m", Argv: []string{"x"}})
+	w.job(t, jobA1)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodRunning})
+	w.running(t)
+	second, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-1", Argv: []string{"x"}})
 	if err == nil {
 		_, err = second.Recv()
 	}
@@ -234,5 +256,53 @@ func TestExitedTellsAKillFromAFailure(t *testing.T) {
 	}
 	if s.exited(pod(corev1.PodStatus{Phase: corev1.PodRunning})) != nil {
 		t.Error("a running step has exited")
+	}
+}
+
+// A lease on a node the grants do not name is refused before anything
+// is made.
+func TestRunRefusesANodeNotGranted(t *testing.T) {
+	w := newKubeWorld(t)
+	s, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "control-plane", Argv: []string{"x"}})
+	if err == nil {
+		_, err = s.Recv()
+	}
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("a node not granted: %v, want NotFound", err)
+	}
+	if len(w.client.Actions()) != 0 {
+		t.Errorf("the cluster was asked %v", w.client.Actions())
+	}
+}
+
+// A pod that ends with no word from its step, as an evicted one does,
+// ends the run, rather than being waited on for ever.
+func TestRunEndsWithAPodThatEndedWithoutItsStep(t *testing.T) {
+	w := newKubeWorld(t)
+	done := w.start(t, "lse_A1", "make")
+	w.job(t, jobA1)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodRunning})
+	w.running(t)
+	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted", Message: "the node was low on memory"})
+	if r := wait(t, done); status.Code(r.err) != codes.Unavailable || !strings.Contains(r.err.Error(), "Evicted") {
+		t.Errorf("an evicted pod: %v", r.err)
+	}
+}
+
+// A job the server may have made though its call failed is deleted.
+func TestAJobWhoseMakingFailedIsDeleted(t *testing.T) {
+	w := newKubeWorld(t)
+	w.client.PrependReactor("create", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("the call timed out")
+	})
+	if r := wait(t, w.start(t, "lse_A1", "make")); status.Code(r.err) != codes.Unavailable {
+		t.Errorf("a job that could not be made: %v", r.err)
+	}
+	deleted := false
+	for _, a := range w.client.Actions() {
+		deleted = deleted || a.GetVerb() == "delete" && a.GetResource().Resource == "jobs"
+	}
+	if !deleted {
+		t.Error("the job that may have been made was not deleted")
 	}
 }

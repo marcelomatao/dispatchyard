@@ -18,7 +18,7 @@ import (
 
 // Defaults of Runner.
 const (
-	defaultPollEvery    = 500 * time.Millisecond
+	defaultPollEvery    = time.Second
 	defaultStartTimeout = 5 * time.Minute
 	// apiTimeout bounds each call that cleans up after a step.
 	apiTimeout = 30 * time.Second
@@ -87,6 +87,9 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if cfg == nil {
 		return status.Error(codes.FailedPrecondition, "kuberunner: not configured")
 	}
+	if !cfg.nodes[req.GetMachine()] {
+		return status.Errorf(codes.NotFound, "kuberunner: no node %q is granted", req.GetMachine())
+	}
 	stop := make(chan time.Duration, 1)
 	done, err := r.steps.Begin(req.GetLeaseId(), func(grace time.Duration) {
 		select {
@@ -100,16 +103,19 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	defer done()
 	ctx := stream.Context()
 	job := jobFor(cfg, req)
-	if _, err := cfg.client.BatchV1().Jobs(cfg.namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			return status.Errorf(codes.AlreadyExists, "kuberunner: job %s is there already", job.Name)
-		}
+	s := &step{cfg: cfg, job: job.Name, stream: stream, pollEvery: r.pollEvery, startTimeout: r.startTimeout}
+	cctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	_, err = cfg.client.BatchV1().Jobs(cfg.namespace).Create(cctx, job, metav1.CreateOptions{})
+	cancel()
+	switch {
+	case apierrors.IsAlreadyExists(err):
+		// Not this run's: left by one that ended without its cleanup.
+		return status.Errorf(codes.AlreadyExists, "kuberunner: job %s is there already", job.Name)
+	case err != nil:
+		// The server may have made it all the same.
+		s.remove(ctx)
 		return status.Errorf(codes.Unavailable, "kuberunner: make job %s: %v", job.Name, err)
 	}
-	s := &step{cfg: cfg, job: job.Name, stream: stream, pollEvery: r.pollEvery, startTimeout: r.startTimeout}
 	defer s.remove(ctx)
-	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "job/" + job.Name}}}); err != nil {
-		return err
-	}
 	return s.run(ctx, stop)
 }

@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "needs": [
     {"name": "api", "kind": "setting", "why": "the cluster's API server as the broker's pod reaches it, such as https://kubernetes.default.svc"},
-    {"name": "namespace", "kind": "setting", "why": "the namespace steps run in as jobs; the broker's service account may make jobs and read pods and their logs there, and nothing else"},
-    {"name": "image", "kind": "setting", "why": "the image steps run in, best named by its digest"},
+    {"name": "namespace", "kind": "setting", "why": "the namespace steps run in as jobs, which enforces Pod Security's restricted level; the broker's service account may make and delete jobs, and read and delete pods and read their logs, there and nowhere else"},
+    {"name": "image", "kind": "setting", "why": "the image steps run in, as user 65532, best named by its digest"},
+    {"name": "nodes", "kind": "setting", "why": "the nodes steps may run on, by name, separated by spaces or lines; a lease on any other machine is refused"},
     {"name": "cluster", "kind": "network", "why": "the cluster's API server"}
   ]
 }

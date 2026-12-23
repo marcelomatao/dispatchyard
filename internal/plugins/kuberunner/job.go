@@ -1,6 +1,8 @@
 package kuberunner
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -20,10 +22,17 @@ const (
 	container = "step"
 )
 
+// stepUser is the user and group every step runs as: not root, so the
+// namespace can enforce Pod Security's restricted level.
+const stepUser = 65532
+
 // jobName is the job of a lease: its id, which runner.CheckLease keeps to
-// letters, digits and underscores, made a DNS label.
+// letters, digits and underscores, made a DNS label, and a hash of the id
+// as it is, so ids that differ only in case or at an underscore get jobs
+// of their own.
 func jobName(lease string) string {
-	return "dy-" + strings.ToLower(strings.ReplaceAll(lease, "_", "-"))
+	sum := sha256.Sum256([]byte(lease))
+	return "dy-" + strings.ToLower(strings.ReplaceAll(lease, "_", "-")) + "-" + hex.EncodeToString(sum[:4])
 }
 
 // jobFor is the job that runs r's step: once, on its lease's node, with
@@ -31,10 +40,12 @@ func jobName(lease string) string {
 // processor time as its limit too. The memory cap is the node agent's
 // to hold, at memory.high, since a memory limit would kill the step.
 // The pod gets no service account token, no service links, no extra
-// privileges and the runtime's default seccomp profile.
+// privileges and the runtime's default seccomp profile, and runs as
+// stepUser. A finished job is deleted by the cluster after ten minutes,
+// should the runner not be there to delete it.
 func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
 	name := jobName(r.GetLeaseId())
-	labels := map[string]string{labelManaged: "dispatchyard", labelLease: strings.ToLower(r.GetLeaseId())}
+	labels := map[string]string{labelManaged: "dispatchyard", labelLease: name}
 	res := corev1.ResourceRequirements{Requests: corev1.ResourceList{}, Limits: corev1.ResourceList{}}
 	if m := r.GetCaps().GetMemoryHighBytes(); m > 0 {
 		res.Requests[corev1.ResourceMemory] = *resource.NewQuantity(int64(min(m, 1<<62)), resource.BinarySI) //nolint:gosec // capped to fit
@@ -43,12 +54,14 @@ func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
 		q := *resource.NewMilliQuantity(int64(min(c, 1<<40)), resource.DecimalSI) //nolint:gosec // capped to fit
 		res.Requests[corev1.ResourceCPU], res.Limits[corev1.ResourceCPU] = q, q
 	}
-	no := false
-	none := int32(0)
+	no, yes := false, true
+	none, ttl := int32(0), int32(600)
+	user := int64(stepUser)
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels},
 		Spec: batchv1.JobSpec{
-			BackoffLimit: &none,
+			BackoffLimit:            &none,
+			TTLSecondsAfterFinished: &ttl,
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
 				Spec: corev1.PodSpec{
@@ -64,12 +77,15 @@ func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
 						SecurityContext: &corev1.SecurityContext{
 							AllowPrivilegeEscalation: &no,
 							Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-							SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 						},
 						TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 					}},
-					SecurityContext: &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{
-						Type: corev1.SeccompProfileTypeRuntimeDefault}},
+					SecurityContext: &corev1.PodSecurityContext{
+						RunAsNonRoot:   &yes,
+						RunAsUser:      &user,
+						RunAsGroup:     &user,
+						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+					},
 				},
 			},
 		},

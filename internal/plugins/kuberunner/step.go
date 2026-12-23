@@ -2,6 +2,8 @@ package kuberunner
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -47,6 +49,9 @@ func (s *step) run(ctx context.Context, stop <-chan time.Duration) error {
 		if err == nil {
 			err = s.send(exitedEvent(&runnerv1.Exited{Code: -1, Signal: s.stopped}))
 		}
+		return err
+	}
+	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "job/" + s.job}}}); err != nil {
 		return err
 	}
 	logs, stopLogs := context.WithCancel(context.WithoutCancel(ctx))
@@ -108,6 +113,8 @@ func (s *step) started(ctx context.Context, stop <-chan time.Duration) (string, 
 
 // pod is the step's pod, or a NotFound error while there is none.
 func (s *step) pod(ctx context.Context) (*corev1.Pod, error) {
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
 	list, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).List(ctx, metav1.ListOptions{LabelSelector: labelJob + "=" + s.job})
 	if err != nil {
 		return nil, err
@@ -126,7 +133,9 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 	cancelled := ctx.Done()
 	var giveUp <-chan time.Time
 	for {
-		p, err := pods.Get(context.WithoutCancel(ctx), pod, metav1.GetOptions{})
+		gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), apiTimeout)
+		p, err := pods.Get(gctx, pod, metav1.GetOptions{})
+		cancel()
 		switch {
 		case apierrors.IsNotFound(err) && s.stopped != "":
 			return &runnerv1.Exited{Code: -1, Signal: s.stopped}, nil
@@ -135,6 +144,17 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 		}
 		if e := s.exited(p); e != nil {
 			return e, nil
+		}
+		if p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded {
+			// Ended with no word from the step, as when the kubelet
+			// refuses or evicts the pod.
+			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s ended without its step: %s %s",
+				pod, p.Status.Reason, p.Status.Message)
+		}
+		if giveUp == nil && (p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodUnknown) {
+			// Deleted by someone else, or its node out of reach: give it
+			// a while to say how the step ended.
+			giveUp = time.After(2 * apiTimeout)
 		}
 		select {
 		case grace := <-stop:
@@ -148,7 +168,7 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 				giveUp = s.stop(ctx, pod, runner.DefaultGrace)
 			}
 		case <-giveUp:
-			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s did not end after it was stopped", pod)
+			return nil, status.Errorf(codes.Unavailable, "kuberunner: pod %s did not end", pod)
 		case <-tick.C:
 		}
 	}
@@ -179,9 +199,11 @@ func (s *step) stop(ctx context.Context, pod string, grace time.Duration) <-chan
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), apiTimeout)
 	defer cancel()
 	orphan := metav1.DeletePropagationOrphan
-	_ = s.cfg.client.BatchV1().Jobs(s.cfg.namespace).Delete(ctx, s.job, metav1.DeleteOptions{PropagationPolicy: &orphan})
+	err := s.cfg.client.BatchV1().Jobs(s.cfg.namespace).Delete(ctx, s.job, metav1.DeleteOptions{PropagationPolicy: &orphan})
+	logf(err, "keep job %s from making another pod", s.job)
 	secs := int64(grace / time.Second)
-	_ = s.cfg.client.CoreV1().Pods(s.cfg.namespace).Delete(ctx, pod, metav1.DeleteOptions{GracePeriodSeconds: &secs})
+	err = s.cfg.client.CoreV1().Pods(s.cfg.namespace).Delete(ctx, pod, metav1.DeleteOptions{GracePeriodSeconds: &secs})
+	logf(err, "delete pod %s", pod)
 	return time.After(grace + apiTimeout)
 }
 
@@ -190,9 +212,25 @@ func (s *step) remove(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), apiTimeout)
 	defer cancel()
 	background := metav1.DeletePropagationBackground
-	_ = s.cfg.client.BatchV1().Jobs(s.cfg.namespace).Delete(ctx, s.job, metav1.DeleteOptions{PropagationPolicy: &background})
-	_ = s.cfg.client.CoreV1().Pods(s.cfg.namespace).DeleteCollection(ctx, metav1.DeleteOptions{},
-		metav1.ListOptions{LabelSelector: labelJob + "=" + s.job})
+	err := s.cfg.client.BatchV1().Jobs(s.cfg.namespace).Delete(ctx, s.job, metav1.DeleteOptions{PropagationPolicy: &background})
+	logf(err, "delete job %s", s.job)
+	// The job's pods go with it; any the job no longer owns, after a stop,
+	// go by name.
+	list, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).List(ctx, metav1.ListOptions{LabelSelector: labelJob + "=" + s.job})
+	logf(err, "list job %s's pods", s.job)
+	if err == nil {
+		for _, p := range list.Items {
+			logf(s.cfg.client.CoreV1().Pods(s.cfg.namespace).Delete(ctx, p.Name, metav1.DeleteOptions{}), "delete pod %s", p.Name)
+		}
+	}
+}
+
+// logf writes what a cleanup could not do to standard error, which the
+// host logs; a step's job or pod left behind is the cluster's to find.
+func logf(err error, what string, args ...any) {
+	if err != nil && !apierrors.IsNotFound(err) {
+		fmt.Fprintf(os.Stderr, "kuberunner: %s: %v\n", fmt.Sprintf(what, args...), err)
+	}
 }
 
 // copyLog streams the step's log, which holds both its streams, until it
@@ -201,6 +239,7 @@ func (s *step) copyLog(ctx context.Context, pod string) {
 	rc, err := s.cfg.client.CoreV1().Pods(s.cfg.namespace).GetLogs(pod,
 		&corev1.PodLogOptions{Container: container, Follow: true}).Stream(ctx)
 	if err != nil {
+		logf(err, "read pod %s's log", pod)
 		return
 	}
 	defer func() { _ = rc.Close() }()
