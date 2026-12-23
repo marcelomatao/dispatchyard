@@ -10,6 +10,7 @@ import (
 
 	notifierv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // Serve serves n on the unix socket at path until ctx ends, then stops
@@ -20,7 +21,7 @@ func Serve(ctx context.Context, path string, n *Notifier) error {
 	if err != nil {
 		return err
 	}
-	s := grpc.NewServer()
+	s := grpc.NewServer(plugins.ServerOptions()...)
 	healthpb.RegisterHealthServer(s, health.NewServer())
 	pluginv1.RegisterPluginServer(s, n)
 	notifierv1.RegisterNotifierServer(s, n)

@@ -22,6 +22,10 @@
 #   caps         a leased step run through dispatchyard exec and held at its
 #                memory cap by the node agent in a real cgroup v2 folder
 #                (P2-10): the integration test that skips elsewhere
+#   vault        the OpenBao vault plugin against a real OpenBao, whose
+#                database engine makes Postgres logins as the keys, and the
+#                broker taking its own secrets from it (P2-15): the
+#                integration tests that skip elsewhere
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -300,5 +304,61 @@ jobs:
             -run 'TestIntegrationCaps' ./internal/cli/ | tee test.log
           if grep -q -- '--- SKIP' test.log; then
             echo "a caps test skipped, though the cgroup is set"
+            exit 1
+          fi
+
+  vault:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      DISPATCHYARD_TEST_POSTGRES_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+      DISPATCHYARD_TEST_OPENBAO_ADDR: http://127.0.0.1:8200
+      DISPATCHYARD_TEST_OPENBAO_TOKEN: dytest-root-only-in-ci
+      # OpenBao reaches Postgres on the services' own network.
+      DISPATCHYARD_TEST_OPENBAO_POSTGRES_HOST: postgres:5432
+    services:
+      postgres:
+        # The same Postgres as the harness's layers job.
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      openbao:
+        # OpenBao v2.7.3 (MPL-2.0) in its development mode, for tests only;
+        # pinned by its image index's digest, read from Docker Hub on
+        # 2026-12-23. Its root token is a test value, not a secret.
+        image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+        env:
+          BAO_DEV_ROOT_TOKEN_ID: dytest-root-only-in-ci
+          BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+          SKIP_SETCAP: "true"
+        ports: ["8200:8200"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Wait for OpenBao
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null "$DISPATCHYARD_TEST_OPENBAO_ADDR/v1/sys/health"; then exit 0; fi
+            sleep 1
+          done
+          echo "OpenBao did not answer on $DISPATCHYARD_TEST_OPENBAO_ADDR"
+          exit 1
+      - name: The vault plugin, against OpenBao
+        shell: bash
+        run: |
+          go test -race -tags integration -count=1 -v \
+            -run 'TestIntegrationAKeyStopsWorkingWhenItsLeaseEnds|TestIntegrationTheBrokersSecretsComeFromOpenBao|TestIntegrationTheBrokerTakesItsSecretsFromTheVault|TestIntegrationAModelCallsKeyReachesOnlyItsStep' \
+            ./internal/plugins/openbao/ ./internal/cli/ | tee test.log
+          if grep -q -- '--- SKIP' test.log; then
+            echo "a vault test skipped, though OpenBao is set"
             exit 1
           fi

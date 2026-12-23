@@ -48,6 +48,12 @@ type Lease struct {
 	// Peak is the most memory its step used, as the node agent of its
 	// machine measured it; nil until measured.
 	Peak *uint64 `json:"peak,omitempty"`
+	// KeyID is the vault's id of the key issued for its model account as
+	// its step started, never the key; KeyExpiresAt is when the key stops
+	// working by itself, and KeyRevoked whether it was revoked.
+	KeyID        string    `json:"key_id,omitempty"`
+	KeyExpiresAt time.Time `json:"key_expires_at,omitzero"`
+	KeyRevoked   bool      `json:"key_revoked,omitempty"`
 }
 
 // View is one customer's leases, built from the log, with the agents'
@@ -169,6 +175,8 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine)
 		}
 		l.Peak = &d.PeakMemoryBytes
+	case TypeKeyIssued, TypeKeyRevoked:
+		return v.applyKey(e)
 	case TypeKept:
 		var d startedData
 		l, err := v.held(e, &d, &d.LeaseID)
