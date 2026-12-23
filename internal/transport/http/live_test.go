@@ -16,6 +16,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 // liveBoard is the board with its live route, on a loopback listener, to
@@ -393,6 +394,7 @@ func TestLiveRefusesWhatItCannotServe(t *testing.T) {
 		{"/board/live?customer=local&view=blockers&state=maybe", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=blockers&from=-1", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=agents&state=open", "", http.StatusBadRequest},
+		{"/board/live?customer=local&view=machines&from=0", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=events&kind=agent", "", http.StatusBadRequest},
 		{"/board/live?customer=local&view=events", "acme:0", http.StatusBadRequest},
 		{"/board/live?customer=local&view=events", "local:9", http.StatusBadRequest},
@@ -429,5 +431,22 @@ func TestLiveStreamsAreBoundedAndClose(t *testing.T) {
 		}
 	case <-time.After(failsafe):
 		t.Error("the stream goes on after Close")
+	}
+}
+
+// The machines page shows a machine's new report as it is recorded.
+func TestLiveMachinesFollowTheLog(t *testing.T) {
+	w := newWorld(t)
+	lb := startLive(t, w, aViewerNow, EventsOptions{})
+	st := lb.open(t, "/board/live?customer=local&view=machines", "")
+	st.next(t)
+	if err := w.resources.ReportMachine(t.Context(), "local", "machine:builder-1", resource.Machine{
+		Name: "builder-1", Memory: resource.Amount{Total: 8 * gib, Free: 3 * gib},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list := section(t, st.next(t), "machine-list")
+	if row := list.byID("machine-builder-1"); row == nil || !strings.Contains(textOf(row), "3.0 of 8.0 GiB") {
+		t.Errorf("the machines section %q does not show the report", list.text())
 	}
 }
