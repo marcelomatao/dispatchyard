@@ -40,8 +40,9 @@ func TestToolsAreVersionOneWithTheChangedSchemas(t *testing.T) {
 	for _, c := range changed {
 		names = append(names, c.Name)
 	}
-	if !slices.Equal(names, []string{"wait_for_answer", "release"}) && !slices.Equal(names, []string{"release", "wait_for_answer"}) {
-		t.Fatalf("changed tools %v, want wait_for_answer and release", names)
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"release", "request_lease", "wait_for_answer"}) {
+		t.Fatalf("changed tools %v, want release, request_lease and wait_for_answer", names)
 	}
 	if len(served) != len(v1) {
 		t.Fatalf("%d tools served, want version 1's %d", len(served), len(v1))

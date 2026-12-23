@@ -114,3 +114,40 @@ func TestReleaseTakesTheChangeSize(t *testing.T) {
 		}
 	}
 }
+
+// request_lease takes the step's urgency, and gives a queued step's place
+// in the queue to a caller that asks for version 2's output, the same
+// place the queue's view shows.
+func TestRequestLeaseGivesTheQueuedStepsPlace(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	ts := newTools(store, clock)
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := requestLeaseIn{SessionID: reg.SessionID, Kind: "test", Repo: "r", Command: "c", OutputVersion: "v2"}
+	first, err := callAs(t, ts.requestLease(), &buildBot, in)
+	if err != nil || first.State != string(lease.Queued) || first.Place != 1 {
+		t.Fatalf("the first queued step: %+v, %v; want place 1", first, err)
+	}
+	urgent := in
+	urgent.Urgency = lease.UrgencyHigh
+	high, err := callAs(t, ts.requestLease(), &buildBot, urgent)
+	if err != nil || high.Place != 1 {
+		t.Fatalf("a more urgent step: %+v, %v; want place 1", high, err)
+	}
+	var place int
+	if err := ts.leases.Read(t.Context(), "acme", func(v *lease.View) { place = v.Place(first.LeaseID) }); err != nil || place != 2 {
+		t.Errorf("the first step's place is now %d, %v; want 2", place, err)
+	}
+	v1 := in
+	v1.OutputVersion = ""
+	if got, err := callAs(t, ts.requestLease(), &buildBot, v1); err != nil || got.Place != 0 {
+		t.Errorf("version 1's output: %+v, %v; want no place", got, err)
+	}
+	bad := in
+	bad.Urgency = "now"
+	if _, err := callAs(t, ts.requestLease(), &buildBot, bad); err == nil || !strings.Contains(err.Error(), "urgency") {
+		t.Errorf("an unknown urgency: %v", err)
+	}
+}
