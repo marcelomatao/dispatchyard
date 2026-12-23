@@ -24,6 +24,36 @@ import (
 // lingers, as CI's runners job makes it; elsewhere the test skips.
 const systemdTestEnv = "DISPATCHYARD_TEST_SYSTEMD_USER"
 
+// A real OpenSSH server to log in to as this user, as CI's runners job
+// sets one up: where (user@host:port), the private key's file and the
+// granted known_hosts lines' file. Without them the test's own small
+// server stands in.
+const (
+	sshTargetEnv     = "DISPATCHYARD_TEST_SSH_TARGET"
+	sshKeyEnv        = "DISPATCHYARD_TEST_SSH_KEY_FILE"
+	sshKnownHostsEnv = "DISPATCHYARD_TEST_SSH_KNOWN_HOSTS_FILE"
+)
+
+// machineGrants are the runner's grants for builder-1: the real OpenSSH
+// server the environment names, or else the test's own.
+func machineGrants(t *testing.T) map[string]string {
+	t.Helper()
+	target := os.Getenv(sshTargetEnv)
+	if target == "" {
+		signer, key := testKey(t)
+		return startSSHD(t, signer.PublicKey()).grants("builder-1", key)
+	}
+	read := func(env string) string {
+		b, err := os.ReadFile(os.Getenv(env)) //nolint:gosec // the test's own files, named by CI
+		if err != nil {
+			t.Fatalf("%s: %v", env, err)
+		}
+		return string(b)
+	}
+	return map[string]string{"machines": "builder-1=" + target, "key": read(sshKeyEnv),
+		"known_hosts": read(sshKnownHostsEnv), "ssh": target}
+}
+
 // hogCap is the test step's memory cap.
 const hogCap = 64 << 20
 
@@ -46,18 +76,16 @@ func TestRunnerMemoryHogHelper(t *testing.T) {
 	time.Sleep(time.Hour)
 }
 
-// The plugin, run by the plugin host, logs in to a machine over ssh and
-// runs a step in a scope of the login user's real systemd manager: the
+// The plugin, run by the plugin host, logs in to a machine over ssh, a
+// real OpenSSH server in CI, and runs a step in a scope of the login user's real systemd manager: the
 // step tries to use eight times its cap and is held at the cap, a stop
 // ends it, and its scope is gone afterwards.
 func TestIntegrationSSHRunnerHoldsAStepAtItsCap(t *testing.T) {
 	if os.Getenv(systemdTestEnv) == "" {
 		t.Skip(systemdTestEnv + " is not set: no lingering systemd manager of this user to make scopes in")
 	}
-	signer, key := testKey(t)
-	d := startSSHD(t, signer.PublicKey())
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-ssh-runner",
-		"dispatchyard-ssh-runner", Manifest, d.grants("builder-1", key))
+		"dispatchyard-ssh-runner", Manifest, machineGrants(t))
 	client := runnerv1.NewRunnerClient(plugintest.Start(t, a).Conn)
 
 	const lease = "lse_INTEGRATION1"

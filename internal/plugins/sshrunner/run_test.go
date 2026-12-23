@@ -40,8 +40,9 @@ func newRunnerWorld(t *testing.T) *runnerWorld {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	fake := &fakeScopes{}
-	r := &Runner{knownHosts: filepath.Join(dir, "known_hosts"),
-		scopes: func(context.Context, *ssh.Client) (scopes, error) { return fake, nil }}
+	r := &Runner{knownHosts: filepath.Join(dir, "known_hosts"), setupTimeout: defaultSetupTimeout,
+		giveUpAfter: 500 * time.Millisecond,
+		scopes:      func(context.Context, *ssh.Client) (scopes, error) { return fake, nil }}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
@@ -221,4 +222,113 @@ func TestStopEndsAStepAndKillsOneThatWillNotEnd(t *testing.T) {
 			t.Fatalf("%s still runs after Stop", lease)
 		}
 	}
+}
+
+// A step whose session does not end once it is killed, as when the
+// machine's manager does not answer, ends the run after the wait: the
+// runner does not hold the lease for ever.
+func TestRunGivesUpOnAStepThatDoesNotEnd(t *testing.T) {
+	w := newRunnerWorld(t)
+	w.fake.deaf = true
+	done := make(chan error, 1)
+	go func() { _, err := w.run(t.Context(), "lse_D", "sleep", "3"); done <- err }()
+	waitFor(t, func() bool { return w.fake.started("dy-lse_D.scope") })
+	if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_D", Grace: durationpb.New(100 * time.Millisecond)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.Unavailable {
+			t.Errorf("a step that would not end: %v, want Unavailable", err)
+		}
+	case <-time.After(2500 * time.Millisecond):
+		t.Fatal("the run still waits for a step that does not end")
+	}
+	if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_D"}); status.Code(err) != codes.NotFound {
+		t.Errorf("the lease is still held: %v", err)
+	}
+}
+
+// A step stopped while its scope is made never runs.
+func TestAStepStoppedBeforeItsGateOpensNeverRuns(t *testing.T) {
+	w := newRunnerWorld(t)
+	w.fake.onStart = func() {
+		if _, err := w.client.Stop(context.Background(), &runnerv1.StopRequest{LeaseId: "lse_E"}); err != nil {
+			t.Error(err)
+		}
+	}
+	mark := filepath.Join(t.TempDir(), "ran")
+	got, err := w.run(t.Context(), "lse_E", "touch", mark)
+	if err != nil || got.exited.GetSignal() != "TERM" {
+		t.Errorf("a step stopped before it ran: %v, %v", got, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the stopped step ran")
+	}
+}
+
+// A connection that drops while the step runs is no exit: the step may
+// still run on the machine.
+func TestALostConnectionIsNoExit(t *testing.T) {
+	w := newRunnerWorld(t)
+	done := make(chan error, 1)
+	go func() { _, err := w.run(t.Context(), "lse_F", "sleep", "3"); done <- err }()
+	waitFor(t, func() bool { return w.fake.started("dy-lse_F.scope") })
+	w.sshd.drop()
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.Unavailable {
+			t.Errorf("a lost connection: %v, want Unavailable", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the run did not end with its connection")
+	}
+}
+
+// The runner's quoting is a POSIX shell's: a machine whose login shell
+// reads it otherwise is refused.
+func TestRunRefusesALoginShellThatIsNotPOSIX(t *testing.T) {
+	w := newRunnerWorld(t)
+	w.sshd.shell = "/usr/bin/fish"
+	if _, err := w.run(t.Context(), "lse_G", "true"); status.Code(err) != codes.FailedPrecondition ||
+		!strings.Contains(err.Error(), "fish") {
+		t.Errorf("a fish login shell: %v, want FailedPrecondition", err)
+	}
+}
+
+// A machine that offers host keys of several kinds is asked for the kind
+// that was granted.
+func TestDialAsksForTheGrantedKindOfHostKey(t *testing.T) {
+	signer, key := testKey(t)
+	_, ecPriv, err := ecdsaKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ec, err := ssh.NewSignerFromKey(ecPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := startSSHD(t, signer.PublicKey(), ec)
+	for name, hostKey := range map[string]ssh.PublicKey{"ed25519": d.hostKey, "ecdsa": ec.PublicKey()} {
+		g := d.grants("builder-1", key)
+		g["known_hosts"] = hostPort(d.addr) + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hostKey)))
+		cfg := mustConfigure(t, g)
+		c, err := dial(t.Context(), cfg.machines["builder-1"], cfg)
+		if err != nil {
+			t.Errorf("only its %s key granted: %v", name, err)
+			continue
+		}
+		_ = c.Close()
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("waited in vain")
 }

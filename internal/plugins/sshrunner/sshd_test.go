@@ -2,12 +2,15 @@ package sshrunner
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -30,6 +33,8 @@ type testSSHD struct {
 	wg      sync.WaitGroup
 	mu      sync.Mutex
 	conns   []net.Conn
+	// shell is the login shell commands are told they run in.
+	shell string
 }
 
 // testKey is a new ed25519 key, as a signer and as the PEM a grant holds.
@@ -50,8 +55,9 @@ func testKey(t *testing.T) (ssh.Signer, string) {
 	return signer, string(pem.EncodeToMemory(block))
 }
 
-// startSSHD serves until the test ends, letting in only client.
-func startSSHD(t *testing.T, client ssh.PublicKey) *testSSHD {
+// startSSHD serves until the test ends, letting in only client, with an
+// ed25519 host key and any others given.
+func startSSHD(t *testing.T, client ssh.PublicKey, others ...ssh.Signer) *testSSHD {
 	t.Helper()
 	host, _ := testKey(t)
 	cfg := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
@@ -61,12 +67,15 @@ func startSSHD(t *testing.T, client ssh.PublicKey) *testSSHD {
 		return &ssh.Permissions{}, nil
 	}}
 	cfg.AddHostKey(host)
+	for _, k := range others {
+		cfg.AddHostKey(k)
+	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &testSSHD{addr: ln.Addr().String(), hostKey: host.PublicKey(), ln: ln}
+	d := &testSSHD{addr: ln.Addr().String(), hostKey: host.PublicKey(), ln: ln, shell: "/bin/sh"}
 	d.wg.Go(func() {
 		for {
 			nc, err := ln.Accept()
@@ -115,7 +124,7 @@ func (d *testSSHD) serve(nc net.Conn, cfg *ssh.ServerConfig) {
 		case "session":
 			ch, reqs, err := nch.Accept()
 			if err == nil {
-				d.wg.Go(func() { session(ch, reqs) })
+				d.wg.Go(func() { d.session(ch, reqs) })
 			}
 		case "direct-streamlocal@openssh.com":
 			var to struct {
@@ -146,6 +155,15 @@ func (d *testSSHD) serve(nc net.Conn, cfg *ssh.ServerConfig) {
 	}
 }
 
+// drop ends every connection, as a network that fails would.
+func (d *testSSHD) drop() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, c := range d.conns {
+		_ = c.Close()
+	}
+}
+
 func forward(ch ssh.Channel, uc net.Conn) {
 	go func() { _, _ = io.Copy(uc, ch); _ = uc.(*net.UnixConn).CloseWrite() }()
 	_, _ = io.Copy(ch, uc)
@@ -155,7 +173,7 @@ func forward(ch ssh.Channel, uc net.Conn) {
 
 // session runs the one command a session asks for, with sh, and reports
 // how it ended as sshd does.
-func session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (d *testSSHD) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	defer func() { _ = ch.Close() }()
 	for req := range reqs {
 		if req.Type != "exec" {
@@ -170,6 +188,7 @@ func session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		_ = req.Reply(true, nil)
 		cmd := exec.CommandContext(context.Background(), "sh", "-c", cmdline.Command) //nolint:gosec // the test's own commands
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Env = append(os.Environ(), "SHELL="+d.shell)
 		stdin, _ := cmd.StdinPipe()
 		cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
 		if err := cmd.Start(); err != nil {
@@ -214,6 +233,10 @@ type fakeScopes struct {
 	caps   map[string]*runnerv1.Caps
 	kills  []syscall.Signal
 	refuse error
+	// deaf drops every kill, as a manager that does not answer.
+	deaf bool
+	// onStart runs as each scope is made.
+	onStart func()
 }
 
 func (f *fakeScopes) start(_ context.Context, unit string, pid uint32, caps *runnerv1.Caps) error {
@@ -221,6 +244,9 @@ func (f *fakeScopes) start(_ context.Context, unit string, pid uint32, caps *run
 	defer f.mu.Unlock()
 	if f.refuse != nil {
 		return f.refuse
+	}
+	if f.onStart != nil {
+		f.onStart()
 	}
 	if f.pids == nil {
 		f.pids, f.caps = map[string]uint32{}, map[string]*runnerv1.Caps{}
@@ -235,7 +261,25 @@ func (f *fakeScopes) kill(_ context.Context, unit string, sig syscall.Signal) er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.kills = append(f.kills, sig)
+	if f.deaf || f.pids[unit] == 0 {
+		return nil
+	}
 	return syscall.Kill(-int(f.pids[unit]), sig)
 }
 
 func (f *fakeScopes) close() {}
+
+// started reports whether unit was made.
+func (f *fakeScopes) started(unit string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pids[unit] != 0
+}
+
+func ecdsaKey() (*ecdsa.PublicKey, *ecdsa.PrivateKey, error) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &k.PublicKey, k, nil
+}

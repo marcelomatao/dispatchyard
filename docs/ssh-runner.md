@@ -20,8 +20,14 @@ in that user's own systemd manager. It needs no root and no bus daemon.
 - **Lingering for the login user,** so its manager runs while nobody is
   logged in: `sudo loginctl enable-linger dy`.
 - **The runner's public key** in that user's `~/.ssh/authorized_keys`.
-- **`/bin/sh`.** The runner starts each step through it, whatever the login
-  shell is.
+- **A POSIX login shell** for that user, such as bash, dash or zsh, and
+  `/bin/sh`. The runner quotes each word of a step as a POSIX shell reads
+  it, and refuses a machine whose login shell is another kind, such as fish.
+- **Unix socket forwarding** allowed for that user in sshd, as it is by
+  default: no `AllowStreamLocalForwarding no` in `sshd_config`, and no
+  `restrict` or `no-port-forwarding` on the runner's key in
+  `authorized_keys`. The runner reaches the user's systemd manager this
+  way.
 
 Each step runs in `dy-LEASE.scope`, held at `MemoryHigh` (the lease's
 memory) and `CPUQuotaPerSecUSec` (its processor time). A step that tries to
@@ -39,7 +45,8 @@ ssh-keygen -t ed25519 -N '' -C dispatchyard-runner -f /etc/dispatchyard/runner-k
 ```
 
 Collect the machines' host keys, and check each one against the machine
-itself before you trust it:
+itself before you trust it. The runner asks each machine for the kinds of
+host key granted for it, so granting the ed25519 key alone is enough:
 
 ```sh
 ssh-keyscan -t ed25519 10.0.0.5 10.0.0.6 > runner-known-hosts
@@ -64,11 +71,24 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
 - `machines` gives each machine, one to a line, as `name=user@host`, with
   `:port` when it is not 22. The name is the machine's name to the broker.
 - `known_hosts` holds the machines' host keys as lines of an OpenSSH
-  `known_hosts` file. A machine whose host key is not here is never logged
-  in to.
+  `known_hosts` file, each naming its machine as `machines` does, plainly
+  or hashed. Lines with patterns or markers grant nothing. A machine with
+  no key here is refused, and one whose host key is not here is never
+  logged in to.
 - `key` is the path of the runner's private key.
 - `ssh` records which addresses the runner reaches. The broker does not
   enforce it yet.
+
+## What the caps are, and are not
+
+The caps keep honest steps from crowding each other out. They are not a
+wall between steps: every step on a machine runs as the same login user,
+who owns the systemd manager the scopes are in. A step could raise its own
+cap, leave its scope, or signal another lease's step. Run steps of
+different trust as different login users, on different machines.
+
+If the ssh connection drops while a step runs, the runner cannot tell how
+the step ended, and says so; the step may still be running on the machine.
 
 ## What the runner does not do
 
