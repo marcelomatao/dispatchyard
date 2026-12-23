@@ -1,0 +1,224 @@
+package sshrunner
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
+)
+
+// runnerWorld is a runner served on a socket, configured to reach a test
+// sshd as the machine builder-1, its scopes stood in for by fake.
+type runnerWorld struct {
+	client runnerv1.RunnerClient
+	fake   *fakeScopes
+	sshd   *testSSHD
+}
+
+func newRunnerWorld(t *testing.T) *runnerWorld {
+	t.Helper()
+	signer, key := testKey(t)
+	d := startSSHD(t, signer.PublicKey())
+	dir, err := os.MkdirTemp("", "dys") // short, for a unix socket's path
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	fake := &fakeScopes{}
+	r := &Runner{knownHosts: filepath.Join(dir, "known_hosts"),
+		scopes: func(context.Context, *ssh.Client) (scopes, error) { return fake, nil }}
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
+	t.Cleanup(func() { cancel(); <-served })
+	conn, err := grpc.NewClient("unix://"+filepath.Join(dir, "s"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	var grants []*pluginv1.Grant
+	for k, v := range d.grants("builder-1", key) {
+		grants = append(grants, &pluginv1.Grant{Need: k, Value: v})
+	}
+	ok := false
+	for deadline := time.Now().Add(5 * time.Second); !ok && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		_, err = pluginv1.NewPluginClient(conn).Configure(t.Context(), &pluginv1.ConfigureRequest{Grants: grants})
+		ok = err == nil
+	}
+	if !ok {
+		t.Fatalf("Configure: %v", err)
+	}
+	return &runnerWorld{client: runnerv1.NewRunnerClient(conn), fake: fake, sshd: d}
+}
+
+// ran is what a Run streamed.
+type ran struct {
+	unit           string
+	stdout, stderr strings.Builder
+	exited         *runnerv1.Exited
+}
+
+func (w *runnerWorld) run(ctx context.Context, lease string, argv ...string) (*ran, error) {
+	s, err := w.client.Run(ctx, &runnerv1.RunRequest{LeaseId: lease, Machine: "builder-1", Argv: argv,
+		Caps: &runnerv1.Caps{MemoryHighBytes: 64 << 20, CpuMillis: 500}})
+	if err != nil {
+		return nil, err
+	}
+	out := &ran{}
+	for {
+		e, err := s.Recv()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		switch e := e.GetEvent().(type) {
+		case *runnerv1.RunEvent_Started:
+			out.unit = e.Started.GetUnit()
+		case *runnerv1.RunEvent_Output:
+			if e.Output.GetStream() == runnerv1.Stream_STREAM_STDERR {
+				out.stderr.Write(e.Output.GetData())
+			} else {
+				out.stdout.Write(e.Output.GetData())
+			}
+		case *runnerv1.RunEvent_Exited:
+			out.exited = e.Exited
+		}
+	}
+}
+
+func TestRunRunsAStepInItsScopeAndStreamsIt(t *testing.T) {
+	w := newRunnerWorld(t)
+	got, err := w.run(t.Context(), "lse_A1", "sh", "-c", "echo out; echo err >&2; echo $0; exit 3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.unit != "dy-lse_A1.scope" || w.fake.pids["dy-lse_A1.scope"] == 0 {
+		t.Errorf("started in %q, scopes %v", got.unit, w.fake.pids)
+	}
+	if c := w.fake.caps["dy-lse_A1.scope"]; c.GetMemoryHighBytes() != 64<<20 || c.GetCpuMillis() != 500 {
+		t.Errorf("the scope's caps: %v", c)
+	}
+	if got.stdout.String() != "out\nsh\n" || got.stderr.String() != "err\n" {
+		t.Errorf("streamed %q and %q", got.stdout.String(), got.stderr.String())
+	}
+	if e := got.exited; e.GetCode() != 3 || e.GetSignal() != "" || e.GetPeakMemoryBytes() != 42<<20 {
+		t.Errorf("exited %v, want code 3 and the scope's peak", e)
+	}
+}
+
+// A step whose scope cannot be made never runs, not even uncapped.
+func TestRunNeverStartsAStepItCouldNotCap(t *testing.T) {
+	w := newRunnerWorld(t)
+	w.fake.refuse = errors.New("no manager")
+	mark := filepath.Join(t.TempDir(), "ran")
+	_, err := w.run(t.Context(), "lse_A1", "touch", mark)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("Run = %v, want FailedPrecondition", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the step ran though its scope was never made")
+	}
+}
+
+func TestRunRefusesWhatItMayNotRun(t *testing.T) {
+	w := newRunnerWorld(t)
+	s, err := w.client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-9", Argv: []string{"true"}})
+	if err == nil {
+		_, err = s.Recv()
+	}
+	if status.Code(err) != codes.NotFound {
+		t.Errorf("a machine no grant names: %v, want NotFound", err)
+	}
+	if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1"}); status.Code(err) != codes.NotFound {
+		t.Errorf("Stop with no step: %v, want NotFound", err)
+	}
+}
+
+// A machine whose host key is not the granted one is never logged in to.
+func TestDialRefusesAMachineWithAnotherHostKey(t *testing.T) {
+	signer, key := testKey(t)
+	granted := startSSHD(t, signer.PublicKey())
+	impostor := startSSHD(t, signer.PublicKey())
+	g := impostor.grants("builder-1", key)
+	g["known_hosts"] = strings.Replace(granted.grants("builder-1", key)["known_hosts"],
+		hostPort(granted.addr), hostPort(impostor.addr), 1)
+	cfg, err := configure(g, filepath.Join(t.TempDir(), "known_hosts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dial(t.Context(), cfg.machines["builder-1"], cfg); err == nil || !strings.Contains(err.Error(), "key mismatch") {
+		t.Errorf("dial with another host key: %v, want a host key mismatch", err)
+	}
+	c, err := dial(t.Context(), cfg.machines["builder-1"], mustConfigure(t, impostor.grants("builder-1", key)))
+	if err != nil {
+		t.Fatalf("dial with its own host key: %v", err)
+	}
+	_ = c.Close()
+}
+
+func mustConfigure(t *testing.T, g map[string]string) *config {
+	t.Helper()
+	cfg, err := configure(g, filepath.Join(t.TempDir(), "known_hosts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func hostPort(addr string) string {
+	h, p, _ := strings.Cut(addr, ":")
+	return "[" + h + "]:" + p
+}
+
+func TestStopEndsAStepAndKillsOneThatWillNotEnd(t *testing.T) {
+	w := newRunnerWorld(t)
+	type result struct {
+		ran *ran
+		err error
+	}
+	start := func(lease string, argv ...string) chan result {
+		c := make(chan result, 1)
+		go func() { r, err := w.run(t.Context(), lease, argv...); c <- result{r, err} }()
+		return c
+	}
+	polite := start("lse_P", "sleep", "60")
+	stubborn := start("lse_S", "sh", "-c", `trap "" TERM; echo ready; sleep 60`)
+	time.Sleep(500 * time.Millisecond)
+	if _, err := w.run(t.Context(), "lse_P", "true"); status.Code(err) != codes.AlreadyExists {
+		t.Errorf("a second step under a running lease: %v, want AlreadyExists", err)
+	}
+	for _, lease := range []string{"lse_P", "lse_S"} {
+		if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: lease, Grace: durationpb.New(300 * time.Millisecond)}); err != nil {
+			t.Fatalf("Stop %s: %v", lease, err)
+		}
+	}
+	for lease, c := range map[string]chan result{"lse_P": polite, "lse_S": stubborn} {
+		select {
+		case r := <-c:
+			want := map[string]string{"lse_P": "TERM", "lse_S": "KILL"}[lease]
+			if r.err != nil || r.ran.exited.GetSignal() != want || r.ran.exited.GetCode() != -1 {
+				t.Errorf("%s: %v, %v; want ended by %s", lease, r.err, r.ran.exited, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s still runs after Stop", lease)
+		}
+	}
+}
