@@ -1,0 +1,4 @@
+# expect: tight_percent
+# A misspelt key is refused, not ignored.
+leasePolicy:
+  tight_percent: 85

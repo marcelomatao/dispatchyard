@@ -90,6 +90,44 @@ value to set and why.
 {{- if not $v.networkPolicy.issuers.to -}}
 {{- fail "networkPolicy.issuers.to is empty: list the sign-in provider and the agents' token issuers as NetworkPolicy peers" -}}
 {{- end -}}
+{{- if and $v.machines.enabled (not $v.machines.caSecret.name) -}}
+{{- fail "machines.caSecret.name is not set: the machines' port needs the CA that issues machines' certificates; name the Secret that holds it" -}}
+{{- end -}}
+{{- if and $v.machines.enabled (eq (int $v.machines.port) (int $v.server.port)) -}}
+{{- fail "machines.port is server.port: machines are served on a port of their own" -}}
+{{- end -}}
+{{- with $v.checkpointCopy -}}
+{{- if .enabled -}}
+{{- range $name, $value := dict "bucket" .bucket "region" .region "accessKeyID" .accessKeyID "secretAccessKey.secretName" .secretAccessKey.secretName "egress.to" .egress.to -}}
+{{- if not $value -}}
+{{- fail (printf "checkpointCopy.%s is not set: copying the checkpoints to an object store needs it" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if lt (int .lockDays) 1 -}}
+{{- fail "checkpointCopy.lockDays is not set: give how many days each copy stays locked, 1 to 36500" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- with $v.plugins -}}
+{{- $names := list -}}
+{{- range (default (list) .approvals.plugins) -}}
+{{- $names = append $names .name -}}
+{{- end -}}
+{{- if and $names (not .programs) -}}
+{{- fail "plugins.programs is not set: the approved plugins' programs come from that volume; give it as a volume source" -}}
+{{- end -}}
+{{- range $role, $name := dict "vault.name" .vault.name "notifier" .notifier -}}
+{{- if and $name (not (has $name $names)) -}}
+{{- fail (printf "plugins.%s is %q, which is not a plugin in plugins.approvals.plugins" $role $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if and .vault.address (not .vault.name) -}}
+{{- fail "plugins.vault.address is set with no plugins.vault.name: name the vault plugin steps take their keys from" -}}
+{{- end -}}
+{{- if and .egress.to (not .egress.ports) -}}
+{{- fail "plugins.egress.ports is empty: name the ports the plugins may reach their peers on" -}}
+{{- end -}}
+{{- end -}}
 {{- if not $v.keys.checkpointKeyID -}}
 {{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
 {{- end -}}
@@ -131,6 +169,30 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
   "keys_dir" "/var/lib/dispatchyard/keys"
   "checkpoint_dir" "/var/lib/dispatchyard/checkpoints"
 -}}
+{{- if $v.leasePolicy -}}
+{{- $_ := set $s "lease_policy_file" "/etc/dispatchyard/settings/lease-policy.json" -}}
+{{- end -}}
+{{- if $v.machines.enabled -}}
+{{- $_ := set $s "machine_listen" (printf ":%d" (int $v.machines.port)) -}}
+{{- $_ := set $s "machine_ca_cert_file" "/etc/dispatchyard/keys/machine-ca.crt" -}}
+{{- $_ := set $s "machine_ca_key_file" "/etc/dispatchyard/keys/machine-ca.key" -}}
+{{- end -}}
+{{- if $v.checkpointCopy.enabled -}}
+{{- $_ := set $s "checkpoint_copy_file" "/etc/dispatchyard/settings/checkpoint-copy.json" -}}
+{{- end -}}
+{{- if $v.plugins.approvals.plugins -}}
+{{- $_ := set $s "plugins_file" "/etc/dispatchyard/settings/plugins.json" -}}
+{{- $_ := set $s "plugins_dir" "/var/run/dispatchyard/plugins" -}}
+{{- end -}}
+{{- with $v.plugins.vault.name -}}
+{{- $_ := set $s "vault_plugin" . -}}
+{{- end -}}
+{{- with $v.plugins.vault.address -}}
+{{- $_ := set $s "vault_address" . -}}
+{{- end -}}
+{{- with $v.plugins.notifier -}}
+{{- $_ := set $s "notifier_plugin" . -}}
+{{- end -}}
 {{- if $v.oidc.groupsScope -}}
 {{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}
 {{- end -}}

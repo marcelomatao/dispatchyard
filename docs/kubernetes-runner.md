@@ -5,8 +5,9 @@ a leased step as a job on the node the lease holds, in one namespace, and
 streams back the step's log and how it ended. It reaches the cluster only
 as the broker's pod's service account, never with a kubeconfig file.
 
-How an agent's step is sent to a runner is not built yet. This page covers
-setting up the cluster and approving the plugin.
+This page covers setting up the cluster and approving the plugin.
+[Steps through the broker](runners.md) says how the broker starts it and
+how an agent's step reaches it.
 
 ## Set up the cluster
 

@@ -1,0 +1,13 @@
+# expect: checkpointCopy.lockDays is not set
+# A copy with no lock could be deleted by whoever can change the log.
+checkpointCopy:
+  enabled: true
+  region: us-east-1
+  bucket: dy-checkpoints
+  accessKeyID: AKIAEXAMPLEONLY
+  secretAccessKey:
+    secretName: dispatchyard-object-store
+  egress:
+    to:
+      - ipBlock:
+          cidr: 192.0.2.40/32

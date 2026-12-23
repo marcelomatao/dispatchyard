@@ -1,0 +1,9 @@
+# expect: plugins.vault.name is "openbao", which is not a plugin in plugins.approvals.plugins
+# The vault must be an approved plugin.
+plugins:
+  approvals:
+    publishers: [{name: acme, key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}]
+    plugins: [{name: slack, publisher: acme, program: /opt/dispatchyard/plugins/slack}]
+  programs: {persistentVolumeClaim: {claimName: plugins}}
+  vault:
+    name: openbao

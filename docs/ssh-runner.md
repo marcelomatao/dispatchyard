@@ -6,8 +6,9 @@ scope that holds it at the lease's caps, and streams back what the step
 writes and how it ended. It runs a step only on a machine whose host key
 you granted.
 
-How an agent's step is sent to a runner is not built yet. This page covers
-setting up the machines and approving the plugin.
+This page covers setting up the machines and approving the plugin.
+[Steps through the broker](runners.md) says how the broker starts it and
+how an agent's step reaches it.
 
 ## Set up each machine
 

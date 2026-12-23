@@ -126,8 +126,29 @@ server:
       cpu: "1"
       memory: 512Mi
 
-# One Service port, the broker's HTTPS listener: the board, the admin API
-# (gRPC and JSON), /events/v1, the MCP endpoint and the answer key set.
+# The machines' port, where node agents join with a one-time code and then
+# report each machine's room with their own certificates. Off by default, and
+# then no machine can join.
+machines:
+  enabled: false
+  # The port the broker serves machines on inside the pod, and the Service's
+  # port for it. Node agents reach it at publicURL's host and servicePort,
+  # over TLS 1.3 with the broker's certificate.
+  port: 8444
+  servicePort: 8444
+  # A Secret holding the CA that issues the machines' certificates, as
+  # `dispatchyard keys machine-ca` makes it: its certificate and its private
+  # key. Every broker of the release uses the same CA. Required when enabled.
+  caSecret:
+    name: ""
+    certKey: machine-ca.crt
+    keyKey: machine-ca.key
+  # Who may reach the machines' port: the node agents. Empty lets no one in.
+  ingressFrom: []
+
+# The Service's port for the broker's HTTPS listener: the board, the admin
+# API (gRPC and JSON), /events/v1, the MCP endpoint and the answer key set.
+# With machines.enabled the Service has the machines' port too.
 service:
   type: ClusterIP
   port: 443
@@ -146,6 +167,74 @@ migrate:
     limits:
       cpu: 500m
       memory: 256Mi
+
+# What admission decides by: the lease policy file, as an object with any of
+# "floors" (by kind of step, "build", "test", "render" or "model_call", an
+# object with "memory_bytes" and "disk_bytes"), "tight_at_percent" and
+# "eased_at_percent" (the bands of a machine's use), "leases_per_agent" and
+# "leases_per_customer". A key left out keeps the broker's default, and an
+# empty object keeps them all. For example:
+#   floors:
+#     build: {memory_bytes: 8589934592, disk_bytes: 21474836480}
+#   tight_at_percent: 85
+leasePolicy: {}
+
+# A copy of every signed checkpoint in an object store bucket, each locked
+# so that no one, the database's owner included, can overwrite or delete it
+# before its lock ends. Off by default.
+checkpointCopy:
+  enabled: false
+  # The object store's https URL, with no path; empty for AWS S3 itself.
+  endpoint: ""
+  region: ""
+  # A bucket made with object lock turned on. Required when enabled.
+  bucket: ""
+  # The access key's id, which is not secret, and a Secret holding the
+  # secret access key. Both required when enabled.
+  accessKeyID: ""
+  secretAccessKey:
+    secretName: ""
+    key: secret-access-key
+  # How long each copy stays locked, 1 to 36500 days. Required when enabled.
+  lockDays: 0
+  # The object store, as NetworkPolicy peers the broker may reach, on these
+  # ports. Required when enabled.
+  egress:
+    to: []
+    ports: [443]
+
+# Plugins: separate programs that add a vault, a notifier and so on, each
+# started only when its publisher's signature checks and an admin approved
+# it (see docs/plugins.md in the code repository). None by default.
+plugins:
+  # The plugins file, as an object: "publishers" and "plugins". Each
+  # plugin's "program" is an absolute path under /opt/dispatchyard/plugins,
+  # where the programs volume is mounted, with its manifest and signature
+  # beside it. A secret grant is a file under /etc/dispatchyard/keys, named
+  # in secrets below. Empty starts no plugin.
+  approvals: {}
+  # The volume holding the programs, as a volume source without a name,
+  # such as {image: {reference: REGISTRY/PLUGINS@sha256:DIGEST}} or
+  # {persistentVolumeClaim: {claimName: NAME}}. Required with plugins.
+  programs: {}
+  # The secrets granted to plugins, each from a Secret's key into the file
+  # /etc/dispatchyard/keys/plugin-FILE, readable by the broker's user only.
+  #   - {file: slack-token, secretName: dispatchyard-slack, key: token}
+  secrets: []
+  # The vault plugin the broker takes its own secrets and the model calls'
+  # keys from, and the vault's address as steps reach it. Optional.
+  vault:
+    name: ""
+    address: ""
+  # The notifier plugin that tells people of blockers only they may answer.
+  # Optional.
+  notifier: ""
+  # What the plugins may reach, as NetworkPolicy peers on these ports, such
+  # as the vault or Slack's API. A plugin runs in the broker's pod, so the
+  # broker may reach them too.
+  egress:
+    to: []
+    ports: []
 
 # The volume for keys_dir (the customers' wrapped keys) and checkpoint_dir
 # (the signed checkpoints), which the broker writes. It must persist, and

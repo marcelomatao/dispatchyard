@@ -1,0 +1,5 @@
+# expect: /opt/dispatchyard/plugins/
+# A program outside the programs volume would not be there.
+plugins:
+  approvals:
+    plugins: [{name: slack, publisher: acme, program: /usr/bin/slack}]

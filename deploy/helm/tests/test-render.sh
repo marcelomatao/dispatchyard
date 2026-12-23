@@ -78,6 +78,22 @@ done
 expect_json values-good.yaml '.postgres_dsn | test("[?]sslmode=verify-full&sslrootcert=")' "$good"
 expect_json values-good.yaml '.checkpoint_key_file == "/etc/dispatchyard/keys/cp1.key"' "$good"
 
+# The lease policy file is set only with a policy, and holds it as given,
+# its byte counts as whole numbers.
+expect_json values-good.yaml 'has("lease_policy_file") | not' "$good"
+policy="$here/values-good-lease-policy.yaml"
+expect_json values-good-lease-policy.yaml \
+	'.lease_policy_file == "/etc/dispatchyard/settings/lease-policy.json"' "$good" "$policy"
+lease_policy="$(render "$good" "$policy" |
+	awk '/^  lease-policy.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '.floors.build == {memory_bytes: 8589934592, disk_bytes: 21474836480} and
+	.tight_at_percent == 85 and .leases_per_customer == 40' <<<"$lease_policy" >/dev/null &&
+	! grep -qE '[0-9]e[+]?[0-9]' <<<"$lease_policy"; then
+	pass "values-good-lease-policy.yaml: lease-policy.json holds the policy, in whole numbers"
+else
+	fail "values-good-lease-policy.yaml: lease-policy.json is not the policy given: $lease_policy"
+fi
+
 # expect_line checks that template $2, rendered with values-good.yaml and
 # the files after $3, has a line matching the extended regex $3.
 expect_line() {
@@ -99,7 +115,7 @@ for re in '^  replicas: 1$' '^    type: Recreate$' \
 	'^              drop: \[ALL\]$' '^              type: RuntimeDefault$' '^          type: RuntimeDefault$' \
 	'^              memory: 512Mi$' '^          args: \[server, --config, /etc/dispatchyard/settings/dispatchyard.json\]$' \
 	'^            httpGet: \{path: /v1/health, port: https, scheme: HTTPS\}$' \
-	'^              - \{key: "cp1.key", path: "cp1.key"\}$' \
+	'^                    - \{key: "cp1.key", path: "cp1.key"\}$' \
 	'^        - name: copy-keys$' \
 	'^          args: \[keys, install, --from, /etc/dispatchyard/keys-secret, --to, /etc/dispatchyard/keys\]$' \
 	'^            - \{name: keys-secret, mountPath: /etc/dispatchyard/keys-secret, readOnly: true\}$' \
@@ -114,6 +130,83 @@ if render "$good" | grep -E '^ *(defaultUser|fsGroup):' >/dev/null; then
 	fail "values-good.yaml: the pod uses defaultUser or fsGroup"
 else
 	pass "values-good.yaml: no defaultUser and no fsGroup"
+fi
+# The machines' port: off by default; on, its setting, its CA among the
+# copied keys, a port on the pod and the Service, and its own ingress rule.
+expect_json values-good.yaml 'has("machine_listen") or has("machine_ca_key_file") | not' "$good"
+machines="$here/values-good-machines.yaml"
+expect_json values-good-machines.yaml '.machine_listen == ":8444" and
+	.machine_ca_cert_file == "/etc/dispatchyard/keys/machine-ca.crt" and
+	.machine_ca_key_file == "/etc/dispatchyard/keys/machine-ca.key"' "$good" "$machines"
+for re in '^            - name: machines$' '^              containerPort: 8444$' \
+	'^                  name: "dispatchyard-machine-ca"$' \
+	'^                    - \{key: "machine-ca.crt", path: machine-ca.crt\}$' \
+	'^                    - \{key: "machine-ca.key", path: machine-ca.key\}$'; do
+	expect_line values-good-machines.yaml deployment.yaml "$re" "$machines"
+done
+expect_line values-good-machines.yaml service.yaml '^      port: 8444$' "$machines"
+expect_line values-good-machines.yaml service.yaml '^      targetPort: machines$' "$machines"
+expect_line values-good-machines.yaml networkpolicy.yaml '^        - \{port: machines, protocol: TCP\}$' "$machines"
+expect_line values-good-machines.yaml networkpolicy.yaml '^            cidr: 203\.0\.113\.0/24$' "$machines"
+for t in deployment.yaml service.yaml networkpolicy.yaml; do
+	if render "$good" | awk -v t="# Source: dispatchyard/templates/$t" '/^# Source: / { on = ($0 == t) } on' |
+		grep -E 'name: machines|port: machines|machine-ca' >/dev/null; then
+		fail "values-good.yaml: $t mentions machines, which are off"
+	else
+		pass "values-good.yaml: $t has no machines' port"
+	fi
+done
+# The checkpoint copy: off by default; on, its own file, its secret key
+# among the copied keys and only the object store let out.
+expect_json values-good.yaml 'has("checkpoint_copy_file") | not' "$good"
+copy="$here/values-good-checkpoint-copy.yaml"
+expect_json values-good-checkpoint-copy.yaml \
+	'.checkpoint_copy_file == "/etc/dispatchyard/settings/checkpoint-copy.json"' "$good" "$copy"
+copy_file="$(render "$good" "$copy" |
+	awk '/^  checkpoint-copy.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '. == {endpoint: "https://objects.example.com", region: "us-east-1", bucket: "dy-checkpoints",
+	access_key_id: "AKIAEXAMPLEONLY", secret_access_key_file: "/etc/dispatchyard/keys/object-store.secret",
+	lock_days: 400}' <<<"$copy_file" >/dev/null; then
+	pass "values-good-checkpoint-copy.yaml: checkpoint-copy.json names the bucket and the key's file"
+else
+	fail "values-good-checkpoint-copy.yaml: checkpoint-copy.json is not as given: $copy_file"
+fi
+expect_line values-good-checkpoint-copy.yaml deployment.yaml '^                  name: "dispatchyard-object-store"$' "$copy"
+expect_line values-good-checkpoint-copy.yaml deployment.yaml \
+	'^                    - \{key: "secret-access-key", path: object-store.secret\}$' "$copy"
+expect_line values-good-checkpoint-copy.yaml networkpolicy.yaml '^            cidr: 192\.0\.2\.40/32$' "$copy"
+if render "$good" "$copy" | awk '/^# Source: / { on = ($0 == "# Source: dispatchyard/templates/configmap.yaml") } on' |
+	grep -F 'secret-access-key' >/dev/null; then
+	fail "values-good-checkpoint-copy.yaml: the ConfigMap names the secret key's Secret entry"
+else
+	pass "values-good-checkpoint-copy.yaml: the ConfigMap holds the key's file name only"
+fi
+# Plugins: none by default; with some, the plugins file, the programs
+# read-only from their volume, a place to run them from, their secrets
+# among the copied keys, the vault and notifier settings, and their peers.
+expect_json values-good.yaml 'has("plugins_file") or has("vault_plugin") or has("notifier_plugin") | not' "$good"
+plugins="$here/values-good-plugins.yaml"
+expect_json values-good-plugins.yaml '.plugins_file == "/etc/dispatchyard/settings/plugins.json" and
+	.plugins_dir == "/var/run/dispatchyard/plugins" and .vault_plugin == "openbao" and
+	.vault_address == "https://bao.example.com:8200" and .notifier_plugin == "slack"' "$good" "$plugins"
+plugins_file="$(render "$good" "$plugins" |
+	awk '/^  plugins.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '[.plugins[].name] == ["openbao", "slack"] and .publishers[0].name == "acme"' <<<"$plugins_file" >/dev/null; then
+	pass "values-good-plugins.yaml: plugins.json holds the approvals"
+else
+	fail "values-good-plugins.yaml: plugins.json is not the approvals given: $plugins_file"
+fi
+for re in '^            - \{name: plugin-programs, mountPath: /opt/dispatchyard/plugins, readOnly: true\}$' \
+	'^            - \{name: plugin-run, mountPath: /var/run/dispatchyard/plugins\}$' \
+	'^            reference: registry\.example\.com/dispatchyard-plugins@sha256:0{64}$' \
+	'^                    - \{key: "token", path: "plugin-slack-token"\}$'; do
+	expect_line values-good-plugins.yaml deployment.yaml "$re" "$plugins"
+done
+expect_line values-good-plugins.yaml networkpolicy.yaml '^        - \{port: 8200, protocol: TCP\}$' "$plugins"
+if render "$good" | grep -E 'plugin-programs|plugin-run|plugins.json' >/dev/null; then
+	fail "values-good.yaml: something of plugins rendered with none approved"
+else
+	pass "values-good.yaml: nothing of plugins with none approved"
 fi
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'

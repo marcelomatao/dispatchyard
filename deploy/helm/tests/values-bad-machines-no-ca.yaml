@@ -1,0 +1,4 @@
+# expect: machines.caSecret.name is not set
+# The machines' port with no CA would refuse every machine.
+machines:
+  enabled: true
