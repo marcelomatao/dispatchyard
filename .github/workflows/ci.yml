@@ -436,6 +436,10 @@ jobs:
       KIND_VERSION: v0.33.0
       KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      # The Helm chart.yml pins, with its reasons there, for the node
+      # agents' chart.
+      HELM_VERSION: v4.3.3
+      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -497,3 +501,41 @@ jobs:
             echo "a runner test skipped, though the cluster is set"
             exit 1
           fi
+      - name: Install Helm by its pinned SHA-256
+        run: deploy/helm/tests/install-tools.sh helm
+      - name: Lint and render the node agents' chart
+        run: deploy/helm/node-tests/test-render.sh
+      # A pod that keeps trying to use 100 MiB more than the 64 MiB the
+      # test's lease holds, and the node agent's pod holder run as root on
+      # the kind node's own cgroups, as the agent's pod would be.
+      - name: The node agent holds a real pod at its lease's memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl create namespace held
+          kubectl apply -f - <<'EOF'
+          apiVersion: v1
+          kind: Pod
+          metadata: {name: hog, namespace: held}
+          spec:
+            restartPolicy: Never
+            containers:
+              - name: step
+                image: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                command: [sh, -c, 'while true; do x=$(head -c 104857600 /dev/zero | tr "\0" a); sleep 1; done']
+                resources: {requests: {memory: 64Mi, cpu: 100m}}
+          EOF
+          kubectl -n held wait --for=condition=Ready pod/hog --timeout=180s
+          uid=$(kubectl -n held get pod hog -o jsonpath='{.metadata.uid}')
+          dir=$(sudo find /sys/fs/cgroup -type d \( -name "*pod${uid//-/_}.slice" -o -name "pod${uid}" \) | head -1)
+          test -n "$dir"
+          root=$(dirname "$(dirname "$dir")")
+          echo "the kubelet's pods: $root"
+          go test -c -tags integration -o node.test ./internal/node/
+          sudo env DISPATCHYARD_TEST_KUBE_PODS_ROOT="$root" DISPATCHYARD_TEST_KUBE_POD_UID="$uid" \
+            ./node.test -test.count=1 -test.v -test.run 'TestIntegrationTheAgentHoldsARealPod' | tee pods.log
+          if grep -q -- '--- SKIP' pods.log; then
+            echo "the pod test skipped, though the pod is set"
+            exit 1
+          fi
+          kubectl -n held get pod hog -o jsonpath='{.status.phase}' | grep -qx Running

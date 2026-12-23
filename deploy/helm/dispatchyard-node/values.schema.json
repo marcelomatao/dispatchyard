@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "digest": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array"},
+    "broker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": {"type": "string"},
+        "caConfigMap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"name": {"type": "string"}, "key": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "joinCodes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"secretName": {"type": "string"}}
+    },
+    "identityDir": {"type": "string"},
+    "podsCgroup": {"type": "string"},
+    "every": {"type": "string", "pattern": "^[0-9]+(s|m|h)$"},
+    "priorityClassName": {"type": "string"},
+    "resources": {"type": "object"},
+    "tolerations": {"type": "array"},
+    "nodeSelector": {"type": "object"}
+  }
+}

@@ -48,6 +48,9 @@ type Lease struct {
 	// Peak is the most memory its step used, as the node agent of its
 	// machine measured it; nil until measured.
 	Peak *uint64 `json:"peak,omitempty"`
+	// Pod is the uid of the Kubernetes pod its step runs in, as its
+	// runner placed it; empty for a step that is not in a pod.
+	Pod string `json:"pod,omitempty"`
 	// KeyID is the vault's id of the key issued for its model account as
 	// its step started, never the key; KeyExpiresAt is when the key stops
 	// working by itself, and KeyRevoked whether it was revoked.
@@ -175,6 +178,16 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine)
 		}
 		l.Peak = &d.PeakMemoryBytes
+	case TypePlaced:
+		var d placedData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		l, ok := v.leases[d.LeaseID]
+		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Pod != "" || !podUID.MatchString(d.PodUID) {
+			return fmt.Errorf("lease: lease %q placed in a pod on machine %q, which it does not hold, or twice", d.LeaseID, d.Machine)
+		}
+		l.Pod = d.PodUID
 	case TypeKeyIssued, TypeKeyRevoked:
 		return v.applyKey(e)
 	case TypeKept:

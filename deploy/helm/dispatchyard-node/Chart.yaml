@@ -1,0 +1,14 @@
+apiVersion: v2
+name: dispatchyard-node
+description: >-
+  Dispatchyard's node agents on Kubernetes: one on every node, as a
+  DaemonSet, reporting the node's room to the brokers and holding the pods
+  of the node's leases at their memory.
+type: application
+version: 0.1.0
+# The release this chart was written for. There is no release yet, so set
+# image.tag or image.digest when installing; a release sets this.
+appVersion: "0.0.0"
+home: https://github.com/marcelomatao/dispatchyard
+sources:
+  - https://github.com/marcelomatao/dispatchyard

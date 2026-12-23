@@ -134,6 +134,12 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 		case err != nil:
 			return fmt.Errorf("%w %s: %w", ErrRunner, r.Name, err)
 		}
+		if pod := e.GetStarted().GetPodUid(); pod != "" {
+			// The pod its node's agent holds at the lease's memory.
+			if err := s.leases.Placed(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, pod); err != nil {
+				s.log.WarnContext(ctx, "steprun: record a step's pod; its node agent does not hold it", "lease_id", id, "err", err)
+			}
+		}
 		if x := e.GetExited(); x != nil && x.GetPeakMemoryBytes() > 0 {
 			// The runner's measure, as a node agent's would be.
 			if err := s.leases.Measured(context.WithoutCancel(ctx), h.Customer, l.Machine, id, x.GetPeakMemoryBytes()); err != nil &&

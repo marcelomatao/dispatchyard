@@ -1,0 +1,128 @@
+{{- include "dispatchyard-node.check" . -}}
+# The node agent, on every node. It needs the node's own cgroups, written as
+# root, and a folder on the node for its identity, so its namespace must
+# allow privileged pods (Pod Security level privileged), and should hold
+# nothing else. It runs nothing and stops nothing: it reports the node's
+# room and writes memory.high on the pods of the node's leases.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "dispatchyard-node.fullname" . }}
+  labels:
+    {{- include "dispatchyard-node.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "dispatchyard-node.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        {{- include "dispatchyard-node.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        runAsNonRoot: false
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Joins the node as the machine of its own name, with its code, the
+        # first time; does nothing once the node holds an identity.
+        - name: join
+          image: {{ include "dispatchyard-node.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          args:
+            - node
+            - join
+            - --once
+            - --broker
+            - {{ .Values.broker.address | quote }}
+            - --code-file
+            - /etc/dispatchyard/join-codes/$(NODE_NAME)
+            - --dir
+            - /var/lib/dispatchyard/node
+            {{- if .Values.broker.caConfigMap.name }}
+            - --broker-ca
+            - /etc/dispatchyard/broker-ca/ca.crt
+            {{- end }}
+          securityContext:
+            {{- include "dispatchyard-node.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "dispatchyard-node.mounts" . | nindent 12 }}
+            - name: join-codes
+              mountPath: /etc/dispatchyard/join-codes
+              readOnly: true
+      containers:
+        - name: agent
+          image: {{ include "dispatchyard-node.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - node
+            - --broker
+            - {{ .Values.broker.address | quote }}
+            - --dir
+            - /var/lib/dispatchyard/node
+            - --every
+            - {{ .Values.every | quote }}
+            # The node's disk, by the file system its identity folder is on.
+            - --disk
+            - /var/lib/dispatchyard/node
+            - --kubernetes-pods
+            - /host/pods-cgroup
+            {{- if .Values.broker.caConfigMap.name }}
+            - --broker-ca
+            - /etc/dispatchyard/broker-ca/ca.crt
+            {{- end }}
+          securityContext:
+            {{- include "dispatchyard-node.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "dispatchyard-node.mounts" . | nindent 12 }}
+            - name: pods-cgroup
+              mountPath: /host/pods-cgroup
+      volumes:
+        - name: identity
+          hostPath:
+            path: {{ .Values.identityDir | quote }}
+            type: DirectoryOrCreate
+        - name: join-codes
+          secret:
+            secretName: {{ .Values.joinCodes.secretName | quote }}
+            defaultMode: 0400
+        - name: pods-cgroup
+          hostPath:
+            path: {{ .Values.podsCgroup | quote }}
+            type: Directory
+        {{- if .Values.broker.caConfigMap.name }}
+        - name: broker-ca
+          configMap:
+            name: {{ .Values.broker.caConfigMap.name | quote }}
+            items:
+              - key: {{ .Values.broker.caConfigMap.key | quote }}
+                path: ca.crt
+        {{- end }}

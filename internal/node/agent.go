@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -41,6 +42,10 @@ type Agent struct {
 	// cap the step it is about to become, in a cgroup under CgroupRoot, a
 	// cgroup v2 folder the agent owns.
 	Socket, CgroupRoot string
+	// PodsRoot, when set, is the cgroup v2 folder that holds the pods the
+	// kubelet runs on this Kubernetes node: the agent holds each of its
+	// leases' pods at the lease's memory there.
+	PodsRoot string
 	// Logger receives what fails. Nil discards it.
 	Logger *slog.Logger
 
@@ -114,6 +119,22 @@ func (a *Agent) Run(ctx context.Context) error {
 		}()
 		defer func() { <-served }()
 	}
+	if a.PodsRoot != "" {
+		if err := podsRootOK(a.PodsRoot); err != nil {
+			return err
+		}
+		kept, err := newPending(filepath.Join(a.Dir, "pods"), log)
+		if err != nil {
+			return err
+		}
+		pods := &podHolder{root: a.PodsRoot, agent: a, pending: kept, log: log, held: map[string]*heldPod{}}
+		held := make(chan struct{})
+		go func() {
+			pods.run(ctx)
+			close(held)
+		}()
+		defer func() { <-held }()
+	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -167,6 +188,19 @@ func (a *Agent) post(ctx context.Context, path string, in, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return a.do(req, out)
+}
+
+// get reads the brokers' path, as post does.
+func (a *Agent) get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.Broker.ResolveReference(&url.URL{Path: path}).String(), nil)
+	if err != nil {
+		return err
+	}
+	return a.do(req, out)
+}
+
+func (a *Agent) do(req *http.Request, out any) error {
 	resp, err := a.hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("node: reach the broker: %w", err)
