@@ -17,6 +17,8 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/mask"
 )
 
 // hostileText is one entry of the corpus of hostile agent text: markup,
@@ -91,6 +93,9 @@ func fieldsOf(s string) hostileFields {
 // answered one.
 type seeded struct {
 	open, answered string
+	// repo and command are the queued lease's step, as the board shows
+	// them.
+	repo, command string
 }
 
 // seedHostile has an agent named after f register a session labelled
@@ -107,6 +112,14 @@ func seedHostile(t *testing.T, w *world, f hostileFields) seeded {
 	if _, err := w.sessions.Heartbeat(ctx, a, s.ID, f.doing); err != nil {
 		t.Fatal(err)
 	}
+	// A lease for a step of f, queued since no machine has reported.
+	var out seeded
+	repo, command := clip(f.question, lease.MaxRepo), clip(f.holdsUp, lease.MaxCommand)
+	if _, err := w.leases.Request(ctx, lease.Holder{Customer: "local", SessionID: s.ID, Agent: f.name, Owner: f.name},
+		lease.Step{Kind: "test", Repo: repo, Command: command}, lease.Amounts{}); err != nil {
+		t.Fatalf("request a lease: %v", err)
+	}
+	out.repo, out.command = mask.Mask(repo), mask.Mask(command)
 	raise := func() string {
 		t.Helper()
 		source := f.source
@@ -124,7 +137,6 @@ func seedHostile(t *testing.T, w *world, f hostileFields) seeded {
 	}
 	// The same question again while the first is open would be the same
 	// blocker: the first is answered before the second is raised.
-	var out seeded
 	out.answered = raise()
 	ana := testRoles(t).Identity("ana@example.test", []string{"dy-operators"})
 	if _, err := w.answers.Answer(ctx, answer.Given{
@@ -159,6 +171,8 @@ func hostilePages(s seeded, f hostileFields) []struct {
 		{"agents", "/board/agents" + q, []string{f.label, f.doing}},
 		{"events", "/board/events" + q, []string{"agent:" + f.name}},
 		{"measures", "/board/measures" + q, nil},
+		{"leases", "/board/leases" + q, []string{s.repo, s.command}},
+		{"machines", "/board/machines" + q, nil},
 	}
 }
 

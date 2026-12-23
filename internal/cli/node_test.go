@@ -14,6 +14,7 @@ func TestNodeUsageErrors(t *testing.T) {
 		"too often":          {"node", "--broker", "https://127.0.0.1:1", "--every", "1ms"},
 		"a floor of nothing": {"node", "--broker", "https://127.0.0.1:1", "--min-cap", "0"},
 		"a floor too low":    {"node", "--broker", "https://127.0.0.1:1", "--min-cap", "4096"},
+		"no such group":      {"node", "--broker", "https://127.0.0.1:1", "--socket-group", "no-such-group-dy"},
 		"no CA file":         {"node", "--broker", "https://127.0.0.1:1", "--broker-ca", filepath.Join(t.TempDir(), "none")},
 	} {
 		var stdout, stderr bytes.Buffer
@@ -25,5 +26,17 @@ func TestNodeUsageErrors(t *testing.T) {
 	if exit := Run(t.Context(), []string{"node", "--broker", "https://127.0.0.1:1", "--dir", t.TempDir()},
 		"dev", &stdout, &stderr); exit != 1 {
 		t.Errorf("a folder with no identity: exit %d, want 1", exit)
+	}
+}
+
+func TestLookupGroup(t *testing.T) {
+	if id, err := lookupGroup("1234"); err != nil || id != 1234 {
+		t.Errorf("lookupGroup(1234) = %d, %v", id, err)
+	}
+	if id, err := lookupGroup("root"); err != nil || id != 0 {
+		t.Errorf("lookupGroup(root) = %d, %v; want 0", id, err)
+	}
+	if _, err := lookupGroup("no-such-group-dy"); err == nil {
+		t.Error("an unknown group was found")
 	}
 }
