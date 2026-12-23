@@ -6,7 +6,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.50.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.0
 	github.com/aws/smithy-go v1.30.1
-	github.com/chromedp/cdproto v0.161.8
+	github.com/chromedp/cdproto v0.162.0
 	github.com/chromedp/chromedp v0.24.8
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/coreos/go-systemd/v22 v22.8.0
