@@ -19,6 +19,7 @@ var kindPrefixes = []struct{ kind, prefix string }{
 	{"agent", "dev.dispatchyard.agent."},
 	{"blocker", "dev.dispatchyard.blocker."},
 	{"answer", "dev.dispatchyard.answer."},
+	{"lease", "dev.dispatchyard.lease."},
 }
 
 // Kinds returns the kinds a follower may ask for, in a fixed order.
@@ -53,11 +54,11 @@ func refusef(format string, args ...any) error {
 	return &Refusal{msg: fmt.Sprintf(format, args...)}
 }
 
-// CheckKinds returns kinds checked to be one to three of the kinds Kinds
+// CheckKinds returns kinds checked to be one to four of the kinds Kinds
 // names, without repeats, or a *Refusal.
 func CheckKinds(kinds []string) ([]string, error) {
 	if len(kinds) == 0 {
-		return nil, refusef("no kinds: name at least one of agent, blocker, answer")
+		return nil, refusef("no kinds: name at least one of agent, blocker, answer, lease")
 	}
 	if len(kinds) > len(kindPrefixes) {
 		return nil, refusef("%d kinds: name at most %d", len(kinds), len(kindPrefixes))
@@ -66,7 +67,7 @@ func CheckKinds(kinds []string) ([]string, error) {
 	for _, k := range kinds {
 		if prefixOf(k) == "" {
 			// The kind is quoted, so the message stays one line of text.
-			return nil, refusef("unknown kind %q: name agent, blocker or answer", k)
+			return nil, refusef("unknown kind %q: name agent, blocker, answer or lease", k)
 		}
 		if !slices.Contains(out, k) {
 			out = append(out, k)

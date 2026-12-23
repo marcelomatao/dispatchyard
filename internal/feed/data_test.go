@@ -10,6 +10,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 var t0 = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -151,5 +152,34 @@ func TestDataOfUnknownEventsIsNil(t *testing.T) {
 				t.Errorf("Data = %#v, want nil", d)
 			}
 		})
+	}
+}
+
+// A lease's events give what an agent needs to follow its own leases: no
+// step's repository or command, nor what a step used.
+func TestDataOfLeaseEvents(t *testing.T) {
+	extra := map[string]any{
+		"lease_id": "lse_1", "session_id": "s1", "agent": "build-bot", "reason": "no room",
+		"step":    map[string]any{"kind": "test", "urgency": "high", "repo": "secret-repo", "command": "make secret"},
+		"machine": "builder-1", "account": "", "lapses_at": "2026-12-23T09:05:00Z",
+		"used": map[string]any{"memory_bytes": 7}, "key_id": "k1",
+	}
+	for typ, want := range map[string]string{
+		lease.TypeRequested:  `{"agent":"build-bot","lease_id":"lse_1","session_id":"s1","step":{"kind":"test","urgency":"high"}}`,
+		lease.TypeQueued:     `{"lease_id":"lse_1","reason":"no room"}`,
+		lease.TypeGranted:    `{"account":"","lapses_at":"2026-12-23T09:05:00Z","lease_id":"lse_1","machine":"builder-1"}`,
+		lease.TypeStarted:    `{"lease_id":"lse_1"}`,
+		lease.TypeReleased:   `{"lease_id":"lse_1","reason":"no room"}`,
+		lease.TypeTakenBack:  `{"lease_id":"lse_1","reason":"no room"}`,
+		lease.TypeOwnerAsked: `null`,
+		lease.TypeMeasured:   `null`,
+	} {
+		got, err := json.Marshal(dataJSON(t, sessionEvent(t, typ, extra)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%s: data %s, want %s", typ, got, want)
+		}
 	}
 }
