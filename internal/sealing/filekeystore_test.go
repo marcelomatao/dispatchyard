@@ -2,8 +2,10 @@ package sealing
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -139,5 +141,47 @@ func TestFileKeyStoreFiles(t *testing.T) {
 	}
 	if _, err := OpenFileKeyStore(open); !errors.Is(err, ErrKeyFileMode) {
 		t.Errorf("a directory its group may read: err = %v, want ErrKeyFileMode", err)
+	}
+}
+
+// Two brokers that share one keys folder, as the brokers of a cluster do
+// on a volume they all mount, each with its own store and its own lock:
+// when both make a customer's first key at once, one link wins, the other
+// reads the winner's key, and what either seals the other opens.
+func TestFileKeyStoreSharedByTwoBrokers(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "keys")
+	m := testMaster(t)
+	for round := range 50 {
+		customer := eventlog.CustomerID(fmt.Sprintf("customer-%d", round))
+		a := NewKeyring(m, openTestFileKeyStore(t, dir))
+		b := NewKeyring(m, openTestFileKeyStore(t, dir))
+		var sealedA, sealedB []byte
+		var errA, errB error
+		var wg sync.WaitGroup
+		wg.Go(func() { sealedA, errA = a.Encrypt(ctx, customer, []byte("from a"), []byte("evt_a")) })
+		wg.Go(func() { sealedB, errB = b.Encrypt(ctx, customer, []byte("from b"), []byte("evt_b")) })
+		wg.Wait()
+		if errA != nil || errB != nil {
+			t.Fatalf("round %d: encrypt: %v, %v", round, errA, errB)
+		}
+		if got, err := b.Decrypt(ctx, customer, sealedA, []byte("evt_a")); err != nil || string(got) != "from a" {
+			t.Fatalf("round %d: b opens a's field: %q, %v", round, got, err)
+		}
+		if got, err := a.Decrypt(ctx, customer, sealedB, []byte("evt_b")); err != nil || string(got) != "from b" {
+			t.Fatalf("round %d: a opens b's field: %q, %v", round, got, err)
+		}
+	}
+	// One key file per customer, and no temporary file left behind.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 50 {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("the folder holds %d entries, want 50 key files: %v", len(entries), names)
 	}
 }
