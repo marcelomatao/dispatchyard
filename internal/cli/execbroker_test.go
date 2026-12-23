@@ -19,7 +19,14 @@ import (
 // a unix socket, and refuses any other lease.
 func fakeBroker(t *testing.T, vault string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "mcp.sock")
+	// A short folder: macOS allows only 104 bytes in a socket's path, and
+	// its temporary folder is long.
+	dir, err := os.MkdirTemp("", "dyb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "mcp.sock")
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "unix", path)
 	if err != nil {
