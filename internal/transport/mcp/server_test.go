@@ -82,7 +82,7 @@ func TestToolsRefuseArgumentsTheSchemaDoesNotAllow(t *testing.T) {
 		"string too long":       {"heartbeat", map[string]any{"session_id": strings.Repeat("a", 129)}},
 		"level out of range":    {"raise_blocker", map[string]any{"session_id": "s1", "question": "q", "holds_up": "x", "level": "E"}},
 		"answer with no choice": {"answer", map[string]any{"blocker_id": "b1", "reason": "r"}},
-		"unknown event kind":    {"subscribe", map[string]any{"kinds": []string{"lease"}}},
+		"unknown event kind":    {"subscribe", map[string]any{"kinds": []string{"machine"}}},
 		"id with a slash":       {"wait_for_answer", map[string]any{"blocker_id": "../b1"}},
 	} {
 		t.Run(name, func(t *testing.T) {

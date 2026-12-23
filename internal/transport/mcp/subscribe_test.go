@@ -12,6 +12,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -138,7 +139,7 @@ func TestSubscribeReadsOnlyTheCallersCustomer(t *testing.T) {
 func TestSubscribeDeliversOnlyTheKindsAskedFor(t *testing.T) {
 	store := memory.New()
 	appendTo(t, store, "acme", agentsession.TypeRegistered, blocker.RaisedType, agentsession.TypeHeartbeat,
-		"dev.dispatchyard.sealing.key_destroyed", blocker.RaisedType)
+		"dev.dispatchyard.sealing.key_destroyed", blocker.RaisedType, lease.TypeGranted)
 	for name, c := range map[string]struct {
 		kinds []string
 		want  []uint64
@@ -146,6 +147,7 @@ func TestSubscribeDeliversOnlyTheKindsAskedFor(t *testing.T) {
 		"blocker":         {[]string{"blocker"}, []uint64{2, 5}},
 		"agent":           {[]string{"agent"}, []uint64{1, 3}},
 		"agent and other": {[]string{"answer", "agent"}, []uint64{1, 3}},
+		"lease":           {[]string{"lease"}, []uint64{6}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, pos, err := collect(t.Context(), t, newSubscriber(store, testLimits),
@@ -153,8 +155,8 @@ func TestSubscribeDeliversOnlyTheKindsAskedFor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(positions(got), c.want) || pos != 5 {
-				t.Errorf("delivered %v and returned %d, want %v and 5", positions(got), pos, c.want)
+			if !slices.Equal(positions(got), c.want) || pos != 6 {
+				t.Errorf("delivered %v and returned %d, want %v and 6", positions(got), pos, c.want)
 			}
 			for _, d := range got {
 				if !slices.Contains(c.kinds, d.Kind) {
@@ -268,9 +270,9 @@ func TestSubscribeRefusesBadRequests(t *testing.T) {
 		"a position past the log": {subscription{caller: buildBot, kinds: []string{"agent"}, after: afterSeq(3)},
 			"position 3 is past the end of this customer's log, at 2"},
 		"no kinds":      {subscription{caller: buildBot, after: afterSeq(0)}, "no kinds"},
-		"unknown kinds": {subscription{caller: buildBot, kinds: []string{"lease"}, after: afterSeq(0)}, "lease"},
-		"too many kinds": {subscription{caller: buildBot, kinds: []string{"agent", "agent", "blocker", "answer"},
-			after: afterSeq(0)}, "at most 3"},
+		"unknown kinds": {subscription{caller: buildBot, kinds: []string{"machine"}, after: afterSeq(0)}, "machine"},
+		"too many kinds": {subscription{caller: buildBot, kinds: []string{"agent", "agent", "blocker", "answer", "lease"},
+			after: afterSeq(0)}, "at most 4"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := collect(t.Context(), t, newSubscriber(store, testLimits), c.sub)

@@ -375,7 +375,7 @@ func TestEventsRefuses(t *testing.T) {
 		"no customer visible": {&auditor, EventsOptions{Log: store, Customers: knownCustomers{}}, "", "",
 			http.StatusForbidden, "no customer"},
 		"an unknown kind": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
-			"?kind=lease", "", http.StatusBadRequest, `unknown kind "lease"`},
+			"?kind=machine", "", http.StatusBadRequest, `unknown kind "machine"`},
 		"an unknown parameter": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},
 			"?kinds=agent", "", http.StatusBadRequest, `unknown parameter "kinds"`},
 		"a bad cursor": {&viewer, EventsOptions{Log: store, Customers: knownCustomers{"acme"}},

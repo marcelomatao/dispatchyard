@@ -6,6 +6,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 // The data followers receive of each event type the broker knows. Each is
@@ -38,6 +39,30 @@ type (
 		Level     string  `json:"level"`
 		Deadline  *string `json:"deadline,omitempty"`
 	}
+	// leaseRequested is a requested lease without its step's repository
+	// and command, which are for the board.
+	leaseRequested struct {
+		LeaseID   string `json:"lease_id"`
+		SessionID string `json:"session_id"`
+		Agent     string `json:"agent"`
+		Step      struct {
+			Kind    string `json:"kind"`
+			Urgency string `json:"urgency,omitempty"`
+		} `json:"step"`
+	}
+	leaseReason struct {
+		LeaseID string `json:"lease_id"`
+		Reason  string `json:"reason"`
+	}
+	leaseGranted struct {
+		LeaseID  string `json:"lease_id"`
+		Machine  string `json:"machine"`
+		Account  string `json:"account"`
+		LapsesAt string `json:"lapses_at"`
+	}
+	leaseOnly struct {
+		LeaseID string `json:"lease_id"`
+	}
 )
 
 // Data returns the fields of e's data that followers may receive, or nil
@@ -56,6 +81,14 @@ func Data(e eventlog.Event) any {
 		return decodeAs[sessionStale](e.Data)
 	case blocker.RaisedType:
 		return decodeAs[blockerRaised](e.Data)
+	case lease.TypeRequested:
+		return decodeAs[leaseRequested](e.Data)
+	case lease.TypeQueued, lease.TypeReleased, lease.TypeTakenBack:
+		return decodeAs[leaseReason](e.Data)
+	case lease.TypeGranted:
+		return decodeAs[leaseGranted](e.Data)
+	case lease.TypeStarted:
+		return decodeAs[leaseOnly](e.Data)
 	}
 	return nil
 }
