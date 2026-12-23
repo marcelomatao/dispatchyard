@@ -1,7 +1,8 @@
 {{- include "dispatchyard.check" . -}}
-# The broker's settings, its roles file and its agents file. None holds a
-# secret: the client secret and the Postgres password come from Secrets, as
-# environment variables, and the keys are mounted from a Secret.
+# The broker's settings, its roles file, its agents file and, when set, its
+# lease policy file. None holds a secret: the client secret and the Postgres
+# password come from Secrets, as environment variables, and the keys are
+# mounted from a Secret.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -16,3 +17,7 @@ data:
     {{- toJson (dict "groups" .Values.roles.groups) | nindent 4 }}
   agents.json: |-
     {{- toJson (dict "agents" .Values.agents.registered) | nindent 4 }}
+  {{- with .Values.leasePolicy }}
+  lease-policy.json: |-
+    {{- toJson . | nindent 4 }}
+  {{- end }}

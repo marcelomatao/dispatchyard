@@ -131,6 +131,9 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
   "keys_dir" "/var/lib/dispatchyard/keys"
   "checkpoint_dir" "/var/lib/dispatchyard/checkpoints"
 -}}
+{{- if $v.leasePolicy -}}
+{{- $_ := set $s "lease_policy_file" "/etc/dispatchyard/settings/lease-policy.json" -}}
+{{- end -}}
 {{- if $v.oidc.groupsScope -}}
 {{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}
 {{- end -}}

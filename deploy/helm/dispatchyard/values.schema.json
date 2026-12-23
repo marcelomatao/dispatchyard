@@ -149,6 +149,28 @@
       },
       "additionalProperties": false
     },
+    "leasePolicy": {
+      "type": "object",
+      "properties": {
+        "floors": {
+          "type": "object",
+          "propertyNames": {"enum": ["build", "test", "render", "model_call"]},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "memory_bytes": {"type": "integer", "minimum": 0},
+              "disk_bytes": {"type": "integer", "minimum": 0}
+            },
+            "additionalProperties": false
+          }
+        },
+        "tight_at_percent": {"type": "integer", "minimum": 1, "maximum": 100},
+        "eased_at_percent": {"type": "integer", "minimum": 1, "maximum": 100},
+        "leases_per_agent": {"type": "integer", "minimum": 1},
+        "leases_per_customer": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
     "server": {
       "type": "object",
       "properties": {"port": {"$ref": "#/definitions/port"}, "resources": {"type": "object"}},

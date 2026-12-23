@@ -78,6 +78,22 @@ done
 expect_json values-good.yaml '.postgres_dsn | test("[?]sslmode=verify-full&sslrootcert=")' "$good"
 expect_json values-good.yaml '.checkpoint_key_file == "/etc/dispatchyard/keys/cp1.key"' "$good"
 
+# The lease policy file is set only with a policy, and holds it as given,
+# its byte counts as whole numbers.
+expect_json values-good.yaml 'has("lease_policy_file") | not' "$good"
+policy="$here/values-good-lease-policy.yaml"
+expect_json values-good-lease-policy.yaml \
+	'.lease_policy_file == "/etc/dispatchyard/settings/lease-policy.json"' "$good" "$policy"
+lease_policy="$(render "$good" "$policy" |
+	awk '/^  lease-policy.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '.floors.build == {memory_bytes: 8589934592, disk_bytes: 21474836480} and
+	.tight_at_percent == 85 and .leases_per_customer == 40' <<<"$lease_policy" >/dev/null &&
+	! grep -qE '[0-9]e[+]?[0-9]' <<<"$lease_policy"; then
+	pass "values-good-lease-policy.yaml: lease-policy.json holds the policy, in whole numbers"
+else
+	fail "values-good-lease-policy.yaml: lease-policy.json is not the policy given: $lease_policy"
+fi
+
 # expect_line checks that template $2, rendered with values-good.yaml and
 # the files after $3, has a line matching the extended regex $3.
 expect_line() {
