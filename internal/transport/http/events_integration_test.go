@@ -229,10 +229,10 @@ func testStreamRefusesOtherCustomers(t *testing.T, store eventlog.Store) {
 	logged(t, store, "acme", 1)
 	logged(t, store, "initech", 1) // a log the broker has, of a customer it does not know
 	for query, want := range map[string]int{
-		"?customer=initech":                    http.StatusForbidden,
-		"?customer=acme&customer=initech":      http.StatusForbidden,
-		"?customer=acme&after=initech:1":       http.StatusBadRequest,
-		"?customer=acme&kind=agent&kind=lease": http.StatusBadRequest,
+		"?customer=initech":                      http.StatusForbidden,
+		"?customer=acme&customer=initech":        http.StatusForbidden,
+		"?customer=acme&after=initech:1":         http.StatusBadRequest,
+		"?customer=acme&kind=agent&kind=machine": http.StatusBadRequest,
 	} {
 		st := s.openAs(t, "viewer", query, "")
 		if st.resp.StatusCode != want {

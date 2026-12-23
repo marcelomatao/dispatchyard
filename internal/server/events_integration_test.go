@@ -117,7 +117,7 @@ func TestIntegrationLocalServesTheEventStream(t *testing.T) {
 	if got.status != http.StatusOK || got.contentType != "text/event-stream" || got.cursor != "local:1" {
 		t.Errorf("the owner's stream started %+v, want 200, an event stream, at local:1", got)
 	}
-	for query, want := range map[string]int{"?customer=acme": http.StatusForbidden, "?kind=lease": http.StatusBadRequest} {
+	for query, want := range map[string]int{"?customer=acme": http.StatusForbidden, "?kind=machine": http.StatusBadRequest} {
 		got, body := openEvents(t, client, "http://localhost/events/v1"+query, "")
 		_ = body.Close()
 		if got.status != want {

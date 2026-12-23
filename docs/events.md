@@ -1,8 +1,8 @@
 # The event stream
 
 Outside tools can follow what happens in the broker: agents registering,
-sending heartbeats and going stale, blockers raised, and answers
-recorded. The broker sends each event as a
+sending heartbeats and going stale, blockers raised, answers recorded, and
+leases moving from requested to released. The broker sends each event as a
 [CloudEvent](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md)
 over [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html).
 
@@ -27,7 +27,7 @@ Every role can follow the stream: viewer, operator, auditor and admin.
 
 | Parameter  | Meaning                                                                                        |
 |------------|------------------------------------------------------------------------------------------------|
-| `kind`     | `agent`, `blocker` or `answer`. Repeat it for more than one kind. With none, you get every kind. |
+| `kind`     | `agent`, `blocker`, `answer` or `lease`. Repeat it for more than one kind. With none, you get every kind. |
 | `customer` | A customer to follow. Repeat it for more than one customer, up to 32. With none, you get every customer you may see. |
 | `after`    | A cursor to start after, as the stream's ids give it. With none, the stream starts at the end of each log and sends only new events. |
 
@@ -38,6 +38,14 @@ Each kind is a family of CloudEvent types:
 | `agent`   | `dev.dispatchyard.agent.*`     |
 | `blocker` | `dev.dispatchyard.blocker.*`   |
 | `answer`  | `dev.dispatchyard.answer.*`    |
+| `lease`   | `dev.dispatchyard.lease.*`     |
+
+A lease's events carry its id and how it moved: who asked for it and the
+kind and urgency of its step, why it waits, the machine or model account
+granted and when the grant lapses, and why it was taken back or released.
+They never carry the step's repository or command, nor what the step
+used. Agents follow their own leases the same way, through the MCP
+`subscribe` tool's `lease` kind.
 
 If you name a customer you may not see, the whole request is refused
 with 403. The broker does not drop that customer and serve the others.
