@@ -30,12 +30,17 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		"empty caps none")
 	socket := fs.String("socket", defaultNodeSocket, "the unix socket `path` dispatchyard exec asks on, "+
 		"with --cgroup-root")
+	minCap := fs.Uint64("min-cap", node.DefaultMinCap, "the least memory, in `bytes`, a step is held at, "+
+		"whatever cap the broker answers")
 	podsRoot := fs.String("kubernetes-pods", "", "on a Kubernetes node, the cgroup v2 `folder` of the kubelet's pods, "+
 		"such as /sys/fs/cgroup/kubepods.slice, to hold the leases' pods at their memory in; empty holds none")
 	return func(ctx context.Context, _ string, _, stderr io.Writer) int {
 		u, err := brokerURL(*broker)
 		if err == nil && (*every < time.Second || *every > time.Hour) {
 			err = errors.New("--every must be 1s to 1h")
+		}
+		if err == nil && *minCap < 1<<20 {
+			err = errors.New("--min-cap must be at least 1 MiB (1048576)")
 		}
 		if err != nil {
 			printf(stderr, "dispatchyard node: %v\n", err)
@@ -51,7 +56,7 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		if *cgroupRoot != "" {
 			agent.Socket, agent.CgroupRoot = *socket, *cgroupRoot
 		}
-		agent.PodsRoot = *podsRoot
+		agent.PodsRoot, agent.MinCap = *podsRoot, *minCap
 		log.InfoContext(ctx, "node agent started", "broker", u.Host, "dir", *dir)
 		err = agent.Run(ctx)
 		switch {

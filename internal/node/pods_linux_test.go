@@ -137,3 +137,25 @@ func TestAPodOfALeaseWithNoMemoryIsOnlyMeasured(t *testing.T) {
 		t.Errorf("memory.high of a lease with no memory: %q, want max", b)
 	}
 }
+
+// A pod's lease whose memory is below the agent's own floor is held at
+// the floor, not at what the broker answered.
+func TestAPodIsNeverHeldBelowTheAgentsFloor(t *testing.T) {
+	leases := &heldLeases{pods: []lease.PodHeld{{LeaseID: "lse_1", PodUID: testPodUID, MemoryBytes: 4096}}}
+	a := joinedAgent(t, leases, &atomic.Bool{})
+	a.MinCap = 32 << 20
+	root := t.TempDir()
+	dir := podCgroup(t, root, testPodUID)
+	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("memory\n"), 0o644); err != nil { //nolint:gosec // a test's own folder
+		t.Fatal(err)
+	}
+	a.PodsRoot = root
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	waitUntil(t, func() bool {
+		b, _ := os.ReadFile(filepath.Join(dir, "memory.high")) //nolint:gosec // a test's own folder
+		return strings.TrimSpace(string(b)) == "33554432"
+	})
+}

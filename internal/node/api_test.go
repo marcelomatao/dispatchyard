@@ -27,8 +27,10 @@ var nodeAPI = []string{
 	// and stops nothing: the cluster runs the pod, and memory.high slows a
 	// pod, never ends it.
 	"PodLeases", "Pods", "PodsHandler", "PodsPath",
-	// Capping a step holds it at its memory cap; it never stops it.
-	"ErrNoCgroups",
+	// Capping a step holds it at its memory cap; it never stops it. The
+	// least cap the agent writes, whatever the broker answers, keeps a
+	// step from being held at a crawl; it runs and stops nothing.
+	"ErrNoCgroups", "DefaultMinCap",
 	// The brokers' refusal of a call the agent made.
 	"RefusedError", "RefusedError.Error",
 	// The one request the agent's socket takes: cap the process asking,
