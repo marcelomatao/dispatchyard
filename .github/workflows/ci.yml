@@ -26,6 +26,13 @@
 #                database engine makes Postgres logins as the keys, and the
 #                broker taking its own secrets from it (P2-15): the
 #                integration tests that skip elsewhere
+#   runners      a step run by the ssh runner plugin over ssh, to a real
+#                OpenSSH server, in a scope of this job's user's own systemd
+#                manager, held at its memory cap (P2-16): the integration
+#                test that skips elsewhere
+#   kubernetes-runner  steps run as jobs by the Kubernetes runner plugin on
+#                a kind cluster, with a service account's rights only (P2-16):
+#                the integration test that skips elsewhere
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -127,7 +134,7 @@ jobs:
       - name: The broker compiles no plugin's libraries
         run: |
           deps=$(go list -deps ./cmd/dispatchyard)
-          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go)(/|$)' || true)
+          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/coreos/go-systemd|github\.com/godbus/dbus|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go)(/|$)' || true)
           if [ -n "$bad" ]; then
             echo "the broker compiles libraries approved for plugins only:"
             printf '%s\n' "$bad"
@@ -360,5 +367,133 @@ jobs:
             ./internal/plugins/openbao/ ./internal/cli/ | tee test.log
           if grep -q -- '--- SKIP' test.log; then
             echo "a vault test skipped, though OpenBao is set"
+            exit 1
+          fi
+
+  runners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      # The ssh runner makes each step's scope in the login user's own
+      # systemd manager, reached through its private socket: this job's
+      # user's, kept running by lingering, with no root.
+      - name: This user's own systemd manager
+        run: |
+          set -eu
+          sudo loginctl enable-linger "$(id -un)"
+          socket="/run/user/$(id -u)/systemd/private"
+          for _ in $(seq 100); do test -S "$socket" && break; sleep 0.1; done
+          test -S "$socket"
+          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers"
+      # A real OpenSSH server on this machine, logging in as this job's
+      # user with a key made here: the runner meets a login shell, a
+      # logind session and a server with host keys of several kinds, of
+      # which only the ed25519 one is granted.
+      - name: An OpenSSH server to log in to
+        run: |
+          set -eu
+          if ! test -x /usr/sbin/sshd; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends openssh-server
+          fi
+          sudo systemctl start ssh
+          install -d -m 0700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -C dy-runner-test -f "$RUNNER_TEMP/dykey"
+          cat "$RUNNER_TEMP/dykey.pub" >> ~/.ssh/authorized_keys
+          chmod 0600 ~/.ssh/authorized_keys
+          for _ in $(seq 50); do ssh-keyscan -t ed25519 127.0.0.1 > "$RUNNER_TEMP/known_hosts" 2>/dev/null && test -s "$RUNNER_TEMP/known_hosts" && break; sleep 0.2; done
+          test -s "$RUNNER_TEMP/known_hosts"
+          {
+            echo "DISPATCHYARD_TEST_SSH_TARGET=$(id -un)@127.0.0.1:22"
+            echo "DISPATCHYARD_TEST_SSH_KEY_FILE=$RUNNER_TEMP/dykey"
+            echo "DISPATCHYARD_TEST_SSH_KNOWN_HOSTS_FILE=$RUNNER_TEMP/known_hosts"
+          } >> "$GITHUB_ENV"
+      - name: A step held at its cap in a systemd scope, over ssh
+        shell: bash
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          DISPATCHYARD_TEST_SYSTEMD_USER=1 go test -tags integration -count=1 -v \
+            -run 'TestIntegrationSSHRunner' ./internal/plugins/sshrunner/ | tee test.log
+          if grep -q -- '--- SKIP' test.log; then
+            echo "a runner test skipped, though this user's manager runs"
+            exit 1
+          fi
+
+  kubernetes-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      # The kind and node image chart.yml pins, with their reasons there.
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Install kind by its pinned SHA-256
+        run: deploy/helm/tests/install-tools.sh kind
+      # The runner reaches the cluster only as a pod's service account does,
+      # from the files a pod gets: this throwaway cluster's token and
+      # certificate are put there, for a service account that may make jobs
+      # and read and delete pods in one namespace.
+      - name: A cluster, and the runner's service account
+        run: |
+          set -eu
+          kind create cluster --name dy-runner --image "$KIND_NODE_IMAGE" --wait 180s
+          kubectl create namespace steps
+          kubectl label namespace steps pod-security.kubernetes.io/enforce=restricted
+          kubectl apply -f - <<'EOF'
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata: {name: runner, namespace: steps}
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata: {name: runner, namespace: steps}
+          # The role docs/kubernetes-runner.md gives, and get on jobs for
+          # the test's own checks.
+          rules:
+            - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get]}
+            - {apiGroups: [""], resources: [pods], verbs: [get, list, delete]}
+            - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata: {name: runner, namespace: steps}
+          roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: runner}
+          subjects: [{kind: ServiceAccount, name: runner, namespace: steps}]
+          EOF
+          sa=/var/run/secrets/kubernetes.io/serviceaccount
+          sudo mkdir -p "$sa"
+          kubectl -n steps create token runner --duration=1h | sudo tee "$sa/token" >/dev/null
+          kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
+            | base64 -d | sudo tee "$sa/ca.crt" >/dev/null
+          sudo chown "$(id -u):$(id -g)" "$sa/token" "$sa/ca.crt"
+          sudo chmod 0600 "$sa/token" "$sa/ca.crt"
+          {
+            echo "DISPATCHYARD_TEST_KUBE_API=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+            echo "DISPATCHYARD_TEST_KUBE_NAMESPACE=steps"
+            echo "DISPATCHYARD_TEST_KUBE_NODE=dy-runner-control-plane"
+          } >> "$GITHUB_ENV"
+      - name: Steps run as jobs on the cluster
+        shell: bash
+        run: |
+          go test -tags integration -count=1 -v -run 'TestIntegrationKubernetesRunner' \
+            ./internal/plugins/kuberunner/ | tee test.log
+          if grep -q -- '--- SKIP' test.log; then
+            echo "a runner test skipped, though the cluster is set"
             exit 1
           fi

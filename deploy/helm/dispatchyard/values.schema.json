@@ -285,6 +285,25 @@
       },
       "additionalProperties": false
     },
+    "machines": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "port": {"$ref": "#/definitions/port"},
+        "servicePort": {"$ref": "#/definitions/port"},
+        "caSecret": {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/definitions/name"},
+            "certKey": {"type": "string", "minLength": 1},
+            "keyKey": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "ingressFrom": {"$ref": "#/definitions/peers"}
+      },
+      "additionalProperties": false
+    },
     "service": {
       "type": "object",
       "properties": {
