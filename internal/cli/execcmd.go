@@ -17,12 +17,22 @@ import (
 )
 
 const execUsage = `usage: dispatchyard exec --lease ID [--socket PATH] -- COMMAND [ARGS...]
+       dispatchyard exec --lease ID (--broker-socket PATH | --broker URL --token-file PATH)
+                         [--key-env NAME=FIELD]... -- COMMAND [ARGS...]
 
-Run a leased step under its lease's memory cap. It asks the node agent on
-this machine, on its socket, to cap this process under lease ID, which
-must be granted on this machine, then becomes COMMAND: the step and all
-it starts are held at the cap, and the agent records the most memory
+Run a leased step. For a lease that holds a machine, it asks the node
+agent on this machine, on its socket, to cap this process under lease ID,
+which must be granted on this machine, then becomes COMMAND: the step and
+all it starts are held at the cap, and the agent records the most memory
 they used once they end. Without the cap, nothing runs.
+
+For a model call's lease, which holds a model account, give the broker
+instead: it starts the lease and gives a wrapped key for the account,
+which this command trades at the vault for the key and puts in COMMAND's
+environment, as DISPATCHYARD_KEY_ and each of the key's fields in
+capitals, or as each NAME that --key-env gives. Neither the broker nor
+the model sees the key. Without the key, when the broker has a vault,
+nothing runs.
 
 Flags:
 `
@@ -40,6 +50,13 @@ func runExec(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	id := fs.String("lease", "", "the `id` of the step's lease, granted on this machine")
 	socket := fs.String("socket", defaultNodeSocket, "the node agent's socket `path`")
+	var b brokerOptions
+	fs.StringVar(&b.socket, "broker-socket", "", "a local broker's MCP socket `path`, to start a model call")
+	fs.StringVar(&b.broker, "broker", "", "a cluster's broker, as an https `URL`, to start a model call")
+	fs.StringVar(&b.tokenFile, "token-file", "", "the `file` with the agent's access token for --broker")
+	fs.StringVar(&b.caFile, "ca-file", "", "the PEM `file` of the CA that issued --broker's certificate, if not the system's")
+	var names stringList
+	fs.Var(&names, "key-env", "put the key's `field` in variable NAME, as NAME=FIELD; may be repeated")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -57,18 +74,61 @@ func runExec(ctx context.Context, args []string, stderr io.Writer) int {
 			printf(stderr, "dispatchyard exec: %v\n", err)
 			return 127
 		}
-		if _, err := askCap(ctx, *socket, *id); err != nil {
+		env, err := prepare(ctx, *socket, b, names, *id)
+		if err != nil {
 			printf(stderr, "dispatchyard exec: %v\n", err)
 			return 1
 		}
-		// The process is in the step's cgroup now; the step replaces it.
-		err = syscall.Exec(path, fs.Args(), os.Environ()) //nolint:gosec // the command its caller asked to run
+		// The process is in the step's cgroup, or has its key, now; the
+		// step replaces it.
+		err = syscall.Exec(path, fs.Args(), env) //nolint:gosec // the command its caller asked to run
 		printf(stderr, "dispatchyard exec: %v\n", err)
 		return 126
 	}
 	fs.Usage()
 	return 2
 }
+
+// prepare readies this process for the step of lease id and returns its
+// environment: capped by the node agent on socket, or, with a broker, its
+// model call started with the key put in the environment.
+func prepare(ctx context.Context, socket string, b brokerOptions, names []string, id string) ([]string, error) {
+	if !b.set() {
+		if len(names) > 0 {
+			return nil, errors.New("--key-env is for a model call: give --broker-socket or --broker")
+		}
+		_, err := askCap(ctx, socket, id)
+		return os.Environ(), err
+	}
+	if b.socket != "" && b.broker != "" {
+		return nil, errors.New("give --broker-socket or --broker, not both")
+	}
+	started, err := startModelCall(ctx, b, id)
+	if err != nil {
+		return nil, err
+	}
+	if started.Wrapped == "" {
+		if len(names) > 0 {
+			return nil, fmt.Errorf("lease %s started with no key, since the broker has no vault, so --key-env has none to give", id)
+		}
+		return os.Environ(), nil
+	}
+	fields, err := unwrapKey(ctx, started.VaultAddress, started.Wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
+	}
+	env, err := keyEnv(os.Environ(), fields, names)
+	if err != nil {
+		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
+	}
+	return env, nil
+}
+
+// stringList is a flag that may be given more than once.
+type stringList []string
+
+func (l *stringList) String() string     { return fmt.Sprint(*l) }
+func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
 
 // askCap asks the node agent on socket to cap this process under lease
 // id, and returns the cap.
