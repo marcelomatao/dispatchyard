@@ -37,12 +37,15 @@ const (
 type VaultClient interface {
 	// IssueKey issues a key for one model account, for one lease. The
 	// vault returns it wrapped: a single-use token that the step trades at
-	// the vault for the key itself, so the broker never holds the key.
+	// the vault for the key itself, so the broker never holds the key. An
+	// account the vault has no engine for is refused with NOT_FOUND.
 	IssueKey(ctx context.Context, in *IssueKeyRequest, opts ...grpc.CallOption) (*IssueKeyResponse, error)
-	// RevokeKey ends a key before its time, when its lease ends.
+	// RevokeKey ends a key before its time, when its lease ends. An id that
+	// is not one of the vault's keys is refused with INVALID_ARGUMENT.
 	RevokeKey(ctx context.Context, in *RevokeKeyRequest, opts ...grpc.CallOption) (*RevokeKeyResponse, error)
 	// ReadSecret reads one of the broker's own secrets, such as its
-	// database password, by name.
+	// database password, by name. A name that is not one, such as a path,
+	// is refused with INVALID_ARGUMENT.
 	ReadSecret(ctx context.Context, in *ReadSecretRequest, opts ...grpc.CallOption) (*ReadSecretResponse, error)
 }
 
@@ -90,12 +93,15 @@ func (c *vaultClient) ReadSecret(ctx context.Context, in *ReadSecretRequest, opt
 type VaultServer interface {
 	// IssueKey issues a key for one model account, for one lease. The
 	// vault returns it wrapped: a single-use token that the step trades at
-	// the vault for the key itself, so the broker never holds the key.
+	// the vault for the key itself, so the broker never holds the key. An
+	// account the vault has no engine for is refused with NOT_FOUND.
 	IssueKey(context.Context, *IssueKeyRequest) (*IssueKeyResponse, error)
-	// RevokeKey ends a key before its time, when its lease ends.
+	// RevokeKey ends a key before its time, when its lease ends. An id that
+	// is not one of the vault's keys is refused with INVALID_ARGUMENT.
 	RevokeKey(context.Context, *RevokeKeyRequest) (*RevokeKeyResponse, error)
 	// ReadSecret reads one of the broker's own secrets, such as its
-	// database password, by name.
+	// database password, by name. A name that is not one, such as a path,
+	// is refused with INVALID_ARGUMENT.
 	ReadSecret(context.Context, *ReadSecretRequest) (*ReadSecretResponse, error)
 	mustEmbedUnimplementedVaultServer()
 }

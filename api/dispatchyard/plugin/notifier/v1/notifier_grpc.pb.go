@@ -33,7 +33,9 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type NotifierClient interface {
-	// Notify tells people of one blocker that needs a person.
+	// Notify tells people of one blocker that needs a person. A request
+	// with no blocker id, customer or question is refused with
+	// INVALID_ARGUMENT, and tells no one.
 	Notify(ctx context.Context, in *NotifyRequest, opts ...grpc.CallOption) (*NotifyResponse, error)
 }
 
@@ -59,7 +61,9 @@ func (c *notifierClient) Notify(ctx context.Context, in *NotifyRequest, opts ...
 // All implementations must embed UnimplementedNotifierServer
 // for forward compatibility.
 type NotifierServer interface {
-	// Notify tells people of one blocker that needs a person.
+	// Notify tells people of one blocker that needs a person. A request
+	// with no blocker id, customer or question is refused with
+	// INVALID_ARGUMENT, and tells no one.
 	Notify(context.Context, *NotifyRequest) (*NotifyResponse, error)
 	mustEmbedUnimplementedNotifierServer()
 }

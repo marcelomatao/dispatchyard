@@ -13,7 +13,9 @@ import "google/protobuf/timestamp.proto";
 option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1;notifierv1";
 
 service Notifier {
-  // Notify tells people of one blocker that needs a person.
+  // Notify tells people of one blocker that needs a person. A request
+  // with no blocker id, customer or question is refused with
+  // INVALID_ARGUMENT, and tells no one.
   rpc Notify(NotifyRequest) returns (NotifyResponse);
 }
 

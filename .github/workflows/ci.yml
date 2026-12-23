@@ -363,7 +363,7 @@ jobs:
         shell: bash
         run: |
           go test -race -tags integration -count=1 -v \
-            -run 'TestIntegrationAKeyStopsWorkingWhenItsLeaseEnds|TestIntegrationTheBrokersSecretsComeFromOpenBao|TestIntegrationTheBrokerTakesItsSecretsFromTheVault|TestIntegrationAModelCallsKeyReachesOnlyItsStep' \
+            -run 'TestIntegrationAKeyStopsWorkingWhenItsLeaseEnds|TestIntegrationOpenBaoPassesTheVaultContract|TestIntegrationTheBrokersSecretsComeFromOpenBao|TestIntegrationTheBrokerTakesItsSecretsFromTheVault|TestIntegrationAModelCallsKeyReachesOnlyItsStep' \
             ./internal/plugins/openbao/ ./internal/cli/ | tee test.log
           if grep -q -- '--- SKIP' test.log; then
             echo "a vault test skipped, though OpenBao is set"

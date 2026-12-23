@@ -3,12 +3,14 @@
 package openbao_test
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"testing"
 
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/openbao/baotest"
 )
 
@@ -62,4 +64,24 @@ func TestIntegrationTheBrokersSecretsComeFromOpenBao(t *testing.T) {
 	if _, err := v.IssueKey(t.Context(), &vaultv1.IssueKeyRequest{Account: "other"}); err == nil {
 		t.Error("a key for an account with no engine")
 	}
+}
+
+// The plugin passes the contract every vault plugin must pass.
+func TestIntegrationOpenBaoPassesTheVaultContract(t *testing.T) {
+	o := baotest.New(t, nil)
+	_, a := o.Install(t)
+	h := &plugins.Host{Dir: baotest.PluginsDir(t), Approvals: a, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	p, err := h.Start(t.Context(), "openbao")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Stop() })
+	type login struct{ user, pass string }
+	contract.Vault(t, p.Conn, baotest.Account, &contract.KeyUse{
+		Unwrap: func(ctx context.Context, wrapped string) (any, error) {
+			user, pass, err := o.Unwrap(ctx, wrapped)
+			return login{user, pass}, err
+		},
+		Works: func(t *testing.T, key any) bool { l := key.(login); return o.Connects(t, l.user, l.pass) },
+	})
 }
