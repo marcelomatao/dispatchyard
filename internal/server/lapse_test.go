@@ -164,3 +164,47 @@ func TestSweeperTakesBackFromTightMachines(t *testing.T) {
 		t.Errorf("the lease after the sweep: %s; want taken back", got.State)
 	}
 }
+
+// The sweeper grants a queued step once room frees up.
+func TestSweeperGrantsQueuedSteps(t *testing.T) {
+	const acme eventlog.CustomerID = "acme"
+	store := memory.New()
+	ctx := t.Context()
+	s, err := agentsession.New(store, agentsession.Options{HeartbeatEvery: time.Hour}).
+		Register(ctx, agentsession.Agent{Customer: acme, Name: "build-bot", Owner: "ops"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leases := lease.NewService(store, lease.Options{})
+	l, err := leases.Request(ctx, lease.Holder{Customer: acme, SessionID: s.ID, Agent: "build-bot", Owner: "ops"},
+		lease.Step{Kind: "test", Repo: "r", Command: "make check"}, lease.Amounts{})
+	if err != nil || l.State != lease.Queued {
+		t.Fatalf("with no machine: %+v, %v; want queued", l, err)
+	}
+	if err := resource.NewService(store, nil).ReportMachine(ctx, acme, "node:builder-1", resource.Machine{
+		Name: "builder-1", Memory: resource.Amount{Total: 64 << 30, Free: 40 << 30},
+		Disk: resource.Amount{Total: 500 << 30, Free: 300 << 30},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	head, err := store.Head(ctx, acme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticks := make(chan time.Time)
+	stop := AgentSessions{Store: store, Ticks: ticks}.startSweeper(ctx, []eventlog.CustomerID{acme}, nil)
+	defer stop()
+	ticks <- time.Now()
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := store.Wait(wait, acme, head.Seq); err != nil {
+		t.Fatalf("no event after the sweep: %v", err)
+	}
+	var got lease.Lease
+	if err := leases.Read(ctx, acme, func(v *lease.View) { got, _ = v.Lease(l.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	if got.State != lease.Granted || got.Machine != "builder-1" {
+		t.Errorf("after the sweep: %s on %q, want granted on builder-1", got.State, got.Machine)
+	}
+}
