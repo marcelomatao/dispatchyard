@@ -108,6 +108,26 @@ value to set and why.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- with $v.plugins -}}
+{{- $names := list -}}
+{{- range (default (list) .approvals.plugins) -}}
+{{- $names = append $names .name -}}
+{{- end -}}
+{{- if and $names (not .programs) -}}
+{{- fail "plugins.programs is not set: the approved plugins' programs come from that volume; give it as a volume source" -}}
+{{- end -}}
+{{- range $role, $name := dict "vault.name" .vault.name "notifier" .notifier -}}
+{{- if and $name (not (has $name $names)) -}}
+{{- fail (printf "plugins.%s is %q, which is not a plugin in plugins.approvals.plugins" $role $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if and .vault.address (not .vault.name) -}}
+{{- fail "plugins.vault.address is set with no plugins.vault.name: name the vault plugin steps take their keys from" -}}
+{{- end -}}
+{{- if and .egress.to (not .egress.ports) -}}
+{{- fail "plugins.egress.ports is empty: name the ports the plugins may reach their peers on" -}}
+{{- end -}}
+{{- end -}}
 {{- if not $v.keys.checkpointKeyID -}}
 {{- fail "keys.checkpointKeyID is not set: give the checkpoint key's id, its file name before .key" -}}
 {{- end -}}
@@ -159,6 +179,19 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- if $v.checkpointCopy.enabled -}}
 {{- $_ := set $s "checkpoint_copy_file" "/etc/dispatchyard/settings/checkpoint-copy.json" -}}
+{{- end -}}
+{{- if $v.plugins.approvals.plugins -}}
+{{- $_ := set $s "plugins_file" "/etc/dispatchyard/settings/plugins.json" -}}
+{{- $_ := set $s "plugins_dir" "/var/run/dispatchyard/plugins" -}}
+{{- end -}}
+{{- with $v.plugins.vault.name -}}
+{{- $_ := set $s "vault_plugin" . -}}
+{{- end -}}
+{{- with $v.plugins.vault.address -}}
+{{- $_ := set $s "vault_address" . -}}
+{{- end -}}
+{{- with $v.plugins.notifier -}}
+{{- $_ := set $s "notifier_plugin" . -}}
 {{- end -}}
 {{- if $v.oidc.groupsScope -}}
 {{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}

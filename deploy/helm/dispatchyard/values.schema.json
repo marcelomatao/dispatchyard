@@ -199,6 +199,64 @@
       },
       "additionalProperties": false
     },
+    "plugins": {
+      "type": "object",
+      "properties": {
+        "approvals": {
+          "type": "object",
+          "properties": {
+            "publishers": {"type": "array", "items": {"type": "object"}},
+            "plugins": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {"type": "string", "minLength": 1},
+                  "publisher": {"type": "string", "minLength": 1},
+                  "program": {"type": "string", "pattern": "^/opt/dispatchyard/plugins/[^\\s]+$"},
+                  "grants": {"type": "object", "additionalProperties": {"type": "string"}}
+                },
+                "additionalProperties": false,
+                "required": ["name", "publisher", "program"]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "programs": {"type": "object"},
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$"},
+              "secretName": {"$ref": "#/definitions/name"},
+              "key": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": false,
+            "required": ["file", "secretName", "key"]
+          }
+        },
+        "vault": {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string"},
+            "address": {"type": "string", "pattern": "^(https://[^/?#@]+/?)?$"}
+          },
+          "additionalProperties": false
+        },
+        "notifier": {"type": "string"},
+        "egress": {
+          "type": "object",
+          "properties": {
+            "to": {"$ref": "#/definitions/peers"},
+            "ports": {"type": "array", "items": {"$ref": "#/definitions/port"}}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "server": {
       "type": "object",
       "properties": {"port": {"$ref": "#/definitions/port"}, "resources": {"type": "object"}},

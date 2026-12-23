@@ -181,6 +181,33 @@ if render "$good" "$copy" | awk '/^# Source: / { on = ($0 == "# Source: dispatch
 else
 	pass "values-good-checkpoint-copy.yaml: the ConfigMap holds the key's file name only"
 fi
+# Plugins: none by default; with some, the plugins file, the programs
+# read-only from their volume, a place to run them from, their secrets
+# among the copied keys, the vault and notifier settings, and their peers.
+expect_json values-good.yaml 'has("plugins_file") or has("vault_plugin") or has("notifier_plugin") | not' "$good"
+plugins="$here/values-good-plugins.yaml"
+expect_json values-good-plugins.yaml '.plugins_file == "/etc/dispatchyard/settings/plugins.json" and
+	.plugins_dir == "/var/run/dispatchyard/plugins" and .vault_plugin == "openbao" and
+	.vault_address == "https://bao.example.com:8200" and .notifier_plugin == "slack"' "$good" "$plugins"
+plugins_file="$(render "$good" "$plugins" |
+	awk '/^  plugins.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '[.plugins[].name] == ["openbao", "slack"] and .publishers[0].name == "acme"' <<<"$plugins_file" >/dev/null; then
+	pass "values-good-plugins.yaml: plugins.json holds the approvals"
+else
+	fail "values-good-plugins.yaml: plugins.json is not the approvals given: $plugins_file"
+fi
+for re in '^            - \{name: plugin-programs, mountPath: /opt/dispatchyard/plugins, readOnly: true\}$' \
+	'^            - \{name: plugin-run, mountPath: /var/run/dispatchyard/plugins\}$' \
+	'^            reference: registry\.example\.com/dispatchyard-plugins@sha256:0{64}$' \
+	'^                    - \{key: "token", path: "plugin-slack-token"\}$'; do
+	expect_line values-good-plugins.yaml deployment.yaml "$re" "$plugins"
+done
+expect_line values-good-plugins.yaml networkpolicy.yaml '^        - \{port: 8200, protocol: TCP\}$' "$plugins"
+if render "$good" | grep -E 'plugin-programs|plugin-run|plugins.json' >/dev/null; then
+	fail "values-good.yaml: something of plugins rendered with none approved"
+else
+	pass "values-good.yaml: nothing of plugins with none approved"
+fi
 expect_line values-good.yaml service.yaml '^    - name: https$'
 expect_line values-good.yaml service.yaml '^      targetPort: https$'
 expect_line values-good.yaml pvc.yaml '^    helm.sh/resource-policy: keep$'

@@ -126,6 +126,10 @@ spec:
             - {name: trusted-ca, mountPath: /etc/dispatchyard/trusted-ca, readOnly: true}
             {{- end }}
             - {name: data, mountPath: /var/lib/dispatchyard}
+            {{- if .Values.plugins.approvals.plugins }}
+            - {name: plugin-programs, mountPath: /opt/dispatchyard/plugins, readOnly: true}
+            - {name: plugin-run, mountPath: /var/run/dispatchyard/plugins}
+            {{- end }}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: settings
@@ -137,9 +141,10 @@ spec:
             secretName: {{ .Values.tls.secretName | quote }}
             items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
             defaultMode: 0444
-        # The keys as the operator stored them, the object store's secret
-        # key when checkpoints are copied, and the machines' CA when machines
-        # are served; only copy-keys reads them.
+        # The keys as the operator stored them, the secrets granted to
+        # plugins, the object store's secret key when checkpoints are copied,
+        # and the machines' CA when machines are served; only copy-keys reads
+        # them.
         - name: keys-secret
           projected:
             defaultMode: 0444
@@ -150,6 +155,12 @@ spec:
                     - {key: master.key, path: master.key}
                     - {key: answer.key, path: answer.key}
                     - {key: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}, path: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}}
+              {{- range .Values.plugins.secrets }}
+              - secret:
+                  name: {{ .secretName | quote }}
+                  items:
+                    - {key: {{ .key | quote }}, path: {{ printf "plugin-%s" .file | quote }}}
+              {{- end }}
               {{- with .Values.checkpointCopy }}
               {{- if .enabled }}
               - secret:
@@ -193,6 +204,15 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
+        {{- if .Values.plugins.approvals.plugins }}
+        # The plugins' programs as the operator ships them, and where the
+        # broker copies each one it checked and runs it from.
+        - name: plugin-programs
+          {{- toYaml .Values.plugins.programs | nindent 10 }}
+        - name: plugin-run
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
