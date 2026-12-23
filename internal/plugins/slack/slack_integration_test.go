@@ -83,7 +83,7 @@ func TestIntegrationABlockerIsPostedToTheChosenChannel(t *testing.T) {
 
 func TestIntegrationSlacksRefusalIsAnError(t *testing.T) {
 	n := startSlack(t, &fakeSlack{fail: "channel_not_found"})
-	_, err := n.Notify(t.Context(), &notifierv1.NotifyRequest{BlockerId: "b1", Level: "D", Question: "q"})
+	_, err := n.Notify(t.Context(), &notifierv1.NotifyRequest{BlockerId: "b1", Customer: "acme", Level: "D", Question: "q"})
 	if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "channel_not_found") {
 		t.Errorf("Notify = %v, want Unavailable naming Slack's error", err)
 	}
