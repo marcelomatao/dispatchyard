@@ -8,14 +8,15 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 func TestKinds(t *testing.T) {
-	if got := Kinds(); !slices.Equal(got, []string{"agent", "blocker", "answer"}) {
+	if got := Kinds(); !slices.Equal(got, []string{"agent", "blocker", "answer", "lease"}) {
 		t.Errorf("Kinds() = %v", got)
 	}
 	k := Kinds()
-	k[0] = "lease"
+	k[0] = "other"
 	if Kinds()[0] != "agent" {
 		t.Error("changing the slice Kinds returned changed the kinds")
 	}
@@ -30,6 +31,7 @@ func TestKindOf(t *testing.T) {
 		agentsession.TypeStale:                   "agent",
 		blocker.RaisedType:                       "blocker",
 		"dev.dispatchyard.answer.given":          "answer",
+		lease.TypeGranted:                        "lease",
 		"dev.dispatchyard.sealing.key_destroyed": "",
 		"dev.dispatchyard.agentx.session":        "",
 		"dev.dispatchyard.blocker":               "",
@@ -67,10 +69,10 @@ func TestCheckKindsRefuses(t *testing.T) {
 		want string
 	}{
 		"none":           {nil, "no kinds"},
-		"unknown":        {[]string{"lease"}, `unknown kind "lease"`},
+		"unknown":        {[]string{"machine"}, `unknown kind "machine"`},
 		"empty":          {[]string{""}, `unknown kind ""`},
 		"a prefix":       {[]string{"dev.dispatchyard.agent."}, "unknown kind"},
-		"too many":       {[]string{"agent", "agent", "blocker", "answer"}, "at most 3"},
+		"too many":       {[]string{"agent", "agent", "blocker", "answer", "lease"}, "at most 4"},
 		"a line break":   {[]string{"agent\nanswer"}, `"agent\nanswer"`},
 		"case is exact":  {[]string{"Agent"}, `unknown kind "Agent"`},
 		"one bad of two": {[]string{"agent", "leases"}, `unknown kind "leases"`},

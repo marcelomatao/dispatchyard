@@ -232,7 +232,7 @@ func testStreamRefusesOtherCustomers(t *testing.T, store eventlog.Store) {
 		"?customer=initech":                    http.StatusForbidden,
 		"?customer=acme&customer=initech":      http.StatusForbidden,
 		"?customer=acme&after=initech:1":       http.StatusBadRequest,
-		"?customer=acme&kind=agent&kind=lease": http.StatusBadRequest,
+		"?customer=acme&kind=agent&kind=machine": http.StatusBadRequest,
 	} {
 		st := s.openAs(t, "viewer", query, "")
 		if st.resp.StatusCode != want {
