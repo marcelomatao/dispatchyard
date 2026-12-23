@@ -49,6 +49,9 @@ type ClusterConfig struct {
 	// Leading says which of the cluster's brokers runs the sweeper and
 	// takes the checkpoints. The zero Leading means this one does.
 	Leading Leading
+	// Machines configures the port machines join on. The zero Machines
+	// serves none.
+	Machines Machines
 	// Version is the running binary's version.
 	Version string
 	// Logger receives the server's log lines. Nil discards them. Build it
@@ -133,8 +136,21 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		Log: cfg.Sessions.Store, Customers: admin.customers, Logger: log,
 	})
 	bearer := httptransport.Caller{Auth: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles}}
+	machines, err := cfg.Machines.start(ctx, cfg.Sessions.Store, cert, cfg.Sessions.Clock, log)
+	if err != nil {
+		return errors.Join(err, stopAdmin())
+	}
+	stopAdminAndMachines := func() error {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		return errors.Join(machines.stop(stopCtx), stopAdmin())
+	}
+	board := boardOf(backend, cfg.Sessions.Store, log)
+	if machines.joins != nil {
+		board.Joins = machines.joins
+	}
 	mux := http.NewServeMux()
-	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, boardOf(backend, cfg.Sessions.Store, log),
+	mux.Handle("/", httptransport.NewWebHandler(auth, cfg.Roles, board,
 		httptransport.WithEvents(bearer, events), httptransport.WithLive(events)))
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
@@ -146,7 +162,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	// TLS handshake errors and the like go to the JSON log, not stderr.
 	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 	if err := cfg.Checkpoints.check(); err != nil {
-		return errors.Join(err, stopAdmin())
+		return errors.Join(err, stopAdminAndMachines())
 	}
 	// The leader runs the sweeper and takes the checkpoints. Stopped once
 	// the listener closes, so the final checkpoints cover every event.
@@ -166,13 +182,13 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		stopCheckpoints()
 	})
 	if err != nil {
-		return errors.Join(err, stopAdmin())
+		return errors.Join(err, stopAdminAndMachines())
 	}
 	defer stopLeading()
 	var lc net.ListenConfig
 	lis, err := lc.Listen(ctx, "tcp", cfg.Listen)
 	if err != nil {
-		return errors.Join(fmt.Errorf("server: listen for https: %w", err), stopAdmin())
+		return errors.Join(fmt.Errorf("server: listen for https: %w", err), stopAdminAndMachines())
 	}
 
 	var wg sync.WaitGroup
@@ -204,7 +220,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	defer cancel()
 	err = errors.Join(failed, srv.Shutdown(stopCtx))
 	wg.Wait()
-	err = errors.Join(err, stopAdmin())
+	err = errors.Join(err, stopAdminAndMachines())
 	close(serveErr)
 	for e := range serveErr {
 		err = errors.Join(err, e)

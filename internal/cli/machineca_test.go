@@ -57,3 +57,33 @@ func TestKeysMachineCAUsageErrors(t *testing.T) {
 		}
 	}
 }
+
+// A machine CA whose key others can read stops a cluster server as a
+// usage error before anything opens.
+func TestRunServerRefusesAMachineCAOthersCanRead(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), []string{"keys", "machine-ca", "--trust-domain", "dy.example.test", "--out", dir},
+		"dev", &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, stderr.String())
+	}
+	key := filepath.Join(dir, "machine-ca.key")
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cluster := clusterSettings(t, "https://127.0.0.1:1")
+	b, err := os.ReadFile(cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte(`"mode": "cluster",`), []byte(`"mode": "cluster", "machine_listen": "127.0.0.1:0", `+
+		`"machine_ca_cert_file": "`+filepath.Join(dir, "machine-ca.crt")+`", "machine_ca_key_file": "`+key+`",`), 1)
+	if err := os.WriteFile(cluster, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	if code := Run(t.Context(), []string{"server", "--config", cluster}, "dev", &stdout, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "machine_ca_key_file") {
+		t.Errorf("exit %d, want 2:\n%s", code, stderr.String())
+	}
+}
