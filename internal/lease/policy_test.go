@@ -17,6 +17,7 @@ func TestDefaultPolicyIsUsable(t *testing.T) {
 			p.Floors["build"] = Amounts{DiskBytes: p.Floors["build"].DiskBytes}
 		},
 		"an estimate of nothing":    func(p *Policy) { p.EstimateTimes = 0 },
+		"reports stale at once":     func(p *Policy) { p.StaleAfter = 0 },
 		"no queue per agent":        func(p *Policy) { p.QueuedPerAgent = 0 },
 		"fewer queued per customer": func(p *Policy) { p.QueuedPerCustomer = p.QueuedPerAgent - 1 },
 	}

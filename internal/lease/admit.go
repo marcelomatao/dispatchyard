@@ -3,6 +3,7 @@ package lease
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
@@ -17,8 +18,10 @@ type decision struct {
 // where: within the policy's limits on leases per agent and per customer,
 // a model call on an account with every quota left, any other step on a
 // machine that is not tight and keeps its step's size free in memory and
-// disk without reaching the tight line. It never calls a model.
-func (v *View) admit(l Lease) decision {
+// disk without reaching the tight line, whose last report is no older
+// than the policy's StaleAfter at now (a zero now checks no age). It never
+// calls a model.
+func (v *View) admit(l Lease, now time.Time) decision {
 	agent, customer := 0, 0
 	for _, o := range v.leases {
 		if o.ID != l.ID && o.State.HoldsRoom() {
@@ -37,7 +40,7 @@ func (v *View) admit(l Lease) decision {
 	if l.Step.Kind == "model_call" {
 		return v.admitCall()
 	}
-	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate))
+	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
@@ -61,14 +64,19 @@ func (v *View) admitCall() decision {
 
 // admitStep picks the machine with the most memory left after the step,
 // among those not tight that have size free and stay below the tight line
-// with it.
-func (v *View) admitStep(size Amounts) decision {
+// with it. A machine whose last report is older than the policy's
+// StaleAfter is passed over: its agent may have stopped.
+func (v *View) admitStep(size Amounts, now time.Time) decision {
 	machines := v.resources.Machines()
 	if len(machines) == 0 {
 		return decision{reason: "no machine has reported its room"}
 	}
-	best, bestLeft, anyEased := "", uint64(0), false
+	best, bestLeft, anyEased, anyFresh := "", uint64(0), false, false
 	for _, m := range machines {
+		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
+			continue
+		}
+		anyFresh = true
 		if v.tight[m.Name] {
 			continue
 		}
@@ -89,6 +97,8 @@ func (v *View) admitStep(size Amounts) decision {
 	switch {
 	case best != "":
 		return decision{machine: best}
+	case !anyFresh:
+		return decision{reason: fmt.Sprintf("no machine has reported its room in the last %s", v.policy.StaleAfter)}
 	case !anyEased:
 		return decision{reason: "every machine is tight"}
 	}

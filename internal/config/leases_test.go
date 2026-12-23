@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
@@ -14,14 +15,14 @@ func TestLoadLeasePolicy(t *testing.T) {
 	}
 	p, err = LoadLeasePolicy(writeFile(t, `{"floors": {"test": {"memory_bytes": 2147483648, "disk_bytes": 1073741824}},
 		"tight_at_percent": 85, "eased_at_percent": 70, "leases_per_agent": 2,
-		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40}`))
+		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40, "stale_after_seconds": 90}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	def := lease.DefaultPolicy()
 	if p.Floors["test"] != (lease.Amounts{MemoryBytes: 2 << 30, DiskBytes: 1 << 30}) || p.Floors["build"] != def.Floors["build"] ||
 		p.EnterTight != 0.85 || p.LeaveTight != 0.70 || p.PerAgent != 2 || p.PerCustomer != def.PerCustomer ||
-		p.EstimateTimes != 8 || p.QueuedPerAgent != 4 || p.QueuedPerCustomer != 40 {
+		p.EstimateTimes != 8 || p.QueuedPerAgent != 4 || p.QueuedPerCustomer != 40 || p.StaleAfter != 90*time.Second {
 		t.Errorf("policy = %+v; want the file's values over the defaults", p)
 	}
 }
@@ -41,6 +42,7 @@ func TestLoadLeasePolicyRefuses(t *testing.T) {
 		"no estimate":              `{"estimate_times": 0}`,
 		"no queue":                 `{"queued_per_agent": 0}`,
 		"a smaller customer queue": `{"queued_per_agent": 8, "queued_per_customer": 4}`,
+		"stale at once":            `{"stale_after_seconds": 0}`,
 	} {
 		if _, err := LoadLeasePolicy(writeFile(t, file)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: error = %v, want ErrInvalid", name, err)

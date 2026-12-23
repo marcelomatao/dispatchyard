@@ -81,6 +81,9 @@ func NewService(store eventlog.Store, opts Options) *Service {
 	if p.EstimateTimes == 0 {
 		p.EstimateTimes = d.EstimateTimes
 	}
+	if p.StaleAfter == 0 {
+		p.StaleAfter = d.StaleAfter
+	}
 	if p.QueuedPerAgent == 0 && p.QueuedPerCustomer == 0 {
 		p.QueuedPerAgent, p.QueuedPerCustomer = d.QueuedPerAgent, d.QueuedPerCustomer
 	}
@@ -133,7 +136,7 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 		// first, in the leader's next sweep.
 		d := decision{reason: aheadReason(v.ahead(step.Urgency))}
 		if v.ahead(step.Urgency) == 0 {
-			d = v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested})
+			d = v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested}, now)
 		}
 		if d.reason != "" {
 			if err := v.roomToQueue(h.Agent); err != nil {

@@ -111,9 +111,9 @@ func (s *Service) Admit(ctx context.Context, c eventlog.CustomerID) (int, error)
 	n := 0
 	for {
 		events, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+			now := s.clock()
 			for _, l := range v.Queue() {
-				if d := v.admit(l); d.reason == "" {
-					now := s.clock()
+				if d := v.admit(l, now); d.reason == "" {
 					return []eventlog.Event{granted(c, l.ID, d.machine, d.account, now.Add(s.lapse), now)}, nil
 				}
 			}

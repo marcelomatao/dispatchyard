@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"time"
 )
 
 // Policy is what admission decides by: the least room each kind of step
@@ -33,6 +34,9 @@ type Policy struct {
 	// in the queue at once for one agent and for one customer; a request
 	// that would queue past either is refused.
 	QueuedPerAgent, QueuedPerCustomer int
+	// StaleAfter is how old a machine's last report may be for admission
+	// to grant on it: an older one may be from an agent that stopped.
+	StaleAfter time.Duration
 }
 
 const gib = 1 << 30
@@ -40,8 +44,8 @@ const gib = 1 << 30
 // DefaultPolicy is the policy when no other is set: cautious floors, an
 // estimate of at most 4 times its floor, a machine tight at 90% of its
 // memory or disk used and eased at 80%, at most 4 leases holding room per
-// agent and 32 per customer, and at most 16 queued per agent and 256 per
-// customer.
+// agent and 32 per customer, at most 16 queued per agent and 256 per
+// customer, and no grant on a machine that has not reported in 5 minutes.
 func DefaultPolicy() Policy {
 	return Policy{
 		Floors: map[string]Amounts{
@@ -54,6 +58,7 @@ func DefaultPolicy() Policy {
 		EnterTight:    0.90, LeaveTight: 0.80,
 		PerAgent: 4, PerCustomer: 32,
 		QueuedPerAgent: 16, QueuedPerCustomer: 256,
+		StaleAfter: 5 * time.Minute,
 	}
 }
 
@@ -79,6 +84,9 @@ func (p Policy) Check() error {
 	if p.PerAgent < 1 || p.PerCustomer < p.PerAgent {
 		return fmt.Errorf("lease: %d leases per agent and %d per customer; want 1 or more, and no fewer per customer",
 			p.PerAgent, p.PerCustomer)
+	}
+	if p.StaleAfter < time.Second {
+		return fmt.Errorf("lease: a machine's report is stale after %s; want 1s or more", p.StaleAfter)
 	}
 	if p.QueuedPerAgent < 1 || p.QueuedPerCustomer < p.QueuedPerAgent {
 		return fmt.Errorf("lease: %d queued leases per agent and %d per customer; want 1 or more, and no fewer "+
