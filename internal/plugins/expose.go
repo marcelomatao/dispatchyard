@@ -50,8 +50,9 @@ func (h *Host) Expose(ctx context.Context, name, path string) error {
 		return fmt.Errorf("plugins: %w", err)
 	}
 	srv := grpc.NewServer(grpc.ForceServerCodecV2(frames{}), grpc.UnknownServiceHandler(relay(p.Conn))) //nolint:contextcheck // each call has its own
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(lis) }()
+	var served error
+	done := make(chan struct{})
+	go func() { defer close(done); served = srv.Serve(lis) }()
 	select {
 	case <-ctx.Done():
 		srv.Stop()
@@ -61,8 +62,8 @@ func (h *Host) Expose(ctx context.Context, name, path string) error {
 		srv.Stop()
 		<-done
 		return fmt.Errorf("plugins: plugin %q ended", name)
-	case err := <-done:
-		return fmt.Errorf("plugins: serve plugin %q: %w", name, err)
+	case <-done:
+		return fmt.Errorf("plugins: serve plugin %q: %w", name, served)
 	}
 }
 
