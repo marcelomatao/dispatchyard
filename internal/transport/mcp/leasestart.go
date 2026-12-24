@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
@@ -21,13 +23,32 @@ const LeaseStartPath = "/leases/v1/start"
 
 // Starter starts model calls' leases: modelkey.Service.
 type Starter interface {
-	Start(ctx context.Context, h lease.Holder, id string) (modelkey.Started, error)
+	Start(ctx context.Context, h lease.Holder, id string, own *lease.Key) (modelkey.Started, error)
 }
 
 // LeaseStartRequest is what a POST to LeaseStartPath carries.
+// A step that got its key from the vault itself gives the vault's id of the
+// key, which is not a secret, and when the key ends: the broker then issues
+// none, and revokes that one once the lease is released.
 type LeaseStartRequest struct {
-	LeaseID string `json:"lease_id"`
+	LeaseID      string    `json:"lease_id"`
+	KeyID        string    `json:"key_id,omitempty"`
+	KeyExpiresAt time.Time `json:"key_expires_at,omitzero"`
 }
+
+// key returns the key the request names, if any, and whether it is one a
+// vault could have issued.
+func (r LeaseStartRequest) key() (*lease.Key, bool) {
+	switch {
+	case r.KeyID == "":
+		return nil, r.KeyExpiresAt.IsZero()
+	case len(r.KeyID) > 512 || !keyIDPattern.MatchString(r.KeyID) || strings.Contains(r.KeyID, "..") || r.KeyExpiresAt.IsZero():
+		return nil, false
+	}
+	return &lease.Key{ID: r.KeyID, ExpiresAt: r.KeyExpiresAt}, true
+}
+
+var keyIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
 
 // LeaseStarted is the answer to a POST to LeaseStartPath: the lease, now
 // running, the model account it holds, and the wrap of the step's key
@@ -60,7 +81,12 @@ func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*ht
 			http.Error(w, `bad request: send {"lease_id": "..."}`, http.StatusBadRequest)
 			return
 		}
-		st, err := s.Start(r.Context(), lease.Holder{Customer: c.Customer, Agent: c.Agent, Owner: c.Owner}, in.LeaseID)
+		own, ok := in.key()
+		if !ok {
+			http.Error(w, "bad request: key_id is the vault's id of the step's key, with key_expires_at", http.StatusBadRequest)
+			return
+		}
+		st, err := s.Start(r.Context(), lease.Holder{Customer: c.Customer, Agent: c.Agent, Owner: c.Owner}, in.LeaseID, own)
 		if u, ok := errors.AsType[*modelkey.UnrevokedError](err); ok {
 			log.ErrorContext(r.Context(), "leases: a key issued for a lease that did not start could not be revoked; it lives until it expires",
 				"lease_id", in.LeaseID, "key_id", u.KeyID, "err", u.Revoke)

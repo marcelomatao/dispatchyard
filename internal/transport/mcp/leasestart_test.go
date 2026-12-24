@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
@@ -18,10 +19,13 @@ import (
 
 // fakeStarter starts lse_ok for agent local, with a wrap, and gives the
 // error named by any other id.
-type fakeStarter struct{ got lease.Holder }
+type fakeStarter struct {
+	got lease.Holder
+	key *lease.Key
+}
 
-func (f *fakeStarter) Start(_ context.Context, h lease.Holder, id string) (modelkey.Started, error) {
-	f.got = h
+func (f *fakeStarter) Start(_ context.Context, h lease.Holder, id string, own *lease.Key) (modelkey.Started, error) {
+	f.got, f.key = h, own
 	switch id {
 	case "lse_ok":
 		return modelkey.Started{
@@ -80,15 +84,26 @@ func TestLeaseStartOnTheSocket(t *testing.T) {
 	if starter.got.Agent != LocalAgent || starter.got.Customer != LocalCustomer {
 		t.Errorf("started for %+v, want the local agent", starter.got)
 	}
+	if starter.key != nil {
+		t.Errorf("a start that names no key gave %+v", starter.key)
+	}
+	rec = startOnSocket(t, h, `{"lease_id":"lse_ok","key_id":"openai/creds/step/k1","key_expires_at":"2026-12-24T10:00:00Z"}`, &me)
+	if rec.Code != http.StatusOK || starter.key == nil || starter.key.ID != "openai/creds/step/k1" ||
+		!starter.key.ExpiresAt.Equal(time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("a step's own key: %d %s, gave %+v", rec.Code, rec.Body, starter.key)
+	}
 	for body, code := range map[string]int{
-		`{"lease_id":"lse_other"}`:    http.StatusNotFound,
-		`{"lease_id":"lse_started"}`:  http.StatusConflict,
-		`{"lease_id":"lse_orphan"}`:   http.StatusConflict,
-		`{"lease_id":"lse_sealed"}`:   http.StatusServiceUnavailable,
-		`{"lease_id":"lse_broken"}`:   http.StatusInternalServerError,
-		`{"lease_id":"a b"}`:          http.StatusBadRequest,
-		`{"lease_id":"lse_ok","x":1}`: http.StatusBadRequest,
-		`not json`:                    http.StatusBadRequest,
+		`{"lease_id":"lse_ok","key_id":"openai/creds/step/k1"}`:                               http.StatusBadRequest,
+		`{"lease_id":"lse_ok","key_id":"a/../sys/x","key_expires_at":"2026-12-24T10:00:00Z"}`: http.StatusBadRequest,
+		`{"lease_id":"lse_ok","key_expires_at":"2026-12-24T10:00:00Z"}`:                       http.StatusBadRequest,
+		`{"lease_id":"lse_other"}`:                                                            http.StatusNotFound,
+		`{"lease_id":"lse_started"}`:                                                          http.StatusConflict,
+		`{"lease_id":"lse_orphan"}`:                                                           http.StatusConflict,
+		`{"lease_id":"lse_sealed"}`:                                                           http.StatusServiceUnavailable,
+		`{"lease_id":"lse_broken"}`:                                                           http.StatusInternalServerError,
+		`{"lease_id":"a b"}`:                                                                  http.StatusBadRequest,
+		`{"lease_id":"lse_ok","x":1}`:                                                         http.StatusBadRequest,
+		`not json`:                                                                            http.StatusBadRequest,
 	} {
 		rec := startOnSocket(t, h, body, &me)
 		if rec.Code != code || strings.Contains(rec.Body.String(), "secret-path") || strings.Contains(rec.Body.String(), "sealed") ||

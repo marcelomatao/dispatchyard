@@ -69,8 +69,8 @@ func (v *brokerVault) IssueKey(ctx context.Context, c eventlog.CustomerID, id, a
 }
 
 // RevokeKey revokes a model call's key.
-func (v *brokerVault) RevokeKey(ctx context.Context, keyID string) error {
-	_, err := v.vault.RevokeKey(ctx, &vaultv1.RevokeKeyRequest{KeyId: keyID})
+func (v *brokerVault) RevokeKey(ctx context.Context, c eventlog.CustomerID, account, keyID string) error {
+	_, err := v.vault.RevokeKey(ctx, &vaultv1.RevokeKeyRequest{KeyId: keyID, Customer: string(c), Account: account})
 	return err
 }
 

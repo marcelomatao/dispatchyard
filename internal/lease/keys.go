@@ -103,7 +103,8 @@ func startable(v *View, h Holder, id string) (Lease, error) {
 
 // StartAccount moves h's own granted lease id, which holds a model
 // account, to running, by its agent, with the key the vault issued for
-// its step, if any, in the same append. It refuses what Startable does.
+// its step, if any, in the same append. It refuses what Startable does,
+// and a key that another lease has.
 func (s *Service) StartAccount(ctx context.Context, h Holder, id string, key *Key) (Lease, error) {
 	var out Lease
 	_, err := s.logs.append(ctx, h.Customer, func(v *View) ([]eventlog.Event, error) {
@@ -113,6 +114,11 @@ func (s *Service) StartAccount(ctx context.Context, h Holder, id string, key *Ke
 		now := s.clock()
 		events := []eventlog.Event{started(h.Customer, "agent:"+h.Agent, id, now)}
 		if key != nil {
+			for _, l := range v.Leases() {
+				if l.KeyID == key.ID {
+					return nil, fmt.Errorf("%w: lease %s's key is another lease's", ErrMove, id)
+				}
+			}
 			events = append(events, keyIssued(h.Customer, id, *key, now))
 		}
 		return events, nil

@@ -34,8 +34,9 @@ type Vault interface {
 	// IssueKey issues a key for account, for customer c's lease id, wrapped so that
 	// it is traded for the key within the time given.
 	IssueKey(ctx context.Context, c eventlog.CustomerID, id, account string, within time.Duration) (Issued, error)
-	// RevokeKey revokes the key with the vault's id keyID.
-	RevokeKey(ctx context.Context, keyID string) error
+	// RevokeKey revokes the key with the vault's id keyID, which a lease of
+	// customer c had for account, and no key of another.
+	RevokeKey(ctx context.Context, c eventlog.CustomerID, account, keyID string) error
 }
 
 // Options configure New.
@@ -106,11 +107,12 @@ type UnrevokedError struct {
 func (e *UnrevokedError) Error() string { return e.Start.Error() }
 func (e *UnrevokedError) Unwrap() error { return e.Start }
 
-// revoke revokes keyID within RevokeTimeout, even after ctx is cancelled.
-func (s *Service) revoke(ctx context.Context, keyID string) error {
+// revoke revokes keyID, a key of customer c's account, within
+// RevokeTimeout, even after ctx is cancelled.
+func (s *Service) revoke(ctx context.Context, c eventlog.CustomerID, account, keyID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RevokeTimeout)
 	defer cancel()
-	return s.vault.RevokeKey(ctx, keyID)
+	return s.vault.RevokeKey(ctx, c, account, keyID)
 }
 
 // Started is a model call's lease once its step started: the lease, and
@@ -126,13 +128,17 @@ type Started struct {
 // with a new key for the account. It refuses what lease.Service.Startable
 // does. If the vault issues no key, it gives ErrVault and starts nothing;
 // if the lease cannot start once the key is issued, the key is revoked.
-func (s *Service) Start(ctx context.Context, h lease.Holder, id string) (Started, error) {
+//
+// With own, the step got its key from the vault itself: the vault is not
+// asked for one, and own is recorded, to be revoked once the lease is
+// released.
+func (s *Service) Start(ctx context.Context, h lease.Holder, id string, own *lease.Key) (Started, error) {
 	l, err := s.leases.Startable(ctx, h, id)
 	if err != nil {
 		return Started{}, err
 	}
-	if s.vault == nil {
-		l, err := s.leases.StartAccount(ctx, h, id, nil)
+	if s.vault == nil || own != nil {
+		l, err := s.leases.StartAccount(ctx, h, id, own)
 		return Started{Lease: l}, err
 	}
 	issued, err := s.vault.IssueKey(ctx, h.Customer, id, l.Account, s.within)
@@ -140,7 +146,7 @@ func (s *Service) Start(ctx context.Context, h lease.Holder, id string) (Started
 		return Started{}, fmt.Errorf("%w for lease %s: %w", ErrVault, id, err)
 	}
 	if l, err = s.leases.StartAccount(ctx, h, id, &issued.Key); err != nil {
-		if rerr := s.revoke(ctx, issued.Key.ID); rerr != nil {
+		if rerr := s.revoke(ctx, h.Customer, l.Account, issued.Key.ID); rerr != nil {
 			return Started{}, &UnrevokedError{KeyID: issued.Key.ID, Start: err, Revoke: rerr}
 		}
 		return Started{}, err
@@ -168,7 +174,7 @@ func (s *Service) RevokeReleased(ctx context.Context, c eventlog.CustomerID) (in
 		if !s.due(l.ID) {
 			continue
 		}
-		if err := s.revoke(ctx, l.KeyID); err != nil {
+		if err := s.revoke(ctx, c, l.Account, l.KeyID); err != nil {
 			s.later(l.ID)
 			errs = append(errs, fmt.Errorf("modelkey: revoke key %s of lease %s: %w", l.KeyID, l.ID, err))
 			break

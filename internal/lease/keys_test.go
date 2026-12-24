@@ -71,6 +71,19 @@ func TestStartAccountStartsAModelCallWithItsKey(t *testing.T) {
 }
 
 // With no vault the step starts with no key, and nothing is to revoke.
+// A key is one lease's: another lease cannot start with it, since its
+// release would revoke it.
+func TestStartAccountRefusesAnotherLeasesKey(t *testing.T) {
+	svc, clock, h := newTestService(t, Options{})
+	key := &Key{ID: "openai/creds/step/k1", ExpiresAt: clock.Now().Add(time.Hour)}
+	if _, err := svc.StartAccount(t.Context(), h, accountLease(t, svc, h).ID, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.StartAccount(t.Context(), h, accountLease(t, svc, h).ID, key); !errors.Is(err, ErrMove) {
+		t.Errorf("a second lease with the same key: %v, want ErrMove", err)
+	}
+}
+
 func TestStartAccountWithNoKey(t *testing.T) {
 	svc, _, h := newTestService(t, Options{})
 	l, err := svc.StartAccount(t.Context(), h, accountLease(t, svc, h).ID, nil)

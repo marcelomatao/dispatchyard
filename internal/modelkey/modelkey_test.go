@@ -16,9 +16,37 @@ import (
 
 const acme = eventlog.CustomerID("acme")
 
+// A step that got its key from the vault itself starts with no key from the
+// broker, which revokes that key as its account's once the lease is
+// released. A key of another lease is refused.
+func TestStartWithTheStepsOwnKey(t *testing.T) {
+	f := newFixture(t, true)
+	h := f.holder(t, "build-bot")
+	id, other := f.granted(t, h), f.granted(t, h)
+	own := &lease.Key{ID: "openai/creds/step/own", ExpiresAt: f.now.Add(time.Hour)}
+	got, err := f.svc.Start(t.Context(), h, id, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Wrapped != "" || got.Lease.State != lease.Running || got.Lease.KeyID != own.ID || len(f.vault.issued) != 0 {
+		t.Errorf("started %+v, issued %v; want no key from the broker", got, f.vault.issued)
+	}
+	if _, err := f.svc.Start(t.Context(), h, other, own); !errors.Is(err, lease.ErrMove) {
+		t.Errorf("a lease with another's key: %v, want ErrMove", err)
+	}
+	if _, err := f.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 1 ||
+		!slices.Equal(f.vault.revoked, []string{own.ID}) || !slices.Equal(f.vault.revokedFor, []string{"acme/openai"}) {
+		t.Errorf("revoked %d, %v: %v for %v", n, err, f.vault.revoked, f.vault.revokedFor)
+	}
+}
+
 // fakeVault issues numbered keys and records what it revoked.
 type fakeVault struct {
 	issued, revoked []string
+	revokedFor      []string
 	within          time.Duration
 	customer        eventlog.CustomerID
 	failIssue       bool
@@ -37,12 +65,13 @@ func (f *fakeVault) IssueKey(_ context.Context, c eventlog.CustomerID, id, accou
 	return Issued{Wrapped: "wrap-of-" + k, Key: lease.Key{ID: k}}, nil
 }
 
-func (f *fakeVault) RevokeKey(_ context.Context, keyID string) error {
+func (f *fakeVault) RevokeKey(_ context.Context, c eventlog.CustomerID, account, keyID string) error {
 	f.tries++
 	if f.failRevoke {
 		return errors.New("sealed")
 	}
 	f.revoked = append(f.revoked, keyID)
+	f.revokedFor = append(f.revokedFor, string(c)+"/"+account)
 	return nil
 }
 
@@ -106,7 +135,7 @@ func TestStartIssuesAndReleaseRevokes(t *testing.T) {
 	f := newFixture(t, true)
 	h := f.holder(t, "build-bot")
 	id := f.granted(t, h)
-	got, err := f.svc.Start(t.Context(), h, id)
+	got, err := f.svc.Start(t.Context(), h, id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +179,14 @@ func TestVaultFailures(t *testing.T) {
 	h := f.holder(t, "build-bot")
 	id := f.granted(t, h)
 	f.vault.failIssue = true
-	if _, err := f.svc.Start(t.Context(), h, id); !errors.Is(err, ErrVault) {
+	if _, err := f.svc.Start(t.Context(), h, id, nil); !errors.Is(err, ErrVault) {
 		t.Fatalf("start with no key: %v, want ErrVault", err)
 	}
 	if l := f.lease(t, id); l.State != lease.Granted {
 		t.Fatalf("after no key the lease is %s, want granted", l.State)
 	}
 	f.vault.failIssue = false
-	if _, err := f.svc.Start(t.Context(), h, id); err != nil {
+	if _, err := f.svc.Start(t.Context(), h, id, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
@@ -185,7 +214,7 @@ func TestAFailedRevokeEndsThePass(t *testing.T) {
 	h := f.holder(t, "build-bot")
 	for range 3 {
 		id := f.granted(t, h)
-		if _, err := f.svc.Start(t.Context(), h, id); err != nil {
+		if _, err := f.svc.Start(t.Context(), h, id, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
@@ -216,7 +245,7 @@ func TestAFailedRevokeEndsThePass(t *testing.T) {
 func TestAnotherAgentGetsNoKey(t *testing.T) {
 	f := newFixture(t, true)
 	id := f.granted(t, f.holder(t, "build-bot"))
-	if _, err := f.svc.Start(t.Context(), f.holder(t, "docs-bot"), id); !errors.Is(err, lease.ErrNoLease) {
+	if _, err := f.svc.Start(t.Context(), f.holder(t, "docs-bot"), id, nil); !errors.Is(err, lease.ErrNoLease) {
 		t.Errorf("another agent's start: %v, want ErrNoLease", err)
 	}
 	if len(f.vault.issued) != 0 || f.lease(t, id).State != lease.Granted {
@@ -237,7 +266,7 @@ func TestAKeyForALeaseThatCannotStartIsRevoked(t *testing.T) {
 		}
 	}}
 	svc := New(f.store, Options{Vault: racing})
-	if _, err := svc.Start(t.Context(), h, id); !errors.Is(err, lease.ErrMove) {
+	if _, err := svc.Start(t.Context(), h, id, nil); !errors.Is(err, lease.ErrMove) {
 		t.Fatalf("start: %v, want ErrMove", err)
 	}
 	if !slices.Equal(f.vault.revoked, f.vault.issued) || len(f.vault.issued) != 1 {
@@ -258,7 +287,7 @@ func TestAKeyThatCannotBeRevokedIsNamed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	_, err := New(f.store, Options{Vault: racing}).Start(t.Context(), h, id)
+	_, err := New(f.store, Options{Vault: racing}).Start(t.Context(), h, id, nil)
 	u, ok := errors.AsType[*UnrevokedError](err)
 	if !ok || !errors.Is(err, lease.ErrMove) || u.KeyID != "openai/creds/"+id || u.Revoke == nil {
 		t.Fatalf("start: %#v, want an UnrevokedError naming the key", err)
@@ -282,7 +311,7 @@ func (v *startingVault) IssueKey(ctx context.Context, c eventlog.CustomerID, id,
 func TestNoVault(t *testing.T) {
 	f := newFixture(t, false)
 	h := f.holder(t, "build-bot")
-	got, err := f.svc.Start(t.Context(), h, f.granted(t, h))
+	got, err := f.svc.Start(t.Context(), h, f.granted(t, h), nil)
 	if err != nil || got.Lease.State != lease.Running || got.Wrapped != "" || got.VaultAddress != "" {
 		t.Fatalf("started %+v, %v", got, err)
 	}
