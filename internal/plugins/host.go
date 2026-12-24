@@ -15,8 +15,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -162,7 +164,12 @@ func (h *Host) launch(ctx context.Context, name string, program []byte, a Approv
 	}
 	argv := []string{path}
 	if len(h.Sandbox) > 0 {
-		argv = slices.Concat(h.Sandbox, rulesOf(dir, a, m, grants).Args(), []string{"--", path})
+		rules, err := rulesOf(dir, a, m, grants)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return nil, err
+		}
+		argv = slices.Concat(h.Sandbox, rules.Args(), []string{"--", path})
 	}
 	cmd, stderr, err := start(ctx, dir, argv)
 	if err != nil {
@@ -209,18 +216,39 @@ func start(ctx context.Context, dir string, argv []string) (*exec.Cmd, io.Reader
 }
 
 // rulesOf is what plugin a, in dir, may reach in its sandbox: its own
-// directory, the reads its approval names, and the port of each network
-// grant of its manifest, written host:port or as a URL.
-func rulesOf(dir string, a Approval, m Manifest, grants map[string]string) sandbox.Rules {
+// directory, the reads its approval names, and the ports of each network
+// grant of its manifest. A network grant with an address it cannot read is
+// refused: the plugin would start and then reach nothing.
+func rulesOf(dir string, a Approval, m Manifest, grants map[string]string) (sandbox.Rules, error) {
 	r := sandbox.Rules{Dir: dir, Read: a.Reads}
 	for _, n := range m.Needs {
-		if n.Kind == "network" {
-			if p := portOf(grants[n.Name]); p > 0 {
-				r.TCP = append(r.TCP, p)
-			}
+		if n.Kind != "network" {
+			continue
 		}
+		ports, err := portsOf(grants[n.Name])
+		if err != nil {
+			return sandbox.Rules{}, fmt.Errorf("%w: plugin %q: network grant %q: %w", ErrInvalid, a.Name, n.Name, err)
+		}
+		r.TCP = append(r.TCP, ports...)
 	}
-	return r
+	return r, nil
+}
+
+// portsOf are the TCP ports of a network grant's addresses, each host:port
+// or a URL, separated by commas or spaces.
+func portsOf(grant string) ([]uint16, error) {
+	var ports []uint16
+	for _, addr := range strings.FieldsFunc(grant, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		p := portOf(addr)
+		if p == 0 {
+			return nil, fmt.Errorf("%q is not host:port or a URL", addr)
+		}
+		ports = append(ports, p)
+	}
+	if len(ports) == 0 {
+		return nil, errors.New("it names no address")
+	}
+	return ports, nil
 }
 
 // portOf is the TCP port of addr, host:port or a URL, or 0.

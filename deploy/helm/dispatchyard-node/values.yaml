@@ -1,5 +1,5 @@
-# Values of the dispatchyard-node chart. Nothing here is secret: the nodes'
-# join codes come from a Secret you make, named below.
+# Values of the dispatchyard-node chart. Nothing here is secret: join codes,
+# where the nodes use them, come from a Secret you make, named below.
 
 image:
   repository: ghcr.io/marcelomatao/dispatchyard
@@ -21,11 +21,26 @@ broker:
     name: ""
     key: ca.crt
 
+# How the nodes join. Set exactly one of nodeTokens.audience and
+# joinCodes.secretName.
+#
+# With nodeTokens, a node joins with the service account token the kubelet
+# projects into its agent's pod, which the cluster signs and which names the
+# node, so there is no code to make or to keep. An admin lists the cluster in
+# the brokers' machine_clusters_file, with this audience and the service
+# account the chart makes, named as the DaemonSet is. It needs Kubernetes
+# 1.30 or later.
+nodeTokens:
+  # What the tokens are issued for: a name of the brokers' own, which
+  # nothing else in the cluster accepts.
+  audience: ""
+
 # A Secret holding one join code for each node, under the node's name, as
 # an admin made them on the board's Join a machine page, each for the
 # machine of that name. A node's agent joins with its own code the first
 # time it starts, and keeps its identity on the node from then on. A node
-# with no code in it waits until one is added. Required.
+# with no code in it waits until one is added. Every agent's pod can read
+# the whole Secret, so prefer nodeTokens.
 joinCodes:
   secretName: ""
 

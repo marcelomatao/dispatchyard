@@ -156,6 +156,10 @@ type Settings struct {
 	MachineListen     string `json:"machine_listen"`
 	MachineCACertFile string `json:"machine_ca_cert_file"`
 	MachineCAKeyFile  string `json:"machine_ca_key_file"`
+	// MachineClustersFile is the JSON file of the Kubernetes clusters whose
+	// nodes join with their agents' service account tokens, with no join
+	// code. It needs the three settings above. Empty lists none.
+	MachineClustersFile string `json:"machine_clusters_file"`
 	// PluginsFile is the JSON file of the plugins an admin approved: the
 	// publishers whose signatures count, and each plugin's program and
 	// grants (see plugins.LoadApprovals). Empty starts no plugin.
@@ -282,7 +286,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"oidc_client_secret", string(s.OIDCClientSecret)},
 		{"roles_file", s.RolesFile},
 		{"machine_listen", s.MachineListen}, {"machine_ca_cert_file", s.MachineCACertFile},
-		{"machine_ca_key_file", s.MachineCAKeyFile},
+		{"machine_ca_key_file", s.MachineCAKeyFile}, {"machine_clusters_file", s.MachineClustersFile},
 		{"runners", s.Runners},
 	} {
 		if f.v != "" {
@@ -361,7 +365,8 @@ func (s Settings) checkCluster(p *problems) {
 }
 
 // checkMachines checks the settings machine_listen, machine_ca_cert_file
-// and machine_ca_key_file: all three or none.
+// and machine_ca_key_file: all three or none, and machine_clusters_file
+// only with them.
 func (s Settings) checkMachines(p *problems) {
 	set := 0
 	for _, v := range []string{s.MachineListen, s.MachineCACertFile, s.MachineCAKeyFile} {
@@ -371,6 +376,10 @@ func (s Settings) checkMachines(p *problems) {
 	}
 	switch {
 	case set == 0:
+		if s.MachineClustersFile != "" {
+			p.invalidf("machine_clusters_file needs machine_listen, machine_ca_cert_file and machine_ca_key_file: " +
+				"its nodes join on the machines' port")
+		}
 		return
 	case set < 3:
 		p.invalidf("machine_listen, machine_ca_cert_file and machine_ca_key_file go together: " +

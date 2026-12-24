@@ -20,6 +20,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // The plugin's name, kind and version, as its manifest gives them.
@@ -132,7 +134,7 @@ func namesHost(pattern, name string) bool {
 }
 
 // parseMachines reads lines of name=user@host[:port]; the port is 22
-// when not given.
+// when not given. A machine named customer/name is that customer's alone.
 func parseMachines(s string) (map[string]machine, error) {
 	out := map[string]machine{}
 	for line := range strings.Lines(s) {
@@ -142,7 +144,8 @@ func parseMachines(s string) (map[string]machine, error) {
 		}
 		name, where, ok := strings.Cut(line, "=")
 		user, host, ok2 := strings.Cut(where, "@")
-		if !ok || !ok2 || !isWord(name) || !isWord(user) || !isWord(host) || out[name].addr != "" {
+		_, _, named := plugins.GrantName(name)
+		if !ok || !ok2 || !named || !isWord(name) || !isWord(user) || !isWord(host) || out[name].addr != "" {
 			return nil, fmt.Errorf("sshrunner: machines: %q is not one new name=user@host[:port]", line)
 		}
 		if _, _, err := net.SplitHostPort(host); err != nil {

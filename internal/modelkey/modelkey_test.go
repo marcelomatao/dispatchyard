@@ -20,17 +20,18 @@ const acme = eventlog.CustomerID("acme")
 type fakeVault struct {
 	issued, revoked []string
 	within          time.Duration
+	customer        eventlog.CustomerID
 	failIssue       bool
 	failRevoke      bool
 	// tries counts the revokes asked for, done or not.
 	tries int
 }
 
-func (f *fakeVault) IssueKey(_ context.Context, id, account string, within time.Duration) (Issued, error) {
+func (f *fakeVault) IssueKey(_ context.Context, c eventlog.CustomerID, id, account string, within time.Duration) (Issued, error) {
 	if f.failIssue {
 		return Issued{}, errors.New("sealed")
 	}
-	f.within = within
+	f.within, f.customer = within, c
 	k := account + "/creds/" + id
 	f.issued = append(f.issued, k)
 	return Issued{Wrapped: "wrap-of-" + k, Key: lease.Key{ID: k}}, nil
@@ -110,8 +111,8 @@ func TestStartIssuesAndReleaseRevokes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Lease.State != lease.Running || got.Wrapped != "wrap-of-openai/creds/"+id ||
-		got.VaultAddress != "https://bao.example.com:8200" || f.vault.within != DefaultUnwrapWithin {
-		t.Fatalf("started %+v, unwrap within %v", got, f.vault.within)
+		got.VaultAddress != "https://bao.example.com:8200" || f.vault.within != DefaultUnwrapWithin || f.vault.customer != acme {
+		t.Fatalf("started %+v, unwrap within %v for %q", got, f.vault.within, f.vault.customer)
 	}
 	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 0 {
 		t.Errorf("a running lease's key revoked: %d, %v", n, err)
@@ -272,9 +273,9 @@ type startingVault struct {
 	start func()
 }
 
-func (v *startingVault) IssueKey(ctx context.Context, id, account string, within time.Duration) (Issued, error) {
+func (v *startingVault) IssueKey(ctx context.Context, c eventlog.CustomerID, id, account string, within time.Duration) (Issued, error) {
 	v.start()
-	return v.fakeVault.IssueKey(ctx, id, account, within)
+	return v.fakeVault.IssueKey(ctx, c, id, account, within)
 }
 
 // With no vault a model call starts with no key, and nothing is revoked.

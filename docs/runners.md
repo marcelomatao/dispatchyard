@@ -28,7 +28,8 @@ machine. Each plugin is one that `plugins_file` approves, of kind
 ```
 
 The machine names are the ones leases are granted on, which the plugin's
-own `machines` grant also gives. Local mode refuses the setting.
+own `machines` or `nodes` grant also gives, there too with the customer
+in front if the machine is one customer's alone. Local mode refuses the setting.
 
 ## Each machine still reports its room
 
