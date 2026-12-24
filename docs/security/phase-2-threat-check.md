@@ -71,6 +71,17 @@ folder, checkpoint folder and Postgres log.
   that every broker can read every customer's wrapped keys, are as they were with one
   broker.
 
+## Fixed since this check
+
+- **Item 1, on Linux:** a plugin the broker starts runs in a Landlock sandbox, which
+  keeps it from the broker's files. In the Helm chart each plugin runs in a container
+  and as a user of its own, and the broker's container has none of its secrets
+  (`docs/plugins.md`).
+- **Item 3, for ports:** the sandbox lets a plugin connect only to the ports of its
+  network grants, on Linux 6.7 or later. It does not bound the hosts.
+- **Item 4:** each release has the four plugins, signed, with an SBOM, and
+  `dispatchyard plugins sign` signs one.
+
 ## Open items
 
 Severity is for a cluster broker that one team uses.

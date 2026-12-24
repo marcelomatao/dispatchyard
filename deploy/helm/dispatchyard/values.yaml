@@ -228,7 +228,8 @@ plugins:
   # {persistentVolumeClaim: {claimName: NAME}}. Required with plugins.
   programs: {}
   # The secrets granted to plugins, each from a Secret's key into the file
-  # /etc/dispatchyard/keys/plugin-FILE, readable by the broker's user only.
+  # /etc/dispatchyard/keys/plugin-FILE, in the containers of the plugins
+  # whose grants name that path, and in no other, the broker's included.
   #   - {file: slack-token, secretName: dispatchyard-slack, key: token}
   secrets: []
   # The vault plugin the broker takes its own secrets and the model calls'
@@ -239,9 +240,16 @@ plugins:
   # The notifier plugin that tells people of blockers only they may answer.
   # Optional.
   notifier: ""
+  # Each plugin's container's own.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 256Mi
   # What the plugins may reach, as NetworkPolicy peers on these ports, such
-  # as the vault or Slack's API. A plugin runs in the broker's pod, so the
-  # broker may reach them too.
+  # as the vault or Slack's API. A plugin runs in the broker's pod, in a
+  # container of its own, so the broker may reach them too.
   egress:
     to: []
     ports: []

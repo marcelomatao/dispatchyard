@@ -182,29 +182,62 @@ if render "$good" "$copy" | awk '/^# Source: / { on = ($0 == "# Source: dispatch
 else
 	pass "values-good-checkpoint-copy.yaml: the ConfigMap holds the key's file name only"
 fi
-# Plugins: none by default; with some, the plugins file, the programs
-# read-only from their volume, a place to run them from, their secrets
-# among the copied keys, the vault and notifier settings, and their peers.
+# Plugins: none by default; with some, each in a container of its own with
+# its programs, its own plugins file and its own secrets, the broker with
+# their sockets alone, the vault and notifier settings, and their peers.
 expect_json values-good.yaml 'has("plugins_file") or has("vault_plugin") or has("notifier_plugin") | not' "$good"
 plugins="$here/values-good-plugins.yaml"
 expect_json values-good-plugins.yaml '.plugins_file == "/etc/dispatchyard/settings/plugins.json" and
-	.plugins_dir == "/var/run/dispatchyard/plugins" and .vault_plugin == "openbao" and
+	(has("plugins_dir") | not) and .vault_plugin == "openbao" and
 	.vault_address == "https://bao.example.com:8200" and .notifier_plugin == "slack"' "$good" "$plugins"
 plugins_file="$(render "$good" "$plugins" |
 	awk '/^  plugins.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
-if jq -e '[.plugins[].name] == ["openbao", "slack"] and .publishers[0].name == "acme"' <<<"$plugins_file" >/dev/null; then
-	pass "values-good-plugins.yaml: plugins.json holds the approvals"
+if jq -e '.plugins == [{name: "openbao", socket: "/var/run/dispatchyard/plugins/openbao/plugin.sock"},
+	{name: "slack", socket: "/var/run/dispatchyard/plugins/slack/plugin.sock"}]' <<<"$plugins_file" >/dev/null; then
+	pass "values-good-plugins.yaml: the broker's plugins.json holds the sockets alone"
 else
-	fail "values-good-plugins.yaml: plugins.json is not the approvals given: $plugins_file"
+	fail "values-good-plugins.yaml: the broker's plugins.json is not the sockets alone: $plugins_file"
+fi
+slack_file="$(render "$good" "$plugins" |
+	awk '/^  slack.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
+if jq -e '[.plugins[].name] == ["slack"] and .publishers[0].name == "acme" and
+	.plugins[0].grants.token == "/etc/dispatchyard/keys/plugin-slack-token"' <<<"$slack_file" >/dev/null; then
+	pass "values-good-plugins.yaml: slack.json approves that plugin alone"
+else
+	fail "values-good-plugins.yaml: slack.json is not that plugin's approval: $slack_file"
+fi
+# container prints one container of the rendered broker's pod.
+container() {
+	render "$good" "$plugins" | awk -v want="        - name: $1" \
+		'/^      [a-z]/ { on = 0 } /^        - name: / { on = ($0 == want) } on'
+}
+broker="$(container broker)"
+if [ -n "$broker" ] && ! grep -E 'plugin-programs|-keys, |-secret, |-run, |-file, ' <<<"$broker" >/dev/null &&
+	grep -qF 'name: plugin-slack-socket, mountPath: /var/run/dispatchyard/plugins/slack' <<<"$broker"; then
+	pass "values-good-plugins.yaml: the broker's container has the plugins' sockets alone"
+else
+	fail "values-good-plugins.yaml: the broker's container has more of the plugins than their sockets: $broker"
+fi
+slack="$(container plugin-slack)"
+if grep -qF 'runAsUser: 65533' <<<"$slack" && grep -qF 'name: plugin-slack-keys, mountPath' <<<"$slack" &&
+	! grep -E 'name: (keys|tls|data|settings|plugin-openbao)|PGPASSWORD|secretKeyRef' <<<"$slack" >/dev/null; then
+	pass "values-good-plugins.yaml: a plugin's container has a user of its own and nothing of the broker's"
+else
+	fail "values-good-plugins.yaml: the Slack plugin's container: $slack"
+fi
+if container plugin-openbao | grep -F 'keys' >/dev/null; then
+	fail "values-good-plugins.yaml: a plugin with no secret has some"
+else
+	pass "values-good-plugins.yaml: a plugin with no secret has none"
 fi
 for re in '^            - \{name: plugin-programs, mountPath: /opt/dispatchyard/plugins, readOnly: true\}$' \
-	'^            - \{name: plugin-run, mountPath: /var/run/dispatchyard/plugins\}$' \
+	'^        - name: copy-keys-slack$' '^            - /var/run/dispatchyard/plugins/openbao/plugin\.sock$' \
 	'^            reference: registry\.example\.com/dispatchyard-plugins@sha256:0{64}$' \
 	'^                    - \{key: "token", path: "plugin-slack-token"\}$'; do
 	expect_line values-good-plugins.yaml deployment.yaml "$re" "$plugins"
 done
 expect_line values-good-plugins.yaml networkpolicy.yaml '^        - \{port: 8200, protocol: TCP\}$' "$plugins"
-if render "$good" | grep -E 'plugin-programs|plugin-run|plugins.json' >/dev/null; then
+if render "$good" | grep -E 'plugin-|plugins.json' >/dev/null; then
 	fail "values-good.yaml: something of plugins rendered with none approved"
 else
 	pass "values-good.yaml: nothing of plugins with none approved"

@@ -14,6 +14,7 @@ on:
       - "internal/server/**"
       - "internal/eventlog/**"
       - "internal/lease/**"
+      - "internal/plugins/**"
       - "sdk/go/**"
       - ".github/workflows/chart.yml"
   push:
@@ -25,6 +26,7 @@ on:
       - "internal/server/**"
       - "internal/eventlog/**"
       - "internal/lease/**"
+      - "internal/plugins/**"
       - "sdk/go/**"
       - ".github/workflows/chart.yml"
   schedule:
@@ -92,6 +94,8 @@ jobs:
             -o "$RUNNER_TEMP/image/linux/amd64/dispatchyard" ./cmd/dispatchyard
       - name: Build the takeover drill, which runs inside the kind node
         run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/takeover" ./deploy/helm/tests/takeover
+      - name: Build the Slack plugin, which the test signs and ships in an image
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/dispatchyard-slack" ./cmd/dispatchyard-slack
       - name: Build the image, locally only
         run: |
           docker build --platform linux/amd64 -f deploy/container/Dockerfile \
@@ -100,4 +104,5 @@ jobs:
         env:
           BINARY: ${{ runner.temp }}/image/linux/amd64/dispatchyard
           TAKEOVER: ${{ runner.temp }}/takeover
+          SLACK_PLUGIN: ${{ runner.temp }}/dispatchyard-slack
         run: deploy/helm/tests/test-install.sh

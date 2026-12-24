@@ -29,6 +29,29 @@ data:
   {{- end }}
   {{- end }}
   {{- if .Values.plugins.approvals.plugins }}
+  # Where the broker reaches each plugin, and nothing it was granted: the
+  # plugins run in containers of their own.
   plugins.json: |-
-    {{- toJson .Values.plugins.approvals | nindent 4 }}
+    {{- $sockets := list }}
+    {{- range .Values.plugins.approvals.plugins }}
+    {{- $sockets = append $sockets (dict "name" .name "socket" (printf "/var/run/dispatchyard/plugins/%s/plugin.sock" .name)) }}
+    {{- end }}
+    {{- toJson (dict "plugins" $sockets) | nindent 4 }}
   {{- end }}
+{{- if .Values.plugins.approvals.plugins }}
+---
+# Each plugin's own plugins file, which only its container mounts: the
+# publishers, and that plugin with its grants. A secret's grant is a path.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dispatchyard.fullname" . }}-plugins
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dispatchyard.labels" . | nindent 4 }}
+data:
+  {{- range .Values.plugins.approvals.plugins }}
+  {{ .name }}.json: |-
+    {{- toJson (dict "publishers" (default (list) $.Values.plugins.approvals.publishers) "plugins" (list .)) | nindent 4 }}
+  {{- end }}
+{{- end }}
