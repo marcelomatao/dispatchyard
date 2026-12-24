@@ -29,6 +29,74 @@ builds:
       - -s -w -X main.version=v{{ .Version }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  # The four plugin programs (plan item B4), for Linux only, where plugins
+  # run. Each is signed with its manifest after it is built, by
+  # scripts/sign-plugin.sh, with the key PLUGIN_SIGNING_KEY_FILE names.
+  - id: plugin-slack
+    main: ./cmd/dispatchyard-slack
+    binary: dispatchyard-slack
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/slack/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
+  - id: plugin-openbao
+    main: ./cmd/dispatchyard-openbao
+    binary: dispatchyard-openbao
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/openbao/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
+  - id: plugin-ssh-runner
+    main: ./cmd/dispatchyard-ssh-runner
+    binary: dispatchyard-ssh-runner
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/sshrunner/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
+  - id: plugin-kubernetes-runner
+    main: ./cmd/dispatchyard-kubernetes-runner
+    binary: dispatchyard-kubernetes-runner
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/kuberunner/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
+
 archives:
   - id: dispatchyard
     ids: [dispatchyard]
@@ -41,6 +109,39 @@ archives:
         info:
           mtime: "{{ .CommitDate }}"
       - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
+
+  # The four plugins for one platform, each with its manifest and its
+  # signature beside it, under the names the broker reads.
+  - id: plugins
+    ids: [plugin-slack, plugin-openbao, plugin-ssh-runner, plugin-kubernetes-runner]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}-plugins_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/slack/manifest.json
+        dst: dispatchyard-slack.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/openbao/manifest.json
+        dst: dispatchyard-openbao.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/sshrunner/manifest.json
+        dst: dispatchyard-ssh-runner.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/kuberunner/manifest.json
+        dst: dispatchyard-kubernetes-runner.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: "dist/plugin-sigs/{{ .Os }}_{{ .Arch }}/*.sig"
+        strip_parent: true
         info:
           mtime: "{{ .CommitDate }}"
 
