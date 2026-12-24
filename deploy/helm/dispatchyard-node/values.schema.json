@@ -26,6 +26,11 @@
         }
       }
     },
+    "nodeTokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"audience": {"type": "string"}}
+    },
     "joinCodes": {
       "type": "object",
       "additionalProperties": false,

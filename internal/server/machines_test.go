@@ -13,6 +13,8 @@ import (
 
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 
+	"github.com/marcelomatao/dispatchyard/internal/identity/kubenode"
+	"github.com/marcelomatao/dispatchyard/internal/identity/kubenode/kubenodetest"
 	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/join"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
@@ -43,9 +45,14 @@ func TestMachinesServeJoins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	east := kubenodetest.New(t, "east", "acme")
+	nodes, err := kubenode.New([]kubenode.Cluster{east.Cluster}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var addr string
 	store := memory.New()
-	m, err := Machines{Listen: "127.0.0.1:0", CA: ca, Ready: func(a string) { addr = a }}.start(
+	m, err := Machines{Listen: "127.0.0.1:0", CA: ca, Nodes: nodes, Ready: func(a string) { addr = a }}.start(
 		t.Context(), store, pair, nil, lease.Policy{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +75,10 @@ func TestMachinesServeJoins(t *testing.T) {
 	}
 	if _, err := c.Renew(t.Context(), id); err != nil {
 		t.Errorf("Renew: %v", err)
+	}
+	if n, err := c.JoinNode(t.Context(), east.Token(t, "node-1", time.Now())); err != nil ||
+		n.SPIFFEID != "spiffe://dy.example.test/customer/acme/machine/node-1" {
+		t.Errorf("JoinNode: %+v, %v", n, err)
 	}
 	// The lease routes are served: a lease this machine does not hold is
 	// not found.
