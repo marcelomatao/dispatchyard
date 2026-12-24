@@ -3,6 +3,7 @@
 # and check that the broker is ready and refuses what it should.
 #
 #   IMAGE=dispatchyard:ci BINARY=path/to/dispatchyard TAKEOVER=path/to/takeover \
+#   SLACK_PLUGIN=path/to/dispatchyard-slack \
 #   KIND_NODE_IMAGE=kindest/node:...@sha256:... DEX_IMAGE=... POSTGRES_IMAGE=... \
 #   deploy/helm/tests/test-install.sh
 #
@@ -12,8 +13,10 @@
 # the namespace dy, which enforces the restricted Pod Security Standard. It
 # checks the health endpoint over TLS, that the board sends people to sign
 # in, that an MCP call with no token gets 401, that the machines' port
-# refuses a report with no machine certificate, and that the broker runs as
-# 65532 on a read-only root filesystem; then upgrades, which runs migrate
+# refuses a report with no machine certificate, that the broker runs as
+# 65532 on a read-only root filesystem, and that the Slack plugin, signed
+# here and shipped in an image volume, runs in a container of its own with
+# its token, which the broker's container has not; then upgrades, which runs migrate
 # again; then upgrades to two brokers and runs the takeover drill
 # (tests/takeover), which removes the leader while it grants leases and
 # checks in the log that none was granted twice; and uninstalls. Every password and secret is random, made here.
@@ -21,7 +24,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 chart="$here/../dispatchyard"
-: "${IMAGE:?}" "${BINARY:?}" "${TAKEOVER:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
+: "${IMAGE:?}" "${BINARY:?}" "${TAKEOVER:?}" "${SLACK_PLUGIN:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
 cluster=dy-chart
 node="$cluster-control-plane"
 work="$(mktemp -d)"
@@ -81,9 +84,37 @@ cp "$BINARY" "$work/dispatchyard"
 cp "$TAKEOVER" "$work/takeover"
 chmod -R a+rX "$work"
 
+step "the Slack plugin, signed, in an image of its own"
+mkdir "$work/plugins"
+cp "$SLACK_PLUGIN" "$work/plugins/dispatchyard-slack"
+cp "$here/../../../internal/plugins/slack/manifest.json" "$work/plugins/dispatchyard-slack.manifest.json"
+"$BINARY" plugins keygen --out "$work/ci.key"
+"$BINARY" plugins sign --key "$work/ci.key" "$work/plugins/dispatchyard-slack"
+chmod -R a+rX "$work/plugins"
+printf 'FROM scratch\nCOPY . /\n' >"$work/plugins.Dockerfile"
+docker build --platform linux/amd64 -t dispatchyard-plugins:ci -f "$work/plugins.Dockerfile" "$work/plugins"
+cat >"$work/values-plugins.yaml" <<EOF
+plugins:
+  approvals:
+    publishers: [{name: ci, key: "$(cat "$work/ci.pub")"}]
+    plugins:
+      - name: slack
+        publisher: ci
+        program: /opt/dispatchyard/plugins/dispatchyard-slack
+        grants:
+          channel: C0TEST
+          token: /etc/dispatchyard/keys/plugin-slack-token
+          api: https://slack.example.com/api
+          server: slack.example.com:443
+  programs: {image: {reference: "dispatchyard-plugins:ci", pullPolicy: Never}}
+  secrets: [{file: slack-token, secretName: dispatchyard-slack, key: token}]
+  notifier: slack
+EOF
+values=(-f "$here/values-install.yaml" -f "$work/values-plugins.yaml")
+
 step "a kind cluster"
 kind create cluster --name "$cluster" --image "$KIND_NODE_IMAGE" --config "$here/kind-config.yaml" --wait 180s
-kind load docker-image "$IMAGE" --name "$cluster"
+kind load docker-image "$IMAGE" dispatchyard-plugins:ci --name "$cluster"
 docker cp "$work/." "$node:/work"
 
 step "Postgres with TLS, and Dex, in dy-deps"
@@ -179,6 +210,7 @@ k -n dy create secret generic dispatchyard-keys --from-file=master.key=/work/mas
 	--from-file=answer.key=/work/answer.key --from-file=cp1.key=/work/cp1.key
 k -n dy create secret generic dispatchyard-machine-ca --from-file=machine-ca.crt=/work/machine-ca.crt \
 	--from-file=machine-ca.key=/work/machine-ca.key
+k -n dy create secret generic dispatchyard-slack --from-literal=token=xoxb-chart-test
 
 step "the namespace refuses a pod below the restricted level"
 if out="$(k -n dy run pss-probe --image="$IMAGE" --restart=Never --dry-run=server 2>&1)"; then
@@ -189,7 +221,7 @@ grep -F 'violates PodSecurity "restricted' <<<"$out"
 
 step "the chart refuses to install without TLS or sign-in"
 for unset in tls.secretName oidc.issuer oidc.clientSecret.secretName; do
-	if out="$(helm install refused "$chart" -n dy -f "$here/values-install.yaml" --set "$unset=" 2>&1)"; then
+	if out="$(helm install refused "$chart" -n dy "${values[@]}" --set "$unset=" 2>&1)"; then
 		echo "the chart installed with $unset unset"
 		exit 1
 	fi
@@ -197,7 +229,7 @@ for unset in tls.secretName oidc.issuer oidc.clientSecret.secretName; do
 done
 
 step "helm install"
-helm install dispatchyard "$chart" -n dy -f "$here/values-install.yaml" --wait --timeout 5m
+helm install dispatchyard "$chart" -n dy "${values[@]}" --wait --timeout 5m
 
 stop_forward() { docker exec "$node" pkill -f 'kubectl.* port-forward' || true; }
 
@@ -268,6 +300,23 @@ check_runtime() {
 	echo "copied keys: $modes"
 	[ "$modes" = "$(printf 'answer.key 400 65532\ncp1.key 400 65532\nmachine-ca.crt 400 65532\nmachine-ca.key 400 65532\nmaster.key 400 65532')" ] ||
 		{ echo "the copied keys are not answer.key, cp1.key, machine-ca.crt, machine-ca.key and master.key, mode 400, owned by 65532"; return 1; }
+
+	# The Slack plugin has a container and a user of its own, with its token.
+	# The broker, which would not have started without reaching the plugin,
+	# has its socket's folder and nothing else of it.
+	local plugin mounts
+	plugin="$(docker exec "$node" crictl ps --name '^plugin-slack$' --state Running -q | head -1)"
+	docker exec "$node" crictl inspect "$plugin" |
+		jq -e '.info.runtimeSpec.process.user.uid == 65533 and .info.runtimeSpec.root.readonly == true' >/dev/null ||
+		{ echo "the Slack plugin's container does not run as 65533 on a read-only root filesystem"; return 1; }
+	modes="$(docker exec "$node" sh -c "stat -c '%n %a %u' /var/lib/kubelet/pods/$uid/volumes/kubernetes.io~empty-dir/plugin-slack-keys/*" |
+		awk '{ n = $1; sub(/.*\//, "", n); print n, $2, $3 }')"
+	[ "$modes" = "plugin-slack-token 400 65533" ] ||
+		{ echo "the Slack plugin's secrets are not its token alone, mode 400, owned by 65533: $modes"; return 1; }
+	mounts="$(jq -r '.info.runtimeSpec.mounts[].destination' <<<"$spec" | grep -i plugin)"
+	[ "$mounts" = "/var/run/dispatchyard/plugins/slack" ] ||
+		{ echo "the broker's container has more of the plugins than a socket: $mounts"; return 1; }
+	echo "the Slack plugin runs as 65533, with its token, which the broker's container has not"
 }
 
 step "the broker answers over TLS and refuses what it should"
@@ -279,7 +328,7 @@ if k -n dy get jobs -o name | grep -F migrate; then
 fi
 
 step "helm upgrade runs migrate again"
-helm upgrade dispatchyard "$chart" -n dy -f "$here/values-install.yaml" --set podAnnotations.upgraded=yes \
+helm upgrade dispatchyard "$chart" -n dy "${values[@]}" --set podAnnotations.upgraded=yes \
 	--wait --timeout 5m
 k -n dy rollout status deploy/dispatchyard --timeout=120s
 check_broker
@@ -316,7 +365,7 @@ EOF
 peers="$(jq -cn --arg cidr "$node_ip/32" '[{ipBlock: {cidr: $cidr}}]')"
 issuers="$(jq -cn --arg cidr "$node_ip/32" '[{namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": "dy-deps"}},
 	podSelector: {matchLabels: {app: "dex"}}}, {ipBlock: {cidr: $cidr}}]')"
-helm upgrade dispatchyard "$chart" -n dy -f "$here/values-install.yaml" -f "$here/values-install-two.yaml" \
+helm upgrade dispatchyard "$chart" -n dy "${values[@]}" -f "$here/values-install-two.yaml" \
 	--set-json "networkPolicy.ingressFrom=$peers" --set-json "machines.ingressFrom=$peers" \
 	--set-json "networkPolicy.issuers.to=$issuers" --set-json 'networkPolicy.issuers.ports=[5556,9445]' \
 	--wait --timeout 5m

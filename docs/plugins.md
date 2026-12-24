@@ -156,10 +156,49 @@ if it has not ended. `plugins_dir` must allow running programs; without it,
 the system's directory for temporary files is used. Plugins run on Linux
 only, for now.
 
+## A plugin in a container of its own
+
+A plugin the broker starts is only as far from the broker as its sandbox
+keeps it, and the broker reads the plugin's secrets to hand them over. A
+plugin can instead run elsewhere, in a container and as a user of its own,
+and share only a unix socket with the broker. Then a taken-over broker can
+still ask the plugin for what it does, but cannot read its secrets, such as
+the vault's token, nor change what it was granted.
+
+Where the plugin runs, its own plugins file approves it, with its grants, and
+this command checks its signature, starts it in its sandbox and serves it:
+
+```sh
+dispatchyard plugins serve --plugins-file /etc/dispatchyard/plugin/plugins.json \
+  --name slack --socket /run/dispatchyard/slack/plugin.sock
+```
+
+It serves until it is told to stop, and exits with an error when the plugin
+ends, for its container to start again. The socket is open to its own user and
+group only, so run it in the broker's group. It passes on every call but the
+one that hands a plugin its grants.
+
+The broker's plugins file then names the plugin and its socket, and nothing
+else:
+
+```json
+{"plugins": [{"name": "slack", "socket": "/run/dispatchyard/slack/plugin.sock"}]}
+```
+
+The broker waits up to a minute for each such plugin to serve, checks that it
+says it has that name, and connects again when it comes back. It checks no
+signature itself: whoever can put a socket at that path is the plugin, so let
+only the plugin's container write there.
+
+The Helm chart always does this: each plugin in `plugins.approvals` gets a
+container in the broker's pod, as user 65533, with its own plugins file and
+the `plugins.secrets` that its grants name, and the broker's container gets
+the sockets. The pod's network policy is still one for all its containers.
+
 ## The sandbox
 
-A plugin runs as the broker's own user, so the broker keeps it in a
-Landlock sandbox, which needs Linux 5.13 or later with Landlock on. In
+A plugin that the broker starts runs as the broker's own user, so it is kept
+in a Landlock sandbox, which needs Linux 5.13 or later with Landlock on. In
 it, the plugin may:
 
 - read, run and write files in its own directory, where its socket is;
@@ -176,12 +215,13 @@ it, the plugin may:
   signal processes outside its sandbox nor reach their abstract unix
   sockets.
 
-The broker runs the plugin through its own program, as
+The broker, or `plugins serve`, runs the plugin through its own program, as
 `dispatchyard plugins sandbox`, which keeps itself to these rules and
 then becomes the plugin. On a kernel without Landlock, a broker with
-plugins to start refuses to start. The setting `plugins_sandbox` is
+plugins to start refuses to start, and so does `plugins serve`. The setting `plugins_sandbox` is
 `landlock` by default; `none` runs plugins unconfined, able to read every
 file the broker can, and is only for a system that cannot do better.
+`plugins serve` takes it as `--sandbox`.
 
 The sandbox does not stop a plugin from connecting to the broker's own
 unix sockets by their path, from reaching any host on a granted port, or

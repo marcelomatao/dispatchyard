@@ -25,6 +25,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/peercred"
 )
 
 // The test binary is its own fake plugin: started by the host, it has
@@ -290,5 +291,65 @@ func TestIntegrationStopKillsAPluginThatIgnoresSIGTERM(t *testing.T) {
 	}
 	if took := time.Since(start); took < 200*time.Millisecond {
 		t.Errorf("Stop took %v: the plugin ended on SIGTERM, which it ignores", took)
+	}
+}
+
+// A plugin exposed on a socket keeps its grants where it runs: a broker
+// whose plugins file names only that socket uses it, a socket left by one
+// that was killed is replaced, and Expose ends when the plugin does.
+func TestIntegrationAPluginExposedOnASocket(t *testing.T) {
+	w := newWorld(t, fakeManifest, grants(t))
+	sock := filepath.Join(w.host.Dir, "s")
+	expose := func(ctx context.Context) chan error {
+		done := make(chan error, 1)
+		go func() { done <- w.host.Expose(ctx, "fake", sock) }()
+		return done
+	}
+	broker := &Host{Approvals: Approvals{Plugins: []Approval{{Name: "fake", Socket: sock}}}, StartTimeout: 10 * time.Second}
+
+	writeFile(t, w.host.Dir, "s", "", 0o600) // what a killed one leaves
+	ctx, cancel := context.WithCancel(t.Context())
+	done := expose(ctx)
+	p, err := broker.Start(t.Context(), "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Stop() }()
+	w.log.waitFor(t, "grant token=s3cret")
+	if st, err := os.Stat(sock); err != nil || st.Mode().Perm() != 0o660 {
+		t.Errorf("the socket: %v, %v; want mode 0660", st, err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Expose ended by its context = %v", err)
+	}
+
+	// Its container starts again: the broker's connection finds it.
+	done = expose(t.Context())
+	again, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	if _, err := pluginv1.NewPluginClient(p.Conn).Describe(again, &pluginv1.DescribeRequest{}, grpc.WaitForReady(true)); err != nil {
+		t.Errorf("after the plugin started again: %v", err)
+	}
+	// The plugin's own process, found by its directory, is killed.
+	entries, err := filepath.Glob(filepath.Join(w.host.Dir, "fake-*", "plugin.sock"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the plugin's socket: %v, %v", entries, err)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(t.Context(), "unix", entries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := peercred.PID(conn)
+	_ = conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "ended") {
+		t.Errorf("Expose once its plugin was killed = %v", err)
 	}
 }

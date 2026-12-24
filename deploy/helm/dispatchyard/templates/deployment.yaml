@@ -74,6 +74,23 @@ spec:
           volumeMounts:
             - {name: keys-secret, mountPath: /etc/dispatchyard/keys-secret, readOnly: true}
             - {name: keys, mountPath: /etc/dispatchyard/keys}
+        {{- range .Values.plugins.approvals.plugins }}
+        {{- if include "dispatchyard.pluginSecrets" (dict "root" $ "plugin" .) }}
+        # The secrets granted to this plugin, for its container alone.
+        - name: copy-keys-{{ .name }}
+          image: {{ include "dispatchyard.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: [keys, install, --from, /etc/dispatchyard/keys-secret, --to, /etc/dispatchyard/keys]
+          securityContext:
+            {{- include "dispatchyard.pluginSecurityContext" $ | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: plugin-{{ .name }}-secret, mountPath: /etc/dispatchyard/keys-secret, readOnly: true}
+            - {name: plugin-{{ .name }}-keys, mountPath: /etc/dispatchyard/keys}
+        {{- end }}
+        {{- end }}
       containers:
         - name: broker
           image: {{ include "dispatchyard.image" . | quote }}
@@ -135,11 +152,45 @@ spec:
             - {name: trusted-ca, mountPath: /etc/dispatchyard/trusted-ca, readOnly: true}
             {{- end }}
             - {name: data, mountPath: /var/lib/dispatchyard}
-            {{- if .Values.plugins.approvals.plugins }}
-            - {name: plugin-programs, mountPath: /opt/dispatchyard/plugins, readOnly: true}
-            - {name: plugin-run, mountPath: /var/run/dispatchyard/plugins}
+            {{- range .Values.plugins.approvals.plugins }}
+            - {name: plugin-{{ .name }}-socket, mountPath: /var/run/dispatchyard/plugins/{{ .name }}}
             {{- end }}
             - {name: tmp, mountPath: /tmp}
+        {{- range .Values.plugins.approvals.plugins }}
+        # A plugin, in a container of its own and as a user of its own. The
+        # broker's container has none of its secrets, programs or grants, only
+        # its socket, and this one has nothing of the broker's. The program
+        # that starts it is the broker's own, which checks its signature.
+        - name: plugin-{{ .name }}
+          image: {{ include "dispatchyard.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - plugins
+            - serve
+            - --plugins-file
+            - /etc/dispatchyard/plugin/plugins.json
+            - --name
+            - {{ .name | quote }}
+            - --socket
+            - /var/run/dispatchyard/plugins/{{ .name }}/plugin.sock
+            - --dir
+            - /var/lib/dispatchyard/plugin
+          securityContext:
+            {{- include "dispatchyard.pluginSecurityContext" $ | nindent 12 }}
+          {{- with include "dispatchyard.preStop" $ }}
+          {{- . | nindent 10 }}
+          {{- end }}
+          resources:
+            {{- toYaml $.Values.plugins.resources | nindent 12 }}
+          volumeMounts:
+            - {name: plugin-{{ .name }}-file, mountPath: /etc/dispatchyard/plugin, readOnly: true}
+            - {name: plugin-programs, mountPath: /opt/dispatchyard/plugins, readOnly: true}
+            - {name: plugin-{{ .name }}-socket, mountPath: /var/run/dispatchyard/plugins/{{ .name }}}
+            - {name: plugin-{{ .name }}-run, mountPath: /var/lib/dispatchyard/plugin}
+            {{- if include "dispatchyard.pluginSecrets" (dict "root" $ "plugin" .) }}
+            - {name: plugin-{{ .name }}-keys, mountPath: /etc/dispatchyard/keys, readOnly: true}
+            {{- end }}
+        {{- end }}
       volumes:
         - name: settings
           configMap:
@@ -150,10 +201,9 @@ spec:
             secretName: {{ .Values.tls.secretName | quote }}
             items: [{key: tls.crt, path: tls.crt}, {key: tls.key, path: tls.key}]
             defaultMode: 0444
-        # The keys as the operator stored them, the secrets granted to
-        # plugins, the object store's secret key when checkpoints are copied,
-        # and the machines' CA when machines are served; only copy-keys reads
-        # them.
+        # The keys as the operator stored them, the object store's secret key
+        # when checkpoints are copied, and the machines' CA when machines are
+        # served; only copy-keys reads them.
         - name: keys-secret
           projected:
             defaultMode: 0444
@@ -164,12 +214,6 @@ spec:
                     - {key: master.key, path: master.key}
                     - {key: answer.key, path: answer.key}
                     - {key: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}, path: {{ printf "%s.key" .Values.keys.checkpointKeyID | quote }}}
-              {{- range .Values.plugins.secrets }}
-              - secret:
-                  name: {{ .secretName | quote }}
-                  items:
-                    - {key: {{ .key | quote }}, path: {{ printf "plugin-%s" .file | quote }}}
-              {{- end }}
               {{- with .Values.checkpointCopy }}
               {{- if .enabled }}
               - secret:
@@ -214,13 +258,37 @@ spec:
             medium: Memory
             sizeLimit: 16Mi
         {{- if .Values.plugins.approvals.plugins }}
-        # The plugins' programs as the operator ships them, and where the
-        # broker copies each one it checked and runs it from.
+        # The plugins' programs as the operator ships them. For each plugin:
+        # its own plugins file, its socket, which the broker mounts too, where
+        # its checked program is copied to and run from, and its secrets.
         - name: plugin-programs
           {{- toYaml .Values.plugins.programs | nindent 10 }}
-        - name: plugin-run
+        {{- range .Values.plugins.approvals.plugins }}
+        - name: plugin-{{ .name }}-file
+          configMap:
+            name: {{ $fullname }}-plugins
+            defaultMode: 0444
+            items: [{key: {{ .name }}.json, path: plugins.json}]
+        - name: plugin-{{ .name }}-socket
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: plugin-{{ .name }}-run
           emptyDir:
             sizeLimit: 512Mi
+        {{- $secrets := include "dispatchyard.pluginSecrets" (dict "root" $ "plugin" .) }}
+        {{- if $secrets }}
+        - name: plugin-{{ .name }}-secret
+          projected:
+            defaultMode: 0444
+            sources:
+              {{- $secrets | nindent 14 }}
+        - name: plugin-{{ .name }}-keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- end }}
+        {{- end }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

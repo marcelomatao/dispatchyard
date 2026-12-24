@@ -86,7 +86,7 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		return 2
 	}
 	if args[0] == "plugins" {
-		return runPlugins(args[1:], stdout, stderr)
+		return runPlugins(ctx, args[1:], stdout, stderr)
 	}
 	if args[0] == "exec" {
 		return runExec(ctx, args[1:], stdout, stderr)

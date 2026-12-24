@@ -116,6 +116,18 @@ value to set and why.
 {{- range (default (list) .approvals.plugins) -}}
 {{- $names = append $names .name -}}
 {{- end -}}
+{{- range $secret := .secrets -}}
+{{- $path := printf "/etc/dispatchyard/keys/plugin-%s" $secret.file -}}
+{{- $granted := false -}}
+{{- range (default (list) $v.plugins.approvals.plugins) -}}
+{{- if has $path (values (default (dict) .grants)) -}}
+{{- $granted = true -}}
+{{- end -}}
+{{- end -}}
+{{- if not $granted -}}
+{{- fail (printf "plugins.secrets has %q, but no plugin is granted %s" $secret.file $path) -}}
+{{- end -}}
+{{- end -}}
 {{- if and $names (not .programs) -}}
 {{- fail "plugins.programs is not set: the approved plugins' programs come from that volume; give it as a volume source" -}}
 {{- end -}}
@@ -191,7 +203,6 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- if $v.plugins.approvals.plugins -}}
 {{- $_ := set $s "plugins_file" "/etc/dispatchyard/settings/plugins.json" -}}
-{{- $_ := set $s "plugins_dir" "/var/run/dispatchyard/plugins" -}}
 {{- end -}}
 {{- with $v.plugins.vault.name -}}
 {{- $_ := set $s "vault_plugin" . -}}
@@ -215,6 +226,27 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- printf "%s@%s" $i.repository $i.digest -}}
 {{- else -}}
 {{- printf "%s:%s" $i.repository (default .Chart.AppVersion $i.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/* A plugin's: the restricted level, as a user other than the broker's. */}}
+{{- define "dispatchyard.pluginSecurityContext" -}}
+{{- include "dispatchyard.containerSecurityContext" . | replace "runAsUser: 65532" "runAsUser: 65533" -}}
+{{- end -}}
+
+{{/*
+The Secret sources of the secrets granted to one plugin, by the paths its
+grants name, or nothing.
+*/}}
+{{- define "dispatchyard.pluginSecrets" -}}
+{{- $grants := values (default (dict) .plugin.grants) -}}
+{{- range .root.Values.plugins.secrets -}}
+{{- if has (printf "/etc/dispatchyard/keys/plugin-%s" .file) $grants }}
+- secret:
+    name: {{ .secretName | quote }}
+    items:
+      - {key: {{ .key | quote }}, path: {{ printf "plugin-%s" .file | quote }}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

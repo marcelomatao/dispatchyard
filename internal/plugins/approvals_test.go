@@ -39,8 +39,19 @@ func TestLoadApprovals(t *testing.T) {
 	if a.keysOf("them") != nil {
 		t.Error("a publisher not in the file has a key")
 	}
+	if !a.Local() {
+		t.Error("a plugin with a program is not one the broker starts")
+	}
+	socket := func(extra string) string { return `{"plugins":[{"name":"slack"` + extra + `}]}` }
+	if a, err = LoadApprovals(writeFile(t, dir, "sockets.json", socket(`,"socket":"/run/dy/slack.sock"`), 0o600)); err != nil || a.Local() {
+		t.Errorf("a plugin with a socket: local %v, %v", a.Local(), err)
+	}
 	good := approvalsJSON(pub, "/usr/lib/dy/slack")
 	for name, bad := range map[string]string{
+		"a relative socket":    socket(`,"socket":"slack.sock"`),
+		"too long a socket":    socket(`,"socket":"/` + strings.Repeat("s", maxSocketPath) + `"`),
+		"a socket and grants":  socket(`,"socket":"/run/s","grants":{"channel":"#b"}`),
+		"a socket and program": socket(`,"socket":"/run/s","program":"/usr/lib/dy/slack"`),
 		"a relative program":   approvalsJSON(pub, "slack"),
 		"an unclean program":   approvalsJSON(pub, "/usr/lib/../lib/dy/slack"),
 		"an unknown publisher": strings.Replace(good, `"publisher":"us"`, `"publisher":"them"`, 1),

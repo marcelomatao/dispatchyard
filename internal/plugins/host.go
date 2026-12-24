@@ -37,6 +37,9 @@ const EnvSocket = "DISPATCHYARD_PLUGIN_SOCKET"
 const (
 	DefaultStartTimeout = 10 * time.Second
 	DefaultStopTimeout  = 5 * time.Second
+	// DefaultConnectTimeout is how long a plugin that runs elsewhere has to
+	// serve: its container may start after the broker's.
+	DefaultConnectTimeout = time.Minute
 )
 
 // maxProgram bounds a plugin's program.
@@ -73,13 +76,18 @@ type Plugin struct {
 // Start checks the named plugin's signature and approval and starts it:
 // a copy of the program that was checked, with an empty environment
 // but for EnvSocket, in its own directory. It returns once the plugin
-// serves, described itself as its manifest does, and took its grants.
+// serves, described itself as its manifest does, and took its grants. A
+// plugin approved with a socket runs already, elsewhere: Start connects to
+// it, checks its name, and its Manifest then has no needs.
 func (h *Host) Start(ctx context.Context, name string) (*Plugin, error) {
 	i := slices.IndexFunc(h.Approvals.Plugins, func(p Approval) bool { return p.Name == name })
 	if i < 0 {
 		return nil, fmt.Errorf("%w: no admin approved plugin %q", ErrNotApproved, name)
 	}
 	a := h.Approvals.Plugins[i]
+	if a.Socket != "" {
+		return h.connect(ctx, a)
+	}
 	program, m, err := h.verify(a)
 	if err != nil {
 		return nil, err
@@ -106,6 +114,9 @@ func (h *Host) Start(ctx context.Context, name string) (*Plugin, error) {
 func (h *Host) Check() error {
 	var errs []error
 	for _, a := range h.Approvals.Plugins {
+		if a.Socket != "" {
+			continue // checked where it runs
+		}
 		_, m, err := h.verify(a)
 		if err == nil {
 			_, err = a.granted(m)
@@ -361,21 +372,38 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	return b, nil
 }
 
-// ready waits for the plugin to serve, then checks what it says it is
-// and hands it its grants.
-func (p *Plugin) ready(ctx context.Context, timeout time.Duration, grants map[string]string) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+// connect returns the plugin that a's socket reaches, once it serves and
+// says it is a's.
+func (h *Host) connect(ctx context.Context, a Approval) (*Plugin, error) {
+	p := &Plugin{exited: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(ctx, h.timeout(h.StartTimeout, DefaultConnectTimeout))
 	defer cancel()
-	sock := filepath.Join(p.dir, "plugin.sock")
+	d, err := p.describe(ctx, func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", a.Socket)
+	})
+	if err == nil && d.GetName() != a.Name {
+		err = fmt.Errorf("%w: it says it is %q", ErrNotApproved, d.GetName())
+	}
+	if err != nil {
+		_ = p.Stop()
+		return nil, fmt.Errorf("plugins: plugin %q at %s: %w", a.Name, a.Socket, err)
+	}
+	p.Manifest = Manifest{Name: d.GetName(), Kind: d.GetKind(), Version: d.GetVersion()}
+	return p, nil
+}
+
+// describe connects with dial, waits for the plugin to serve, and returns
+// what it says it is.
+func (p *Plugin) describe(ctx context.Context, dial func(context.Context) (net.Conn, error)) (*pluginv1.DescribeResponse, error) {
 	conn, err := grpc.NewClient("passthrough:///plugin",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return p.dial(ctx, sock)
-		}))
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return dial(ctx) }))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	p.Conn = conn
+	started := time.Now()
 	health := healthpb.NewHealthClient(conn)
 	for {
 		r, err := health.Check(ctx, &healthpb.HealthCheckRequest{})
@@ -384,14 +412,23 @@ func (p *Plugin) ready(ctx context.Context, timeout time.Duration, grants map[st
 		}
 		select {
 		case <-p.exited:
-			return errors.New("it exited before it served")
+			return nil, errors.New("it exited before it served")
 		case <-ctx.Done():
-			return fmt.Errorf("it did not serve within %v", timeout)
+			return nil, fmt.Errorf("it did not serve within %v", time.Since(started).Round(time.Millisecond))
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	client := pluginv1.NewPluginClient(conn)
-	d, err := client.Describe(ctx, &pluginv1.DescribeRequest{})
+	return pluginv1.NewPluginClient(conn).Describe(ctx, &pluginv1.DescribeRequest{})
+}
+
+// ready waits for the plugin to serve, then checks what it says it is
+// and hands it its grants.
+func (p *Plugin) ready(ctx context.Context, timeout time.Duration, grants map[string]string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	d, err := p.describe(ctx, func(ctx context.Context) (net.Conn, error) {
+		return p.dial(ctx, filepath.Join(p.dir, "plugin.sock"))
+	})
 	if err != nil {
 		return err
 	}
@@ -403,7 +440,7 @@ func (p *Plugin) ready(ctx context.Context, timeout time.Duration, grants map[st
 	for _, n := range p.Manifest.Needs {
 		req.Grants = append(req.Grants, &pluginv1.Grant{Need: n.Name, Value: grants[n.Name]})
 	}
-	_, err = client.Configure(ctx, req)
+	_, err = pluginv1.NewPluginClient(p.Conn).Configure(ctx, req)
 	return err
 }
 
@@ -428,10 +465,14 @@ func (p *Plugin) dial(ctx context.Context, sock string) (net.Conn, error) {
 }
 
 // Stop asks the plugin to end, kills it if it has not within the stop
-// timeout, and removes its directory.
+// timeout, and removes its directory. A plugin that runs elsewhere it only
+// leaves.
 func (p *Plugin) Stop() error {
 	if p.Conn != nil {
 		_ = p.Conn.Close()
+	}
+	if p.cmd == nil {
+		return nil
 	}
 	_ = p.cmd.Process.Signal(syscall.SIGTERM)
 	select {
@@ -443,5 +484,6 @@ func (p *Plugin) Stop() error {
 	return os.RemoveAll(p.dir)
 }
 
-// Exited is closed once the plugin's process has ended.
+// Exited is closed once the plugin's process has ended, and never for a
+// plugin that runs elsewhere, whose Conn connects again when it is back.
 func (p *Plugin) Exited() <-chan struct{} { return p.exited }
