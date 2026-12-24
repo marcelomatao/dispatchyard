@@ -158,7 +158,7 @@ jobs:
       - name: The release config and its tests
         env:
           DISPATCHYARD_REQUIRE_GORELEASER: "1"
-        run: go test -count=1 -v -run 'Goreleaser|Container|Provenance|Pinned' ./scripts/
+        run: go test -count=1 -v -run 'Goreleaser|Container|Provenance|Pinned|SignPlugin|EveryPlugin' ./scripts/
 
   image:
     runs-on: ubuntu-latest
