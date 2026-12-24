@@ -24,6 +24,24 @@ for want in "kind: DaemonSet" "--kubernetes-pods" "/etc/dispatchyard/join-codes/
 	"priorityClassName: \"system-node-critical\""; do
 	if grep -qF -- "$want" <<<"$out"; then pass "renders $want"; else fail "does not render $want"; fi
 done
+if grep -qE "serviceAccountToken:|kind: ServiceAccount|--token-file" <<<"$out"; then
+	fail "join codes render a token"
+else
+	pass "join codes render no token"
+fi
+
+tokens="$("$helm" template t "$chart" --namespace dy-nodes --set broker.address=https://dy.example.com:8444 \
+	--set nodeTokens.audience=dispatchyard)"
+for want in "kind: ServiceAccount" "serviceAccountName: t-dispatchyard-node" "--token-file" \
+	"- /var/run/secrets/dispatchyard/token" "audience: \"dispatchyard\"" "expirationSeconds: 600" \
+	"automountServiceAccountToken: false"; do
+	if grep -qF -- "$want" <<<"$tokens"; then pass "tokens render $want"; else fail "tokens do not render $want"; fi
+done
+if grep -qE "join-codes|--code-file|NODE_NAME" <<<"$tokens"; then
+	fail "tokens render join codes"
+else
+	pass "tokens render no join codes"
+fi
 if grep -q "privileged: true" <<<"$out"; then fail "a container is privileged"; else pass "no container is privileged"; fi
 if grep -qE 'path: "?/"?$' <<<"$out"; then fail "the node's root is mounted"; else pass "the node's root is not mounted"; fi
 
@@ -42,7 +60,8 @@ bad() {
 bad "the defaults" "broker.address must be"
 bad "an http broker" "broker.address must be" --set broker.address=http://dy.example.com:8444 --set joinCodes.secretName=c
 bad "a broker with no port" "broker.address must be" --set broker.address=https://dy.example.com --set joinCodes.secretName=c
-bad "no join codes" "joinCodes.secretName must" --set broker.address=https://dy.example.com:8444
+bad "no way to join" "set nodeTokens.audience," --set broker.address=https://dy.example.com:8444
+bad "two ways to join" "not both" "${good[@]}" --set nodeTokens.audience=dispatchyard
 bad "a relative pods cgroup" "podsCgroup must" "${good[@]}" --set podsCgroup=kubepods
 bad "an unknown value" "additional properties" "${good[@]}" --set nonsense=1
 

@@ -1,0 +1,15 @@
+# The machines' port, with a cluster whose nodes join with their tokens.
+machines:
+  enabled: true
+  caSecret:
+    name: dispatchyard-machine-ca
+  clusters:
+    - name: east
+      issuer: https://kubernetes.default.svc.cluster.local
+      keys: {keys: [{use: sig, kty: EC, kid: k1, alg: ES256, crv: P-256, x: AA, y: AA}]}
+      audience: dispatchyard
+      serviceAccount: dispatchyard-nodes/nodes-dispatchyard-node
+      customer: acme
+  ingressFrom:
+    - ipBlock:
+        cidr: 203.0.113.0/24
