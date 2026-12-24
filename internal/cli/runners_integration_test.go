@@ -45,7 +45,7 @@ func TestIntegrationTheBrokerStartsEachRunnerOnce(t *testing.T) {
 			"ssh":         "192.0.2.5:22, 192.0.2.6:22",
 		})
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	runners, stop, err := openRunners(t.Context(), file, plugintest.Dir(t), map[config.RunnerMachine]string{{Customer: "acme", Machine: "builder-1"}: "ssh", {Customer: "acme", Machine: "builder-2"}: "ssh"}, log)
+	runners, stop, err := openRunners(t.Context(), pluginPlace{file: file, dir: plugintest.Dir(t), sandbox: testSandbox()}, map[config.RunnerMachine]string{{Customer: "acme", Machine: "builder-1"}: "ssh", {Customer: "acme", Machine: "builder-2"}: "ssh"}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestIntegrationTheBrokerStartsEachRunnerOnce(t *testing.T) {
 			t.Errorf("%s's runner: Stop = %v, want NotFound from the plugin", m, err)
 		}
 	}
-	if _, _, err := openRunners(t.Context(), file, plugintest.Dir(t), map[config.RunnerMachine]string{{Customer: "acme", Machine: "builder-1"}: "kube"}, log); err == nil {
+	if _, _, err := openRunners(t.Context(), pluginPlace{file: file, dir: plugintest.Dir(t), sandbox: testSandbox()}, map[config.RunnerMachine]string{{Customer: "acme", Machine: "builder-1"}: "kube"}, log); err == nil {
 		t.Error("a runner the plugins file does not approve started")
 	}
 }
