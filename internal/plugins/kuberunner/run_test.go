@@ -2,6 +2,8 @@ package kuberunner
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"io"
 	"net"
@@ -25,7 +27,9 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // kubeWorld is a runner served on a socket over a fake cluster.
@@ -35,12 +39,19 @@ type kubeWorld struct {
 	made   map[string]bool
 }
 
-func newKubeWorld(t *testing.T) *kubeWorld {
+func newKubeWorld(t *testing.T) *kubeWorld { t.Helper(); return newKubeWorldWith(t, stepsign.Unsigned) }
+
+// newKubeWorldWith is newKubeWorld with the step_keys grant keys.
+func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 	t.Helper()
+	steps, err := stepsign.NewChecker(keys, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	client := fake.NewClientset()
 	r := New()
 	r.pollEvery, r.startTimeout = 10*time.Millisecond, 5*time.Second
-	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true}}
+	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true}, steps: steps}
 	dir, err := os.MkdirTemp("", "dyk") // short, for a unix socket's path
 	if err != nil {
 		t.Fatal(err)
@@ -299,6 +310,32 @@ func TestRunRefusesANodeNotGranted(t *testing.T) {
 	if len(w.client.Actions()) != 0 {
 		t.Errorf("the cluster was asked %v", w.client.Actions())
 	}
+}
+
+// With step keys granted, a step that no agent signed makes no job; one that
+// an agent signed gets as far as its job.
+func TestRunRefusesAStepNoAgentSigned(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newKubeWorldWith(t, "acme="+plugins.PublicKeyText(pub))
+	req := &runnerv1.RunRequest{LeaseId: "lse_A1", Customer: "acme", Machine: "builder-1", Argv: []string{"make"}}
+	s, err := w.runner.Run(t.Context(), req)
+	if err == nil {
+		_, err = s.Recv()
+	}
+	if status.Code(err) != codes.PermissionDenied || len(w.client.Actions()) != 0 {
+		t.Errorf("unsigned: %v, want PermissionDenied; the cluster was asked %v", err, w.client.Actions())
+	}
+	sig := stepsign.Sign(key, req.GetLeaseId(), req.GetArgv(), time.Now())
+	req.Signature = &runnerv1.StepSignature{SignedAtUnixNano: sig.At.UnixNano(), Ed25519: sig.Sig}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := w.runner.Run(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	w.job(t, jobA1)
 }
 
 // A pod that ends with no word from its step, as an evicted one does,

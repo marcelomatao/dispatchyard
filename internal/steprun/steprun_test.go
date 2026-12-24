@@ -21,6 +21,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -174,7 +175,8 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	h := w.holder(t, "build-bot")
 	id := w.granted(t, h, "builder-1")
 	var events []*runnerv1.RunEvent
-	if err := w.svc.Run(t.Context(), h, id, []string{"make"}, func(e *runnerv1.RunEvent) error {
+	signed := Step{Argv: []string{"make"}, Signature: stepsign.Signature{At: time.Unix(5, 7), Sig: []byte("sig")}}
+	if err := w.svc.Run(t.Context(), h, id, signed, func(e *runnerv1.RunEvent) error {
 		events = append(events, e)
 		return nil
 	}); err != nil {
@@ -185,6 +187,8 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	}
 	if g := w.runner.got; g.GetMachine() != "builder-1" || g.GetCustomer() == "" || g.GetArgv()[0] != "make" || g.GetCaps().GetMemoryHighBytes() < 1<<30 {
 		t.Errorf("the runner was asked %v", g)
+	} else if s := g.GetSignature(); s.GetSignedAtUnixNano() != 5_000_000_007 || string(s.GetEd25519()) != "sig" {
+		t.Errorf("the runner got the signature %v", s)
 	}
 	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod {
 		t.Errorf("the lease: %s, peak %v, pod %q", l.State, l.Peak, l.Pod)
@@ -198,16 +202,16 @@ func TestRunRefusesWhatItCannotRun(t *testing.T) {
 	h := w.holder(t, "build-bot")
 	id := w.granted(t, h, "builder-1")
 	none := func(*runnerv1.RunEvent) error { return nil }
-	if err := w.svc.Run(t.Context(), w.holder(t, "docs-bot"), id, []string{"make"}, none); !errors.Is(err, lease.ErrNoLease) {
+	if err := w.svc.Run(t.Context(), w.holder(t, "docs-bot"), id, Step{Argv: []string{"make"}}, none); !errors.Is(err, lease.ErrNoLease) {
 		t.Errorf("another agent's lease: %v, want ErrNoLease", err)
 	}
 	// Another customer's builder-1 is another machine, with no runner.
 	globex := w.holderOf(t, "globex", "build-bot")
-	if err := w.svc.Run(t.Context(), globex, w.granted(t, globex, "builder-1"), []string{"make"}, none); !errors.Is(err, ErrNoRunner) {
+	if err := w.svc.Run(t.Context(), globex, w.granted(t, globex, "builder-1"), Step{Argv: []string{"make"}}, none); !errors.Is(err, ErrNoRunner) {
 		t.Errorf("another customer's machine of the same name: %v, want ErrNoRunner", err)
 	}
 	other := w.granted(t, h, "builder-9")
-	if err := w.svc.Run(t.Context(), h, other, []string{"make"}, none); !errors.Is(err, ErrNoRunner) {
+	if err := w.svc.Run(t.Context(), h, other, Step{Argv: []string{"make"}}, none); !errors.Is(err, ErrNoRunner) {
 		t.Errorf("a machine with no runner: %v, want ErrNoRunner", err)
 	}
 	for _, l := range []string{id, other} {
@@ -229,7 +233,7 @@ func TestRunStopsTheStepOfAReleasedLease(t *testing.T) {
 			id := w.granted(t, h, "builder-1")
 			done := make(chan error, 1)
 			go func() {
-				done <- w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+				done <- w.svc.Run(t.Context(), h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
 			}()
 			<-w.runner.began
 			if _, err := w.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
@@ -261,7 +265,9 @@ func TestCancellingARunCancelsTheRunners(t *testing.T) {
 	id := w.granted(t, h, "builder-1")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- w.svc.Run(ctx, h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil }) }()
+	go func() {
+		done <- w.svc.Run(ctx, h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
+	}()
 	<-w.runner.began
 	cancel()
 	select {
@@ -287,7 +293,7 @@ func TestRunSaysWhenTheRunnerDidNotFinish(t *testing.T) {
 			// A run left going would wait for the step: a deadline ends it.
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			err := w.svc.Run(ctx, h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+			err := w.svc.Run(ctx, h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
 			if !errors.Is(err, ErrRunner) {
 				t.Errorf("Run = %v, want ErrRunner", err)
 			}
@@ -306,7 +312,7 @@ func TestRunRefusesALeaseNotGranted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.svc.Run(t.Context(), h, l.ID, []string{"make"}, func(*runnerv1.RunEvent) error { return nil }); !errors.Is(err, lease.ErrMove) {
+	if err := w.svc.Run(t.Context(), h, l.ID, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil }); !errors.Is(err, lease.ErrMove) {
 		t.Errorf("Run of a lease not granted = %v, want ErrMove", err)
 	}
 	select {
@@ -323,7 +329,7 @@ func TestRunStopsAStepWhosePodCannotBeHeld(t *testing.T) {
 	w.runner.mode = "bad pod"
 	h := w.holder(t, "build-bot")
 	id := w.granted(t, h, "builder-1")
-	err := w.svc.Run(t.Context(), h, id, []string{"make"}, func(*runnerv1.RunEvent) error { return nil })
+	err := w.svc.Run(t.Context(), h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
 	if !errors.Is(err, ErrRunner) || !strings.Contains(err.Error(), "could not be recorded") {
 		t.Fatalf("Run = %v, want ErrRunner saying the pod could not be recorded", err)
 	}

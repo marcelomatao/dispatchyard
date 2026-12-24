@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
@@ -26,11 +29,11 @@ import (
 // named by any other id; lse_cut streams a start and then fails.
 type fakeStepper struct {
 	got  lease.Holder
-	argv []string
+	step steprun.Step
 }
 
-func (f *fakeStepper) Run(_ context.Context, h lease.Holder, id string, argv []string, send func(*runnerv1.RunEvent) error) error {
-	f.got, f.argv = h, argv
+func (f *fakeStepper) Run(_ context.Context, h lease.Holder, id string, step steprun.Step, send func(*runnerv1.RunEvent) error) error {
+	f.got, f.step = h, step
 	started := &runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "dy-x.scope"}}}
 	switch id {
 	case "lse_ok":
@@ -52,6 +55,8 @@ func (f *fakeStepper) Run(_ context.Context, h lease.Holder, id string, argv []s
 		return fmt.Errorf("%w: machine builder-9", steprun.ErrNoRunner)
 	case "lse_started":
 		return fmt.Errorf("%w: lease lse_started is running, not granted", lease.ErrMove)
+	case "lse_unsigned":
+		return fmt.Errorf("%w ssh: %w", steprun.ErrRunner, status.Error(codes.PermissionDenied, "no key of 10.0.0.5"))
 	case "lse_down":
 		return fmt.Errorf("%w ssh: dial 10.0.0.5:22: refused", steprun.ErrRunner)
 	}
@@ -78,7 +83,7 @@ func TestLeaseRunOnTheSocket(t *testing.T) {
 	t.Cleanup(func() { CloseSessions(s) })
 	stepper := &fakeStepper{}
 	h := NewSocketServer(s, SocketOptions{Stepper: stepper}).Handler
-	rec := runOnSocket(t, h, `{"lease_id":"lse_ok","argv":["make","check"]}`)
+	rec := runOnSocket(t, h, `{"lease_id":"lse_ok","argv":["make","check"],"signed_at":1766566800000000001,"signature":"c2ln"}`)
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/x-ndjson" {
 		t.Fatalf("run: %d %s", rec.Code, rec.Body)
 	}
@@ -95,8 +100,16 @@ func TestLeaseRunOnTheSocket(t *testing.T) {
 		string(lines[1].Output.Data) != "oops" || lines[2].Exited.Code != 3 {
 		t.Errorf("lines %+v", lines)
 	}
-	if stepper.got.Agent != LocalAgent || strings.Join(stepper.argv, " ") != "make check" {
-		t.Errorf("ran %v for %+v", stepper.argv, stepper.got)
+	if s := stepper.step; stepper.got.Agent != LocalAgent || strings.Join(s.Argv, " ") != "make check" ||
+		s.Signature.At.UnixNano() != 1766566800000000001 || string(s.Signature.Sig) != "sig" {
+		t.Errorf("ran %+v for %+v", s, stepper.got)
+	}
+	if rec := runOnSocket(t, h, `{"lease_id":"lse_unsigned","argv":["make"]}`); rec.Code != http.StatusServiceUnavailable ||
+		!strings.Contains(rec.Body.String(), "--step-key") || strings.Contains(rec.Body.String(), "10.0.0.5") {
+		t.Errorf("a step the runner refused as not signed: %d %s", rec.Code, rec.Body)
+	}
+	if s := stepper.step; len(s.Signature.Sig) != 0 || !s.Signature.At.IsZero() {
+		t.Errorf("a step sent unsigned has a signature: %+v", s)
 	}
 	rec = runOnSocket(t, h, `{"lease_id":"lse_cut","argv":["make"]}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"error":"the runner did not say how the step ended`) ||
@@ -149,7 +162,7 @@ func TestLeaseStartSaysAMachineLeaseHoldsAMachine(t *testing.T) {
 // enough for a keep-alive line, then the end.
 type bigStepper struct{ wait time.Duration }
 
-func (b bigStepper) Run(_ context.Context, _ lease.Holder, _ string, _ []string, send func(*runnerv1.RunEvent) error) error {
+func (b bigStepper) Run(_ context.Context, _ lease.Holder, _ string, _ steprun.Step, send func(*runnerv1.RunEvent) error) error {
 	time.Sleep(b.wait)
 	if err := send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Output{Output: &runnerv1.Output{Data: bytes.Repeat([]byte("x"), 200<<10)}}}); err != nil {
 		return err
@@ -216,7 +229,7 @@ func TestLeaseRunOverHTTPSNeedsAToken(t *testing.T) {
 		strings.NewReader(`{"lease_id":"lse_ok","argv":["make"]}`))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized || stepper.argv != nil {
-		t.Errorf("no token: %d, ran %v", rec.Code, stepper.argv)
+	if rec.Code != http.StatusUnauthorized || stepper.step.Argv != nil {
+		t.Errorf("no token: %d, ran %v", rec.Code, stepper.step.Argv)
 	}
 }

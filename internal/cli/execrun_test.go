@@ -13,12 +13,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
 // machineBroker answers every start as a machine lease's, and runs each
 // lease's step as its id says, on a unix socket.
-func machineBroker(t *testing.T) string {
+func machineBroker(t *testing.T) string { t.Helper(); return machineBrokerWith(t, nil) }
+
+// machineBrokerWith is machineBroker, whose runner checks lse_signed's step
+// with signedBy: it exits 0 when it is signed, and 9 when not.
+func machineBrokerWith(t *testing.T, signedBy *stepsign.Checker) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "dyb")
 	if err != nil {
@@ -53,6 +58,11 @@ func machineBroker(t *testing.T) string {
 			"lse_cut":    {{Started: &mcptransport.RunStarted{Unit: "u"}}, {Error: "the runner did not say how the step ended"}},
 			"lse_short":  {{Started: &mcptransport.RunStarted{Unit: "u"}}},
 		}[in.LeaseID]
+		if in.LeaseID == "lse_signed" {
+			// The broker passes the signature on: as the runner, check it.
+			err := signedBy.Check("acme", in.LeaseID, in.Argv, stepsign.Signature{At: time.Unix(0, in.SignedAt), Sig: in.Signature})
+			lines = []mcptransport.RunLine{{Exited: &mcptransport.RunExited{Code: map[bool]int32{true: 0, false: 9}[err == nil]}}}
+		}
 		if lines == nil {
 			http.Error(w, "lease "+in.LeaseID+"'s machine has no runner", http.StatusConflict)
 			return
@@ -99,6 +109,43 @@ func TestExecSendsAMachineLeasesStepToTheBroker(t *testing.T) {
 	if _, errOut, code := execHere(t, "--lease", "lse_ok", "--broker-socket", socket, "--key-env", "X=password", "--", "make"); code != 2 ||
 		!strings.Contains(errOut, "holds a machine") {
 		t.Errorf("--key-env for a machine lease: exit %d, %q", code, errOut)
+	}
+}
+
+// The key that keys step makes signs a step that a runner with its public
+// half runs; without the key, the runner refuses it.
+func TestExecSignsAStepWithTheAgentsKey(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "step.key")
+	var out, errOut bytes.Buffer
+	if code := Run(t.Context(), []string{"keys", "step", "--out", key}, "dev", &out, &errOut); code != 0 {
+		t.Fatalf("keys step: exit %d: %s", code, errOut.String())
+	}
+	_, line, ok := strings.Cut(out.String(), "\nCUSTOMER=")
+	if !ok {
+		t.Fatalf("keys step printed no step_keys line:\n%s", out.String())
+	}
+	checker, err := stepsign.NewChecker("acme="+line, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket := machineBrokerWith(t, checker)
+	if _, errOut, code := execHere(t, "--lease", "lse_signed", "--broker-socket", socket, "--step-key", key, "--", "make", "it's"); code != 0 {
+		t.Errorf("a signed step: exit %d, %q", code, errOut)
+	}
+	if _, _, code := execHere(t, "--lease", "lse_signed", "--broker-socket", socket, "--", "make"); code != 9 {
+		t.Errorf("an unsigned step: exit %d, want the runner's refusal", code)
+	}
+	if _, errOut, code := execHere(t, "--lease", "lse_signed", "--broker-socket", socket, "--step-key", key+"x", "--", "make"); code != 1 ||
+		!strings.Contains(errOut, "--step-key") {
+		t.Errorf("no such key: exit %d, %q", code, errOut)
+	}
+	for _, args := range [][]string{{"keys", "step"}, {"keys", "step", "--out", key, "more"}} {
+		if code := Run(t.Context(), args, "dev", &out, &errOut); code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+	}
+	if code := Run(t.Context(), []string{"keys", "step", "--out", key}, "dev", &out, &errOut); code != 1 {
+		t.Errorf("over a key that is there: exit %d, want 1", code)
 	}
 }
 

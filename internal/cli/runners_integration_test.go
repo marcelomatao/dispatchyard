@@ -40,6 +40,7 @@ func TestIntegrationTheBrokerStartsEachRunnerOnce(t *testing.T) {
 	file, _ := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-ssh-runner", "ssh",
 		sshrunner.Manifest, map[string]string{
 			"machines":    "builder-1=dy@192.0.2.5\nbuilder-2=dy@192.0.2.6",
+			"step_keys":   "none",
 			"known_hosts": "192.0.2.5 " + string(ssh.MarshalAuthorizedKey(host)) + "192.0.2.6 " + string(ssh.MarshalAuthorizedKey(host)),
 			"key":         string(pem.EncodeToMemory(block)),
 			"ssh":         "192.0.2.5:22, 192.0.2.6:22",

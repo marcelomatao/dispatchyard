@@ -67,6 +67,7 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
     "namespace": "steps",
     "image": "registry.example.com/builder@sha256:...",
     "nodes": "builder-1 builder-2",
+    "step_keys": "acme=BASE64 PUBLIC KEY",
     "cluster": "kubernetes.default.svc:443"
   },
   "reads": ["/var/run/secrets/kubernetes.io/serviceaccount"]
@@ -84,6 +85,9 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
   steps still run in the one `namespace`, with the same service account,
   so customers who must not meet in one namespace need brokers of their
   own.
+- `step_keys` are the keys each customer's agents sign their steps with, one
+  `customer=KEY` to a line, or `none` to run unsigned steps ([Signed
+  steps](runners.md#signed-steps)).
 - `cluster` is the API server's host and port. The plugin's sandbox lets it
   connect to that port only.
 

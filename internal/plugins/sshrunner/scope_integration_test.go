@@ -52,7 +52,7 @@ func machineGrants(t *testing.T) map[string]string {
 		return string(b)
 	}
 	return map[string]string{"machines": "builder-1=" + target, "key": read(sshKeyEnv),
-		"known_hosts": read(sshKnownHostsEnv), "ssh": target}
+		"known_hosts": read(sshKnownHostsEnv), "ssh": target, "step_keys": "none"}
 }
 
 // hogCap is the test step's memory cap.

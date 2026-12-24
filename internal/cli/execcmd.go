@@ -46,7 +46,8 @@ instead: the broker runs COMMAND on that machine through its runner,
 under the cap, and this command writes what the step writes and exits
 with its code, or 128 and the number of the signal that ended it.
 COMMAND need not be on this machine. Interrupting this command stops
-the step.
+the step. A runner that trusts only its customers' keys runs COMMAND only
+when --step-key signs it with one of them.
 
 Flags:
 `
@@ -73,6 +74,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&b.broker, "broker", "", "a cluster's broker, as an https `URL`, to start a model call")
 	fs.StringVar(&b.tokenFile, "token-file", "", "the `file` with the agent's access token for --broker")
 	fs.StringVar(&b.caFile, "ca-file", "", "the PEM `file` of the CA that issued --broker's certificate, if not the system's")
+	fs.StringVar(&b.stepKey, "step-key", "", "the private key `file` to sign a step with that a runner runs, as dispatchyard keys step makes it")
 	var names stringList
 	fs.Var(&names, "key-env", "put the key's `field` in variable NAME, as NAME=FIELD; may be repeated")
 	if err := fs.Parse(args); err != nil {

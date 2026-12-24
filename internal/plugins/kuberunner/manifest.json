@@ -7,6 +7,7 @@
     {"name": "namespace", "kind": "setting", "why": "the namespace steps run in as jobs, which enforces Pod Security's restricted level; the broker's service account may make and delete jobs, and read and delete pods and read their logs, there and nowhere else, and read the namespace itself"},
     {"name": "image", "kind": "setting", "why": "the image steps run in, as user 65532, best named by its digest"},
     {"name": "nodes", "kind": "setting", "why": "the nodes steps may run on, by name, or customer/name for one customer's own, separated by spaces or lines; a lease on any other machine is refused"},
+    {"name": "step_keys", "kind": "setting", "why": "the public keys each customer's agents sign their steps with, as customer=KEY, one to a line, so that no step runs that an agent did not send; or none, to run steps no agent signed"},
     {"name": "cluster", "kind": "network", "why": "the cluster's API server"}
   ]
 }

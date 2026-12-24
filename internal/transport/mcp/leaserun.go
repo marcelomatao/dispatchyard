@@ -9,9 +9,13 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/steprun"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // LeaseRunPath is where an agent's own process sends a step to the
@@ -37,13 +41,26 @@ var keepAlive = 15 * time.Second
 
 // Stepper runs leased steps through runners: steprun.Service.
 type Stepper interface {
-	Run(ctx context.Context, h lease.Holder, id string, argv []string, send func(*runnerv1.RunEvent) error) error
+	Run(ctx context.Context, h lease.Holder, id string, step steprun.Step, send func(*runnerv1.RunEvent) error) error
 }
 
 // LeaseRunRequest is what a POST to LeaseRunPath carries.
 type LeaseRunRequest struct {
 	LeaseID string   `json:"lease_id"`
 	Argv    []string `json:"argv"`
+	// SignedAt and Signature are the agent's signature of the step, for a
+	// runner that needs one: when it was made, in nanoseconds since 1970,
+	// and the Ed25519 signature. The broker passes them on unchecked.
+	SignedAt  int64  `json:"signed_at,omitempty"`
+	Signature []byte `json:"signature,omitempty"`
+}
+
+func (r LeaseRunRequest) step() steprun.Step {
+	s := steprun.Step{Argv: r.Argv}
+	if len(r.Signature) > 0 {
+		s.Signature = stepsign.Signature{At: time.Unix(0, r.SignedAt), Sig: r.Signature}
+	}
+	return s
 }
 
 // RunLine is one line of the answer: one of its fields, or none on a
@@ -165,7 +182,7 @@ func leaseRunHandler(s Stepper, log *slog.Logger, callerOf func(*http.Request) (
 				}
 			}
 		})
-		err := s.Run(r.Context(), lease.Holder{Customer: c.Customer, Agent: c.Agent, Owner: c.Owner}, in.LeaseID, in.Argv, send)
+		err := s.Run(r.Context(), lease.Holder{Customer: c.Customer, Agent: c.Agent, Owner: c.Owner}, in.LeaseID, in.step(), send)
 		close(alive)
 		keeping.Wait()
 		switch {
@@ -184,6 +201,10 @@ func leaseRunHandler(s Stepper, log *slog.Logger, callerOf func(*http.Request) (
 				http.StatusConflict)
 		case errors.Is(err, lease.ErrMove):
 			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, steprun.ErrRunner) && status.Code(err) == codes.PermissionDenied:
+			log.WarnContext(r.Context(), "leases: a runner refused a step's signature", "lease_id", in.LeaseID, "err", err)
+			http.Error(w, "the runner did not run the step, which is not signed as it needs: sign it with exec's --step-key and a key the runner trusts; "+
+				"the lease is running, so release it", http.StatusServiceUnavailable)
 		case errors.Is(err, steprun.ErrRunner):
 			log.WarnContext(r.Context(), "leases: the runner did not run a step", "lease_id", in.LeaseID, "err", err)
 			http.Error(w, "the runner did not run the step; the lease is running, so release it", http.StatusServiceUnavailable)

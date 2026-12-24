@@ -23,6 +23,9 @@ import (
 // token is in a file.
 type brokerOptions struct {
 	socket, broker, tokenFile, caFile string
+	// stepKey is the file of the key to sign a step with that a runner
+	// runs, or empty to sign none.
+	stepKey string
 }
 
 func (o brokerOptions) set() bool { return o.socket != "" || o.broker != "" }

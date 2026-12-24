@@ -101,11 +101,15 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		if len(args) >= 2 && args[1] == "install" {
 			return runKeysInstall(args[2:], stdout, stderr)
 		}
+		if len(args) >= 2 && args[1] == "step" {
+			return runKeysStep(args[2:], stdout, stderr)
+		}
 		if len(args) >= 2 && args[1] == "machine-ca" {
 			return runKeysMachineCA(args[2:], stdout, stderr)
 		}
 		printf(stderr, keysUsage+"\nRun \"dispatchyard keys checkpoint --help\" for its flags, or see "+
-			"\"dispatchyard keys install --help\" and \"dispatchyard keys machine-ca --help\".\n")
+			"\"dispatchyard keys install --help\", \"dispatchyard keys machine-ca --help\" and "+
+			"\"dispatchyard keys step --help\".\n")
 		return 2
 	}
 	if calls, ok := callGroups[args[0]]; ok {

@@ -2,6 +2,8 @@ package sshrunner
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
@@ -19,8 +21,10 @@ import (
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // runnerWorld is a runner served on a socket, configured to reach a test
@@ -33,6 +37,12 @@ type runnerWorld struct {
 }
 
 func newRunnerWorld(t *testing.T) *runnerWorld {
+	t.Helper()
+	return newRunnerWorldWith(t, stepsign.Unsigned)
+}
+
+// newRunnerWorldWith is newRunnerWorld with the step_keys grant keys.
+func newRunnerWorldWith(t *testing.T, keys string) *runnerWorld {
 	t.Helper()
 	signer, key := testKey(t)
 	d := startSSHD(t, signer.PublicKey())
@@ -55,7 +65,9 @@ func newRunnerWorld(t *testing.T) *runnerWorld {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	var grants []*pluginv1.Grant
-	for k, v := range d.grants("builder-1", key) {
+	given := d.grants("builder-1", key)
+	given["step_keys"] = keys
+	for k, v := range given {
 		grants = append(grants, &pluginv1.Grant{Need: k, Value: v})
 	}
 	ok := false
@@ -160,6 +172,46 @@ func TestRunRefusesWhatItMayNotRun(t *testing.T) {
 	}
 	if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1"}); status.Code(err) != codes.NotFound {
 		t.Errorf("Stop with no step: %v, want NotFound", err)
+	}
+}
+
+// With step keys granted, a step runs only when one of its customer's keys
+// signed it, and once for each signature.
+func TestRunNeedsAnAgentsSignature(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub))
+	mark := filepath.Join(t.TempDir(), "ran")
+	argv := []string{"sh", "-c", "echo x >> " + mark}
+	sig := stepsign.Sign(key, "lse_A1", argv, time.Now())
+	signed := &runnerv1.StepSignature{SignedAtUnixNano: sig.At.UnixNano(), Ed25519: sig.Sig}
+	for i, c := range []struct {
+		name string
+		argv []string
+		sig  *runnerv1.StepSignature
+		want codes.Code
+	}{
+		{"unsigned", argv, nil, codes.PermissionDenied},
+		{"another command", []string{"touch", mark}, signed, codes.PermissionDenied},
+		{"signed", argv, signed, codes.OK},
+		{"the same signature again", argv, signed, codes.PermissionDenied},
+	} {
+		s, err := w.client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Customer: "acme", Machine: "builder-1",
+			Argv: c.argv, Signature: c.sig, Caps: &runnerv1.Caps{MemoryHighBytes: 64 << 20}})
+		for err == nil {
+			_, err = s.Recv()
+		}
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
+		if status.Code(err) != c.want {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+		if b, _ := os.ReadFile(mark); i < 2 && len(b) != 0 || i >= 2 && string(b) != "x\n" {
+			t.Errorf("after %s, the step had written %q", c.name, b)
+		}
 	}
 }
 
