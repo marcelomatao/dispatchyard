@@ -39,7 +39,19 @@ rules:
 ```
 
 Bind it to the broker's service account with a RoleBinding in the same
-namespace.
+namespace. The runner also checks, when the broker starts it, that the
+namespace enforces the restricted level, and refuses to run steps if it
+does not. For that its service account may read that one namespace,
+which takes a ClusterRole, since namespaces are cluster-wide, bound with
+a ClusterRoleBinding:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: dispatchyard-runner-steps-namespace}
+rules:
+  - {apiGroups: [""], resources: [namespaces], resourceNames: [steps], verbs: [get]}
+```
 
 ## Approve the plugin
 
