@@ -62,7 +62,8 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
 			"serves on its listen address, over TLS, with sign-in for people")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
-		var policyFile, copyFile, pluginsFile, pluginsDir, notifierName string
+		var policyFile, copyFile, notifierName string
+		var at pluginPlace
 		if *configPath != "" || os.Getenv("DISPATCHYARD_MODE") != "" {
 			s, err := config.Load(*configPath, os.Environ())
 			if err != nil {
@@ -76,9 +77,13 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				*dataDir = s.DataDir
 			}
 			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
-			pluginsFile, pluginsDir, notifierName = s.PluginsFile, s.PluginsDir, s.NotifierPlugin
+			notifierName = s.NotifierPlugin
+			if at, err = placePlugins(s); err != nil {
+				printf(stderr, "dispatchyard server: %v\n", err)
+				return 2
+			}
 		}
-		if err := checkPlugins(pluginsFile, pluginsDir); err != nil {
+		if err := checkPlugins(at.file, at.dir); err != nil {
 			printf(stderr, "dispatchyard server: %v\n", err)
 			return 2
 		}
@@ -140,7 +145,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				return 1
 			}
 			log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", sessions.Signer.KeyID())
-			notifier, stopNotifier, err := openNotifier(ctx, pluginsFile, pluginsDir, notifierName, "", log)
+			notifier, stopNotifier, err := openNotifier(ctx, at, notifierName, "", log)
 			if err != nil {
 				log.ErrorContext(ctx, "server failed", "err", err)
 				return 1
@@ -329,7 +334,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
 	}
-	if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
+	at, err := placePlugins(s)
+	if err == nil {
+		err = checkPlugins(at.file, at.dir)
+	}
+	if err != nil {
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
 	}
@@ -360,7 +369,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
 	}
-	vault, err := openVault(ctx, s, log)
+	vault, err := openVault(ctx, s, at, log)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
@@ -372,7 +381,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 1
 	}
 	defer closeSessions()
-	notifier, stopNotifier, err := openNotifier(ctx, s.PluginsFile, s.PluginsDir, s.NotifierPlugin, s.PublicURL, log)
+	notifier, stopNotifier, err := openNotifier(ctx, at, s.NotifierPlugin, s.PublicURL, log)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
@@ -381,7 +390,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 	if notifier != nil {
 		sessions.Raised = notifier.Raised
 	}
-	runners, stopRunners, err := openRunners(ctx, s.PluginsFile, s.PluginsDir, s.RunnerPlugins(), log)
+	runners, stopRunners, err := openRunners(ctx, at, s.RunnerPlugins(), log)
 	if err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1

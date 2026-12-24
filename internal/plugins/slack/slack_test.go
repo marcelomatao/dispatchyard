@@ -59,7 +59,7 @@ func TestManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != Name || m.Kind != Kind || m.Version != Version || len(m.Needs) != 3 {
+	if m.Name != Name || m.Kind != Kind || m.Version != Version || len(m.Needs) != 4 {
 		t.Errorf("manifest %+v", m)
 	}
 }

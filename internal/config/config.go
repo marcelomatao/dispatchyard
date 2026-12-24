@@ -164,6 +164,11 @@ type Settings struct {
 	// directory for temporary files.
 	PluginsFile string `json:"plugins_file"`
 	PluginsDir  string `json:"plugins_dir"`
+	// PluginsSandbox is how each plugin is kept to what it needs:
+	// "landlock", the default, runs it in a Landlock sandbox, which needs
+	// Linux 5.13 or later with Landlock on; "none" runs it as the broker's
+	// user with no sandbox, able to read every file the broker can.
+	PluginsSandbox string `json:"plugins_sandbox"`
 	// VaultPlugin is the name, in plugins_file, of the vault plugin the
 	// broker takes its own secrets from in cluster mode: the key it signs
 	// answers with, secret "answer_key" (its 32-byte seed in base64), when
@@ -381,7 +386,14 @@ func (s Settings) checkMachines(p *problems) {
 	}
 }
 
-// checkPlugins checks the settings plugins_file and plugins_dir.
+// The values of plugins_sandbox.
+const (
+	SandboxLandlock = "landlock"
+	SandboxNone     = "none"
+)
+
+// checkPlugins checks the settings plugins_file, plugins_dir and
+// plugins_sandbox.
 func (s Settings) checkPlugins(p *problems) {
 	if s.PluginsDir != "" && s.PluginsFile == "" {
 		p.invalidf("plugins_dir is set without plugins_file: no plugin would start there")
@@ -397,6 +409,9 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.PluginsDir != "" && !filepath.IsAbs(s.PluginsDir) {
 		p.invalidf("plugins_dir %q is not an absolute path", s.PluginsDir)
+	}
+	if s.PluginsSandbox != "" && s.PluginsSandbox != SandboxLandlock && s.PluginsSandbox != SandboxNone {
+		p.invalidf("plugins_sandbox is %q; want %q or %q", s.PluginsSandbox, SandboxLandlock, SandboxNone)
 	}
 }
 

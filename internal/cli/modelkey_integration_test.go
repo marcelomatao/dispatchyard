@@ -70,7 +70,8 @@ func TestModelKeyBrokerHelperProcess(t *testing.T) {
 		AnswerKeyFile: filepath.Join(hs.Dir, "answer.key"),
 		PluginsFile:   hs.PluginsFile, PluginsDir: hs.PluginsDir, VaultPlugin: "openbao", VaultAddress: hs.VaultAddress,
 	}
-	vault, err := openVault(t.Context(), s, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	vault, err := openVault(t.Context(), s, pluginPlace{file: s.PluginsFile, dir: s.PluginsDir, sandbox: testSandbox()},
+		slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

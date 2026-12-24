@@ -37,6 +37,19 @@ func TestValidatePlugins(t *testing.T) {
 	}
 }
 
+// plugins_sandbox is landlock, the default, or none.
+func TestValidatePluginsSandbox(t *testing.T) {
+	for _, v := range []string{"", SandboxLandlock, SandboxNone} {
+		if err := with(goodCluster(), func(s *Settings) { s.PluginsSandbox = v }).Validate(); err != nil {
+			t.Errorf("plugins_sandbox %q: %v", v, err)
+		}
+	}
+	err := with(goodCluster(), func(s *Settings) { s.PluginsSandbox = "seccomp" }).Validate()
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "plugins_sandbox") {
+		t.Errorf("plugins_sandbox seccomp: %v, want an ErrInvalid about it", err)
+	}
+}
+
 // In cluster mode, the vault plugin can stand in for the answer key's
 // file, and needs the plugins file that approves it.
 func TestValidateVaultPlugin(t *testing.T) {

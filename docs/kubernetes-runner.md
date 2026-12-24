@@ -67,8 +67,9 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
     "namespace": "steps",
     "image": "registry.example.com/builder@sha256:...",
     "nodes": "builder-1 builder-2",
-    "cluster": "the cluster's API server, kubernetes.default.svc:443"
-  }
+    "cluster": "kubernetes.default.svc:443"
+  },
+  "reads": ["/var/run/secrets/kubernetes.io/serviceaccount"]
 }
 ```
 
@@ -79,12 +80,13 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
   it by its digest, so a pushed tag cannot change what runs.
 - `nodes` are the nodes steps may run on, by name. A lease on any other
   machine is refused, so no step lands on a control-plane or system node.
-- `cluster` records which address the runner reaches. The broker does not
-  enforce it yet.
+- `cluster` is the API server's host and port. The plugin's sandbox lets it
+  connect to that port only.
 
 The plugin reads the pod's service account token and the cluster's
 certificate from `/var/run/secrets/kubernetes.io/serviceaccount`, as any
-program in a pod does.
+program in a pod does. Its sandbox lets it read that directory only
+because the approval lists it under `reads`.
 
 ## What a step's job looks like
 

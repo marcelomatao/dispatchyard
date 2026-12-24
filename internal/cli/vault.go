@@ -24,7 +24,7 @@ type brokerVault struct {
 
 // openVault starts the vault plugin that the settings s name, if any. The
 // broker keeps it running until close.
-func openVault(ctx context.Context, s config.Settings, log *slog.Logger) (*brokerVault, error) {
+func openVault(ctx context.Context, s config.Settings, at pluginPlace, log *slog.Logger) (*brokerVault, error) {
 	if s.VaultPlugin == "" {
 		return nil, nil
 	}
@@ -32,7 +32,7 @@ func openVault(ctx context.Context, s config.Settings, log *slog.Logger) (*broke
 	if err != nil {
 		return nil, err
 	}
-	h := plugins.Host{Approvals: a, Dir: s.PluginsDir, Logger: log}
+	h := plugins.Host{Approvals: a, Dir: at.dir, Logger: log, Sandbox: at.sandbox}
 	p, err := h.Start(ctx, s.VaultPlugin)
 	if err != nil {
 		return nil, fmt.Errorf("start the vault plugin: %w", err)

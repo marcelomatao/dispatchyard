@@ -10,14 +10,22 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
+// pluginPlace is where the broker's plugins come from and run: the plugins
+// file, the directory each gets one of its own in, and the command that
+// sandboxes each, nil for none.
+type pluginPlace struct {
+	file, dir string
+	sandbox   []string
+}
+
 // startPlugin starts the plugin name that the plugins file approves, and
 // checks that it is of kind.
-func startPlugin(ctx context.Context, file, dir, name, kind string, log *slog.Logger) (*plugins.Plugin, error) {
-	a, err := plugins.LoadApprovals(file)
+func startPlugin(ctx context.Context, at pluginPlace, name, kind string, log *slog.Logger) (*plugins.Plugin, error) {
+	a, err := plugins.LoadApprovals(at.file)
 	if err != nil {
 		return nil, err
 	}
-	h := plugins.Host{Approvals: a, Dir: dir, Logger: log}
+	h := plugins.Host{Approvals: a, Dir: at.dir, Logger: log, Sandbox: at.sandbox}
 	p, err := h.Start(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("start plugin %s: %w", name, err)
@@ -33,11 +41,11 @@ func startPlugin(ctx context.Context, file, dir, name, kind string, log *slog.Lo
 // to call with each new blocker, and stop, which waits for the notices
 // under way and stops the plugin. publicURL is the broker's address, for
 // links to the board.
-func openNotifier(ctx context.Context, file, dir, name, publicURL string, log *slog.Logger) (*notify.Notifier, func(), error) {
+func openNotifier(ctx context.Context, at pluginPlace, name, publicURL string, log *slog.Logger) (*notify.Notifier, func(), error) {
 	if name == "" {
 		return nil, func() {}, nil
 	}
-	p, err := startPlugin(ctx, file, dir, name, "notifier", log)
+	p, err := startPlugin(ctx, at, name, "notifier", log)
 	if err != nil {
 		return nil, nil, err
 	}

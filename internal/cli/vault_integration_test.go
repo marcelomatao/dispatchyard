@@ -54,7 +54,8 @@ func TestIntegrationTheBrokerTakesItsSecretsFromTheVault(t *testing.T) {
 		MasterKeyFile: filepath.Join(dir, "master.key"), KeysDir: filepath.Join(dir, "keys"),
 		PluginsFile: pluginsFile, PluginsDir: baotest.PluginsDir(t), VaultPlugin: "openbao",
 	}
-	vault, err := openVault(t.Context(), s, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	vault, err := openVault(t.Context(), s, pluginPlace{file: s.PluginsFile, dir: s.PluginsDir, sandbox: testSandbox()},
+		slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,8 @@ func TestIntegrationTheBrokerTakesItsSecretsFromTheVault(t *testing.T) {
 	s.PostgresDSN = u.String()
 	o2 := baotest.New(t, map[string]string{"answer_key": base64.StdEncoding.EncodeToString(seed)})
 	s.PluginsFile, _ = o2.Install(t)
-	vault, err = openVault(t.Context(), s, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	vault, err = openVault(t.Context(), s, pluginPlace{file: s.PluginsFile, dir: s.PluginsDir, sandbox: testSandbox()},
+		slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

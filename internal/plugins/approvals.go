@@ -33,12 +33,15 @@ type Publisher struct {
 // signed it, the absolute path of its program, and a value for each need
 // granted. A secret's value is the path of a file that holds it, which
 // only its owner may read. The manifest and the signature are beside the
-// program, as Program+".manifest.json" and Program+".sig".
+// program, as Program+".manifest.json" and Program+".sig". Reads are
+// files and directories, by absolute path, that a sandboxed plugin may
+// read beyond its own: none unless the admin names them.
 type Approval struct {
 	Name      string            `json:"name"`
 	Publisher string            `json:"publisher"`
 	Program   string            `json:"program"`
 	Grants    map[string]string `json:"grants"`
+	Reads     []string          `json:"reads,omitempty"`
 }
 
 // LoadApprovals reads and checks the plugins file at path.
@@ -84,6 +87,8 @@ func (a Approvals) check() error {
 			errs = append(errs, fmt.Errorf("%w: plugin %q: publisher %q is not in publishers", ErrInvalid, p.Name, p.Publisher))
 		case !filepath.IsAbs(p.Program) || filepath.Clean(p.Program) != p.Program:
 			errs = append(errs, fmt.Errorf("%w: plugin %q: program is not a clean absolute path", ErrInvalid, p.Name))
+		case slices.ContainsFunc(p.Reads, func(r string) bool { return !filepath.IsAbs(r) || filepath.Clean(r) != r }):
+			errs = append(errs, fmt.Errorf("%w: plugin %q: each of reads is a clean absolute path", ErrInvalid, p.Name))
 		}
 		plugins[p.Name] = true
 	}
