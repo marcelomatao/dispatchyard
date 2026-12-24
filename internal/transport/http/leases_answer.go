@@ -20,6 +20,19 @@ func (b *board) keepLease(w http.ResponseWriter, r *http.Request) { b.answerLeas
 // that a lease's room is handed back.
 func (b *board) releaseLease(w http.ResponseWriter, r *http.Request) { b.answerLease(w, r, "release") }
 
+// mayAnswerFor says whether who may answer for a lease's owner: the owner,
+// signed in under the name the agents file gives the agent's owner, or an
+// operator cleared to answer blockers of the highest level, who stands in
+// when the owner cannot. Admins never answer.
+func mayAnswerFor(who role.Identity) func(lease.Lease) bool {
+	return func(l lease.Lease) bool {
+		if !who.Has(role.Operator) {
+			return false
+		}
+		return (who.Name != "" && who.Name == l.Owner) || who.MaxLevel() == role.LevelD
+	}
+}
+
 // answerLease records one answer for the owner of the lease the path
 // names, once the post carries the session's form token, and goes back to
 // the leases page.
@@ -44,8 +57,11 @@ func (b *board) answerLease(w http.ResponseWriter, r *http.Request, what string)
 	if what == "release" {
 		answer = b.Leases.ReleaseFor
 	}
-	_, err := answer(r.Context(), c, "person:"+who.Name, r.PathValue("id"))
+	_, err := answer(r.Context(), c, "person:"+who.Name, r.PathValue("id"), mayAnswerFor(who))
 	switch {
+	case errors.Is(err, lease.ErrNotOwner):
+		b.fail(w, r, http.StatusForbidden, "Only this lease's owner, or an operator who may answer blockers of "+
+			"level D, can answer for it.")
 	case errors.Is(err, lease.ErrNoLease):
 		b.fail(w, r, http.StatusNotFound, "No such lease.")
 	case errors.Is(err, lease.ErrInvalid), errors.Is(err, eventlog.ErrInvalid):

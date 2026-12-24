@@ -10,14 +10,15 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 // Leases is what the pages use of *lease.Service.
 type Leases interface {
 	Read(ctx context.Context, c eventlog.CustomerID, fn func(*lease.View)) error
-	Keep(ctx context.Context, c eventlog.CustomerID, actor, id string) (lease.Lease, error)
-	ReleaseFor(ctx context.Context, c eventlog.CustomerID, actor, id string) (lease.Lease, error)
+	Keep(ctx context.Context, c eventlog.CustomerID, actor, id string, may func(lease.Lease) bool) (lease.Lease, error)
+	ReleaseFor(ctx context.Context, c eventlog.CustomerID, actor, id string, may func(lease.Lease) bool) (lease.Lease, error)
 }
 
 var _ Leases = (*lease.Service)(nil)
@@ -36,7 +37,9 @@ type leaseRow struct {
 	// Holds is the machine or model account it holds.
 	Holds string
 	// Asked is what its owner is asked, until answered.
-	Asked                  string
+	Asked string
+	// MayAnswer is whether the person viewing may answer for its owner.
+	MayAnswer              bool
 	Requested, Moved, Asks *stamp
 	// Change is the size of the change its step claimed at release.
 	Change string
@@ -80,7 +83,8 @@ func (b *board) leases(w http.ResponseWriter, r *http.Request) {
 		b.internal(w, r, "leases not followed", err)
 		return
 	}
-	out, err := b.listLeases(r.Context(), c, formToken(r))
+	who, _ := role.FromContext(r.Context())
+	out, err := b.listLeases(r.Context(), c, formToken(r), mayAnswerFor(who))
 	if err != nil {
 		b.internal(w, r, "leases not read", err)
 		return
@@ -89,7 +93,8 @@ func (b *board) leases(w http.ResponseWriter, r *http.Request) {
 }
 
 // listLeases returns customer c's leases as the page shows them.
-func (b *board) listLeases(ctx context.Context, c eventlog.CustomerID, token string) (leasesPage, error) {
+func (b *board) listLeases(ctx context.Context, c eventlog.CustomerID, token string,
+	may func(lease.Lease) bool) (leasesPage, error) {
 	out := leasesPage{Customer: c, Token: token}
 	err := b.Leases.Read(ctx, c, func(v *lease.View) {
 		for i, l := range v.Queue() {
@@ -101,7 +106,9 @@ func (b *board) listLeases(ctx context.Context, c eventlog.CustomerID, token str
 		for _, l := range v.Leases() {
 			switch {
 			case l.State.HoldsRoom():
-				out.Holding = append(out.Holding, leaseRowOf(l))
+				row := leaseRowOf(l)
+				row.MayAnswer = may(l)
+				out.Holding = append(out.Holding, row)
 			case l.State == lease.Released:
 				released = append(released, l)
 			}
