@@ -8,7 +8,7 @@ plugins:
       - name: openbao
         publisher: acme
         program: /opt/dispatchyard/plugins/dispatchyard-openbao
-        grants: {address: "https://bao.example.com:8200"}
+        grants: {address: "https://bao.example.com:8200", server: "bao.example.com:8200"}
       - name: slack
         publisher: acme
         program: /opt/dispatchyard/plugins/dispatchyard-slack
