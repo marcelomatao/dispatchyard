@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/peercred"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/sandbox"
 )
 
 // EnvSocket names the one variable a plugin starts with: the path of the
@@ -46,6 +48,11 @@ type Host struct {
 	Logger       *slog.Logger
 	StartTimeout time.Duration
 	StopTimeout  time.Duration
+	// Sandbox, when set, is the command, with its first arguments, that
+	// runs each plugin in a sandbox: dispatchyard plugins sandbox. It is
+	// given the plugin's rules as flags, then "--" and the program, which
+	// it becomes. Nil runs a plugin as the broker's user, unconfined.
+	Sandbox []string
 }
 
 // Plugin is a started plugin. Call Stop when done with it.
@@ -77,7 +84,7 @@ func (h *Host) Start(ctx context.Context, name string) (*Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.launch(ctx, name, program)
+	p, err := h.launch(ctx, name, program, a, m, grants)
 	if err != nil {
 		return nil, err
 	}
@@ -138,8 +145,10 @@ func (h *Host) verify(a Approval) ([]byte, Manifest, error) {
 	return program, m, nil
 }
 
-// launch writes program into a new directory of its own and runs it.
-func (h *Host) launch(ctx context.Context, name string, program []byte) (*Plugin, error) {
+// launch writes program into a new directory of its own and runs it,
+// sandboxed to what a, m and grants give it when the host sandboxes.
+func (h *Host) launch(ctx context.Context, name string, program []byte, a Approval, m Manifest,
+	grants map[string]string) (*Plugin, error) {
 	dir, err := os.MkdirTemp(h.Dir, name+"-")
 	if err != nil {
 		return nil, fmt.Errorf("plugins: %w", err)
@@ -149,7 +158,11 @@ func (h *Host) launch(ctx context.Context, name string, program []byte) (*Plugin
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	cmd, stderr, err := start(ctx, dir, path)
+	argv := []string{path}
+	if len(h.Sandbox) > 0 {
+		argv = slices.Concat(h.Sandbox, rulesOf(dir, a, m, grants).Args(), []string{"--", path})
+	}
+	cmd, stderr, err := start(ctx, dir, argv)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("plugins: start plugin %q: %w", name, err)
@@ -168,14 +181,14 @@ func (h *Host) launch(ctx context.Context, name string, program []byte) (*Plugin
 	return p, nil
 }
 
-// start runs the program at path, with an empty environment but for its
-// socket, and returns it with its standard error. It tries again if a
-// fork elsewhere in the broker briefly held the new program open for
-// writing.
-func start(ctx context.Context, dir, path string) (*exec.Cmd, io.Reader, error) {
+// start runs argv, the program or its sandbox, with an empty environment
+// but for its socket, and returns it with its standard error. It tries
+// again if a fork elsewhere in the broker briefly held the new program
+// open for writing.
+func start(ctx context.Context, dir string, argv []string) (*exec.Cmd, io.Reader, error) {
 	for try := 0; ; try++ {
 		// The plugin outlives Start's context; Stop ends it.
-		cmd := exec.CommandContext(context.WithoutCancel(ctx), path) //nolint:gosec // the program was checked against its signature
+		cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...) //nolint:gosec // the program was checked against its signature
 		cmd.Env = []string{EnvSocket + "=" + filepath.Join(dir, "plugin.sock")}
 		cmd.Dir = dir
 		stderr, err := cmd.StderrPipe()
@@ -191,6 +204,23 @@ func start(ctx context.Context, dir, path string) (*exec.Cmd, io.Reader, error) 
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// rulesOf is what plugin a, in dir, may reach in its sandbox: its own
+// directory, the reads its approval names, and the port of each network
+// grant of its manifest.
+func rulesOf(dir string, a Approval, m Manifest, grants map[string]string) sandbox.Rules {
+	r := sandbox.Rules{Dir: dir, Read: a.Reads}
+	for _, n := range m.Needs {
+		if n.Kind != "network" {
+			continue
+		}
+		_, port, err := net.SplitHostPort(grants[n.Name])
+		if p, perr := strconv.ParseUint(port, 10, 16); err == nil && perr == nil && p > 0 {
+			r.TCP = append(r.TCP, uint16(p))
+		}
+	}
+	return r
 }
 
 func writeProgram(path string, program []byte) error {

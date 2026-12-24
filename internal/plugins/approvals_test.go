@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,33 @@ func TestGranted(t *testing.T) {
 	p.Grants = map[string]string{"channel": "#b", "token": "token"}
 	if _, err := p.granted(m); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a secret's relative path: %v, want ErrInvalid", err)
+	}
+}
+
+// A sandboxed plugin reads its own directory and the reads its approval
+// names, and connects only to the ports of its manifest's network grants.
+func TestRulesOfAPlugin(t *testing.T) {
+	a := Approval{Name: "slack", Reads: []string{"/var/run/secrets/x"}}
+	m := Manifest{Needs: []Need{
+		{Name: "api", Kind: "network"}, {Name: "vault", Kind: "network"}, {Name: "token", Kind: "secret"},
+		{Name: "bad", Kind: "network"},
+	}}
+	grants := map[string]string{"api": "slack.com:443", "vault": "[::1]:8200", "token": "s3cret:99", "bad": "nowhere"}
+	r := rulesOf("/run/dy/slack-1", a, m, grants)
+	if r.Dir != "/run/dy/slack-1" || !slices.Equal(r.Read, a.Reads) || !slices.Equal(r.TCP, []uint16{443, 8200}) {
+		t.Errorf("rules %+v", r)
+	}
+}
+
+// Reads are clean absolute paths.
+func TestApprovalReadsAreAbsolute(t *testing.T) {
+	a := Approvals{Publishers: []Publisher{{Name: "acme", Key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
+		Plugins: []Approval{{Name: "kube", Publisher: "acme", Program: "/p", Reads: []string{"relative/path"}}}}
+	if err := a.check(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("check = %v, want ErrInvalid", err)
+	}
+	a.Plugins[0].Reads = []string{"/var/run/secrets/kubernetes.io/serviceaccount"}
+	if err := a.check(); err != nil {
+		t.Errorf("check = %v", err)
 	}
 }
