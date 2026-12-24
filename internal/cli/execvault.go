@@ -128,7 +128,7 @@ func callVault(ctx context.Context, base *url.URL, method, path, token string, b
 		}
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, base.JoinPath("v1", path).String(), rd)
+	req, err := http.NewRequestWithContext(ctx, method, base.ResolveReference(&url.URL{Path: "/v1/" + path}).String(), rd)
 	if err != nil {
 		return err
 	}
