@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"go.uber.org/goleak"
-
-	"github.com/marcelomatao/dispatchyard/internal/plugins/sandbox"
 )
 
 // TestMain fails the package's tests if any goroutine they started is still
@@ -17,13 +15,4 @@ func TestMain(m *testing.M) {
 		os.Exit(runPluginsSandbox(os.Args[3:], os.Stderr))
 	}
 	goleak.VerifyTestMain(m)
-}
-
-// testSandbox is the command that sandboxes a plugin in these tests, as
-// the broker's own program does, or nil where the kernel cannot.
-func testSandbox() []string {
-	if sandbox.ABI() < 1 {
-		return nil
-	}
-	return []string{os.Args[0], "plugins", "sandbox"}
 }
