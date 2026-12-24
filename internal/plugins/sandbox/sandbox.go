@@ -21,10 +21,13 @@ var ErrUnsupported = errors.New("sandbox: this system cannot sandbox a plugin (L
 
 // System are the files and directories every plugin may read, where they
 // exist: TLS roots, name resolution, time zones and shared libraries.
-// None holds a secret.
+// None holds a secret, so the TLS roots are named one by one: the
+// directories above them, /etc/ssl and /etc/pki, also hold private keys.
 var System = []string{
-	"/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/usr/share/ca-certificates",
-	"/usr/local/share/ca-certificates", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf",
+	"/etc/ssl/certs", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem",
+	"/etc/pki/tls/certs", "/etc/pki/tls/cert.pem", "/etc/pki/tls/cacert.pem", "/etc/pki/ca-trust/extracted",
+	"/etc/ca-certificates/extracted", "/usr/share/ca-certificates", "/usr/local/share/ca-certificates",
+	"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf",
 	"/etc/localtime", "/usr/share/zoneinfo", "/lib", "/lib64", "/usr/lib", "/usr/lib64",
 }
 

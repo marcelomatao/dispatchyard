@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,18 @@ func TestArgsAndParse(t *testing.T) {
 	} {
 		if _, _, err := Parse(args); err == nil {
 			t.Errorf("Parse(%q) took it", args)
+		}
+	}
+}
+
+// Every plugin may read System, so no path in it may hold, or be above, a
+// directory where systems keep private keys.
+func TestSystemHoldsNoPrivateKeys(t *testing.T) {
+	for _, keys := range []string{"/etc/ssl/private/", "/etc/pki/tls/private/", "/etc/pki/ca-trust/source/", "/etc/dispatchyard/"} {
+		for _, p := range System {
+			if strings.HasPrefix(keys, p+"/") {
+				t.Errorf("System has %s, which holds %s", p, keys)
+			}
 		}
 	}
 }
