@@ -34,6 +34,34 @@ Each plugin's program comes with two files beside it:
   program's SHA-256 and the manifest together. Changing either one after
   signing makes the signature fail.
 
+## Sign a plugin
+
+A publisher makes a key pair once, and keeps the private key off the
+brokers:
+
+```sh
+dispatchyard plugins keygen --out keys/acme.key
+```
+
+It writes `acme.key`, readable by its owner only, and `acme.pub`, and prints
+the publishers entry for a plugins file and the key's fingerprint. An admin
+compares that fingerprint with the publisher's, by a way other than the one
+the key came by, before trusting it.
+
+To sign a build, put its manifest beside it as `PROGRAM.manifest.json` and
+run:
+
+```sh
+dispatchyard plugins sign --key keys/acme.key ./dispatchyard-slack
+```
+
+It writes `PROGRAM.sig`. `--manifest` and `--out` name other files, as the
+release build does. An admin checks a plugin as the broker will:
+
+```sh
+dispatchyard plugins verify --publisher-key acme.pub /usr/lib/dispatchyard/plugins/slack
+```
+
 ## Approve a plugin
 
 List the publishers you trust and the plugins you approve in a plugins
