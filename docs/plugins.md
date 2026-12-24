@@ -168,8 +168,9 @@ it, the plugin may:
 - read the files and directories its approval lists under `reads`, by
   absolute path, and nothing else of the broker's, such as its keys or
   other plugins' secrets;
-- connect over TCP only to the port of each network grant, written
-  `host:port`, and to DNS (port 53), where the kernel's Landlock has
+- connect over TCP only to the ports of its network grants, each one or
+  more addresses written `host:port` or as a URL and separated by commas,
+  and to DNS (port 53), where the kernel's Landlock has
   network rules (Linux 6.7 or later). It cannot listen on a TCP port.
 - where the kernel's Landlock has scopes (Linux 6.12 or later), neither
   signal processes outside its sandbox nor reach their abstract unix
