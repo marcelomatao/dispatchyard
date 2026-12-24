@@ -36,13 +36,21 @@ type Publisher struct {
 // program, as Program+".manifest.json" and Program+".sig". Reads are
 // files and directories, by absolute path, that a sandboxed plugin may
 // read beyond its own: none unless the admin names them.
+//
+// Socket, in place of all but the name, is the absolute path of a unix
+// socket where the plugin runs already, away from the broker, as Expose
+// serves it: its signature and its grants were checked there.
 type Approval struct {
 	Name      string            `json:"name"`
 	Publisher string            `json:"publisher"`
 	Program   string            `json:"program"`
 	Grants    map[string]string `json:"grants"`
 	Reads     []string          `json:"reads,omitempty"`
+	Socket    string            `json:"socket,omitempty"`
 }
+
+// maxSocketPath is the longest path a unix socket may have on every system.
+const maxSocketPath = 103
 
 // LoadApprovals reads and checks the plugins file at path.
 func LoadApprovals(path string) (Approvals, error) {
@@ -68,6 +76,11 @@ func LoadApprovals(path string) (Approvals, error) {
 	return a, nil
 }
 
+// Local reports whether the broker starts any of the plugins itself.
+func (a Approvals) Local() bool {
+	return slices.ContainsFunc(a.Plugins, func(p Approval) bool { return p.Socket == "" })
+}
+
 func (a Approvals) check() error {
 	var errs []error
 	names := map[string]bool{}
@@ -83,6 +96,15 @@ func (a Approvals) check() error {
 		switch {
 		case !isName(p.Name) || plugins[p.Name]:
 			errs = append(errs, fmt.Errorf("%w: plugin %q: each has its own name", ErrInvalid, p.Name))
+		case p.Socket != "":
+			if p.Publisher != "" || p.Program != "" || len(p.Grants) > 0 || len(p.Reads) > 0 {
+				errs = append(errs, fmt.Errorf("%w: plugin %q: a plugin with a socket runs elsewhere, "+
+					"with its publisher, program, grants and reads there", ErrInvalid, p.Name))
+			}
+			if !filepath.IsAbs(p.Socket) || filepath.Clean(p.Socket) != p.Socket || len(p.Socket) > maxSocketPath {
+				errs = append(errs, fmt.Errorf("%w: plugin %q: socket is not a clean absolute path of at most %d bytes",
+					ErrInvalid, p.Name, maxSocketPath))
+			}
 		case !names[p.Publisher]:
 			errs = append(errs, fmt.Errorf("%w: plugin %q: publisher %q is not in publishers", ErrInvalid, p.Name, p.Publisher))
 		case !filepath.IsAbs(p.Program) || filepath.Clean(p.Program) != p.Program:
