@@ -7,11 +7,15 @@ package baotest
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +27,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
@@ -158,6 +164,47 @@ func (o *Bao) PluginToken(t *testing.T) string {
 		"policies": []string{o.Policy}, "no_default_policy": true, "ttl": "1h",
 	}, &out)
 	return out.Auth.ClientToken
+}
+
+// StepLogin lets steps sign in to o themselves, as docs/vault.md says, to
+// read keys of the account, and takes that right from the plugin. It
+// returns where the sign-in is mounted, its role, and an agent's token.
+func (o *Bao) StepLogin(t *testing.T) (mount, role, token string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount, role = "jwt-"+o.Policy, "step"
+	o.Do(t, o.root, "PUT", "sys/policies/acl/"+o.Policy, map[string]any{"policy": fmt.Sprintf(`
+path "%s/data/dispatchyard/*" { capabilities = ["read"] }
+path "sys/leases/revoke/%s/creds/step/*" { capabilities = ["update"] }
+`, o.KV, o.DB)}, nil)
+	o.Do(t, o.root, "PUT", "sys/policies/acl/"+o.Policy+"-step", map[string]any{
+		"policy": fmt.Sprintf(`path "%s/creds/step" { capabilities = ["read"] }`, o.DB)}, nil)
+	t.Cleanup(func() { o.cleanup("sys/policies/acl/" + o.Policy + "-step") })
+	o.Do(t, o.root, "POST", "sys/auth/"+mount, map[string]any{"type": "jwt"}, nil)
+	t.Cleanup(func() { o.cleanup("sys/auth/" + mount) })
+	o.Do(t, o.root, "POST", "auth/"+mount+"/config", map[string]any{
+		"jwt_validation_pubkeys": []string{string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}, nil)
+	o.Do(t, o.root, "POST", "auth/"+mount+"/role/"+role, map[string]any{
+		"role_type": "jwt", "user_claim": "sub", "bound_audiences": []string{"openbao"}, "bound_subject": "build-bot",
+		"token_policies": []string{o.Policy + "-step"}, "token_ttl": "1h", "token_max_ttl": "1h"}, nil)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	token, err = jwt.Signed(signer).Claims(jwt.Claims{Subject: "build-bot", Audience: jwt.Audience{"openbao"},
+		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(10 * time.Minute))}).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mount, role, token
 }
 
 // Install builds dispatchyard-openbao into a new folder, signs it with its

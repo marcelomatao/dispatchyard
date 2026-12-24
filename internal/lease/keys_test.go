@@ -70,7 +70,6 @@ func TestStartAccountStartsAModelCallWithItsKey(t *testing.T) {
 	}
 }
 
-// With no vault the step starts with no key, and nothing is to revoke.
 // A key is one lease's: another lease cannot start with it, since its
 // release would revoke it.
 func TestStartAccountRefusesAnotherLeasesKey(t *testing.T) {
@@ -84,6 +83,7 @@ func TestStartAccountRefusesAnotherLeasesKey(t *testing.T) {
 	}
 }
 
+// With no vault the step starts with no key, and nothing is to revoke.
 func TestStartAccountWithNoKey(t *testing.T) {
 	svc, _, h := newTestService(t, Options{})
 	l, err := svc.StartAccount(t.Context(), h, accountLease(t, svc, h).ID, nil)
