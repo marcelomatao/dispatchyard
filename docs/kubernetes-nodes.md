@@ -27,6 +27,72 @@ broker holds no Kubernetes credentials for it.
 
 ## Install
 
+First choose how the nodes join. With their own tokens, the cluster says
+which node each is, and there is no code to make or to keep. With join
+codes, an admin makes one for each node.
+
+### Join with the nodes' tokens
+
+It needs Kubernetes 1.30 or later. The kubelet puts a service account token
+in each agent's pod, good for ten minutes and for the brokers alone. The
+cluster signs it, and it names the pod and its node. The brokers check it
+against the cluster's public keys, so they never reach the cluster and hold
+no credentials for it.
+
+1. Read the cluster's issuer and its public signing keys:
+
+   ```sh
+   kubectl get --raw /.well-known/openid-configuration | jq -r .issuer
+   kubectl get --raw /openid/v1/jwks > east-keys.json
+   ```
+
+2. List the cluster in the brokers' `machine_clusters_file`, a JSON file, or
+   in the `dispatchyard` chart's `machines.clusters`, which holds the keys
+   themselves:
+
+   ```json
+   {"clusters": [{
+     "name": "east",
+     "issuer": "https://kubernetes.default.svc.cluster.local",
+     "keys_file": "/etc/dispatchyard/east-keys.json",
+     "audience": "dispatchyard",
+     "service_account": "dispatchyard-nodes/nodes-dispatchyard-node",
+     "customer": "acme"
+   }]}
+   ```
+
+3. Install the chart, with the same audience:
+
+   ```sh
+   kubectl create namespace dispatchyard-nodes
+   kubectl label namespace dispatchyard-nodes pod-security.kubernetes.io/enforce=privileged
+   helm install nodes deploy/helm/dispatchyard-node -n dispatchyard-nodes \
+     --set broker.address=https://dispatchyard.example.com:8444 \
+     --set nodeTokens.audience=dispatchyard \
+     --set image.digest=sha256:...
+   ```
+
+   `service_account` is the chart's namespace and its DaemonSet's name.
+
+Each node joins as the machine of its own name, in the cluster's customer.
+A node whose certificate expired, as after a long outage, joins again by
+itself when its agent's pod is made again: `kubectl delete` the pod if it
+keeps restarting.
+
+- **Listing a cluster trusts it:** whoever can make pods in the agents'
+  namespace, or change nodes, decides which nodes join. Keep that namespace
+  for the agents, and give the audience to nothing else.
+- **A name is never taken over:** a node cannot join as a machine that
+  joined with a code or from another cluster. Its join is refused, with 409.
+- **When the cluster's signing keys change,** put the new key set in the
+  keys file, which the brokers read at each join. A key taken out of it
+  counts no more. A joined node keeps renewing its certificate, which needs
+  no token.
+- **Machine names** have at most 63 characters, so a node with a longer name
+  cannot join.
+
+### Join with codes
+
 You need, for each node:
 
 - **A join code:** an admin makes one on the board's Join a machine page
@@ -61,7 +127,7 @@ unused code there. A node with no code waits, its pod restarting, until
 one is added. A new node needs a new code.
 
 A node is one customer's: its agent joins in the customer its code was
-made in, and holds only that customer's leases' pods.
+made in, or its cluster is listed for, and holds only that customer's leases' pods.
 
 If a node is down longer than its certificate lasts, its agent cannot
 renew it, and the join refuses to start with an expired identity: remove
@@ -80,7 +146,8 @@ pods, and should hold nothing else. Its pod:
   root file system and the runtime's default seccomp profile;
 - mounts the kubelet's pods' cgroup folder (`podsCgroup`) and its
   identity folder, whose file system is the disk it reports;
-- gets no service account token and no service links.
+- gets no service links, and no service account token, but for the one that
+  the join reads, which the cluster's API does not accept.
 
 ## The pods' cgroup folder
 

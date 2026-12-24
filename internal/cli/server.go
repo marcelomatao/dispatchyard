@@ -353,6 +353,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
 	}
+	nodes, err := config.LoadMachineClusters(s.MachineClustersFile)
+	if err != nil {
+		printf(stderr, "dispatchyard server: %v\n", err)
+		return 2
+	}
 	log := observe.NewLogger(stderr, nil)
 	checkpoints, err := openClusterCheckpoints(s)
 	if err != nil {
@@ -418,7 +423,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		Sessions:    sessions,
 		Checkpoints: checkpoints,
 		Leading:     leading,
-		Machines:    server.Machines{Listen: s.MachineListen, CA: machineCA},
+		Machines:    server.Machines{Listen: s.MachineListen, CA: machineCA, Nodes: nodes},
 		Version:     version,
 		Logger:      log,
 	})

@@ -28,8 +28,11 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- if not (regexMatch "^https://[^/@?#]+:[0-9]+$" $b) -}}
 {{- fail "broker.address must be the brokers' machines' address, https://HOST:PORT" -}}
 {{- end -}}
-{{- if not .Values.joinCodes.secretName -}}
-{{- fail "joinCodes.secretName must name the Secret of the nodes' join codes" -}}
+{{- if and .Values.joinCodes.secretName .Values.nodeTokens.audience -}}
+{{- fail "set nodeTokens.audience or joinCodes.secretName, not both: a node joins one way" -}}
+{{- end -}}
+{{- if not (or .Values.joinCodes.secretName .Values.nodeTokens.audience) -}}
+{{- fail "set nodeTokens.audience, for nodes to join with their tokens, or joinCodes.secretName, the Secret of their join codes" -}}
 {{- end -}}
 {{- if not (regexMatch "^/[^ ]+$" .Values.podsCgroup) -}}
 {{- fail "podsCgroup must be an absolute path on the node" -}}
