@@ -50,6 +50,13 @@ func brokerHandler(vault, token string) http.Handler {
 			return
 		}
 		switch in.LeaseID {
+		case "lse_own":
+			// The step has its key: the broker is told its id alone.
+			if in.KeyID != "openai/creds/step/k1" || time.Until(in.KeyExpiresAt) < 50*time.Minute {
+				http.Error(w, "bad key", http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(mcptransport.LeaseStarted{LeaseID: in.LeaseID, State: "running", Account: "openai"})
 		case "lse_ok":
 			_ = json.NewEncoder(w).Encode(mcptransport.LeaseStarted{LeaseID: in.LeaseID, State: "running",
 				Account: "pg", Wrapped: "s.wrap", VaultAddress: vault})

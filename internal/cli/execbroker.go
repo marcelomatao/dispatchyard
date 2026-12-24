@@ -26,18 +26,25 @@ type brokerOptions struct {
 	// stepKey is the file of the key to sign a step with that a runner
 	// runs, or empty to sign none.
 	stepKey string
+	// vault is how the step gets its model call's key itself.
+	vault vaultOptions
 }
 
 func (o brokerOptions) set() bool { return o.socket != "" || o.broker != "" }
 
 // startModelCall asks the broker to start lease id, which holds a model
-// account, and returns its answer: the wrap of the step's key, if any.
-func startModelCall(ctx context.Context, o brokerOptions, id string) (mcptransport.LeaseStarted, error) {
+// account, and returns its answer: the wrap of the step's key, if any. With
+// own, the step has its key: the broker is told its id and issues none.
+func startModelCall(ctx context.Context, o brokerOptions, id string, own *ownKey) (mcptransport.LeaseStarted, error) {
 	client, base, token, err := o.client()
 	if err != nil {
 		return mcptransport.LeaseStarted{}, err
 	}
-	body, err := json.Marshal(mcptransport.LeaseStartRequest{LeaseID: id})
+	in := mcptransport.LeaseStartRequest{LeaseID: id}
+	if own != nil {
+		in.KeyID, in.KeyExpiresAt = own.lease.ID, own.lease.ExpiresAt
+	}
+	body, err := json.Marshal(in)
 	if err != nil {
 		return mcptransport.LeaseStarted{}, err
 	}

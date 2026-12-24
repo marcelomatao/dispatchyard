@@ -203,6 +203,12 @@ func (v *Vault) RevokeKey(ctx context.Context, r *vaultv1.RevokeKeyRequest) (*va
 	if !cfg.issued(r.GetKeyId()) {
 		return nil, status.Error(codes.InvalidArgument, "openbao: not a key id this vault issues")
 	}
+	if a := r.GetAccount(); a != "" {
+		path, ok := plugins.GrantFor(cfg.accounts, r.GetCustomer(), a)
+		if !ok || !strings.HasPrefix(r.GetKeyId(), path+"/") {
+			return nil, status.Errorf(codes.InvalidArgument, "openbao: not a key of customer %q's model account %q", r.GetCustomer(), a)
+		}
+	}
 	if err := revoke(ctx, cfg, r.GetKeyId()); err != nil {
 		return nil, status.Error(codes.Unavailable, err.Error())
 	}

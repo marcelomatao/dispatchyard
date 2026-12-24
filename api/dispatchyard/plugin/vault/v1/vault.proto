@@ -50,6 +50,12 @@ message IssueKeyResponse {
 
 message RevokeKeyRequest {
   string key_id = 1;
+  // The customer and the model account of the lease the key was for. A
+  // step can get its key itself, and its agent names the key: a vault
+  // refuses to revoke one that is not that customer's account's. Empty
+  // from a broker that did not send them.
+  string customer = 2;
+  string account = 3;
 }
 
 message RevokeKeyResponse {}

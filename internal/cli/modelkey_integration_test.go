@@ -177,6 +177,67 @@ func TestIntegrationAModelCallsKeyReachesOnlyItsStep(t *testing.T) {
 	}
 }
 
+// A step that signs in to the vault itself gets a key that the broker
+// could not have got: the plugin's token may not read one. The broker is
+// told its id alone, and still revokes it once the lease is released.
+func TestIntegrationAStepGetsItsKeyFromTheVaultItself(t *testing.T) {
+	o := baotest.New(t, nil)
+	pluginsFile, _ := o.Install(t)
+	mount, role, vaultToken := o.StepLogin(t)
+	schema, app, ownerDSN, appDSN := emptySchema(t)
+	if code, out := migrate(t, schema, app, ownerDSN); code != 0 {
+		t.Fatalf("migrate: exit %d:\n%s", code, out)
+	}
+	if err := resource.NewService(openAppLog(t, appDSN, schema), nil).ReportAccount(t.Context(), "acme", "test",
+		resource.Account{Name: baotest.Account, Provider: "postgres", Quotas: []resource.Quota{
+			{Name: "logins", Limit: 100, ResetsAt: time.Now().Add(time.Hour)}}}); err != nil {
+		t.Fatal(err)
+	}
+	b := startBrokerProcess(t, brokerHelperSettings{DSN: appDSN, Schema: schema, PluginsFile: pluginsFile,
+		PluginsDir: baotest.PluginsDir(t), VaultAddress: o.Addr, Dir: t.TempDir()})
+	agent := connectAgent(t, b.Base+"/mcp", b.BuildBot, b.transport)
+	session := callTool(t, agent, "register", map[string]any{})["session_id"].(string)
+	l := callTool(t, agent, "request_lease", map[string]any{
+		"session_id": session, "kind": "model_call", "repo": "github.com/acme/app", "command": "make eval",
+	})
+	id, _ := l["lease_id"].(string)
+	if l["state"] != "granted" {
+		t.Fatalf("request_lease: %v, want granted", l)
+	}
+	if code, body := b.start(t, b.BuildBot, id); code != http.StatusServiceUnavailable {
+		t.Errorf("a key through the broker: %d %s, want 503", code, body)
+	}
+
+	dir := t.TempDir()
+	tok, vtok := filepath.Join(dir, "token"), filepath.Join(dir, "vault-token")
+	for p, v := range map[string]string{tok: b.BuildBot, vtok: vaultToken} {
+		if err := os.WriteFile(p, []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := execInAProcess(t, "--lease", id, "--broker", b.Base, "--token-file", tok, "--ca-file", b.CA,
+		"--vault", o.Addr, "--vault-key", o.DB+"/creds/step", "--vault-token-file", vtok,
+		"--vault-mount", mount, "--vault-role", role, "--", "env")
+	user, pass := envValue(out, "DISPATCHYARD_KEY_USERNAME"), envValue(out, "DISPATCHYARD_KEY_PASSWORD")
+	if code != 0 || user == "" || len(pass) < 8 {
+		t.Fatalf("exec: exit %d:\n%s", code, out)
+	}
+	if !o.Connects(t, user, pass) {
+		t.Fatal("the step's key does not open the model account")
+	}
+	if dbHolds(t, schema, pass) || strings.Contains(b.log(), pass) || memoryHolds(t, b.cmd.Process.Pid, []byte(pass)) {
+		t.Error("the broker holds the key")
+	}
+	callTool(t, agent, "release", map[string]any{"lease_id": id})
+	deadline := time.Now().Add(30 * time.Second)
+	for o.Connects(t, user, pass) {
+		if time.Now().After(deadline) {
+			t.Fatal("the key still works 30s after its lease was released")
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 // brokerProcess is the broker of TestModelKeyBrokerHelperProcess.
 type brokerProcess struct {
 	brokerHelperReady

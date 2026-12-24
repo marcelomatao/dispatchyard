@@ -24,7 +24,7 @@ func (v *recordingVault) IssueKey(_ context.Context, _ eventlog.CustomerID, id, 
 	return modelkey.Issued{Wrapped: "s.wrap", Key: lease.Key{ID: "keys/" + id}}, nil
 }
 
-func (v *recordingVault) RevokeKey(_ context.Context, keyID string) error {
+func (v *recordingVault) RevokeKey(_ context.Context, _ eventlog.CustomerID, _, keyID string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.revoked = append(v.revoked, keyID)
@@ -53,7 +53,7 @@ func TestSweeperRevokesTheKeysOfReleasedModelCalls(t *testing.T) {
 	}
 	vault := &recordingVault{}
 	sessions := AgentSessions{Store: store, Vault: vault, VaultAddress: "https://bao.example.com"}
-	started, err := sessions.starter().Start(ctx, h, l.ID)
+	started, err := sessions.starter().Start(ctx, h, l.ID, nil)
 	if err != nil || started.Wrapped != "s.wrap" || started.VaultAddress != "https://bao.example.com" {
 		t.Fatalf("started %+v, %v", started, err)
 	}

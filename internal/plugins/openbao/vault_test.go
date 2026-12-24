@@ -179,6 +179,20 @@ func TestRevokeKeyRevokesOnlyKeys(t *testing.T) {
 			t.Errorf("RevokeKey(%q) = %v, want InvalidArgument", id, err)
 		}
 	}
+	// A key the broker says is one account's is not another's.
+	for _, c := range []struct {
+		customer, account string
+		want              codes.Code
+	}{
+		{"globex", "openai", codes.OK},
+		{"acme", "openai", codes.InvalidArgument}, // acme's is an engine of its own
+		{"globex", "no-such-account", codes.InvalidArgument},
+	} {
+		r := &vaultv1.RevokeKeyRequest{KeyId: "openai/creds/step/L1", Customer: c.customer, Account: c.account}
+		if _, err := v.RevokeKey(t.Context(), r); code(err) != c.want {
+			t.Errorf("RevokeKey as %s's %s = %v, want %v", c.customer, c.account, err, c.want)
+		}
+	}
 }
 
 func TestReadSecret(t *testing.T) {

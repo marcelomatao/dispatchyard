@@ -80,7 +80,7 @@ func (v *keysVault) IssueKey(_ context.Context, r *vaultv1.IssueKeyRequest, _ ..
 }
 
 func (v *keysVault) RevokeKey(_ context.Context, r *vaultv1.RevokeKeyRequest, _ ...grpc.CallOption) (*vaultv1.RevokeKeyResponse, error) {
-	v.revoked = r.GetKeyId()
+	v.revoked = r.GetKeyId() + " of " + r.GetCustomer() + "/" + r.GetAccount()
 	return &vaultv1.RevokeKeyResponse{}, nil
 }
 
@@ -98,7 +98,7 @@ func TestBrokerVaultIssuesAndRevokesKeys(t *testing.T) {
 	if kv.issue.GetLeaseId() != "lse_1" || kv.issue.GetCustomer() != "acme" || kv.issue.GetAccount() != "pg" || kv.issue.GetUnwrapWithinSeconds() != 120 {
 		t.Errorf("asked %v", kv.issue)
 	}
-	if err := v.RevokeKey(t.Context(), "db/creds/step/k1"); err != nil || kv.revoked != "db/creds/step/k1" {
+	if err := v.RevokeKey(t.Context(), "acme", "pg", "db/creds/step/k1"); err != nil || kv.revoked != "db/creds/step/k1 of acme/pg" {
 		t.Errorf("revoked %q, %v", kv.revoked, err)
 	}
 	kv.answer = &vaultv1.IssueKeyResponse{KeyId: "db/creds/step/k2"}
