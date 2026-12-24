@@ -32,9 +32,10 @@ const (
 // liveQuery is what a live request asks for, checked.
 type liveQuery struct {
 	view  string
-	state string // the blockers' state
-	from  int    // the blockers' page
-	token string // the person's form token, which the leases' forms post
+	state string        // the blockers' state
+	from  int           // the blockers' page
+	token string        // the person's form token, which the leases' forms post
+	who   role.Identity // the person, whose answers the leases' forms offer
 }
 
 // live streams one section of a customer's page as the customer's log
@@ -63,6 +64,7 @@ func (b *board) live(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.token = formToken(r)
+	q.who, _ = role.FromContext(r.Context())
 	id, _ := role.FromContext(r.Context()) // requireRole put it there
 	release, ok := b.stream.enter(streamerOf(id))
 	if !ok {
@@ -162,7 +164,7 @@ func (b *board) liveSource(c eventlog.CustomerID, q liveQuery, from cursor) stre
 		// A report moves the queue as much as a lease does, so every
 		// event renders the leases again.
 		render = func(ctx context.Context) (string, error) {
-			p, err := b.listLeases(ctx, c, q.token)
+			p, err := b.listLeases(ctx, c, q.token, mayAnswerFor(q.who))
 			if err != nil {
 				return "", err
 			}

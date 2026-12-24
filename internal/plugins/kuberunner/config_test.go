@@ -7,12 +7,21 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 const testImage = "busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
@@ -60,4 +69,37 @@ func testCA(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// The runner takes a namespace only when it enforces Pod Security's
+// restricted level, and says what to do when it cannot tell.
+func TestCheckPodSecurity(t *testing.T) {
+	ns := func(labels map[string]string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "steps", Labels: labels}}
+	}
+	for name, c := range map[string]struct {
+		objects []runtime.Object
+		forbid  bool
+		says    string
+	}{
+		"restricted":   {objects: []runtime.Object{ns(map[string]string{enforceLabel: "restricted"})}},
+		"baseline":     {objects: []runtime.Object{ns(map[string]string{enforceLabel: "baseline"})}, says: "label it"},
+		"no label":     {objects: []runtime.Object{ns(nil)}, says: "label it"},
+		"no namespace": {says: "read namespace steps"},
+		"forbidden":    {forbid: true, says: "may not read namespace steps"},
+	} {
+		client := fake.NewClientset(c.objects...)
+		if c.forbid {
+			client.PrependReactor("get", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, "steps", errors.New("no"))
+			})
+		}
+		err := (&config{client: client, namespace: "steps"}).checkPodSecurity(t.Context())
+		switch {
+		case c.says == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case c.says != "" && (err == nil || !strings.Contains(err.Error(), c.says)):
+			t.Errorf("%s: %v, want an error saying %q", name, err, c.says)
+		}
+	}
 }

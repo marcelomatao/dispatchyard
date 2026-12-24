@@ -2,14 +2,16 @@
 # a manual run (workflow_dispatch) builds the same as a snapshot, with nothing
 # signed or published, so the pipeline can be tried safely.
 #   release    tag: GoReleaser (.goreleaser.yaml) builds the binaries for
-#              linux and darwin on amd64 and arm64, their archives and Syft
+#              linux and darwin on amd64 and arm64, the four plugins for
+#              linux, signed with the plugin key, their archives and Syft
 #              SBOMs, and the multi-arch image; signs checksums.txt and the
 #              image with keyless cosign; attests SLSA v1 provenance for both;
 #              pushes the image to GHCR and creates the GitHub release
 #   snapshot   manual run: the same build as a snapshot, unsigned, unpublished
 #   verify     tag: checks every published signature and attestation against
-#              the exact identity of this workflow at this tag, and every file
-#              against checksums.txt
+#              the exact identity of this workflow at this tag, every file
+#              against checksums.txt, and each plugin against the plugin
+#              key's public half, deploy/plugins/dispatchyard.pub
 #   reproduce  both: builds the same commit again from a fresh checkout and
 #              compares each binary's sha256 with the first build's
 #
@@ -88,6 +90,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The key that signs the plugins (B4): the repository secret
+      # PLUGIN_SIGNING_KEY, the PEM file that "dispatchyard plugins keygen"
+      # writes. A broker checks the plugins against its public half, which is
+      # deploy/plugins/dispatchyard.pub at this tag, so this step first checks
+      # that the two halves belong together, before anything is published.
+      - name: The plugins' signing key
+        env:
+          PLUGIN_SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
+        run: |
+          if [ -z "$PLUGIN_SIGNING_KEY" ] || [ ! -f deploy/plugins/dispatchyard.pub ]; then
+            echo "set the secret PLUGIN_SIGNING_KEY and commit deploy/plugins/dispatchyard.pub;"
+            echo "docs/plugins.md, \"The release's plugin key\", says how"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/plugin-signing.key"
+          printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$key"
+          check="$RUNNER_TEMP/key-check"
+          mkdir "$check"
+          printf 'key check\n' > "$check/probe"
+          printf '{"name":"probe","kind":"notifier","version":"1","needs":[]}' > "$check/probe.manifest.json"
+          go run ./cmd/dispatchyard plugins sign --key "$key" "$check/probe" > /dev/null
+          go run ./cmd/dispatchyard plugins verify --publisher-key deploy/plugins/dispatchyard.pub "$check/probe" > /dev/null
+          echo "PLUGIN_SIGNING_KEY_FILE=$key" >> "$GITHUB_ENV"
       - name: Write the provenance predicate
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -134,6 +160,12 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      # A snapshot signs its plugins with a key made for it and thrown away,
+      # so the signing runs as in a release but proves nothing.
+      - name: A throwaway plugin key
+        run: |
+          go run ./cmd/dispatchyard plugins keygen --out "$RUNNER_TEMP/snapshot.key"
+          echo "PLUGIN_SIGNING_KEY_FILE=$RUNNER_TEMP/snapshot.key" >> "$GITHUB_ENV"
       # A snapshot publishes nothing; --skip=sign keeps cosign out of it.
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -157,6 +189,10 @@ jobs:
       contents: read # download the release's files
       packages: read # read the image, its signature and attestation
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
@@ -195,10 +231,28 @@ jobs:
             fi
           done
           n="$(ls *.tar.gz | wc -l)"
-          if [ "$n" -ne 4 ] || [ "$(ls *.tar.gz.sbom.json | wc -l)" -ne 4 ]; then
-            echo "want 4 archives, each with an SBOM; got $n archives"
+          if [ "$n" -ne 6 ] || [ "$(ls *.tar.gz.sbom.json | wc -l)" -ne 6 ]; then
+            echo "want 6 archives, each with an SBOM; got $n archives"
             status=1
           fi
+          exit "$status"
+      # With the dispatchyard just checked against checksums.txt, as an
+      # admin would check them.
+      - name: Every plugin is signed with the plugin key
+        working-directory: release
+        run: |
+          mkdir dy
+          tar -xzf dispatchyard_*_linux_amd64.tar.gz -C dy dispatchyard
+          status=0
+          for a in dispatchyard-plugins_*.tar.gz; do
+            d="plugins-$(basename "$a" .tar.gz)"
+            mkdir "$d"
+            tar -xzf "$a" -C "$d"
+            for p in slack openbao ssh-runner kubernetes-runner; do
+              dy/dispatchyard plugins verify --publisher-key ../src/deploy/plugins/dispatchyard.pub \
+                "$d/dispatchyard-$p" || status=1
+            done
+          done
           exit "$status"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -279,10 +333,13 @@ jobs:
             # dispatchyard_<version>_<os>_<arch>.tar.gz
             platform="$(basename "$a" .tar.gz | awk -F_ '{ print $(NF-1) "_" $NF }')"
             mkdir -p "bin/$platform"
-            tar -xzf "$a" -C "bin/$platform" dispatchyard
+            tar -xzf "$a" -C "bin/$platform"
           done
       - name: Build the same commit again
         working-directory: src
+        env:
+          # Only the binaries are compared, and a signature is no binary.
+          DISPATCHYARD_SKIP_PLUGIN_SIGNING: "1"
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             goreleaser build --clean --snapshot
@@ -293,15 +350,15 @@ jobs:
         run: |
           status=0
           n=0
-          while read -r platform path; do
+          while read -r platform name path; do
             n=$((n + 1))
-            want="$(sha256sum < "first/bin/$platform/dispatchyard" | cut -d' ' -f1)"
+            want="$(sha256sum < "first/bin/$platform/$name" | cut -d' ' -f1)"
             got="$(sha256sum < "src/$path" | cut -d' ' -f1)"
-            echo "$platform  first $want  again $got"
+            echo "$platform $name  first $want  again $got"
             [ "$want" = "$got" ] || status=1
-          done < <(jq -r '.[] | select(.type == "Binary") | "\(.goos)_\(.goarch) \(.path)"' src/dist/artifacts.json)
-          if [ "$n" -ne 4 ]; then
-            echo "want 4 binaries, built $n"
+          done < <(jq -r '.[] | select(.type == "Binary") | "\(.goos)_\(.goarch) \(.name) \(.path)"' src/dist/artifacts.json)
+          if [ "$n" -ne 12 ]; then
+            echo "want 12 binaries, built $n"
             status=1
           fi
           if [ "$status" -ne 0 ]; then

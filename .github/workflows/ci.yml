@@ -158,7 +158,7 @@ jobs:
       - name: The release config and its tests
         env:
           DISPATCHYARD_REQUIRE_GORELEASER: "1"
-        run: go test -count=1 -v -run 'Goreleaser|Container|Provenance|Pinned' ./scripts/
+        run: go test -count=1 -v -run 'Goreleaser|Container|Provenance|Pinned|SignPlugin|EveryPlugin' ./scripts/
 
   image:
     runs-on: ubuntu-latest
@@ -478,6 +478,20 @@ jobs:
           kind: RoleBinding
           metadata: {name: runner, namespace: steps}
           roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: runner}
+          subjects: [{kind: ServiceAccount, name: runner, namespace: steps}]
+          ---
+          # Get on the steps' namespace alone, so the runner can check
+          # that it enforces Pod Security's restricted level.
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata: {name: dispatchyard-runner-steps-namespace}
+          rules:
+            - {apiGroups: [""], resources: [namespaces], resourceNames: [steps], verbs: [get]}
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata: {name: dispatchyard-runner-steps-namespace}
+          roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: dispatchyard-runner-steps-namespace}
           subjects: [{kind: ServiceAccount, name: runner, namespace: steps}]
           EOF
           sa=/var/run/secrets/kubernetes.io/serviceaccount

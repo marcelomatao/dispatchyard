@@ -18,7 +18,7 @@ import (
 // it as a lease holder.
 func (w *world) holder(t *testing.T) lease.Holder {
 	t.Helper()
-	return lease.Holder{Customer: "local", SessionID: w.register(t, "local", "build-bot", ""), Agent: "build-bot", Owner: "ana"}
+	return lease.Holder{Customer: "local", SessionID: w.register(t, "local", "build-bot", ""), Agent: "build-bot", Owner: "ana@example.test"}
 }
 
 // The leases page shows the queue in order, with each step's place and
@@ -97,9 +97,10 @@ func TestLeasesPage(t *testing.T) {
 	}
 }
 
-// When a lease's agent goes silent, its owner is asked on the page, and an
-// operator answers for the owner: keep the lease, or release it. A viewer
-// may not, and a lease that moved on is refused.
+// When a lease's agent goes silent, its owner is asked on the page, and
+// the owner answers: keep the lease, or release it. Another operator may
+// not, unless cleared for level D blockers; a viewer may not, and a lease
+// that moved on is refused.
 func TestLeasesPageAnswersForTheOwner(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
@@ -138,6 +139,18 @@ func TestLeasesPageAnswersForTheOwner(t *testing.T) {
 	}
 	form := url.Values{"token": {anOperatorNow.session.FormToken}}
 	same := http.Header{"Sec-Fetch-Site": {"same-origin"}}
+	bo := person("bo@example.test", []string{"dy-operators"}, boardNow)
+	if forms := postForms(w.okPage(t, bo, "/board/leases?customer=local")); forms[keep] != "" || forms[release] != "" {
+		t.Errorf("another operator's page offers the owner's answers: %v", forms)
+	}
+	if rec := w.serve(t, bo, http.MethodPost, keep, url.Values{"token": {bo.session.FormToken}}, same); rec.Code != http.StatusForbidden ||
+		!strings.Contains(rec.Body.String(), "owner") {
+		t.Errorf("another operator's answer: %d, want 403 naming the owner: %s", rec.Code, rec.Body)
+	}
+	lead := person("cy@example.test", []string{"dy-leads"}, boardNow)
+	if forms := postForms(w.okPage(t, lead, "/board/leases?customer=local")); forms[keep] != lead.session.FormToken {
+		t.Errorf("a level D operator's page does not offer the answers: %v", forms)
+	}
 	if rec := w.serve(t, aViewerNow, http.MethodPost, keep, url.Values{"token": {aViewerNow.session.FormToken}}, same); rec.Code != http.StatusForbidden {
 		t.Errorf("a viewer's answer: %d, want 403", rec.Code)
 	}

@@ -24,6 +24,7 @@ Commands:
   agents     list a customer's agents
   customers  create and list customers
   log        verify that event logs are unbroken hash chains
+  plugins    make a publisher's key, and sign and check a plugin
   keys       make the keys a cluster's brokers sign with and issue machines' certificates with
   version    print the version
 
@@ -83,6 +84,9 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		}
 		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags.\n", "log verify")
 		return 2
+	}
+	if args[0] == "plugins" {
+		return runPlugins(args[1:], stdout, stderr)
 	}
 	if args[0] == "exec" {
 		return runExec(ctx, args[1:], stdout, stderr)
