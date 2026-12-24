@@ -1,6 +1,7 @@
 {{- include "dispatchyard.check" . -}}
 # The broker's settings, its roles file, its agents file and, when set, its
-# lease policy file, where it copies checkpoints and its plugins file. None holds a secret:
+# lease policy file, the clusters whose nodes join and their public keys,
+# where it copies checkpoints and its plugins file. None holds a secret:
 # the client secret and the Postgres password come from Secrets, as
 # environment variables, and the keys, the object store's secret key among
 # them, are mounted from Secrets.
@@ -21,6 +22,17 @@ data:
   {{- with .Values.leasePolicy }}
   lease-policy.json: |-
     {{- toJson . | nindent 4 }}
+  {{- end }}
+  {{- if .Values.machines.clusters }}
+  {{- $clusters := list }}
+  {{- range $i, $c := .Values.machines.clusters }}
+  {{- $file := printf "machine-cluster-%d.keys.json" $i }}
+  {{- $clusters = append $clusters (dict "name" $c.name "issuer" $c.issuer "keys_file" (printf "/etc/dispatchyard/settings/%s" $file) "audience" $c.audience "service_account" $c.serviceAccount "customer" $c.customer) }}
+  {{ $file }}: |-
+    {{- toJson $c.keys | nindent 4 }}
+  {{- end }}
+  machine-clusters.json: |-
+    {{- toJson (dict "clusters" $clusters) | nindent 4 }}
   {{- end }}
   {{- with .Values.checkpointCopy }}
   {{- if .enabled }}

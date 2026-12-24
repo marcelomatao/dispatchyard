@@ -46,6 +46,12 @@ func (c *Client) Join(ctx context.Context, code string) (*Identity, error) {
 	return c.trade(ctx, JoinPath, nil, func(csr string) any { return Request{Code: code, CSR: csr} })
 }
 
+// JoinNode trades token, a Kubernetes node's agent's service account token,
+// for the node's identity.
+func (c *Client) JoinNode(ctx context.Context, token string) (*Identity, error) {
+	return c.trade(ctx, JoinNodePath, nil, func(csr string) any { return NodeRequest{Token: token, CSR: csr} })
+}
+
 // Renew trades id, while it is valid, for the machine's next identity.
 func (c *Client) Renew(ctx context.Context, id *Identity) (*Identity, error) {
 	return c.trade(ctx, RenewPath, id, func(csr string) any { return RenewRequest{CSR: csr} })

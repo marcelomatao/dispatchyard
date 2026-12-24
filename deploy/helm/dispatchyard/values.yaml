@@ -132,7 +132,8 @@ server:
       cpu: "1"
       memory: 512Mi
 
-# The machines' port, where node agents join with a one-time code and then
+# The machines' port, where node agents join, with a one-time code or their
+# node's token, and then
 # report each machine's room with their own certificates. Off by default, and
 # then no machine can join.
 machines:
@@ -149,6 +150,20 @@ machines:
     name: ""
     certKey: machine-ca.crt
     keyKey: machine-ca.key
+  # The Kubernetes clusters whose nodes join with no join code, by the token
+  # each cluster signs for its node agent's pod, as the dispatchyard-node
+  # chart's nodeTokens sets up. Each takes a name of its own, the cluster's
+  # service account issuer and public signing keys
+  # (kubectl get --raw /.well-known/openid-configuration, its issuer, and
+  # kubectl get --raw /openid/v1/jwks), the tokens' audience, the agents'
+  # service account and the customer its nodes join. For example:
+  #   - name: east
+  #     issuer: https://kubernetes.default.svc.cluster.local
+  #     keys: {keys: [{use: sig, kty: RSA, kid: ..., alg: RS256, n: ..., e: AQAB}]}
+  #     audience: dispatchyard
+  #     serviceAccount: dispatchyard-nodes/nodes-dispatchyard-node
+  #     customer: acme
+  clusters: []
   # Who may reach the machines' port: the node agents. Empty lets no one in.
   ingressFrom: []
 

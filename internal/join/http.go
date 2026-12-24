@@ -15,8 +15,9 @@ import (
 
 // The paths of the machines' routes.
 const (
-	JoinPath  = "/machines/v1/join"
-	RenewPath = "/machines/v1/renew"
+	JoinPath     = "/machines/v1/join"
+	JoinNodePath = "/machines/v1/join-node"
+	RenewPath    = "/machines/v1/renew"
 )
 
 // maxBody bounds a request: a code and a certificate request are small.
@@ -28,6 +29,13 @@ const maxBody = 16 << 10
 type Request struct {
 	Code string `json:"code"`
 	CSR  string `json:"csr"`
+}
+
+// NodeRequest is the body of a Kubernetes node's join: its agent's service
+// account token, and a PEM certificate request for its own key.
+type NodeRequest struct {
+	Token string `json:"token"`
+	CSR   string `json:"csr"`
 }
 
 // RenewRequest is the body of a renewal: a PEM certificate request for
@@ -48,7 +56,8 @@ type Certificate struct {
 }
 
 // Handler serves the machines' routes: a join, which needs no client
-// certificate, the code being the machine's credential, and a renewal,
+// certificate, the code or the node's token being the machine's
+// credential, and a renewal,
 // which needs the machine's latest certificate over mutual TLS. Serve it
 // on a listener that asks for, but does not itself check, client
 // certificates (tls.RequestClientCert): Renew checks them.
@@ -61,6 +70,19 @@ func (s *Service) Handler() http.Handler {
 			return
 		}
 		der, id, err := s.Join(r.Context(), in.Code, csr)
+		s.answer(w, der, id, err)
+	})
+	mux.HandleFunc("POST "+JoinNodePath, func(w http.ResponseWriter, r *http.Request) {
+		var in NodeRequest
+		csr, ok := s.read(w, r, &in, func() string { return in.CSR })
+		if !ok {
+			return
+		}
+		der, id, err := s.JoinNode(r.Context(), in.Token, csr)
+		if err != nil && s.opts.Log != nil {
+			// Why is for the broker's log only: the token's holder may be anyone.
+			s.opts.Log.WarnContext(r.Context(), "a Kubernetes node's join was refused", "err", err)
+		}
 		s.answer(w, der, id, err)
 	})
 	mux.HandleFunc("POST "+RenewPath, func(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +127,12 @@ func (s *Service) answer(w http.ResponseWriter, der []byte, id spiffeid.ID, err 
 	switch {
 	case errors.Is(err, ErrBadCode):
 		fail(w, http.StatusForbidden, "the join code is unknown, used or expired")
+		return
+	case errors.Is(err, ErrBadToken):
+		fail(w, http.StatusForbidden, "the token is not one of a listed cluster's node agent")
+		return
+	case errors.Is(err, ErrNameTaken):
+		fail(w, http.StatusConflict, "a machine of this node's name joined with a code or from another cluster")
 		return
 	case errors.Is(err, ErrNotJoined):
 		fail(w, http.StatusForbidden, "the certificate is not the machine's latest")

@@ -3,6 +3,7 @@ package join
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"strings"
 	"time"
 
@@ -48,6 +49,45 @@ func (s *Service) Join(ctx context.Context, code string, csr *x509.CertificateRe
 		der = cert.Raw
 		return []eventlog.Event{newEvent(c, brokerActor, TypeJoined, k.Machine, now, certData{
 			CodeHash: hash(code), Machine: k.Machine, Serial: cert.SerialNumber.Text(16), NotAfter: cert.NotAfter.UTC(),
+		})}, nil
+	})
+	if err != nil {
+		return nil, spiffeid.ID{}, err
+	}
+	return der, id, nil
+}
+
+// JoinNode trades token, the service account token of a Kubernetes node's
+// agent, for a certificate for the key csr asks for, naming the machine as
+// the node, in the customer its cluster is listed for. A node may join
+// again, as when it was down longer than its certificate lasted, but never
+// as a machine that joined with a code or from another cluster.
+func (s *Service) JoinNode(ctx context.Context, token string, csr *x509.CertificateRequest) ([]byte, spiffeid.ID, error) {
+	if s.opts.Nodes == nil {
+		return nil, spiffeid.ID{}, fmt.Errorf("%w: no cluster is listed", ErrBadToken)
+	}
+	n, err := s.opts.Nodes.Verify(token)
+	if err != nil {
+		return nil, spiffeid.ID{}, fmt.Errorf("%w: %w", ErrBadToken, err)
+	}
+	id, err := machine.ID(s.opts.CA.TrustDomain(), n.Customer, n.Name)
+	if err != nil {
+		return nil, spiffeid.ID{}, err
+	}
+	var der []byte
+	err = s.append(ctx, n.Customer, func(v *View) ([]eventlog.Event, error) {
+		if m, ok := v.Machine(n.Name); ok && m.Cluster != n.Cluster {
+			return nil, ErrNameTaken
+		}
+		now := s.opts.Clock()
+		cert, err := s.issue(csr, id, now)
+		if err != nil {
+			return nil, err
+		}
+		der = cert.Raw
+		return []eventlog.Event{newEvent(n.Customer, brokerActor, TypeNodeJoined, n.Name, now, nodeData{
+			Cluster: n.Cluster, PodUID: n.PodUID, Machine: n.Name,
+			Serial: cert.SerialNumber.Text(16), NotAfter: cert.NotAfter.UTC(),
 		})}, nil
 	})
 	if err != nil {
