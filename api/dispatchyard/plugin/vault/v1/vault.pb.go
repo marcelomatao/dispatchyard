@@ -36,8 +36,12 @@ type IssueKeyRequest struct {
 	Account string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
 	// How long the step has to trade the wrapped key for the key.
 	UnwrapWithinSeconds uint32 `protobuf:"varint,3,opt,name=unwrap_within_seconds,json=unwrapWithinSeconds,proto3" json:"unwrap_within_seconds,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The customer whose lease it is. The vault may keep an engine to one
+	// customer, and refuses another's lease as it does an account it has no
+	// engine for. Empty from a broker older than this field.
+	Customer      string `protobuf:"bytes,4,opt,name=customer,proto3" json:"customer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IssueKeyRequest) Reset() {
@@ -89,6 +93,13 @@ func (x *IssueKeyRequest) GetUnwrapWithinSeconds() uint32 {
 		return x.UnwrapWithinSeconds
 	}
 	return 0
+}
+
+func (x *IssueKeyRequest) GetCustomer() string {
+	if x != nil {
+		return x.Customer
+	}
+	return ""
 }
 
 type IssueKeyResponse struct {
@@ -326,11 +337,12 @@ var File_dispatchyard_plugin_vault_v1_vault_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_plugin_vault_v1_vault_proto_rawDesc = "" +
 	"\n" +
-	"(dispatchyard/plugin/vault/v1/vault.proto\x12\x1cdispatchyard.plugin.vault.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"z\n" +
+	"(dispatchyard/plugin/vault/v1/vault.proto\x12\x1cdispatchyard.plugin.vault.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x96\x01\n" +
 	"\x0fIssueKeyRequest\x12\x19\n" +
 	"\blease_id\x18\x01 \x01(\tR\aleaseId\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x122\n" +
-	"\x15unwrap_within_seconds\x18\x03 \x01(\rR\x13unwrapWithinSeconds\"~\n" +
+	"\x15unwrap_within_seconds\x18\x03 \x01(\rR\x13unwrapWithinSeconds\x12\x1a\n" +
+	"\bcustomer\x18\x04 \x01(\tR\bcustomer\"~\n" +
 	"\x10IssueKeyResponse\x12\x18\n" +
 	"\awrapped\x18\x01 \x01(\tR\awrapped\x12\x15\n" +
 	"\x06key_id\x18\x02 \x01(\tR\x05keyId\x129\n" +

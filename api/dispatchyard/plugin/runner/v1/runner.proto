@@ -34,6 +34,10 @@ message RunRequest {
   // never a model call's, so no key passes through it.
   repeated string argv = 3;
   Caps caps = 4;
+  // The customer whose lease it is. The grants may keep a machine to one
+  // customer: another's lease on it is refused as on a machine they do not
+  // name. Empty from a broker older than this field.
+  string customer = 5;
 }
 
 // Caps are what a step may use, from its lease. Zero is no cap.
