@@ -2,6 +2,7 @@ package lease
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -28,17 +29,17 @@ func TestStartOnAndMeasured(t *testing.T) {
 	if err := svc.Measured(t.Context(), acme, "builder-1", l.ID, 42); !errors.Is(err, ErrMove) {
 		t.Errorf("a lease that never started measured: %v, want ErrMove", err)
 	}
-	if _, _, err := svc.StartOn(t.Context(), acme, "builder-2", l.ID); !errors.Is(err, ErrNoLease) {
+	if _, _, err := svc.StartOn(t.Context(), acme, "builder-2", l.ID, ""); !errors.Is(err, ErrNoLease) {
 		t.Errorf("another machine started it: %v, want ErrNoLease", err)
 	}
-	got, limit, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID)
+	got, limit, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.State != Running || limit.MemoryBytes != floor.MemoryBytes+100 {
 		t.Errorf("StartOn = %s with cap %+v", got.State, limit)
 	}
-	if _, _, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID); !errors.Is(err, ErrMove) {
+	if _, _, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID, ""); !errors.Is(err, ErrMove) {
 		t.Errorf("started twice: %v, want ErrMove", err)
 	}
 	if err := svc.Measured(t.Context(), acme, "builder-2", l.ID, 42); !errors.Is(err, ErrNoLease) {
@@ -100,5 +101,45 @@ func TestStartOnRunner(t *testing.T) {
 	}
 	if _, _, err := svc.StartOnRunner(t.Context(), h, "ssh", "", acct.ID); !errors.Is(err, ErrMove) {
 		t.Errorf("a model call's lease: %v, want ErrMove", err)
+	}
+}
+
+// A lease requested with a start token starts on its machine only with
+// that token; the log keeps only the token's hash.
+func TestStartOnNeedsTheStartToken(t *testing.T) {
+	clock := &testClock{now: t0}
+	store := memory.New()
+	h := session(t, store, clock, "build-bot")
+	svc := NewService(store, Options{Clock: clock.Now})
+	l, token, err := svc.RequestStartable(t.Context(), h, testStep(), Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, otherToken, err := svc.RequestStartable(t.Context(), h, testStep(), Amounts{})
+	if err != nil || token == "" || otherToken == token {
+		t.Fatalf("tokens %q and %q, %v", token, otherToken, err)
+	}
+	if l.StartHash == "" || strings.Contains(l.StartHash, token) {
+		t.Errorf("the lease keeps %q for its token %q", l.StartHash, token)
+	}
+	if _, err := svc.Grant(t.Context(), acme, l.ID, "builder-1", ""); err != nil && !errors.Is(err, ErrMove) {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{"", otherToken, token + "x"} {
+		if _, _, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID, wrong); !errors.Is(err, ErrStartToken) {
+			t.Errorf("start with %q: %v, want ErrStartToken", wrong, err)
+		}
+	}
+	if got, _, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID, token); err != nil || got.State != Running {
+		t.Fatalf("start with its token: %+v, %v", got, err)
+	}
+	events, err := store.Read(t.Context(), acme, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if strings.Contains(string(e.Data), token) || strings.Contains(string(e.Data), otherToken) {
+			t.Errorf("event %s holds a start token: %s", e.Type, e.Data)
+		}
 	}
 }

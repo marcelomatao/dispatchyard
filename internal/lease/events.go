@@ -126,6 +126,9 @@ type requestedData struct {
 	Owner     string  `json:"owner"`
 	Step      Step    `json:"step"`
 	Estimate  Amounts `json:"estimate"`
+	// StartHash is the SHA-256 of the lease's start token, in hex, if it
+	// was requested with one.
+	StartHash string `json:"start_hash,omitempty"`
 }
 
 type reasonData struct {
@@ -150,9 +153,10 @@ type releasedData struct {
 	Used    Amounts `json:"used"`
 }
 
-func requested(h Holder, id string, step Step, estimate Amounts, at time.Time) eventlog.Event {
+func requested(h Holder, id string, step Step, estimate Amounts, hash string, at time.Time) eventlog.Event {
 	return newEvent(h.Customer, "agent:"+h.Agent, TypeRequested, id, at, requestedData{
 		LeaseID: id, SessionID: h.SessionID, Agent: h.Agent, Owner: h.Owner, Step: step, Estimate: estimate,
+		StartHash: hash,
 	})
 }
 

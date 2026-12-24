@@ -3,6 +3,8 @@ package lease
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -37,6 +39,9 @@ var (
 	ErrStaleSession = errors.New("lease: the session is stale")
 	// ErrMove is returned for a move the lease cannot make from its state.
 	ErrMove = errors.New("lease: the lease cannot make that move")
+	// ErrStartToken is a start on a node agent whose lease was requested
+	// with a start token, without that token.
+	ErrStartToken = errors.New("lease: the lease's start token is missing or wrong")
 	// ErrNotOwner is an answer for a lease's owner from someone who may
 	// not give it.
 	ErrNotOwner = errors.New("lease: only the lease's owner, or someone cleared to stand in, may answer for it")
@@ -106,6 +111,30 @@ func NewService(store eventlog.Store, opts Options) *Service {
 // (ErrNoSession, ErrStaleSession). The repo and command are text from the agent:
 // known secret shapes in them are masked before they are stored.
 func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amounts) (Lease, error) {
+	return s.request(ctx, h, step, estimate, "")
+}
+
+// RequestStartable asks for a lease as Request does, and also returns its
+// start token: a secret that only the caller learns, since the log keeps
+// only its SHA-256. A node agent starts the lease's step only for a
+// process that shows it, so a lease id alone, which the board and the
+// log show, starts nothing.
+func (s *Service) RequestStartable(ctx context.Context, h Holder, step Step, estimate Amounts) (Lease, string, error) {
+	token := "lst_" + rand.Text()
+	l, err := s.request(ctx, h, step, estimate, startHash(token))
+	if err != nil {
+		return Lease{}, "", err
+	}
+	return l, token, nil
+}
+
+// startHash is what the log keeps of a start token.
+func startHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) request(ctx context.Context, h Holder, step Step, estimate Amounts, hash string) (Lease, error) {
 	if h.Customer == "" || h.SessionID == "" || h.Agent == "" {
 		return Lease{}, fmt.Errorf("%w: the caller has no customer, session or agent name", ErrInvalid)
 	}
@@ -150,7 +179,7 @@ func (s *Service) Request(ctx context.Context, h Holder, step Step, estimate Amo
 		if d.reason == "" {
 			next = granted(h.Customer, id, d.machine, d.account, now.Add(s.lapse), now)
 		}
-		return []eventlog.Event{requested(h, id, step, estimate, now), next}, nil
+		return []eventlog.Event{requested(h, id, step, estimate, hash, now), next}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
 		return Lease{}, fmt.Errorf("lease: request: %w", err)

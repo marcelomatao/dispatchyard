@@ -55,7 +55,7 @@ class Fixtures(unittest.TestCase):
                 requests = [a for t, a in b.calls if t == "request_lease"]
                 releases = [a["lease_id"] for t, a in b.calls if t == "release"]
                 self.assertEqual(requests, [{"session_id": "ses_1", "kind": "test", "repo": "r",
-                                             "command": "make check"}])
+                                             "command": "make check", "output_version": "v3"}])
                 self.assertEqual(releases, [case["released"]] if case["released"] else [])
                 result = case["result"]
                 if result == "ok":
@@ -128,6 +128,7 @@ class Wait(unittest.TestCase):
                 self.assertEqual(bool(ran), case["step_runs"])
                 if ran:
                     self.assertEqual(ran[0].state, "granted")
+                    self.assertEqual(ran[0].start_token, case["request_lease"]["result"].get("start_token", ""))
                 releases = [a["lease_id"] for t, a in b.calls if t == "release"]
                 self.assertEqual(releases, [case["released"]] if case["released"] else [])
                 self.assertIn("heartbeat", [t for t, _ in b.calls])

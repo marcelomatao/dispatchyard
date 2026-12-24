@@ -37,6 +37,8 @@ type heldLeases struct {
 	asked int
 	// memory is the cap StartOn answers; nil answers 64 MiB.
 	memory *uint64
+	// token is the start token the last start showed.
+	token string
 }
 
 func (h *heldLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine string) ([]lease.PodHeld, error) {
@@ -49,9 +51,10 @@ func (h *heldLeases) PodsOn(_ context.Context, c eventlog.CustomerID, machine st
 	return slices.Clone(h.pods), nil
 }
 
-func (h *heldLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, id string) (lease.Lease, lease.Amounts, error) {
+func (h *heldLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, id, token string) (lease.Lease, lease.Amounts, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.token = token
 	if c != "acme" || machine != "builder-1" || id != "lse_1" {
 		return lease.Lease{}, lease.Amounts{}, lease.ErrNoLease
 	}
@@ -174,10 +177,15 @@ func TestTheAgentCapsTheProcessThatAsks(t *testing.T) {
 		t.Fatalf("the socket: %v, %v", info, err)
 	}
 
-	got := ask(t, a.Socket, CapRequest{Lease: "lse_1"})
+	got := ask(t, a.Socket, CapRequest{Lease: "lse_1", StartToken: "lst_1"})
 	if got.Error != "" || got.MemoryBytes != 64<<20 {
 		t.Fatalf("ask = %+v", got)
 	}
+	leases.mu.Lock()
+	if leases.token != "lst_1" {
+		t.Errorf("the broker was shown start token %q, want the step's", leases.token)
+	}
+	leases.mu.Unlock()
 	dir := filepath.Join(a.CgroupRoot, "dy-lse_1")
 	if read(t, filepath.Join(dir, "memory.high")) != strconv.Itoa(64<<20) ||
 		read(t, filepath.Join(dir, "cgroup.procs")) != strconv.Itoa(os.Getpid()) {

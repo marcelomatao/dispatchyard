@@ -44,11 +44,15 @@ class Heartbeat:
 class Lease:
     """A lease as the broker holds it. state is requested, queued, granted,
     running, released or taken_back; reason is why it waits, was taken back
-    or was released."""
+    or was released. start_token is the lease's start token, which
+    request_lease gives once: a step on a node agent's machine starts only
+    with it, in DISPATCHYARD_START_TOKEN for dispatchyard exec. Keep it
+    secret."""
 
     lease_id: str
     state: str
     reason: str = ""
+    start_token: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -228,8 +232,9 @@ class Client:
         model_call), repository and command, and, if known, what it needs
         (memory_bytes, disk_bytes, cpu_millis, tokens). It is not made again
         after a dropped connection, which raises ConnectionLost: calling
-        again asks for a second lease."""
-        args = {"session_id": session_id, "kind": kind, "repo": repo, "command": command}
+        again asks for a second lease. It asks for output version 3, which
+        gives the lease's start token, so it needs a broker that has it."""
+        args = {"session_id": session_id, "kind": kind, "repo": repo, "command": command, "output_version": "v3"}
         if estimate:
             args["estimate"] = estimate
         return _lease("request_lease", self._call("request_lease", args, repeat=False))
@@ -464,7 +469,10 @@ def _lease(tool: str, out: dict) -> Lease:
         reason = out.get("reason", "")
         if not isinstance(reason, str):
             raise ProtocolError("dispatchyard: the result has no reason")
-        return Lease(_s(out, "lease_id"), _s(out, "state"), reason)
+        token = out.get("start_token", "")
+        if not isinstance(token, str):
+            raise ProtocolError("dispatchyard: the result's start_token is not text")
+        return Lease(_s(out, "lease_id"), _s(out, "state"), reason, token)
     except DispatchyardError as e:
         raise ProtocolError(f"dispatchyard: {tool}: {e}") from None
 

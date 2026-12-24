@@ -45,6 +45,9 @@ type Lease struct {
 	// Change is the size of the change its step made, as its agent
 	// claimed it at release; nil if it claimed none.
 	Change *Change `json:"change,omitempty"`
+	// StartHash is the SHA-256 of its start token, in hex; empty for a
+	// lease requested without one.
+	StartHash string `json:"start_hash,omitempty"`
 	// Peak is the most memory its step used, as the node agent of its
 	// machine measured it; nil until measured.
 	Peak *uint64 `json:"peak,omitempty"`
@@ -108,7 +111,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		v.leases[d.LeaseID] = &Lease{
 			ID: d.LeaseID, SessionID: d.SessionID, Agent: d.Agent, Owner: d.Owner, Step: d.Step,
-			Estimate: d.Estimate, State: Requested, RequestedAt: e.Time, MovedAt: e.Time,
+			Estimate: d.Estimate, State: Requested, RequestedAt: e.Time, MovedAt: e.Time, StartHash: d.StartHash,
 		}
 	case TypeQueued:
 		var d reasonData

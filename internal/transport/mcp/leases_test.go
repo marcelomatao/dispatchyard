@@ -152,6 +152,34 @@ func TestRequestLeaseGivesTheQueuedStepsPlace(t *testing.T) {
 	}
 }
 
+// request_lease gives the lease's start token, and its place when queued,
+// only to a caller that asks for version 3's output; the lease keeps only
+// the token's hash.
+func TestRequestLeaseGivesTheStartTokenToVersionThree(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	ts := newTools(store, clock)
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := requestLeaseIn{SessionID: reg.SessionID, Kind: "test", Repo: "r", Command: "c", OutputVersion: "v3"}
+	got, err := callAs(t, ts.requestLease(), &buildBot, in)
+	if err != nil || !strings.HasPrefix(got.StartToken, "lst_") || got.Place != 1 {
+		t.Fatalf("version 3's output: %+v, %v; want a start token and place 1", got, err)
+	}
+	var l lease.Lease
+	if err := ts.leases.Read(t.Context(), "acme", func(v *lease.View) { l, _ = v.Lease(got.LeaseID) }); err != nil ||
+		l.StartHash == "" || strings.Contains(l.StartHash, got.StartToken) {
+		t.Errorf("the lease keeps %q, %v", l.StartHash, err)
+	}
+	for _, version := range []string{"", "v1", "v2"} {
+		in.OutputVersion = version
+		if got, err := callAs(t, ts.requestLease(), &buildBot, in); err != nil || got.StartToken != "" {
+			t.Errorf("output %q: %+v, %v; want no start token", version, got, err)
+		}
+	}
+}
+
 // request_lease passes on the broker's refusal of a request that would
 // queue past the agent's most waiting, or of an estimate over its bound,
 // as a tool error the agent can read.

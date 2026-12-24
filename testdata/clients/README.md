@@ -114,7 +114,10 @@ before the subscription starts. Once the lease is queued, the helper runs the st
 an event of type `dev.dispatchyard.lease.granted` names the lease as its `subject`. It
 sends no release, and raises its queued error with the event's `reason`, when an event
 of type `dev.dispatchyard.lease.released` does. It releases the lease and raises its
-queued error with the queued answer's `reason` when the wait ends first.
+queued error with the queued answer's `reason` when the wait ends first. The lease the
+step gets carries the `start_token` of `request_lease`'s answer, if it has one, even
+when the step waited for its grant. Every client asks `request_lease` for output
+version `v3`, which gives the start token.
 
 The test's fake broker keeps a log of events, at positions from 1:
 

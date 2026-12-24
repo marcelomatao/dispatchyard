@@ -50,12 +50,19 @@ export interface RequestLeaseInput {
 
 /** A lease as the broker holds it. state is requested, queued, granted,
  * running, released or taken_back; reason is why it waits, was taken back
- * or was released. */
+ * or was released. startToken is the lease's start token, which
+ * request_lease gives once (empty when the broker gave none): a step on a
+ * node agent's machine starts only with it, in DISPATCHYARD_START_TOKEN for
+ * dispatchyard exec. Keep it secret. */
 export interface Lease {
   leaseId: string;
   state: string;
   reason: string;
+  startToken: string;
 }
+
+/** Where dispatchyard exec reads a lease's start token. */
+export const START_TOKEN_ENV = "DISPATCHYARD_START_TOKEN";
 
 /** The broker's decision on a manager agent's answer. */
 export interface AnswerResult {
@@ -282,10 +289,13 @@ export class Client {
     return { sessionId: str(out, "session_id"), staleAt: str(out, "stale_at") };
   }
 
-  /** Ask for a lease. It is not made again after a dropped connection,
+  /** Ask for a lease, with its start token: output version 3, which the
+   * broker must have. It is not made again after a dropped connection,
    * which throws ConnectionLost: calling again asks for a second lease. */
   async requestLease(input: RequestLeaseInput, opts: CallOptions = {}): Promise<Lease> {
-    const args: Message = { session_id: input.sessionId, kind: input.kind, repo: input.repo, command: input.command };
+    const args: Message = {
+      session_id: input.sessionId, kind: input.kind, repo: input.repo, command: input.command, output_version: "v3",
+    };
     if (input.estimate) args.estimate = amounts(input.estimate);
     return leaseOf("request_lease", await this.call("request_lease", args, false, opts));
   }
@@ -578,11 +588,12 @@ function changeArgs(c: Change): Message {
 
 function leaseOf(tool: string, out: Message): Lease {
   const reason = out.reason ?? "";
+  const startToken = out.start_token ?? "";
   if (typeof reason !== "string" || typeof out.lease_id !== "string" || !out.lease_id ||
-    typeof out.state !== "string" || !out.state) {
+    typeof out.state !== "string" || !out.state || typeof startToken !== "string") {
     throw new ProtocolError(`dispatchyard: ${tool}: the result is not a lease`);
   }
-  return { leaseId: out.lease_id, state: out.state, reason };
+  return { leaseId: out.lease_id, state: out.state, reason, startToken };
 }
 
 export function str(out: Message, field: string): string {

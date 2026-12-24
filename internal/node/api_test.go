@@ -21,7 +21,7 @@ var nodeAPI = []string{
 	// The brokers' routes a node agent calls to mark a lease's step as
 	// started under its cap, and to record its peak. They run nothing:
 	// dispatchyard exec starts the step itself, as whoever runs it.
-	"Cap", "Leases", "LeasesHandler", "Peak", "PeakPath", "StartPath",
+	"Cap", "Start", "Leases", "LeasesHandler", "Peak", "PeakPath", "StartPath",
 	// The brokers' route a node agent on Kubernetes reads its node's
 	// running leases' pods from, to hold each pod at its memory. It runs
 	// and stops nothing: the cluster runs the pod, and memory.high slows a

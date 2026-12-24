@@ -30,7 +30,7 @@ func TestChangeSizes(t *testing.T) {
 		step.Kind = c.kind
 		at = at.Add(time.Second)
 		applyAll(t, v, []eventlog.Event{
-			requested(buildBot(), id, step, Amounts{}, at),
+			requested(buildBot(), id, step, Amounts{}, "", at),
 			released(acme, "agent:build-bot", id, ReasonReleased, Amounts{}, at),
 			changeClaimed(acme, "agent:build-bot", id, c.change, at),
 		})

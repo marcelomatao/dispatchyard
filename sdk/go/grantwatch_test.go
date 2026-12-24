@@ -129,12 +129,15 @@ func TestWithLeaseWaitFixtures(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			b := newWaitBroker(t, tc)
 			c, _ := connectFake(t, b.fakeBroker, time.Now())
-			ran := false
+			ran, token := false, ""
 			err := c.WithLease(t.Context(), RequestLeaseInput{SessionID: "ses_1", Kind: "test", Repo: "r",
 				Command: "make check", Wait: time.Duration(tc.WaitMS) * time.Millisecond},
-				func(context.Context, Lease) error { ran = true; return nil })
+				func(_ context.Context, l Lease) error { ran, token = true, l.StartToken; return nil })
 			if ran != tc.StepRuns {
 				t.Errorf("the step ran: %v, want %v", ran, tc.StepRuns)
+			}
+			if want, _ := tc.RequestLease.Result["start_token"].(string); ran && token != want {
+				t.Errorf("the step's start token: %q, want %q", token, want)
 			}
 			b.mu.Lock()
 			releases, requests := b.releases, b.requests
