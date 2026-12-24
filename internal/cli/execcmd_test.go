@@ -50,6 +50,9 @@ func fakeAgent(t *testing.T, answer node.CapAnswer) (string, func() []string) {
 			var req node.CapRequest
 			if json.NewDecoder(conn).Decode(&req) == nil {
 				mu.Lock()
+				if req.StartToken != "" {
+					req.Lease += " token=" + req.StartToken
+				}
 				asked = append(asked, req.Lease)
 				mu.Unlock()
 				_ = json.NewEncoder(conn).Encode(answer)
@@ -70,13 +73,19 @@ func fakeAgent(t *testing.T, answer node.CapAnswer) (string, func() []string) {
 
 // execInAProcess runs dispatchyard exec with args in a process of its own.
 func execInAProcess(t *testing.T, args ...string) (string, int) {
+	return execWithToken(t, "", args...)
+}
+
+// execWithToken runs dispatchyard exec with args in a process of its own,
+// with startToken in DISPATCHYARD_START_TOKEN.
+func execWithToken(t *testing.T, startToken string, args ...string) (string, int) {
 	t.Helper()
 	b, err := json.Marshal(append([]string{"exec"}, args...))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestExecHelperProcess$") //nolint:gosec // the test binary
-	cmd.Env = append(os.Environ(), "DY_EXEC_HELPER=1", "DY_EXEC_ARGS="+string(b))
+	cmd.Env = append(os.Environ(), "DY_EXEC_HELPER=1", "DY_EXEC_ARGS="+string(b), "DISPATCHYARD_START_TOKEN="+startToken)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
@@ -136,5 +145,19 @@ func TestExecUsageErrors(t *testing.T) {
 		if got := Run(t.Context(), append([]string{"exec"}, c.args...), "dev", &stdout, &stderr); got != c.want {
 			t.Errorf("%s: exit %d, want %d:\n%s", name, got, c.want, stderr.String())
 		}
+	}
+}
+
+// exec shows the node agent the lease's start token from its environment,
+// and the step does not inherit it.
+func TestExecShowsTheStartToken(t *testing.T) {
+	socket, asked := fakeAgent(t, node.CapAnswer{MemoryBytes: 64 << 20})
+	out, code := execWithToken(t, "lst_secret", "--lease", "lse_1", "--socket", socket, "--",
+		"/bin/sh", "-c", `echo "token=[${DISPATCHYARD_START_TOKEN-unset}]"`)
+	if code != 0 || !strings.Contains(out, "token=[unset]") {
+		t.Fatalf("exec: exit %d, want the step without the token:\n%s", code, out)
+	}
+	if got := asked(); len(got) != 1 || got[0] != "lse_1 token=lst_secret" {
+		t.Errorf("the agent was asked %v", got)
 	}
 }

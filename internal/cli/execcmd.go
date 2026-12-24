@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,6 +36,10 @@ capitals, or as each NAME that --key-env gives. Neither the broker nor
 the model sees the key. Without the key, when the broker has a vault,
 nothing runs.
 
+A lease that request_lease gave a start token starts only with it: put
+it in DISPATCHYARD_START_TOKEN, where this command reads it, shows it to
+the node agent and takes it out of COMMAND's environment.
+
 With a broker, a lease that holds a machine with no node agent of its
 own, which the broker's settings name under runners, runs there
 instead: the broker runs COMMAND on that machine through its runner,
@@ -44,6 +50,9 @@ the step.
 
 Flags:
 `
+
+// startTokenEnv is where exec reads a lease's start token.
+const startTokenEnv = "DISPATCHYARD_START_TOKEN"
 
 // defaultNodeSocket is where the node agent's socket is by default.
 const defaultNodeSocket = "/run/dispatchyard/node.sock"
@@ -140,8 +149,10 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 		if len(names) > 0 {
 			return nil, errors.New("--key-env is for a model call: give --broker-socket or --broker")
 		}
-		_, err := askCap(ctx, socket, id)
-		return os.Environ(), err
+		_, err := askCap(ctx, socket, id, os.Getenv(startTokenEnv))
+		return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+			return strings.HasPrefix(kv, startTokenEnv+"=")
+		}), err
 	}
 	if b.socket != "" && b.broker != "" {
 		return nil, errors.New("give --broker-socket or --broker, not both")
@@ -174,8 +185,8 @@ func (l *stringList) String() string     { return fmt.Sprint(*l) }
 func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
 
 // askCap asks the node agent on socket to cap this process under lease
-// id, and returns the cap.
-func askCap(ctx context.Context, socket, id string) (uint64, error) {
+// id, showing its start token, and returns the cap.
+func askCap(ctx context.Context, socket, id, token string) (uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var d net.Dialer
@@ -187,7 +198,7 @@ func askCap(ctx context.Context, socket, id string) (uint64, error) {
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-	if err := json.NewEncoder(conn).Encode(node.CapRequest{Lease: id}); err != nil {
+	if err := json.NewEncoder(conn).Encode(node.CapRequest{Lease: id, StartToken: token}); err != nil {
 		return 0, fmt.Errorf("ask the node agent: %w", err)
 	}
 	var a node.CapAnswer
