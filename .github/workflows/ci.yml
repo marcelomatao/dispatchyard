@@ -515,6 +515,47 @@ jobs:
             echo "a runner test skipped, though the cluster is set"
             exit 1
           fi
+      # The token the kubelet projects into a pod, as it does into the node
+      # agents', checked against the cluster's own published keys.
+      - name: A real node's token names its node
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl create namespace joining
+          kubectl -n joining create serviceaccount agent
+          kubectl apply -f - <<'EOF'
+          apiVersion: v1
+          kind: Pod
+          metadata: {name: agent, namespace: joining}
+          spec:
+            serviceAccountName: agent
+            automountServiceAccountToken: false
+            restartPolicy: Never
+            containers:
+              - name: agent
+                image: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                command: [sleep, "600"]
+                volumeMounts: [{name: node-token, mountPath: /var/run/secrets/dispatchyard}]
+            volumes:
+              - name: node-token
+                projected:
+                  sources:
+                    - serviceAccountToken: {audience: dispatchyard, expirationSeconds: 600, path: token}
+          EOF
+          kubectl -n joining wait --for=condition=Ready pod/agent --timeout=180s
+          umask 077
+          kubectl -n joining exec agent -- cat /var/run/secrets/dispatchyard/token > "$RUNNER_TEMP/node-token"
+          kubectl get --raw /openid/v1/jwks > "$RUNNER_TEMP/node-keys.json"
+          issuer=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)
+          DISPATCHYARD_TEST_NODE_TOKEN_FILE="$RUNNER_TEMP/node-token" \
+            DISPATCHYARD_TEST_NODE_KEYS_FILE="$RUNNER_TEMP/node-keys.json" \
+            DISPATCHYARD_TEST_NODE_ISSUER="$issuer" \
+            go test -tags integration -count=1 -v -run 'TestIntegrationARealNodesToken' \
+            ./internal/identity/kubenode/ | tee token.log
+          if grep -q -- '--- SKIP' token.log; then
+            echo "the token test skipped, though the token is set"
+            exit 1
+          fi
       - name: Install Helm by its pinned SHA-256
         run: deploy/helm/tests/install-tools.sh helm
       - name: Lint and render the node agents' chart

@@ -149,6 +149,14 @@ expect_line values-good-machines.yaml service.yaml '^      port: 8444$' "$machin
 expect_line values-good-machines.yaml service.yaml '^      targetPort: machines$' "$machines"
 expect_line values-good-machines.yaml networkpolicy.yaml '^        - \{port: machines, protocol: TCP\}$' "$machines"
 expect_line values-good-machines.yaml networkpolicy.yaml '^            cidr: 203\.0\.113\.0/24$' "$machines"
+# The clusters whose nodes join with their tokens: a file of them, with each
+# one's public keys beside it.
+clusters="$here/values-good-machine-clusters.yaml"
+expect_json values-good.yaml 'has("machine_clusters_file") | not' "$good"
+expect_json values-good-machine-clusters.yaml '.machine_clusters_file == "/etc/dispatchyard/settings/machine-clusters.json"' "$good" "$clusters"
+expect_line values-good-machine-clusters.yaml configmap.yaml \
+	'^    \{"clusters":\[\{.*"keys_file":"/etc/dispatchyard/settings/machine-cluster-0.keys.json".*"service_account":"dispatchyard-nodes/nodes-dispatchyard-node"\}\]\}$' "$clusters"
+expect_line values-good-machine-clusters.yaml configmap.yaml '^  machine-cluster-0.keys.json: \|-$' "$clusters"
 for t in deployment.yaml service.yaml networkpolicy.yaml; do
 	if render "$good" | awk -v t="# Source: dispatchyard/templates/$t" '/^# Source: / { on = ($0 == t) } on' |
 		grep -E 'name: machines|port: machines|machine-ca' >/dev/null; then
