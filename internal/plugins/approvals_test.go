@@ -88,11 +88,12 @@ func TestRulesOfAPlugin(t *testing.T) {
 	a := Approval{Name: "slack", Reads: []string{"/var/run/secrets/x"}}
 	m := Manifest{Needs: []Need{
 		{Name: "api", Kind: "network"}, {Name: "vault", Kind: "network"}, {Name: "token", Kind: "secret"},
-		{Name: "bad", Kind: "network"},
+		{Name: "bad", Kind: "network"}, {Name: "web", Kind: "network"}, {Name: "test", Kind: "network"},
 	}}
-	grants := map[string]string{"api": "slack.com:443", "vault": "[::1]:8200", "token": "s3cret:99", "bad": "nowhere"}
+	grants := map[string]string{"api": "slack.com:443", "vault": "[::1]:8200", "token": "s3cret:99", "bad": "nowhere",
+		"web": "https://bao.example.com/v1", "test": "http://127.0.0.1:4711/api"}
 	r := rulesOf("/run/dy/slack-1", a, m, grants)
-	if r.Dir != "/run/dy/slack-1" || !slices.Equal(r.Read, a.Reads) || !slices.Equal(r.TCP, []uint16{443, 8200}) {
+	if r.Dir != "/run/dy/slack-1" || !slices.Equal(r.Read, a.Reads) || !slices.Equal(r.TCP, []uint16{443, 8200, 443, 4711}) {
 		t.Errorf("rules %+v", r)
 	}
 }

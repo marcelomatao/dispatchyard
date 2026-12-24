@@ -2,12 +2,14 @@ package plugins
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -208,19 +210,32 @@ func start(ctx context.Context, dir string, argv []string) (*exec.Cmd, io.Reader
 
 // rulesOf is what plugin a, in dir, may reach in its sandbox: its own
 // directory, the reads its approval names, and the port of each network
-// grant of its manifest.
+// grant of its manifest, written host:port or as a URL.
 func rulesOf(dir string, a Approval, m Manifest, grants map[string]string) sandbox.Rules {
 	r := sandbox.Rules{Dir: dir, Read: a.Reads}
 	for _, n := range m.Needs {
-		if n.Kind != "network" {
-			continue
-		}
-		_, port, err := net.SplitHostPort(grants[n.Name])
-		if p, perr := strconv.ParseUint(port, 10, 16); err == nil && perr == nil && p > 0 {
-			r.TCP = append(r.TCP, uint16(p))
+		if n.Kind == "network" {
+			if p := portOf(grants[n.Name]); p > 0 {
+				r.TCP = append(r.TCP, p)
+			}
 		}
 	}
 	return r
+}
+
+// portOf is the TCP port of addr, host:port or a URL, or 0.
+func portOf(addr string) uint16 {
+	port := ""
+	if u, err := url.Parse(addr); err == nil && u.Host != "" {
+		port = cmp.Or(u.Port(), map[string]string{"https": "443", "http": "80"}[u.Scheme])
+	} else if _, p, err := net.SplitHostPort(addr); err == nil {
+		port = p
+	}
+	p, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return 0
+	}
+	return uint16(p)
 }
 
 func writeProgram(path string, program []byte) error {
