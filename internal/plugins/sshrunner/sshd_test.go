@@ -104,7 +104,8 @@ func startSSHD(t *testing.T, client ssh.PublicKey, others ...ssh.Signer) *testSS
 func (d *testSSHD) grants(name, key string) map[string]string {
 	host, port, _ := net.SplitHostPort(d.addr)
 	return map[string]string{
-		"machines":    name + "=tester@" + d.addr,
+		// The second machine is one customer's alone.
+		"machines":    name + "=tester@" + d.addr + "\nglobex/builder-2=tester@" + d.addr,
 		"known_hosts": "[" + host + "]:" + port + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(d.hostKey))),
 		"key":         key,
 		"ssh":         d.addr,

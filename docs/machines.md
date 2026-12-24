@@ -29,6 +29,10 @@ their settings:
 The brokers serve machines on `machine_listen`, over TLS 1.3 with the
 cluster's certificate. Without these settings no machine can join.
 
+`machine_clusters_file` is optional. It lists the Kubernetes clusters whose
+nodes [join with their own tokens](kubernetes-nodes.md#join-with-the-nodes-tokens),
+with no join code.
+
 ## Join a machine
 
 1. An admin opens **Join a machine** on the board, at
@@ -118,4 +122,5 @@ A certificate lasts an hour. The running node agent renews it with the
 certificate itself, over mutual TLS, two thirds into its life, with a new
 key each time. Only the machine's latest certificate renews. If the
 brokers cannot be reached until the certificate expires, the node agent
-exits with an error and the machine joins again with a new code.
+exits with an error and the machine joins again with a new code, or a
+Kubernetes node [with its token](kubernetes-nodes.md#join-with-the-nodes-tokens).

@@ -91,18 +91,18 @@ func TestBrokerVaultIssuesAndRevokesKeys(t *testing.T) {
 	kv := &keysVault{answer: &vaultv1.IssueKeyResponse{Wrapped: "s.wrap", KeyId: "db/creds/step/k1",
 		ExpiresAt: timestamppb.New(expires)}}
 	v := &brokerVault{vault: kv}
-	got, err := v.IssueKey(t.Context(), "lse_1", "pg", 2*time.Minute)
+	got, err := v.IssueKey(t.Context(), "acme", "lse_1", "pg", 2*time.Minute)
 	if err != nil || got.Wrapped != "s.wrap" || got.Key.ID != "db/creds/step/k1" || !got.Key.ExpiresAt.Equal(expires) {
 		t.Fatalf("issued %+v, %v", got, err)
 	}
-	if kv.issue.GetLeaseId() != "lse_1" || kv.issue.GetAccount() != "pg" || kv.issue.GetUnwrapWithinSeconds() != 120 {
+	if kv.issue.GetLeaseId() != "lse_1" || kv.issue.GetCustomer() != "acme" || kv.issue.GetAccount() != "pg" || kv.issue.GetUnwrapWithinSeconds() != 120 {
 		t.Errorf("asked %v", kv.issue)
 	}
 	if err := v.RevokeKey(t.Context(), "db/creds/step/k1"); err != nil || kv.revoked != "db/creds/step/k1" {
 		t.Errorf("revoked %q, %v", kv.revoked, err)
 	}
 	kv.answer = &vaultv1.IssueKeyResponse{KeyId: "db/creds/step/k2"}
-	if _, err := v.IssueKey(t.Context(), "lse_2", "pg", time.Minute); err == nil {
+	if _, err := v.IssueKey(t.Context(), "acme", "lse_2", "pg", time.Minute); err == nil {
 		t.Error("an answer with no wrap was taken")
 	}
 }

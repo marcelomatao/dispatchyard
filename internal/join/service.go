@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/kubenode"
 	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
@@ -23,6 +25,11 @@ var (
 	ErrBadCode   = errors.New("join: the join code is unknown, used or expired")
 	ErrNotJoined = errors.New("join: the certificate is not the machine's latest")
 	ErrInvalid   = errors.New("join: invalid")
+	// ErrBadToken is returned for a token that is no listed cluster's node
+	// agent's, and ErrNameTaken for a node named as a machine that joined
+	// some other way, which it may not take over.
+	ErrBadToken  = errors.New("join: the token is not one of a listed cluster's node agent")
+	ErrNameTaken = errors.New("join: a machine of this name joined another way")
 )
 
 // Defaults and bounds of the codes' and the certificates' lives.
@@ -37,6 +44,12 @@ const (
 type Options struct {
 	// CA issues the machines' certificates. Required.
 	CA *machine.CA
+	// Nodes checks the tokens Kubernetes nodes' agents join with; nil
+	// means that none can.
+	Nodes *kubenode.Verifier
+	// Log is told why a node's join was refused, never its token; nil
+	// logs nothing.
+	Log *slog.Logger
 	// Clock says when it is; nil means time.Now.
 	Clock func() time.Time
 	// CodeTTL is how long a code works, at most MaxCodeTTL; zero means

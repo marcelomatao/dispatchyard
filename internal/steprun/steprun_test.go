@@ -183,7 +183,7 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	if len(events) != 3 || events[2].GetExited().GetCode() != 3 {
 		t.Errorf("events %v", events)
 	}
-	if g := w.runner.got; g.GetMachine() != "builder-1" || g.GetArgv()[0] != "make" || g.GetCaps().GetMemoryHighBytes() < 1<<30 {
+	if g := w.runner.got; g.GetMachine() != "builder-1" || g.GetCustomer() == "" || g.GetArgv()[0] != "make" || g.GetCaps().GetMemoryHighBytes() < 1<<30 {
 		t.Errorf("the runner was asked %v", g)
 	}
 	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod {

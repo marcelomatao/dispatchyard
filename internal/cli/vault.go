@@ -11,6 +11,7 @@ import (
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
@@ -53,9 +54,10 @@ func (v *brokerVault) close() {
 
 // IssueKey issues a key for a model call's lease, wrapped: the broker
 // never sees the key.
-func (v *brokerVault) IssueKey(ctx context.Context, id, account string, within time.Duration) (modelkey.Issued, error) {
+func (v *brokerVault) IssueKey(ctx context.Context, c eventlog.CustomerID, id, account string,
+	within time.Duration) (modelkey.Issued, error) {
 	r, err := v.vault.IssueKey(ctx, &vaultv1.IssueKeyRequest{
-		LeaseId: id, Account: account, UnwrapWithinSeconds: uint32(within / time.Second), //nolint:gosec // minutes, well under 2^32 s
+		LeaseId: id, Customer: string(c), Account: account, UnwrapWithinSeconds: uint32(within / time.Second), //nolint:gosec // minutes, well under 2^32 s
 	})
 	if err != nil {
 		return modelkey.Issued{}, err

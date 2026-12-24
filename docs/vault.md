@@ -69,6 +69,18 @@ The address is https, or http on a loopback address only, as OpenBao's
 development server is. The server is the same host and port: the plugin's
 sandbox lets it connect to that port only. The token's file is readable by its owner only.
 
+An account in `accounts` is every customer's. When more than one customer
+shares the broker, name each account with its customer, so that one
+customer's leases never get another's keys:
+
+```json
+"accounts": "{\"acme/openai\": \"openai-acme/creds/step\", \"globex/openai\": \"openai-globex/creds/step\"}"
+```
+
+The broker tells the plugin whose lease a key is for. A customer's own
+entry wins over one with no customer, and an account that only another
+customer has is refused.
+
 Then name the plugin in the broker's settings, and leave out what it
 provides:
 

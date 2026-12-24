@@ -96,6 +96,9 @@ value to set and why.
 {{- if and $v.machines.enabled (eq (int $v.machines.port) (int $v.server.port)) -}}
 {{- fail "machines.port is server.port: machines are served on a port of their own" -}}
 {{- end -}}
+{{- if and $v.machines.clusters (not $v.machines.enabled) -}}
+{{- fail "machines.clusters is set but machines.enabled is false: the clusters' nodes join on the machines' port" -}}
+{{- end -}}
 {{- with $v.checkpointCopy -}}
 {{- if .enabled -}}
 {{- range $name, $value := dict "bucket" .bucket "region" .region "accessKeyID" .accessKeyID "secretAccessKey.secretName" .secretAccessKey.secretName "egress.to" .egress.to -}}
@@ -179,6 +182,9 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- $_ := set $s "machine_listen" (printf ":%d" (int $v.machines.port)) -}}
 {{- $_ := set $s "machine_ca_cert_file" "/etc/dispatchyard/keys/machine-ca.crt" -}}
 {{- $_ := set $s "machine_ca_key_file" "/etc/dispatchyard/keys/machine-ca.key" -}}
+{{- if $v.machines.clusters -}}
+{{- $_ := set $s "machine_clusters_file" "/etc/dispatchyard/settings/machine-clusters.json" -}}
+{{- end -}}
 {{- end -}}
 {{- if $v.checkpointCopy.enabled -}}
 {{- $_ := set $s "checkpoint_copy_file" "/etc/dispatchyard/settings/checkpoint-copy.json" -}}

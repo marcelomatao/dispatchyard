@@ -1,0 +1,9 @@
+# expect: machines.clusters is set but machines.enabled is false
+machines:
+  clusters:
+    - name: east
+      issuer: https://kubernetes.default.svc.cluster.local
+      keys: {keys: [{use: sig, kty: EC, kid: k1, alg: ES256, crv: P-256, x: AA, y: AA}]}
+      audience: dispatchyard
+      serviceAccount: dispatchyard-nodes/nodes-dispatchyard-node
+      customer: acme
