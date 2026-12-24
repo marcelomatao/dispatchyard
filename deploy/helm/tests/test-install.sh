@@ -373,6 +373,14 @@ k -n dy rollout status deploy/dispatchyard --timeout=180s
 ready="$(k -n dy get deploy dispatchyard -o jsonpath='{.status.readyReplicas}')"
 echo "ready brokers: $ready"
 [ "$ready" = 2 ] || { echo "two brokers are not ready"; exit 1; }
+# The old brokers serve for a moment after the new ones are ready, with the
+# old settings, which do not trust the agent the drill signs in as.
+for _ in $(seq 1 60); do
+	brokers="$(k -n dy get pods -l app.kubernetes.io/component=server -o name | wc -l)"
+	[ "$brokers" -gt 2 ] || break
+	sleep 1
+done
+[ "$brokers" = 2 ] || { echo "$brokers brokers are left a minute after the upgrade, want 2"; exit 1; }
 docker exec -e PGPASSWORD="$(cat "$work/app-password")" "$node" /work/takeover \
 	--postgres 'postgres://dispatchyard_app@postgres.dy-deps.svc:5432/dispatchyard?sslmode=verify-full&sslrootcert=/work/ca.crt'
 k -n dy rollout status deploy/dispatchyard --timeout=180s

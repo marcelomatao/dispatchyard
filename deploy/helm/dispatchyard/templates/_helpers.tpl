@@ -250,6 +250,20 @@ grants name, or nothing.
 {{- end -}}
 {{- end -}}
 
+{{/*
+What a container of the broker's pod does before it is told to stop: serve
+for as long as the cluster's nodes may still send it new connections, which
+they do for a moment after the pod starts to end. Kubernetes has this wait
+of its own from 1.30.
+*/}}
+{{- define "dispatchyard.preStop" -}}
+{{- if semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version -}}
+lifecycle:
+  preStop:
+    sleep: {seconds: 5}
+{{- end -}}
+{{- end -}}
+
 {{/* The security context of every container: the restricted level. */}}
 {{- define "dispatchyard.containerSecurityContext" -}}
 runAsNonRoot: true

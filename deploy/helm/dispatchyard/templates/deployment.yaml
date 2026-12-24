@@ -136,6 +136,9 @@ spec:
             httpGet: {path: /v1/health, port: https, scheme: HTTPS}
             periodSeconds: 10
             failureThreshold: 6
+          {{- with include "dispatchyard.preStop" . }}
+          {{- . | nindent 10 }}
+          {{- end }}
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}
           volumeMounts:
@@ -174,6 +177,9 @@ spec:
             - /var/lib/dispatchyard/plugin
           securityContext:
             {{- include "dispatchyard.pluginSecurityContext" $ | nindent 12 }}
+          {{- with include "dispatchyard.preStop" $ }}
+          {{- . | nindent 10 }}
+          {{- end }}
           resources:
             {{- toYaml $.Values.plugins.resources | nindent 12 }}
           volumeMounts:

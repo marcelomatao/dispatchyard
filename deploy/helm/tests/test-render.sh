@@ -233,6 +233,12 @@ if grep -qF 'runAsUser: 65533' <<<"$slack" && grep -qF 'name: plugin-slack-keys,
 else
 	fail "values-good-plugins.yaml: the Slack plugin's container: $slack"
 fi
+# A broker that still serves as its pod ends still needs its plugins.
+if grep -qF 'sleep: {seconds: 5}' <<<"$slack"; then
+	pass "values-good-plugins.yaml: a plugin's container waits as the broker's does"
+else
+	fail "values-good-plugins.yaml: a plugin's container stops before the broker's: $slack"
+fi
 if container plugin-openbao | grep -F 'keys' >/dev/null; then
 	fail "values-good-plugins.yaml: a plugin with no secret has some"
 else
@@ -263,6 +269,14 @@ expect_line values-good-two-servers.yaml pdb.yaml '^  maxUnavailable: 1$' "$two"
 expect_line values-good-two-servers.yaml pvc.yaml '^    - ReadWriteMany$' "$two"
 expect_line values-good-two-servers-claim.yaml deployment.yaml '^  replicas: 3$' "$here/values-good-two-servers-claim.yaml"
 expect_line values-good.yaml pvc.yaml '^    - ReadWriteOnce$'
+# A broker that ends serves until nothing is sent to it any more, where the
+# cluster can wait.
+expect_line values-good.yaml deployment.yaml '^              sleep: \{seconds: 5\}$'
+if "$helm" template t "$chart" --namespace dy -f "$good" --kube-version 1.29.0 | grep -E 'preStop' >/dev/null; then
+	fail "values-good.yaml: a preStop sleep on Kubernetes 1.29, which has none"
+else
+	pass "values-good.yaml: no preStop sleep on Kubernetes 1.29"
+fi
 for t in pdb.yaml service.yaml deployment.yaml; do
 	if render "$good" | awk -v t="# Source: dispatchyard/templates/$t" '/^# Source: / { on = ($0 == t) } on' |
 		grep -E 'PodDisruptionBudget|sessionAffinity|topologySpreadConstraints|RollingUpdate' >/dev/null; then
