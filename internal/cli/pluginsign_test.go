@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/sandbox"
 )
 
@@ -159,7 +162,16 @@ func TestPluginsSandboxUsageErrors(t *testing.T) {
 // A broker with plugins sandboxes them with its own program, unless its
 // settings say none.
 func TestPlacePlugins(t *testing.T) {
-	s := config.Settings{PluginsFile: "/etc/dy/plugins.json", PluginsDir: "/var/lib/dy/plugins"}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "plugins.json")
+	if err := os.WriteFile(file, []byte(`{"publishers":[{"name":"us","key":"`+plugins.PublicKeyText(pub)+`"}],`+
+		`"plugins":[{"name":"slack","publisher":"us","program":"/usr/lib/dy/slack"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := config.Settings{PluginsFile: file, PluginsDir: "/var/lib/dy/plugins"}
 	at, err := placePlugins(s)
 	switch {
 	case sandbox.ABI() < 1:

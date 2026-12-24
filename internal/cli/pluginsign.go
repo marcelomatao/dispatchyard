@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"flag"
@@ -17,6 +18,7 @@ import (
 const pluginsUsage = `usage: dispatchyard plugins keygen --out DIR/NAME.key
        dispatchyard plugins sign --key FILE [--manifest FILE] [--out FILE] PROGRAM
        dispatchyard plugins verify --publisher-key FILE PROGRAM
+       dispatchyard plugins serve --plugins-file FILE --name NAME --socket PATH
 
 keygen makes a publisher's key pair: the private key in NAME.key, readable
 by its owner only, and the public key in NAME.pub beside it. It prints the
@@ -29,10 +31,14 @@ Ship the manifest beside the program under that name, byte for byte.
 
 verify checks PROGRAM, its manifest and its signature, beside it, against a
 publisher's public key, as the broker will, and prints what it needs.
+
+serve checks and starts one approved plugin away from its broker, as in a
+container of its own, and serves it on a unix socket. The broker's own
+plugins file then names that socket and holds none of the plugin's grants.
 `
 
 // runPlugins runs the plugins commands.
-func runPlugins(args []string, stdout, stderr io.Writer) int {
+func runPlugins(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "keygen":
@@ -41,6 +47,8 @@ func runPlugins(args []string, stdout, stderr io.Writer) int {
 			return runPluginsSign(args[1:], stdout, stderr)
 		case "verify":
 			return runPluginsVerify(args[1:], stdout, stderr)
+		case "serve":
+			return runPluginsServe(ctx, args[1:], stderr)
 		case "sandbox":
 			return runPluginsSandbox(args[1:], stderr)
 		}

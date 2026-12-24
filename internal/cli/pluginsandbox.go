@@ -10,17 +10,25 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/sandbox"
 )
 
 // placePlugins returns where settings s put the broker's plugins, with the
 // command that sandboxes each: this program's plugins sandbox, unless
-// plugins_sandbox is none. With plugins to start, it refuses a kernel that
+// plugins_sandbox is none. With plugins to start itself, it refuses a kernel that
 // cannot sandbox them, rather than run them unconfined.
 func placePlugins(s config.Settings) (pluginPlace, error) {
 	at := pluginPlace{file: s.PluginsFile, dir: s.PluginsDir}
 	if s.PluginsFile == "" || s.PluginsSandbox == config.SandboxNone {
 		return at, nil
+	}
+	a, err := plugins.LoadApprovals(s.PluginsFile)
+	if err != nil {
+		return at, err
+	}
+	if !a.Local() {
+		return at, nil // each runs elsewhere, and is sandboxed there
 	}
 	if sandbox.ABI() < 1 {
 		return at, fmt.Errorf("plugins_sandbox is %s, but this system cannot sandbox a plugin: run the broker on "+
