@@ -150,9 +150,7 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 			return nil, errors.New("--key-env is for a model call: give --broker-socket or --broker")
 		}
 		_, err := askCap(ctx, socket, id, os.Getenv(startTokenEnv))
-		return slices.DeleteFunc(os.Environ(), func(kv string) bool {
-			return strings.HasPrefix(kv, startTokenEnv+"=")
-		}), err
+		return stepEnviron(), err
 	}
 	if b.socket != "" && b.broker != "" {
 		return nil, errors.New("give --broker-socket or --broker, not both")
@@ -165,17 +163,25 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 		if len(names) > 0 {
 			return nil, fmt.Errorf("lease %s started with no key, since the broker has no vault, so --key-env has none to give", id)
 		}
-		return os.Environ(), nil
+		return stepEnviron(), nil
 	}
 	fields, err := unwrapKey(ctx, started.VaultAddress, started.Wrapped)
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
 	}
-	env, err := keyEnv(os.Environ(), fields, names)
+	env, err := keyEnv(stepEnviron(), fields, names)
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
 	}
 	return env, nil
+}
+
+// stepEnviron is this process's environment without the lease's start
+// token, which is for exec alone.
+func stepEnviron() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, startTokenEnv+"=")
+	})
 }
 
 // stringList is a flag that may be given more than once.

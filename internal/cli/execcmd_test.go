@@ -161,3 +161,15 @@ func TestExecShowsTheStartToken(t *testing.T) {
 		t.Errorf("the agent was asked %v", got)
 	}
 }
+
+// A model call's step does not inherit the start token either, with a key
+// or without one.
+func TestExecKeepsTheStartTokenFromAModelCall(t *testing.T) {
+	socket := fakeBroker(t, fakeVault(t).URL)
+	for _, id := range []string{"lse_ok", "lse_nokey"} {
+		out, code := execWithToken(t, "lst_secret", "--lease", id, "--broker-socket", socket, "--", "env")
+		if code != 0 || strings.Contains(out, "lst_secret") {
+			t.Errorf("%s: exit %d, want the step without the token:\n%s", id, code, out)
+		}
+	}
+}
