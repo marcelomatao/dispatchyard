@@ -35,7 +35,11 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      # Only the Kubernetes runner's container mounts the account's token.
       automountServiceAccountToken: false
+      {{- with .Values.plugins.kubernetesRunner.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       # Service links would put DISPATCHYARD_* variables in the environment,
       # which the broker refuses as unknown settings.
       enableServiceLinks: false
@@ -190,6 +194,9 @@ spec:
             {{- if include "dispatchyard.pluginSecrets" (dict "root" $ "plugin" .) }}
             - {name: plugin-{{ .name }}-keys, mountPath: /etc/dispatchyard/keys, readOnly: true}
             {{- end }}
+            {{- if eq .name $.Values.plugins.kubernetesRunner.plugin }}
+            - {name: runner-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            {{- end }}
         {{- end }}
       volumes:
         - name: settings
@@ -257,6 +264,17 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
+        {{- if .Values.plugins.kubernetesRunner.plugin }}
+        # What the Kubernetes runner reaches the API server with.
+        - name: runner-token
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
         {{- if .Values.plugins.approvals.plugins }}
         # The plugins' programs as the operator ships them. For each plugin:
         # its own plugins file, its socket, which the broker mounts too, where

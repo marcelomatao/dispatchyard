@@ -251,6 +251,24 @@ for re in '^            - \{name: plugin-programs, mountPath: /opt/dispatchyard/
 	expect_line values-good-plugins.yaml deployment.yaml "$re" "$plugins"
 done
 expect_line values-good-plugins.yaml networkpolicy.yaml '^        - \{port: 8200, protocol: TCP\}$' "$plugins"
+# The Kubernetes runner's container alone has the service account's token.
+runners="$here/values-good-runners.yaml"
+expect_json values-good-runners.yaml '.runners == "acme/builder-1=kubernetes,acme/builder-2=kubernetes"' "$good" "$runners"
+expect_json values-good.yaml 'has("runners") | not' "$good"
+for re in '^      serviceAccountName: "dispatchyard-runner"$' '^      automountServiceAccountToken: false$'; do
+	expect_line values-good-runners.yaml deployment.yaml "$re" "$runners"
+done
+tokens="$(render "$good" "$runners" | awk '/^        - name: / { c = $3 } /name: runner-token, mountPath/ { print c }')"
+if [ "$tokens" = plugin-kubernetes ]; then
+	pass "values-good-runners.yaml: the runner's container alone has the service account's token"
+else
+	fail "values-good-runners.yaml: the service account's token is mounted in: $tokens"
+fi
+if render "$good" "$plugins" | grep -E 'runner-token|serviceAccountName|serviceAccountToken:' >/dev/null; then
+	fail "values-good-plugins.yaml: a service account with no Kubernetes runner"
+else
+	pass "values-good-plugins.yaml: no service account with no Kubernetes runner"
+fi
 if render "$good" | grep -E 'plugin-|plugins.json' >/dev/null; then
 	fail "values-good.yaml: something of plugins rendered with none approved"
 else

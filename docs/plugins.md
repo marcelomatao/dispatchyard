@@ -194,6 +194,9 @@ The Helm chart always does this: each plugin in `plugins.approvals` gets a
 container in the broker's pod, as user 65533, with its own plugins file and
 the `plugins.secrets` that its grants name, and the broker's container gets
 the sockets. The pod's network policy is still one for all its containers.
+`plugins.runners` names the machines whose steps a runner plugin runs. The
+[Kubernetes runner](kubernetes-runner.md#in-the-helm-chart) also needs a
+service account, whose token only its container gets.
 
 ## The sandbox
 
