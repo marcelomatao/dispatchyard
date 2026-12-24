@@ -91,23 +91,23 @@ func TestASilentAgentsOwnerIsAsked(t *testing.T) {
 // asked: a lease whose agent is heard from is the agent's.
 func TestTheOwnerAnswers(t *testing.T) {
 	svc, clock, store, h, l := running(t)
-	if _, err := svc.Keep(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+	if _, err := svc.Keep(t.Context(), acme, "user:ana", l.ID, anyone); !errors.Is(err, ErrMove) {
 		t.Errorf("keep before anyone was asked: %v, want ErrMove", err)
 	}
-	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID, anyone); !errors.Is(err, ErrMove) {
 		t.Errorf("release before anyone was asked: %v, want ErrMove", err)
 	}
 	silence(t, store, clock)
 	ask(t, svc, 1)
-	if _, err := svc.Keep(t.Context(), acme, "", l.ID); !errors.Is(err, ErrInvalid) {
+	if _, err := svc.Keep(t.Context(), acme, "", l.ID, anyone); !errors.Is(err, ErrInvalid) {
 		t.Errorf("keep by no one: %v, want ErrInvalid", err)
 	}
-	got, err := svc.Keep(t.Context(), acme, "user:ana", l.ID)
+	got, err := svc.Keep(t.Context(), acme, "user:ana", l.ID, anyone)
 	if err != nil || got.State != Running || got.Asked != "" {
 		t.Errorf("keep = %+v, %v; want it running, no longer asked", got, err)
 	}
 	ask(t, svc, 0)
-	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID, anyone); !errors.Is(err, ErrMove) {
 		t.Errorf("release once kept: %v, want ErrMove", err)
 	}
 	// The agent is heard from again, then falls silent again.
@@ -117,17 +117,45 @@ func TestTheOwnerAnswers(t *testing.T) {
 	}
 	silence(t, store, clock)
 	ask(t, svc, 1)
-	got, err = svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID)
+	got, err = svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID, anyone)
 	if err != nil || got.State != Released || got.Reason != ReasonOwner {
 		t.Errorf("release = %+v, %v; want it released by its owner", got, err)
 	}
-	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID); !errors.Is(err, ErrMove) {
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", l.ID, anyone); !errors.Is(err, ErrMove) {
 		t.Errorf("a second release: %v, want ErrMove", err)
 	}
-	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", "lse_none"); !errors.Is(err, ErrNoLease) {
+	if _, err := svc.ReleaseFor(t.Context(), acme, "user:ana", "lse_none", anyone); !errors.Is(err, ErrNoLease) {
 		t.Errorf("release of no lease: %v, want ErrNoLease", err)
 	}
 	ask(t, svc, 0)
+}
+
+// anyone lets any actor answer for an owner.
+func anyone(Lease) bool { return true }
+
+// Only someone the caller lets answer for a lease's owner may keep or
+// release it, judged on the lease as the log has it; with no judge at all,
+// no one may.
+func TestOnlyWhoMayAnswersForTheOwner(t *testing.T) {
+	svc, clock, store, h, l := running(t)
+	silence(t, store, clock)
+	ask(t, svc, 1)
+	var seen Lease
+	ownerOnly := func(got Lease) bool { seen = got; return got.Owner == "someone else" }
+	for _, may := range []func(Lease) bool{nil, ownerOnly} {
+		if _, err := svc.Keep(t.Context(), acme, "user:eve", l.ID, may); !errors.Is(err, ErrNotOwner) {
+			t.Errorf("keep: %v, want ErrNotOwner", err)
+		}
+		if _, err := svc.ReleaseFor(t.Context(), acme, "user:eve", l.ID, may); !errors.Is(err, ErrNotOwner) {
+			t.Errorf("release: %v, want ErrNotOwner", err)
+		}
+	}
+	if seen.ID != l.ID || seen.Owner != h.Owner {
+		t.Errorf("the judge saw %+v, want lease %s of owner %s", seen, l.ID, h.Owner)
+	}
+	if got := lease(t, svc, l.ID); got.Asked == "" || got.State != Running {
+		t.Errorf("a refused answer moved the lease: %+v", got)
+	}
 }
 
 // An ask or a keep for a lease that holds no room is the log disagreeing

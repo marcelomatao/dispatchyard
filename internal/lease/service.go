@@ -37,6 +37,9 @@ var (
 	ErrStaleSession = errors.New("lease: the session is stale")
 	// ErrMove is returned for a move the lease cannot make from its state.
 	ErrMove = errors.New("lease: the lease cannot make that move")
+	// ErrNotOwner is an answer for a lease's owner from someone who may
+	// not give it.
+	ErrNotOwner = errors.New("lease: only the lease's owner, or someone cleared to stand in, may answer for it")
 	// ErrInvalid is returned for a caller or an input that cannot be taken.
 	ErrInvalid = errors.New("lease: invalid input")
 	// ErrQueueFull is a request that would wait in the queue past the
