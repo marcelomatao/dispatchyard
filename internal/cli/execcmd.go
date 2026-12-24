@@ -36,6 +36,10 @@ capitals, or as each NAME that --key-env gives. Neither the broker nor
 the model sees the key. Without the key, when the broker has a vault,
 nothing runs.
 
+With --vault, this command gets the key from the vault itself, signed in
+as the agent, and the broker is told only the key's id, to revoke it once
+the lease is released: a broker that someone took over cannot get it.
+
 A lease that request_lease gave a start token starts only with it: put
 it in DISPATCHYARD_START_TOKEN, where this command reads it, shows it to
 the node agent and takes it out of COMMAND's environment.
@@ -75,6 +79,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&b.tokenFile, "token-file", "", "the `file` with the agent's access token for --broker")
 	fs.StringVar(&b.caFile, "ca-file", "", "the PEM `file` of the CA that issued --broker's certificate, if not the system's")
 	fs.StringVar(&b.stepKey, "step-key", "", "the private key `file` to sign a step with that a runner runs, as dispatchyard keys step makes it")
+	b.vault.flags(fs)
 	var names stringList
 	fs.Var(&names, "key-env", "put the key's `field` in variable NAME, as NAME=FIELD; may be repeated")
 	if err := fs.Parse(args); err != nil {
@@ -100,7 +105,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			// Only a machine lease's step can run with no program here;
 			// sending it first starts nothing else, since the broker
 			// refuses any other lease without starting it.
-			if len(names) == 0 {
+			if len(names) == 0 && !b.vault.set() {
 				code, err := runOnBroker(ctx, b, *id, fs.Args(), stdout, stderr)
 				if _, refused := errors.AsType[notRun](err); !refused {
 					if err != nil {
@@ -117,8 +122,8 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if errors.Is(err, errHoldsMachine) {
 			// Its machine has no node agent of its own here: the broker
 			// runs the step there, through that machine's runner.
-			if len(names) > 0 {
-				printf(stderr, "dispatchyard exec: lease %s holds a machine, not a model account, so --key-env has no key to give\n", *id)
+			if len(names) > 0 || b.vault.set() {
+				printf(stderr, "dispatchyard exec: lease %s holds a machine, not a model account, so its step gets no key: leave out --key-env and --vault\n", *id)
 				return 2
 			}
 			code, err := runOnBroker(ctx, b, *id, fs.Args(), stdout, stderr)
@@ -148,8 +153,8 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // model call started with the key put in the environment.
 func prepare(ctx context.Context, socket string, b brokerOptions, names []string, id string) ([]string, error) {
 	if !b.set() {
-		if len(names) > 0 {
-			return nil, errors.New("--key-env is for a model call: give --broker-socket or --broker")
+		if len(names) > 0 || b.vault.set() {
+			return nil, errors.New("--key-env and --vault are for a model call: give --broker-socket or --broker")
 		}
 		_, err := askCap(ctx, socket, id, os.Getenv(startTokenEnv))
 		return stepEnviron(), err
@@ -157,7 +162,10 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 	if b.socket != "" && b.broker != "" {
 		return nil, errors.New("give --broker-socket or --broker, not both")
 	}
-	started, err := startModelCall(ctx, b, id)
+	if b.vault.set() {
+		return prepareOwnKey(ctx, b, names, id)
+	}
+	started, err := startModelCall(ctx, b, id, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +182,31 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 	env, err := keyEnv(stepEnviron(), fields, names)
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
+	}
+	return env, nil
+}
+
+// prepareOwnKey is prepare for a model call whose step gets its key from
+// the vault itself, before the lease starts. If the lease does not start,
+// the key is given up.
+func prepareOwnKey(ctx context.Context, b brokerOptions, names []string, id string) ([]string, error) {
+	_, _, brokerToken, err := b.client()
+	if err != nil {
+		return nil, err
+	}
+	key, err := b.vault.get(ctx, brokerToken)
+	if err != nil {
+		return nil, err
+	}
+	env, err := keyEnv(stepEnviron(), key.fields, names)
+	if err == nil {
+		_, err = startModelCall(ctx, b, id, key)
+	}
+	if err != nil {
+		if gerr := key.giveUp(ctx); gerr != nil {
+			err = fmt.Errorf("%w; the key %s could not be given up, so it lives until it expires: %w", err, key.lease.ID, gerr)
+		}
+		return nil, err
 	}
 	return env, nil
 }

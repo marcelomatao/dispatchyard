@@ -144,7 +144,60 @@ wrap reaches only `exec`.
 
 The wrap passes through the broker on its way to `exec`, so a broker that
 was taken over could trade it first. `exec` would then fail to trade it,
-and says so: treat that as a sign the broker was tampered with.
+and says so: treat that as a sign the broker was tampered with. To leave the
+broker no key to take, let steps get their keys themselves, below.
+
+### Steps that get their keys themselves
+
+A step can sign in to OpenBao as its agent and read its key there. The
+broker is told only the key's id, which is no secret, to record it and to
+revoke the key once the lease is released.
+
+1. Let OpenBao check your agents' tokens, with the issuer that signs them:
+
+   ```sh
+   bao auth enable jwt
+   bao write auth/jwt/config oidc_discovery_url=https://id.example.com
+   ```
+
+2. Give each customer's agents a role that may read their own engine and
+   nothing else. `bound_audiences` is a name for OpenBao alone, never the
+   broker's address. Bind the role to the agents that may use it, by
+   `bound_subject` or `bound_claims`:
+
+   ```sh
+   echo 'path "openai-acme/creds/step" { capabilities = ["read"] }' | bao policy write acme-step -
+   bao write auth/jwt/role/acme-step role_type=jwt user_claim=sub \
+     bound_audiences=openbao bound_subject=acme-build-bot \
+     token_policies=acme-step token_ttl=1h token_max_ttl=1h
+   ```
+
+   A key ends with the sign-in it was made under, so `token_ttl` is the
+   longest a step's key works.
+3. Take the lines `path "ENGINE/creds/..." { capabilities = ["read"] }` and
+   `sys/wrapping/wrap` out of the plugin's policy. Keep the ones that revoke.
+   From then on the broker can issue no key, and a step that asks it for one
+   gets none and does not run.
+4. Run the step with a token whose audience is OpenBao's:
+
+   ```sh
+   dispatchyard exec --lease "$LEASE_ID" \
+     --broker https://dispatchyard.example.com --token-file /run/agent/token \
+     --vault https://bao.example.com:8200 --vault-key openai-acme/creds/step \
+     --vault-token-file /run/agent/vault-token --vault-role acme-step \
+     --key-env OPENAI_API_KEY=api_key -- python eval.py
+   ```
+
+`exec` gets the key first and then starts the lease. If the lease does not
+start, it gives up its sign-in, which revokes the key, and the command does
+not run. It refuses a vault token that is also the broker's, since a broker
+that was taken over could sign in with it.
+
+OpenBao does not know about leases: an agent that signs in without `exec` can
+make keys with no lease. Compare its audit log with the broker's log, which
+records each lease's key id, to find such keys.
+
+### When a start goes wrong
 
 A lease starts once. If its start's answer is lost on the way, its wrap is
 lost with it: release the lease and ask for a new one.
