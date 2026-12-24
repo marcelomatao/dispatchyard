@@ -116,7 +116,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := r.Client.Run(ctx, &runnerv1.RunRequest{LeaseId: id, Machine: l.Machine, Argv: argv,
+	stream, err := r.Client.Run(ctx, &runnerv1.RunRequest{LeaseId: id, Customer: string(h.Customer), Machine: l.Machine, Argv: argv,
 		Caps: &runnerv1.Caps{MemoryHighBytes: limit.MemoryBytes, CpuMillis: limit.CPUMillis}})
 	if err != nil {
 		return fmt.Errorf("%w %s: %w", ErrRunner, r.Name, err)

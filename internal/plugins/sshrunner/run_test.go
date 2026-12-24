@@ -143,12 +143,20 @@ func TestRunNeverStartsAStepItCouldNotCap(t *testing.T) {
 
 func TestRunRefusesWhatItMayNotRun(t *testing.T) {
 	w := newRunnerWorld(t)
-	s, err := w.client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-9", Argv: []string{"true"}})
-	if err == nil {
-		_, err = s.Recv()
-	}
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("a machine no grant names: %v, want NotFound", err)
+	for _, r := range []*runnerv1.RunRequest{
+		{Machine: "builder-9"},
+		{Machine: "builder-2", Customer: "acme"},
+		{Machine: "globex/builder-2", Customer: "acme"},
+		{Machine: "builder-2"},
+	} {
+		r.LeaseId, r.Argv = "lse_A1", []string{"true"}
+		s, err := w.client.Run(t.Context(), r)
+		if err == nil {
+			_, err = s.Recv()
+		}
+		if status.Code(err) != codes.NotFound {
+			t.Errorf("machine %q for customer %q: %v, want NotFound", r.GetMachine(), r.GetCustomer(), err)
+		}
 	}
 	if _, err := w.client.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1"}); status.Code(err) != codes.NotFound {
 		t.Errorf("Stop with no step: %v, want NotFound", err)
