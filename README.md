@@ -14,15 +14,24 @@ It runs as one Go binary: on a laptop with a single data file, or on a cluster w
 
 ![Dispatchyard in the middle, connected to agents, people and other tools on one side, and to machines, model providers, a secrets vault and a sign-in provider on the other](docs/images/overview.png)
 
-*The full design. The connections to machines, model providers and the secrets vault are planned; [Status](#status) lists what exists today.*
+*The full design. The rules, and learning from the log, are planned; [Status](#status) lists what exists today.*
 
 ## Status
 
-Pre-release preview. There is no release yet, and Dispatchyard is not ready for production use. No outside security review has been done; the known open items are listed in [docs/security/phase-1-threat-check.md](docs/security/phase-1-threat-check.md).
+Pre-release preview. There is no release yet, and Dispatchyard is not ready for production use. No outside security review has been done; the threat checks of the [first](docs/security/phase-1-threat-check.md) and [second](docs/security/phase-2-threat-check.md) phases list the known open items.
 
 **Local mode trusts one user.** On a laptop, any program that runs as the user who owns the broker's sockets acts as that user, the operator, and can answer any blocker, level D included. Run an agent you do not trust as another operating system user, which cannot reach the sockets, or use cluster mode, where agents sign in with their own tokens.
 
-What exists today: the event log with its hash chain and signed checkpoints, on SQLite (local mode) and Postgres (cluster mode); the MCP server with the blockers tools; the live board with sign-in for people; signed answers; the admin API and the command line; the event stream for outside tools; the Go SDK and the Python and TypeScript clients; and a first Helm chart. Leases, the node agent, rules and learning come in later phases.
+What exists today:
+
+- **The event log:** its hash chain and signed checkpoints, on SQLite (local mode) and Postgres (cluster mode).
+- **The blockers board:** the MCP tools, the live board with sign-in for people, and signed answers.
+- **Leases:** room on [machines](docs/machines.md) and model accounts, granted and taken back by the broker, with a node agent on each machine that reports its room and holds each step at its memory.
+- **Plugins:** a [vault](docs/vault.md) that hands out model keys, [runners](docs/runners.md) over ssh and on Kubernetes, and [Slack](docs/slack.md) messages. Each is a signed program of its own, run in a sandbox on Linux.
+- **Ways in:** the admin API, the command line, the [event stream](docs/events.md), the Go SDK and the Python and TypeScript clients.
+- **Helm charts:** one for the brokers, with a standby that takes over, and one for the [node agents](docs/kubernetes-nodes.md).
+
+Still to come: rules that answer routine blockers, and learning.
 
 ```bash
 go build ./cmd/dispatchyard
