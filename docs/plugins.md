@@ -154,9 +154,35 @@ if it has not ended. `plugins_dir` must allow running programs; without it,
 the system's directory for temporary files is used. Plugins run on Linux
 only, for now.
 
-A network need is recorded and granted like any other, but nothing yet
-stops a plugin from reaching other addresses: run plugins whose publishers
-you trust.
+## The sandbox
+
+A plugin runs as the broker's own user, so the broker keeps it in a
+Landlock sandbox, which needs Linux 5.13 or later with Landlock on. In
+it, the plugin may:
+
+- read, run and write files in its own directory, where its socket is;
+- read the system's TLS roots, name resolution files, time zones and
+  shared libraries, which hold no secret;
+- read the files and directories its approval lists under `reads`, by
+  absolute path, and nothing else of the broker's, such as its keys or
+  other plugins' secrets;
+- connect over TCP only to the port of each network grant, written
+  `host:port`, and to DNS (port 53), where the kernel's Landlock has
+  network rules (Linux 6.7 or later). It cannot listen on a TCP port.
+- where the kernel's Landlock has scopes (Linux 6.12 or later), neither
+  signal processes outside its sandbox nor reach their abstract unix
+  sockets.
+
+The broker runs the plugin through its own program, as
+`dispatchyard plugins sandbox`, which keeps itself to these rules and
+then becomes the plugin. On a kernel without Landlock, a broker with
+plugins to start refuses to start. The setting `plugins_sandbox` is
+`landlock` by default; `none` runs plugins unconfined, able to read every
+file the broker can, and is only for a system that cannot do better.
+
+The sandbox does not stop a plugin from connecting to the broker's own
+unix sockets by their path, from reaching any host on a granted port, or
+from sending UDP. Run plugins whose publishers you trust.
 
 ## The contract tests
 
