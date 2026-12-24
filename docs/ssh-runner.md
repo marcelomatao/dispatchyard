@@ -71,6 +71,9 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
 
 - `machines` gives each machine, one to a line, as `name=user@host`, with
   `:port` when it is not 22. The name is the machine's name to the broker.
+- A machine in `machines` may be named `customer/name`, such as
+  `acme/builder-1=dy@192.0.2.5`: only that customer's leases run steps
+  there. A machine with no customer in its name is every customer's.
 - `known_hosts` holds the machines' host keys as lines of an OpenSSH
   `known_hosts` file, each naming its machine as `machines` does, plainly
   or hashed. Lines with patterns or markers grant nothing. A machine with

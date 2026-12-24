@@ -80,6 +80,9 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
   it by its digest, so a pushed tag cannot change what runs.
 - `nodes` are the nodes steps may run on, by name. A lease on any other
   machine is refused, so no step lands on a control-plane or system node.
+  A node named `customer/name` is that customer's alone. Every customer's
+  steps still run in the one `namespace`, so approve a plugin of its own,
+  with its own namespace, for each customer that must be kept apart.
 - `cluster` is the API server's host and port. The plugin's sandbox lets it
   connect to that port only.
 
