@@ -21,6 +21,7 @@ import (
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // DefaultGrace is how long a step has to end once asked to stop.
@@ -54,6 +55,20 @@ func Check(r *runnerv1.RunRequest) error {
 	}
 	if size > MaxArgv {
 		return status.Errorf(codes.InvalidArgument, "runner: the command is over %d bytes", MaxArgv)
+	}
+	return nil
+}
+
+// Signed refuses, as PermissionDenied, a request whose step is not signed
+// as the runner's step_keys, read into c, need. A signature counts once, so
+// ask only when the step is about to run.
+func Signed(c *stepsign.Checker, r *runnerv1.RunRequest) error {
+	var s stepsign.Signature
+	if sig := r.GetSignature(); sig != nil {
+		s = stepsign.Signature{At: time.Unix(0, sig.GetSignedAtUnixNano()), Sig: sig.GetEd25519()}
+	}
+	if err := c.Check(r.GetCustomer(), r.GetLeaseId(), r.GetArgv(), s); err != nil {
+		return status.Error(codes.PermissionDenied, err.Error())
 	}
 	return nil
 }

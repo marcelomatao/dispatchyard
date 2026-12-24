@@ -39,7 +39,7 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 	if api == "" || ns == "" || node == "" {
 		t.Skip(kubeAPIEnv + ", " + kubeNamespaceEnv + " and " + kubeNodeEnv + " are not set: no cluster to run steps on")
 	}
-	grants := map[string]string{"api": api, "namespace": ns, "image": testImage, "nodes": node, "cluster": api}
+	grants := map[string]string{"api": api, "namespace": ns, "image": testImage, "nodes": node, "cluster": api, "step_keys": "none"}
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-kubernetes-runner",
 		"dispatchyard-kubernetes-runner", Manifest, grants)
 	plugin := plugintest.Start(t, a)

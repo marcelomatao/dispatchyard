@@ -64,11 +64,11 @@ func TestConfigureNeedsAKeyAndTheHostKeys(t *testing.T) {
 	signer, _ := ssh.NewSignerFromKey(priv)
 	hosts := "[127.0.0.1]:2222 " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
 	file := filepath.Join(t.TempDir(), "known_hosts")
-	good := map[string]string{"machines": "m=dy@127.0.0.1:2222", "key": key, "known_hosts": hosts}
+	good := map[string]string{"machines": "m=dy@127.0.0.1:2222", "key": key, "known_hosts": hosts, "step_keys": "none"}
 	if _, err := configure(good, file); err != nil {
 		t.Fatalf("configure = %v", err)
 	}
-	for need, bad := range map[string]string{"key": "not a key", "known_hosts": " \n", "machines": ""} {
+	for need, bad := range map[string]string{"key": "not a key", "known_hosts": " \n", "machines": "", "step_keys": "acme=short"} {
 		g := map[string]string{}
 		for k, v := range good {
 			g[k] = v
@@ -146,7 +146,7 @@ func TestHostKeyAlgorithmsAreTheGrantedKinds(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "known_hosts")
 	_, key := testKey(t)
-	if _, err := configure(map[string]string{"machines": "m=dy@192.0.2.7", "known_hosts": lines, "key": key}, file); err == nil ||
+	if _, err := configure(map[string]string{"machines": "m=dy@192.0.2.7", "known_hosts": lines, "key": key, "step_keys": "none"}, file); err == nil ||
 		!strings.Contains(err.Error(), "no key for machine m") {
 		t.Errorf("a machine with no host key granted: %v", err)
 	}

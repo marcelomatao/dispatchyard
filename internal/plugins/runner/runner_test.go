@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 func TestCheckRefusesARequestThatCannotRun(t *testing.T) {
@@ -32,6 +36,26 @@ func TestCheckRefusesARequestThatCannotRun(t *testing.T) {
 		if err := Check(r); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("%s: Check = %v, want InvalidArgument", name, err)
 		}
+	}
+}
+
+func TestSigned(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := stepsign.NewChecker("acme="+base64.StdEncoding.EncodeToString(pub), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &runnerv1.RunRequest{LeaseId: "l_01", Customer: "acme", Machine: "builder-1", Argv: []string{"make"}}
+	if err := Signed(c, r); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("an unsigned step: %v, want PermissionDenied", err)
+	}
+	s := stepsign.Sign(key, "l_01", r.GetArgv(), time.Now())
+	r.Signature = &runnerv1.StepSignature{SignedAtUnixNano: s.At.UnixNano(), Ed25519: s.Sig}
+	if err := Signed(c, r); err != nil {
+		t.Errorf("a signed step: %v", err)
 	}
 }
 

@@ -106,6 +106,7 @@ func (d *testSSHD) grants(name, key string) map[string]string {
 	return map[string]string{
 		// The second machine is one customer's alone.
 		"machines":    name + "=tester@" + d.addr + "\nglobex/builder-2=tester@" + d.addr,
+		"step_keys":   "none",
 		"known_hosts": "[" + host + "]:" + port + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(d.hostKey))),
 		"key":         key,
 		"ssh":         d.addr,

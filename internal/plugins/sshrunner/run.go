@@ -92,6 +92,9 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if !ok {
 		return status.Errorf(codes.NotFound, "sshrunner: no machine %q is granted for customer %q", req.GetMachine(), req.GetCustomer())
 	}
+	if err := runner.Signed(cfg.steps, req); err != nil {
+		return err
+	}
 	stop := make(chan time.Duration, 1)
 	done, err := r.steps.Begin(req.GetLeaseId(), func(grace time.Duration) {
 		select {

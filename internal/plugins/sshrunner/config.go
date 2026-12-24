@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // The plugin's name, kind and version, as its manifest gives them.
@@ -50,13 +51,19 @@ type config struct {
 	machines map[string]machine
 	hostKey  ssh.HostKeyCallback
 	signer   ssh.Signer
+	// steps checks that an agent signed each step.
+	steps *stepsign.Checker
 }
 
-// configure checks the grants: machines, known_hosts and key.
+// configure checks the grants: machines, known_hosts, key and step_keys.
 func configure(g map[string]string, knownHostsFile string) (*config, error) {
 	machines, err := parseMachines(g["machines"])
 	if err != nil {
 		return nil, err
+	}
+	steps, err := stepsign.NewChecker(g["step_keys"], nil)
+	if err != nil {
+		return nil, fmt.Errorf("sshrunner: %w", err)
 	}
 	signer, err := ssh.ParsePrivateKey([]byte(g["key"]))
 	if err != nil {
@@ -81,7 +88,7 @@ func configure(g map[string]string, knownHostsFile string) (*config, error) {
 		}
 		machines[name] = m
 	}
-	return &config{machines: machines, hostKey: hostKey, signer: signer}, nil
+	return &config{machines: machines, hostKey: hostKey, signer: signer, steps: steps}, nil
 }
 
 // hostKeyAlgorithms are the algorithms of the keys lines grant addr, by

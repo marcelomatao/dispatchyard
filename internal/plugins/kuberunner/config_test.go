@@ -29,7 +29,7 @@ const testImage = "busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b741
 func TestConfigureNeedsAServiceAccountAndGoodGrants(t *testing.T) {
 	sa := t.TempDir()
 	good := map[string]string{"api": "https://kubernetes.default.svc", "namespace": "steps", "image": testImage,
-		"nodes": "builder-1\nbuilder-2"}
+		"nodes": "builder-1\nbuilder-2", "step_keys": "none"}
 	if _, err := configure(good, sa); err == nil {
 		t.Error("configured with no service account")
 	}
@@ -46,7 +46,7 @@ func TestConfigureNeedsAServiceAccountAndGoodGrants(t *testing.T) {
 		t.Fatalf("configure with one customer's node = %v", err)
 	}
 	for need, bad := range map[string]string{"api": "http://kubernetes.default.svc", "namespace": "Steps",
-		"image": "busy box", "nodes": " ", "nodes ": "builder-1 Bad_Node", "nodes  ": "acme/", " nodes": "a/b/c"} {
+		"image": "busy box", "nodes": " ", "nodes ": "builder-1 Bad_Node", "nodes  ": "acme/", " nodes": "a/b/c", "step_keys": ""} {
 		need = strings.TrimSpace(need)
 		g := map[string]string{}
 		for k, v := range good {
