@@ -64,21 +64,25 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
     "machines": "builder-1=dy@192.0.2.5\nbuilder-2=dy@192.0.2.6:2222",
     "known_hosts": "192.0.2.5 ssh-ed25519 AAAA...\n[192.0.2.6]:2222 ssh-ed25519 AAAA...",
     "key": "/etc/dispatchyard/runner-key",
-    "ssh": "the builders' ssh ports, 192.0.2.5:22 and 192.0.2.6:2222"
+    "ssh": "192.0.2.5:22, 192.0.2.6:2222"
   }
 }
 ```
 
 - `machines` gives each machine, one to a line, as `name=user@host`, with
   `:port` when it is not 22. The name is the machine's name to the broker.
+- A machine in `machines` may be named `customer/name`, such as
+  `acme/builder-1=dy@192.0.2.5`: only that customer's leases run steps
+  there. A machine with no customer in its name is every customer's.
 - `known_hosts` holds the machines' host keys as lines of an OpenSSH
   `known_hosts` file, each naming its machine as `machines` does, plainly
   or hashed. Lines with patterns or markers grant nothing. A machine with
   no key here is refused, and one whose host key is not here is never
   logged in to.
 - `key` is the path of the runner's private key.
-- `ssh` records which addresses the runner reaches. The broker does not
-  enforce it yet.
+- `ssh` is the address of every machine in `machines`, as `host:port`,
+  separated by commas. The plugin's sandbox lets it connect to those ports
+  only.
 
 ## What the caps are, and are not
 

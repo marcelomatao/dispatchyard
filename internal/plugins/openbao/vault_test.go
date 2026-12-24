@@ -34,7 +34,7 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/openai/creds/step":
+	case "GET /v1/openai/creds/step", "GET /v1/openai-acme/creds/step":
 		_, _ = io.WriteString(w, `{"lease_id":"openai/creds/step/L1","lease_duration":900,"data":{"api_key":"sk-the-key"}}`)
 	case "GET /v1/static/creds/forever":
 		_, _ = io.WriteString(w, `{"lease_id":"","lease_duration":0,"data":{"api_key":"sk-forever"}}`)
@@ -68,7 +68,8 @@ func configured(t *testing.T, f *fakeBao) *Vault {
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	v := New()
-	accounts, _ := json.Marshal(map[string]string{"openai": "openai/creds/step", "static": "static/creds/forever"})
+	accounts, _ := json.Marshal(map[string]string{"openai": "openai/creds/step", "static": "static/creds/forever",
+		"acme/openai": "openai-acme/creds/step", "globex/pg": "pg/creds/step"})
 	_, err := v.Configure(t.Context(), &pluginv1.ConfigureRequest{Grants: []*pluginv1.Grant{
 		{Need: "address", Value: srv.URL}, {Need: "token", Value: "plugin-token"},
 		{Need: "accounts", Value: string(accounts)}, {Need: "secrets", Value: "secret/dispatchyard"},
@@ -101,6 +102,22 @@ func TestIssueKeyWrapsTheKey(t *testing.T) {
 	}
 }
 
+// Each customer's account has its own engine, and one with none of its own
+// has the engine every customer shares.
+func TestIssueKeyUsesTheCustomersEngine(t *testing.T) {
+	f := &fakeBao{}
+	v := configured(t, f)
+	for customer, path := range map[string]string{"acme": "openai-acme/creds/step", "globex": "openai/creds/step", "": "openai/creds/step"} {
+		before := len(f.log())
+		if _, err := v.IssueKey(t.Context(), &vaultv1.IssueKeyRequest{Customer: customer, Account: "openai"}); err != nil {
+			t.Errorf("customer %q: %v", customer, err)
+		}
+		if !strings.Contains(f.log()[before:], "GET /v1/"+path) {
+			t.Errorf("customer %q: %s was not read:\n%s", customer, path, f.log()[before:])
+		}
+	}
+}
+
 func TestIssueKeyRefuses(t *testing.T) {
 	f := &fakeBao{}
 	v := configured(t, f)
@@ -108,9 +125,12 @@ func TestIssueKeyRefuses(t *testing.T) {
 		req  *vaultv1.IssueKeyRequest
 		want codes.Code
 	}{
-		"an unknown account":       {&vaultv1.IssueKeyRequest{Account: "anthropic"}, codes.NotFound},
-		"a key that never expires": {&vaultv1.IssueKeyRequest{Account: "static"}, codes.FailedPrecondition},
-		"too long to unwrap":       {&vaultv1.IssueKeyRequest{Account: "openai", UnwrapWithinSeconds: 7200}, codes.InvalidArgument},
+		"another customer's account":                {&vaultv1.IssueKeyRequest{Customer: "acme", Account: "pg"}, codes.NotFound},
+		"a customer's account from an older broker": {&vaultv1.IssueKeyRequest{Account: "pg"}, codes.NotFound},
+		"an account that spells another customer":   {&vaultv1.IssueKeyRequest{Customer: "acme", Account: "globex/pg"}, codes.NotFound},
+		"an unknown account":                        {&vaultv1.IssueKeyRequest{Account: "anthropic"}, codes.NotFound},
+		"a key that never expires":                  {&vaultv1.IssueKeyRequest{Account: "static"}, codes.FailedPrecondition},
+		"too long to unwrap":                        {&vaultv1.IssueKeyRequest{Account: "openai", UnwrapWithinSeconds: 7200}, codes.InvalidArgument},
 	} {
 		if _, err := v.IssueKey(t.Context(), c.req); code(err) != c.want {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
@@ -189,6 +209,7 @@ func TestConfigureRefuses(t *testing.T) {
 		"an engine under sys":  func(g map[string]string) { g["accounts"] = `{"openai":"sys/wrapping/unwrap"}` },
 		"an engine with ..":    func(g map[string]string) { g["accounts"] = `{"openai":"openai/../sys/x"}` },
 		"an account's name":    func(g map[string]string) { g["accounts"] = `{"Open AI":"openai/creds/step"}` },
+		"an account of no one": func(g map[string]string) { g["accounts"] = `{"/openai":"openai/creds/step"}` },
 		"secrets with no path": func(g map[string]string) { g["secrets"] = "secret" },
 	} {
 		g := map[string]string{}

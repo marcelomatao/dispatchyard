@@ -33,6 +33,10 @@ message IssueKeyRequest {
   string account = 2;
   // How long the step has to trade the wrapped key for the key.
   uint32 unwrap_within_seconds = 3;
+  // The customer whose lease it is. The vault may keep an engine to one
+  // customer, and refuses another's lease as it does an account it has no
+  // engine for. Empty from a broker older than this field.
+  string customer = 4;
 }
 
 message IssueKeyResponse {

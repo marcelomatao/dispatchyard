@@ -18,7 +18,7 @@ import (
 )
 
 func TestParseMachinesReadsOneMachineALine(t *testing.T) {
-	got, err := parseMachines("builder-1=dy@192.0.2.5\n# a comment\n\n  b2=ci@[::1]:2222 \nb3=u@host.example:22\n")
+	got, err := parseMachines("builder-1=dy@192.0.2.5\n# a comment\n\n  b2=ci@[::1]:2222 \nb3=u@host.example:22\nacme/b3=a@acme.example\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,6 +26,7 @@ func TestParseMachinesReadsOneMachineALine(t *testing.T) {
 		"builder-1": {user: "dy", addr: "192.0.2.5:22"},
 		"b2":        {user: "ci", addr: "[::1]:2222"},
 		"b3":        {user: "u", addr: "host.example:22"},
+		"acme/b3":   {user: "a", addr: "acme.example:22"},
 	}
 	for name, m := range want {
 		if got[name].user != m.user || got[name].addr != m.addr {
@@ -40,6 +41,8 @@ func TestParseMachinesReadsOneMachineALine(t *testing.T) {
 func TestParseMachinesRefusesWhatNamesNoMachine(t *testing.T) {
 	for _, s := range []string{"", "# only a comment", "builder-1", "builder-1=192.0.2.5",
 		"=dy@192.0.2.5", "a=dy@h\na=dy@h2", "a=@h", "a=dy@",
+		// A name is one machine's, or one customer's.
+		"/a=dy@h", "acme/=dy@h", "x/y/z=dy@h",
 		// Spaces inside a line would name a machine nobody meant.
 		"builder-2 = ci@h", "a=d y@h"} {
 		if _, err := parseMachines(s); err == nil {

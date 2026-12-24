@@ -40,7 +40,7 @@ func newKubeWorld(t *testing.T) *kubeWorld {
 	client := fake.NewClientset()
 	r := New()
 	r.pollEvery, r.startTimeout = 10*time.Millisecond, 5*time.Second
-	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true}}
+	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true}}
 	dir, err := os.MkdirTemp("", "dyk") // short, for a unix socket's path
 	if err != nil {
 		t.Fatal(err)
@@ -281,12 +281,20 @@ func TestExitedTellsAKillFromAFailure(t *testing.T) {
 // is made.
 func TestRunRefusesANodeNotGranted(t *testing.T) {
 	w := newKubeWorld(t)
-	s, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "control-plane", Argv: []string{"x"}})
-	if err == nil {
-		_, err = s.Recv()
-	}
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("a node not granted: %v, want NotFound", err)
+	for name, r := range map[string]*runnerv1.RunRequest{
+		"a node not granted":              {Machine: "control-plane"},
+		"another customer's node":         {Machine: "globex-1", Customer: "acme"},
+		"a name that spells its owner":    {Machine: "globex/globex-1", Customer: "acme"},
+		"a customer's from an old broker": {Machine: "globex-1"},
+	} {
+		r.LeaseId, r.Argv = "lse_A1", []string{"x"}
+		s, err := w.runner.Run(t.Context(), r)
+		if err == nil {
+			_, err = s.Recv()
+		}
+		if status.Code(err) != codes.NotFound {
+			t.Errorf("%s: %v, want NotFound", name, err)
+		}
 	}
 	if len(w.client.Actions()) != 0 {
 		t.Errorf("the cluster was asked %v", w.client.Actions())

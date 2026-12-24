@@ -20,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // The plugin's name, kind and version, as its manifest gives them.
@@ -44,7 +46,8 @@ type config struct {
 	client    kubernetes.Interface
 	namespace string
 	image     string
-	// nodes are the nodes steps may run on, by name.
+	// nodes are the nodes steps may run on, by name. A node named
+	// customer/name is that customer's alone.
 	nodes map[string]bool
 }
 
@@ -73,7 +76,11 @@ func configure(g map[string]string, saDir string) (*config, error) {
 	}
 	nodes := map[string]bool{}
 	for _, n := range strings.Fields(g["nodes"]) {
-		if errs := validation.IsDNS1123Subdomain(n); len(errs) > 0 {
+		_, name, ok := plugins.GrantName(n)
+		if !ok {
+			return nil, fmt.Errorf("kuberunner: node %q is not a node's name, or customer/name", n)
+		}
+		if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
 			return nil, fmt.Errorf("kuberunner: node %q: %s", n, strings.Join(errs, "; "))
 		}
 		nodes[n] = true
