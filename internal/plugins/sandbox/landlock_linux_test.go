@@ -36,6 +36,8 @@ func TestSandboxHelperProcess(t *testing.T) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "unix", filepath.Join(r.Dir, "plugin.sock"))
 	got["listen"] = err == nil
+	got["write own"] = os.WriteFile(filepath.Join(r.Dir, "known_hosts"), []byte("x"), 0o600) == nil
+	got["write elsewhere"] = os.WriteFile(filepath.Join(filepath.Dir(r.Dir), "planted"), []byte("x"), 0o600) == nil
 	if err == nil {
 		_ = ln.Close()
 	}
@@ -96,7 +98,8 @@ func TestRestrict(t *testing.T) {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	want := map[string]bool{"read own": true, "read granted": true, "read secret": false, "listen": true}
+	want := map[string]bool{"read own": true, "read granted": true, "read secret": false, "listen": true,
+		"write own": true, "write elsewhere": false}
 	if abi >= 4 {
 		want["dial "+open.Addr().String()] = true
 		want["dial "+closed.Addr().String()] = false
