@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"os/user"
 	"path/filepath"
 	"testing"
 )
@@ -33,8 +34,13 @@ func TestLookupGroup(t *testing.T) {
 	if id, err := lookupGroup("1234"); err != nil || id != 1234 {
 		t.Errorf("lookupGroup(1234) = %d, %v", id, err)
 	}
-	if id, err := lookupGroup("root"); err != nil || id != 0 {
-		t.Errorf("lookupGroup(root) = %d, %v; want 0", id, err)
+	// Group 0 is root on Linux and wheel on macOS.
+	zero, err := user.LookupGroupId("0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := lookupGroup(zero.Name); err != nil || id != 0 {
+		t.Errorf("lookupGroup(%s) = %d, %v; want 0", zero.Name, id, err)
 	}
 	if _, err := lookupGroup("no-such-group-dy"); err == nil {
 		t.Error("an unknown group was found")

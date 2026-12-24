@@ -42,6 +42,9 @@ var (
 	// ErrStartToken is a start on a node agent whose lease was requested
 	// with a start token, without that token.
 	ErrStartToken = errors.New("lease: the lease's start token is missing or wrong")
+	// ErrNotOwner is an answer for a lease's owner from someone who may
+	// not give it.
+	ErrNotOwner = errors.New("lease: only the lease's owner, or someone cleared to stand in, may answer for it")
 	// ErrInvalid is returned for a caller or an input that cannot be taken.
 	ErrInvalid = errors.New("lease: invalid input")
 	// ErrQueueFull is a request that would wait in the queue past the

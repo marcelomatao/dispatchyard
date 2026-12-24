@@ -28,10 +28,11 @@ func (s *Service) AskOwners(ctx context.Context, c eventlog.CustomerID) (int, er
 
 // Keep records actor's answer, for the owner of customer c's lease id,
 // that its step goes on and the lease stays held. A lease whose owner was
-// not asked gives ErrMove. Who may answer for an owner is the caller's to
-// check.
-func (s *Service) Keep(ctx context.Context, c eventlog.CustomerID, actor, id string) (Lease, error) {
-	return s.answer(ctx, c, actor, id, "keep", func(v *View, l Lease) (eventlog.Event, error) {
+// not asked gives ErrMove. may says whether actor may answer for the
+// lease's owner, checked against the lease as the log has it; without it,
+// or when it says no, the answer is refused with ErrNotOwner.
+func (s *Service) Keep(ctx context.Context, c eventlog.CustomerID, actor, id string, may func(Lease) bool) (Lease, error) {
+	return s.answer(ctx, c, actor, id, "keep", may, func(v *View, l Lease) (eventlog.Event, error) {
 		if l.Asked == "" {
 			return eventlog.Event{}, fmt.Errorf("%w: the owner of lease %s was not asked", ErrMove, id)
 		}
@@ -41,10 +42,9 @@ func (s *Service) Keep(ctx context.Context, c eventlog.CustomerID, actor, id str
 
 // ReleaseFor releases customer c's lease id on actor's word, for its
 // owner, once the owner was asked about it, as Keep does: a lease whose
-// agent is heard from is the agent's to release. Who may answer for an
-// owner is the caller's to check.
-func (s *Service) ReleaseFor(ctx context.Context, c eventlog.CustomerID, actor, id string) (Lease, error) {
-	return s.answer(ctx, c, actor, id, "release", func(v *View, l Lease) (eventlog.Event, error) {
+// agent is heard from is the agent's to release. may is as Keep's.
+func (s *Service) ReleaseFor(ctx context.Context, c eventlog.CustomerID, actor, id string, may func(Lease) bool) (Lease, error) {
+	return s.answer(ctx, c, actor, id, "release", may, func(v *View, l Lease) (eventlog.Event, error) {
 		if l.Asked == "" {
 			return eventlog.Event{}, fmt.Errorf("%w: the owner of lease %s was not asked", ErrMove, id)
 		}
@@ -58,7 +58,7 @@ func (s *Service) ReleaseFor(ctx context.Context, c eventlog.CustomerID, actor, 
 // answer records one answer of actor's for the owner of customer c's
 // lease id, with the event next makes, and returns the lease after it.
 func (s *Service) answer(ctx context.Context, c eventlog.CustomerID, actor, id, what string,
-	next func(*View, Lease) (eventlog.Event, error)) (Lease, error) {
+	may func(Lease) bool, next func(*View, Lease) (eventlog.Event, error)) (Lease, error) {
 	if actor == "" {
 		return Lease{}, fmt.Errorf("lease: %s: %w: no one answers", what, ErrInvalid)
 	}
@@ -67,6 +67,9 @@ func (s *Service) answer(ctx context.Context, c eventlog.CustomerID, actor, id, 
 		l, ok := v.Lease(id)
 		if !ok {
 			return nil, ErrNoLease
+		}
+		if may == nil || !may(l) {
+			return nil, fmt.Errorf("%w: lease %s", ErrNotOwner, id)
 		}
 		e, err := next(v, l)
 		if err != nil {

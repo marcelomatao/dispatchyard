@@ -206,3 +206,88 @@ func TestProvenanceNeedsEveryVariable(t *testing.T) {
 		})
 	}
 }
+
+// TestSignPluginScript runs sign-plugin.sh as GoReleaser does: it signs a
+// plugin with the key PLUGIN_SIGNING_KEY_FILE names, refuses without one,
+// and does nothing when the build makes no archive.
+func TestSignPluginScript(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds dispatchyard")
+	}
+	root := t.TempDir()
+	key := root + "/release.key"
+	keygen := exec.CommandContext(t.Context(), "go", "run", "./cmd/dispatchyard", "plugins", "keygen", "--out", key)
+	keygen.Dir = ".."
+	if out, err := keygen.CombinedOutput(); err != nil {
+		t.Fatalf("keygen: %v\n%s", err, out)
+	}
+	program := root + "/dispatchyard-slack"
+	if err := os.WriteFile(program, []byte("a program"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(env ...string) (string, error) {
+		cmd := exec.CommandContext(t.Context(), "bash", "scripts/sign-plugin.sh", program,
+			"internal/plugins/slack/manifest.json", "linux", "amd64")
+		cmd.Dir = ".."
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	sig := "../dist/plugin-sigs/linux_amd64/dispatchyard-slack.sig"
+	_ = os.Remove(sig)
+	if out, err := run("PLUGIN_SIGNING_KEY_FILE=", "DISPATCHYARD_SKIP_PLUGIN_SIGNING="); err == nil ||
+		!strings.Contains(out, "PLUGIN_SIGNING_KEY_FILE is not set") {
+		t.Errorf("with no key: %v\n%s", err, out)
+	}
+	if out, err := run("PLUGIN_SIGNING_KEY_FILE=", "DISPATCHYARD_SKIP_PLUGIN_SIGNING=1"); err != nil {
+		t.Errorf("skipped: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(sig); err == nil {
+		t.Fatal("a skipped run wrote a signature")
+	}
+	if out, err := run("PLUGIN_SIGNING_KEY_FILE="+key, "DISPATCHYARD_SKIP_PLUGIN_SIGNING=", "GOOS=windows", "GOARCH=arm64"); err != nil {
+		t.Fatalf("sign: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll("../dist/plugin-sigs") })
+	if _, err := os.Stat(sig); err != nil {
+		t.Fatalf("no signature: %v", err)
+	}
+}
+
+// TestEveryPluginIsReleased checks that the release builds, signs and
+// archives every plugin program in cmd/ with the manifest of its package.
+func TestEveryPluginIsReleased(t *testing.T) {
+	b, err := os.ReadFile("../.goreleaser.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := string(b)
+	plugins := map[string]string{
+		"dispatchyard-slack": "slack", "dispatchyard-openbao": "openbao",
+		"dispatchyard-ssh-runner": "sshrunner", "dispatchyard-kubernetes-runner": "kuberunner",
+	}
+	dirs, err := os.ReadDir("../cmd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dirs {
+		if d.Name() != "dispatchyard" {
+			if _, ok := plugins[d.Name()]; !ok {
+				t.Errorf("cmd/%s is not a plugin this test knows; add it to the release and here", d.Name())
+			}
+		}
+	}
+	for binary, pkg := range plugins {
+		manifest := "internal/plugins/" + pkg + "/manifest.json"
+		for _, want := range []string{
+			"main: ./cmd/" + binary + "\n",
+			"binary: " + binary + "\n",
+			`scripts/sign-plugin.sh "{{ .Path }}" ` + manifest + ` "{{ .Os }}" "{{ .Arch }}"`,
+			"src: " + manifest + "\n        dst: " + binary + ".manifest.json\n",
+		} {
+			if !strings.Contains(config, want) {
+				t.Errorf("%s: .goreleaser.yaml lacks %q", binary, want)
+			}
+		}
+	}
+}
