@@ -14,13 +14,20 @@ func TestViewRefusesALogThatDisagrees(t *testing.T) {
 	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	made := newEvent("acme", "user:ana", TypeCodeMade, "builder-1", at, codeData{CodeHash: "h1", Machine: "builder-1", ExpiresAt: at.Add(time.Minute)})
 	joined := newEvent("acme", brokerActor, TypeJoined, "builder-1", at, certData{CodeHash: "h1", Machine: "builder-1", Serial: "1", NotAfter: at.Add(time.Hour)})
+	node := func(cluster, name string) eventlog.Event {
+		return newEvent("acme", brokerActor, TypeNodeJoined, name, at,
+			nodeData{Cluster: cluster, PodUID: "p1", Machine: name, Serial: "1", NotAfter: at.Add(time.Hour)})
+	}
 	cases := map[string][]eventlog.Event{
 		"a code made twice":        {made, made},
 		"joined with no code":      {joined},
 		"joined twice with a code": {made, joined, joined},
 		"joined as another machine": {made, newEvent("acme", brokerActor, TypeJoined, "builder-2", at,
 			certData{CodeHash: "h1", Machine: "builder-2", Serial: "1", NotAfter: at})},
-		"renewed, never joined": {newEvent("acme", "machine:x", TypeRenewed, "x", at, certData{Machine: "x", Serial: "2", NotAfter: at})},
+		"a node of no cluster":    {node("", "node-1")},
+		"a node taking a machine": {made, joined, node("east", "builder-1")},
+		"a node taking another's": {node("east", "node-1"), node("west", "node-1")},
+		"renewed, never joined":   {newEvent("acme", "machine:x", TypeRenewed, "x", at, certData{Machine: "x", Serial: "2", NotAfter: at})},
 	}
 	for name, events := range cases {
 		v := NewView()

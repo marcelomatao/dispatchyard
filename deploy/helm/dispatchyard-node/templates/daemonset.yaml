@@ -22,6 +22,9 @@ spec:
         {{- include "dispatchyard-node.selectorLabels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.nodeTokens.audience }}
+      serviceAccountName: {{ include "dispatchyard-node.fullname" . }}
+      {{- end }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
@@ -45,24 +48,31 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # Joins the node as the machine of its own name, with its code, the
-        # first time; does nothing once the node holds an identity.
+        # Joins the node as the machine of its own name, with its token or its
+        # code, the first time; does nothing while the node holds an identity.
         - name: join
           image: {{ include "dispatchyard-node.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.joinCodes.secretName }}
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+          {{- end }}
           args:
             - node
             - join
             - --once
             - --broker
             - {{ .Values.broker.address | quote }}
+            {{- if .Values.nodeTokens.audience }}
+            - --token-file
+            - /var/run/secrets/dispatchyard/token
+            {{- else }}
             - --code-file
             - /etc/dispatchyard/join-codes/$(NODE_NAME)
+            {{- end }}
             - --dir
             - /var/lib/dispatchyard/node
             {{- if .Values.broker.caConfigMap.name }}
@@ -73,9 +83,15 @@ spec:
             {{- include "dispatchyard-node.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "dispatchyard-node.mounts" . | nindent 12 }}
+            {{- if .Values.nodeTokens.audience }}
+            - name: node-token
+              mountPath: /var/run/secrets/dispatchyard
+              readOnly: true
+            {{- else }}
             - name: join-codes
               mountPath: /etc/dispatchyard/join-codes
               readOnly: true
+            {{- end }}
       containers:
         - name: agent
           image: {{ include "dispatchyard-node.image" . | quote }}
@@ -110,10 +126,22 @@ spec:
           hostPath:
             path: {{ .Values.identityDir | quote }}
             type: DirectoryOrCreate
+        {{- if .Values.nodeTokens.audience }}
+        # The pod's token, for the brokers alone; only the join reads it.
+        - name: node-token
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  audience: {{ .Values.nodeTokens.audience | quote }}
+                  expirationSeconds: 600
+                  path: token
+        {{- else }}
         - name: join-codes
           secret:
             secretName: {{ .Values.joinCodes.secretName | quote }}
             defaultMode: 0400
+        {{- end }}
         - name: pods-cgroup
           hostPath:
             path: {{ .Values.podsCgroup | quote }}
