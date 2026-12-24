@@ -41,8 +41,12 @@ func TestConfigureNeedsAServiceAccountAndGoodGrants(t *testing.T) {
 	if _, err := configure(good, sa); err != nil {
 		t.Fatalf("configure = %v", err)
 	}
+	good["nodes"] = "builder-1 acme/builder-2"
+	if c, err := configure(good, sa); err != nil || !c.nodes["acme/builder-2"] {
+		t.Fatalf("configure with one customer's node = %v", err)
+	}
 	for need, bad := range map[string]string{"api": "http://kubernetes.default.svc", "namespace": "Steps",
-		"image": "busy box", "nodes": " ", "nodes ": "builder-1 Bad_Node"} {
+		"image": "busy box", "nodes": " ", "nodes ": "builder-1 Bad_Node", "nodes  ": "acme/", " nodes": "a/b/c"} {
 		need = strings.TrimSpace(need)
 		g := map[string]string{}
 		for k, v := range good {

@@ -20,7 +20,7 @@ type recordingVault struct {
 	revoked []string
 }
 
-func (v *recordingVault) IssueKey(_ context.Context, id, _ string, _ time.Duration) (modelkey.Issued, error) {
+func (v *recordingVault) IssueKey(_ context.Context, _ eventlog.CustomerID, id, _ string, _ time.Duration) (modelkey.Issued, error) {
 	return modelkey.Issued{Wrapped: "s.wrap", Key: lease.Key{ID: "keys/" + id}}, nil
 }
 

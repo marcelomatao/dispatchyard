@@ -13,6 +13,7 @@ import (
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 )
 
@@ -90,8 +91,8 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if cfg == nil {
 		return status.Error(codes.FailedPrecondition, "kuberunner: not configured")
 	}
-	if !cfg.nodes[req.GetMachine()] {
-		return status.Errorf(codes.NotFound, "kuberunner: no node %q is granted", req.GetMachine())
+	if _, ok := plugins.GrantFor(cfg.nodes, req.GetCustomer(), req.GetMachine()); !ok {
+		return status.Errorf(codes.NotFound, "kuberunner: no node %q is granted for customer %q", req.GetMachine(), req.GetCustomer())
 	}
 	stop := make(chan time.Duration, 1)
 	done, err := r.steps.Begin(req.GetLeaseId(), func(grace time.Duration) {

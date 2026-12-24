@@ -3,7 +3,7 @@
   "kind": "runner",
   "version": "0.1.0",
   "needs": [
-    {"name": "machines", "kind": "setting", "why": "each machine steps run on, by its name to the broker, and where to reach it, such as builder-1=dy@192.0.2.5:22, one to a line"},
+    {"name": "machines", "kind": "setting", "why": "each machine steps run on, by its name to the broker, or customer/name for one customer's own, and where to reach it, such as builder-1=dy@192.0.2.5:22, one to a line"},
     {"name": "known_hosts", "kind": "setting", "why": "the machines' host keys, as lines of an OpenSSH known_hosts file, so a step never runs on a machine that is not one of them"},
     {"name": "key", "kind": "secret", "why": "the private key the runner logs in to the machines with"},
     {"name": "ssh", "kind": "network", "why": "the machines' ssh ports, as machines names them"}

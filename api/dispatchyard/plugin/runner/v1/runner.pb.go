@@ -88,8 +88,12 @@ type RunRequest struct {
 	// The program and its arguments, run with no shell between them. The
 	// step gets no variables from the broker: a runner runs machine leases,
 	// never a model call's, so no key passes through it.
-	Argv          []string `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
-	Caps          *Caps    `protobuf:"bytes,4,opt,name=caps,proto3" json:"caps,omitempty"`
+	Argv []string `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
+	Caps *Caps    `protobuf:"bytes,4,opt,name=caps,proto3" json:"caps,omitempty"`
+	// The customer whose lease it is. The grants may keep a machine to one
+	// customer: another's lease on it is refused as on a machine they do not
+	// name. Empty from a broker older than this field.
+	Customer      string `protobuf:"bytes,5,opt,name=customer,proto3" json:"customer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -150,6 +154,13 @@ func (x *RunRequest) GetCaps() *Caps {
 		return x.Caps
 	}
 	return nil
+}
+
+func (x *RunRequest) GetCustomer() string {
+	if x != nil {
+		return x.Customer
+	}
+	return ""
 }
 
 // Caps are what a step may use, from its lease. Zero is no cap.
@@ -582,13 +593,14 @@ var File_dispatchyard_plugin_runner_v1_runner_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_plugin_runner_v1_runner_proto_rawDesc = "" +
 	"\n" +
-	"*dispatchyard/plugin/runner/v1/runner.proto\x12\x1ddispatchyard.plugin.runner.v1\x1a\x1egoogle/protobuf/duration.proto\"\x8e\x01\n" +
+	"*dispatchyard/plugin/runner/v1/runner.proto\x12\x1ddispatchyard.plugin.runner.v1\x1a\x1egoogle/protobuf/duration.proto\"\xaa\x01\n" +
 	"\n" +
 	"RunRequest\x12\x19\n" +
 	"\blease_id\x18\x01 \x01(\tR\aleaseId\x12\x18\n" +
 	"\amachine\x18\x02 \x01(\tR\amachine\x12\x12\n" +
 	"\x04argv\x18\x03 \x03(\tR\x04argv\x127\n" +
-	"\x04caps\x18\x04 \x01(\v2#.dispatchyard.plugin.runner.v1.CapsR\x04caps\"Q\n" +
+	"\x04caps\x18\x04 \x01(\v2#.dispatchyard.plugin.runner.v1.CapsR\x04caps\x12\x1a\n" +
+	"\bcustomer\x18\x05 \x01(\tR\bcustomer\"Q\n" +
 	"\x04Caps\x12*\n" +
 	"\x11memory_high_bytes\x18\x01 \x01(\x04R\x0fmemoryHighBytes\x12\x1d\n" +
 	"\n" +

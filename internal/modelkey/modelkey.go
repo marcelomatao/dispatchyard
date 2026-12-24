@@ -31,9 +31,9 @@ type Issued struct {
 
 // Vault issues and revokes model accounts' keys.
 type Vault interface {
-	// IssueKey issues a key for account, for lease id, wrapped so that
+	// IssueKey issues a key for account, for customer c's lease id, wrapped so that
 	// it is traded for the key within the time given.
-	IssueKey(ctx context.Context, id, account string, within time.Duration) (Issued, error)
+	IssueKey(ctx context.Context, c eventlog.CustomerID, id, account string, within time.Duration) (Issued, error)
 	// RevokeKey revokes the key with the vault's id keyID.
 	RevokeKey(ctx context.Context, keyID string) error
 }
@@ -135,7 +135,7 @@ func (s *Service) Start(ctx context.Context, h lease.Holder, id string) (Started
 		l, err := s.leases.StartAccount(ctx, h, id, nil)
 		return Started{Lease: l}, err
 	}
-	issued, err := s.vault.IssueKey(ctx, id, l.Account, s.within)
+	issued, err := s.vault.IssueKey(ctx, h.Customer, id, l.Account, s.within)
 	if err != nil {
 		return Started{}, fmt.Errorf("%w for lease %s: %w", ErrVault, id, err)
 	}

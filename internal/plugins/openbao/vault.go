@@ -16,6 +16,7 @@ import (
 
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	vaultv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/vault/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
 
 // The plugin's name, kind and version, as its manifest gives them.
@@ -50,7 +51,8 @@ type Vault struct {
 type config struct {
 	bao *client
 	// accounts gives each model account the path of the OpenBao engine
-	// that makes its keys, such as "openai/creds/step".
+	// that makes its keys, such as "openai/creds/step". An account named
+	// CUSTOMER/ACCOUNT is that customer's alone.
 	accounts map[string]string
 	// mount and prefix are where the broker's secrets are, in a key/value
 	// store of version 2: <mount>/data/<prefix>/<name>, field "value".
@@ -66,7 +68,7 @@ func (*Vault) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1.De
 }
 
 // Configure takes the grants: address, token, accounts (a JSON object of
-// account to engine path) and secrets (the key/value store's mount and
+// account, or customer/account, to engine path) and secrets (the key/value store's mount and
 // prefix, such as "secret/dispatchyard").
 func (v *Vault) Configure(_ context.Context, r *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
 	g := map[string]string{}
@@ -93,8 +95,10 @@ func configure(g map[string]string) (*config, error) {
 		return nil, errors.New("openbao: accounts is not a JSON object of account to engine path")
 	}
 	for a, p := range accounts {
-		if !namePattern.MatchString(a) || !enginePath(p) {
+		_, name, ok := plugins.GrantName(a)
+		if !ok || !namePattern.MatchString(name) || !enginePath(p) {
 			return nil, fmt.Errorf("openbao: account %q: a name of lower-case letters, digits, _ and -, "+
+				"after its customer and a slash if it is one customer's, "+
 				"and an engine path such as openai/creds/step", a)
 		}
 	}
@@ -141,9 +145,9 @@ func (v *Vault) IssueKey(ctx context.Context, r *vaultv1.IssueKeyRequest) (*vaul
 	if err != nil {
 		return nil, err
 	}
-	path, ok := cfg.accounts[r.GetAccount()]
+	path, ok := plugins.GrantFor(cfg.accounts, r.GetCustomer(), r.GetAccount())
 	if !ok {
-		return nil, status.Errorf(codes.NotFound, "openbao: no engine for model account %q", r.GetAccount())
+		return nil, status.Errorf(codes.NotFound, "openbao: no engine for customer %q's model account %q", r.GetCustomer(), r.GetAccount())
 	}
 	within := time.Duration(r.GetUnwrapWithinSeconds()) * time.Second
 	switch {
