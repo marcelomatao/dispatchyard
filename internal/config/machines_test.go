@@ -22,9 +22,12 @@ func TestValidateMachines(t *testing.T) {
 		t.Errorf("two free ports: %v", err)
 	}
 	for name, change := range map[string]func(*Settings){
-		"no listen":          func(s *Settings) { s.MachineListen = "" },
-		"no key":             func(s *Settings) { s.MachineCAKeyFile = "" },
-		"not a host:port":    func(s *Settings) { s.MachineListen = "8444" },
+		"no listen":       func(s *Settings) { s.MachineListen = "" },
+		"no key":          func(s *Settings) { s.MachineCAKeyFile = "" },
+		"not a host:port": func(s *Settings) { s.MachineListen = "8444" },
+		"clusters with no port": func(s *Settings) {
+			s.MachineListen, s.MachineCACertFile, s.MachineCAKeyFile, s.MachineClustersFile = "", "", "", "/etc/clusters.json"
+		},
 		"the same as listen": func(s *Settings) { s.MachineListen = s.Listen },
 	} {
 		s := with(with(goodCluster(), machines), change)
