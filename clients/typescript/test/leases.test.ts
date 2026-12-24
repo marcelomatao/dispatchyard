@@ -49,7 +49,7 @@ for (const tc of loadCases()) {
     }
     assert.equal(ran, tc.step_runs);
     assert.deepEqual(b.calls.filter(([t]) => t === "request_lease").map(([, a]) => a),
-      [{ session_id: "ses_1", kind: "test", repo: "r", command: "make check" }]);
+      [{ session_id: "ses_1", kind: "test", repo: "r", command: "make check", output_version: "v3" }]);
     assert.deepEqual(b.calls.filter(([t]) => t === "release").map(([, a]) => a.lease_id),
       tc.released ? [tc.released] : []);
     switch (tc.result) {
@@ -81,7 +81,7 @@ test("an estimate and what was used go in the broker's names", async () => {
     toolResult({ lease_id: "lse_1", state: tool === "request_lease" ? "granted" : "released" }));
   const c = await client(b);
   await c.requestLease({ sessionId: "s", kind: "build", repo: "r", command: "c", estimate: { memoryBytes: 1024 } });
-  assert.deepEqual(await c.release("lse_1", { cpuMillis: 500, tokens: 0 }), { leaseId: "lse_1", state: "released", reason: "" });
+  assert.deepEqual(await c.release("lse_1", { cpuMillis: 500, tokens: 0 }), { leaseId: "lse_1", state: "released", reason: "", startToken: "" });
   assert.deepEqual(b.calls.map(([, a]) => a.estimate ?? a.used),
     [{ memory_bytes: 1024 }, { cpu_millis: 500, tokens: 0 }]);
   await c.close();
@@ -140,7 +140,10 @@ for (const tc of loadCases("wait_cases")) {
       thrown = e;
     }
     assert.equal(ran.length > 0, tc.step_runs);
-    if (ran.length) assert.equal(ran[0].state, "granted");
+    if (ran.length) {
+      assert.equal(ran[0].state, "granted");
+      assert.equal(ran[0].startToken, tc.request_lease.result.start_token ?? "");
+    }
     assert.deepEqual(b.calls.filter(([t]) => t === "release").map(([, a]) => a.lease_id),
       tc.released ? [tc.released] : []);
     assert.ok(b.calls.some(([t]) => t === "heartbeat"));
