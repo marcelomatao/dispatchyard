@@ -96,6 +96,33 @@ certificate from `/var/run/secrets/kubernetes.io/serviceaccount`, as any
 program in a pod does. Its sandbox lets it read that directory only
 because the approval lists it under `reads`.
 
+## In the Helm chart
+
+The chart runs the plugin in a container of its own, and mounts the service
+account's token there alone, so a broker that someone took over has no way
+into the cluster but to ask the runner. Make the namespace, the Role, the
+ClusterRole and their bindings as above, for a service account in the
+broker's namespace, and set:
+
+```yaml
+plugins:
+  approvals:
+    plugins:
+      - name: kubernetes
+        # publisher, program, grants and reads, as above
+  runners:
+    acme/builder-1: kubernetes
+  kubernetesRunner:
+    plugin: kubernetes
+    serviceAccountName: dispatchyard-runner
+  egress:
+    to: [{ipBlock: {cidr: 192.0.2.10/32}}] # the API server's own address
+    ports: [443, 6443]
+```
+
+Give `step_keys` your agents' keys here, not `none`: the broker cannot
+change them.
+
 ## What a step's job looks like
 
 - It runs once (`backoffLimit: 0`, `restartPolicy: Never`), named

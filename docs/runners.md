@@ -108,9 +108,11 @@ signed with it.
 `exec` signs the lease's id, the command and the time. The runner refuses a
 step that no key of the lease's customer signed, one signed more than five
 minutes ago or ahead, one signed before the runner started, and a signature
-it has seen before. So the agent's and the runner's clocks must agree within
-five minutes. A refused step does not run, and exec says why; its lease is
-running, so release it.
+it has seen before. Each runner remembers only the signatures it saw itself:
+with more than one broker, each has runners of its own, and a signed step
+could be run again by another within those five minutes. The agent's and the
+runner's clocks must agree within five minutes. A refused step does not run,
+and exec says why; its lease is running, so release it.
 
 `step_keys` is required. `none` runs steps with no signature, as the broker
 sends them.

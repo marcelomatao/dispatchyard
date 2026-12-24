@@ -4,6 +4,7 @@
 #
 #   IMAGE=dispatchyard:ci BINARY=path/to/dispatchyard TAKEOVER=path/to/takeover \
 #   SLACK_PLUGIN=path/to/dispatchyard-slack \
+#   KUBERNETES_RUNNER=path/to/dispatchyard-kubernetes-runner \
 #   KIND_NODE_IMAGE=kindest/node:...@sha256:... DEX_IMAGE=... POSTGRES_IMAGE=... \
 #   deploy/helm/tests/test-install.sh
 #
@@ -16,7 +17,8 @@
 # refuses a report with no machine certificate, that the broker runs as
 # 65532 on a read-only root filesystem, and that the Slack plugin, signed
 # here and shipped in an image volume, runs in a container of its own with
-# its token, which the broker's container has not; then upgrades, which runs migrate
+# its token, which the broker's container has not, and that the Kubernetes
+# runner starts there with the only token of the pod's account; then upgrades, which runs migrate
 # again; then upgrades to two brokers and runs the takeover drill
 # (tests/takeover), which removes the leader while it grants leases and
 # checks in the log that none was granted twice; and uninstalls. Every password and secret is random, made here.
@@ -24,7 +26,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 chart="$here/../dispatchyard"
-: "${IMAGE:?}" "${BINARY:?}" "${TAKEOVER:?}" "${SLACK_PLUGIN:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
+: "${IMAGE:?}" "${BINARY:?}" "${TAKEOVER:?}" "${SLACK_PLUGIN:?}" "${KUBERNETES_RUNNER:?}" "${KIND_NODE_IMAGE:?}" "${DEX_IMAGE:?}" "${POSTGRES_IMAGE:?}"
 cluster=dy-chart
 node="$cluster-control-plane"
 work="$(mktemp -d)"
@@ -84,12 +86,15 @@ cp "$BINARY" "$work/dispatchyard"
 cp "$TAKEOVER" "$work/takeover"
 chmod -R a+rX "$work"
 
-step "the Slack plugin, signed, in an image of its own"
+step "the Slack plugin and the Kubernetes runner, signed, in an image of their own"
 mkdir "$work/plugins"
 cp "$SLACK_PLUGIN" "$work/plugins/dispatchyard-slack"
 cp "$here/../../../internal/plugins/slack/manifest.json" "$work/plugins/dispatchyard-slack.manifest.json"
 "$BINARY" plugins keygen --out "$work/ci.key"
 "$BINARY" plugins sign --key "$work/ci.key" "$work/plugins/dispatchyard-slack"
+cp "$KUBERNETES_RUNNER" "$work/plugins/dispatchyard-kubernetes-runner"
+cp "$here/../../../internal/plugins/kuberunner/manifest.json" "$work/plugins/dispatchyard-kubernetes-runner.manifest.json"
+"$BINARY" plugins sign --key "$work/ci.key" "$work/plugins/dispatchyard-kubernetes-runner"
 chmod -R a+rX "$work/plugins"
 printf 'FROM scratch\nCOPY . /\n' >"$work/plugins.Dockerfile"
 docker build --platform linux/amd64 -t dispatchyard-plugins:ci -f "$work/plugins.Dockerfile" "$work/plugins"
@@ -106,9 +111,22 @@ plugins:
           token: /etc/dispatchyard/keys/plugin-slack-token
           api: https://slack.example.com/api
           server: slack.example.com:443
+      - name: kubernetes
+        publisher: ci
+        program: /opt/dispatchyard/plugins/dispatchyard-kubernetes-runner
+        grants:
+          api: https://kubernetes.default.svc
+          namespace: steps
+          image: registry.example.com/builder:none
+          nodes: acme/$node
+          step_keys: none
+          cluster: kubernetes.default.svc:443
+        reads: [/var/run/secrets/kubernetes.io/serviceaccount]
   programs: {image: {reference: "dispatchyard-plugins:ci", pullPolicy: Never}}
   secrets: [{file: slack-token, secretName: dispatchyard-slack, key: token}]
   notifier: slack
+  runners: {acme/$node: kubernetes}
+  kubernetesRunner: {plugin: kubernetes, serviceAccountName: dispatchyard-runner}
 EOF
 values=(-f "$here/values-install.yaml" -f "$work/values-plugins.yaml")
 
@@ -212,6 +230,40 @@ k -n dy create secret generic dispatchyard-machine-ca --from-file=machine-ca.crt
 	--from-file=machine-ca.key=/work/machine-ca.key
 k -n dy create secret generic dispatchyard-slack --from-literal=token=xoxb-chart-test
 
+step "the steps' namespace, and the account the Kubernetes runner makes jobs there as"
+k create namespace steps
+k label namespace steps pod-security.kubernetes.io/enforce=restricted
+k -n dy create serviceaccount dispatchyard-runner
+k apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: dispatchyard-runner, namespace: steps}
+rules:
+  - {apiGroups: [batch], resources: [jobs], verbs: [create, delete]}
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, delete]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: dispatchyard-runner-steps-namespace}
+rules:
+  - {apiGroups: [""], resources: [namespaces], resourceNames: [steps], verbs: [get]}
+EOF
+k -n steps create rolebinding dispatchyard-runner --role=dispatchyard-runner --serviceaccount=dy:dispatchyard-runner
+k create clusterrolebinding dispatchyard-runner --clusterrole=dispatchyard-runner-steps-namespace \
+	--serviceaccount=dy:dispatchyard-runner
+# The API server's own address, which the network policy sees once the
+# Service's is translated.
+api="$(k get endpointslices -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}')"
+[ -n "$api" ]
+cat >"$work/values-egress.yaml" <<EOF
+plugins:
+  egress:
+    to: [{ipBlock: {cidr: $api/32}}]
+    ports: [443, 6443]
+EOF
+values+=(-f "$work/values-egress.yaml")
+
 step "the namespace refuses a pod below the restricted level"
 if out="$(k -n dy run pss-probe --image="$IMAGE" --restart=Never --dry-run=server 2>&1)"; then
 	echo "a pod with no security context was admitted to dy: $out"
@@ -313,10 +365,23 @@ check_runtime() {
 		awk '{ n = $1; sub(/.*\//, "", n); print n, $2, $3 }')"
 	[ "$modes" = "plugin-slack-token 400 65533" ] ||
 		{ echo "the Slack plugin's secrets are not its token alone, mode 400, owned by 65533: $modes"; return 1; }
-	mounts="$(jq -r '.info.runtimeSpec.mounts[].destination' <<<"$spec" | grep -i plugin)"
-	[ "$mounts" = "/var/run/dispatchyard/plugins/slack" ] ||
-		{ echo "the broker's container has more of the plugins than a socket: $mounts"; return 1; }
+	mounts="$(jq -r '.info.runtimeSpec.mounts[].destination' <<<"$spec" | grep -i plugin | sort | xargs)"
+	[ "$mounts" = "/var/run/dispatchyard/plugins/kubernetes /var/run/dispatchyard/plugins/slack" ] ||
+		{ echo "the broker's container has more of the plugins than their sockets: $mounts"; return 1; }
 	echo "the Slack plugin runs as 65533, with its token, which the broker's container has not"
+
+	# The broker is ready only once the Kubernetes runner has read the steps'
+	# namespace as the service account. Its container alone has the token.
+	local c at=/var/run/secrets/kubernetes.io/serviceaccount with=
+	for c in broker plugin-slack plugin-kubernetes; do
+		if docker exec "$node" crictl inspect "$(docker exec "$node" crictl ps --name "^$c\$" --state Running -q | head -1)" |
+			jq -e --arg at "$at" 'any(.info.runtimeSpec.mounts[]; .destination == $at)' >/dev/null; then
+			with="$with$c "
+		fi
+	done
+	[ "$with" = "plugin-kubernetes " ] ||
+		{ echo "the service account's token is in: ${with:-no container}; want the Kubernetes runner's alone"; return 1; }
+	echo "the Kubernetes runner started, and its container alone has the service account's token"
 }
 
 step "the broker answers over TLS and refuses what it should"

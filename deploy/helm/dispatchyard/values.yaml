@@ -221,7 +221,8 @@ plugins:
   # plugin's "program" is an absolute path under /opt/dispatchyard/plugins,
   # where the programs volume is mounted, with its manifest and signature
   # beside it. A secret grant is a file under /etc/dispatchyard/keys, named
-  # in secrets below. Empty starts no plugin.
+  # in secrets below. "reads" lists what else its sandbox lets it read. Empty
+  # starts no plugin.
   approvals: {}
   # The volume holding the programs, as a volume source without a name,
   # such as {image: {reference: REGISTRY/PLUGINS@sha256:DIGEST}} or
@@ -240,6 +241,16 @@ plugins:
   # The notifier plugin that tells people of blockers only they may answer.
   # Optional.
   notifier: ""
+  # The machines whose steps a runner plugin runs, as CUSTOMER/MACHINE:
+  # PLUGIN, such as {acme/builder-1: kubernetes}. See docs/runners.md.
+  runners: {}
+  # The runner plugin that runs steps on this cluster, and the service
+  # account it does so as, which you make with the Role docs/kubernetes-runner.md
+  # gives. The account's token is mounted in that plugin's container alone:
+  # the broker's container has no way into the cluster.
+  kubernetesRunner:
+    plugin: ""
+    serviceAccountName: ""
   # Each plugin's container's own.
   resources:
     requests:

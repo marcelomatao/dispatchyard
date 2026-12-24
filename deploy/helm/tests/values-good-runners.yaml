@@ -1,0 +1,32 @@
+# A Kubernetes runner that runs two machines' steps, with the only token of
+# the pod's service account.
+plugins:
+  approvals:
+    publishers:
+      - {name: acme, key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+    plugins:
+      - name: kubernetes
+        publisher: acme
+        program: /opt/dispatchyard/plugins/dispatchyard-kubernetes-runner
+        grants:
+          api: https://kubernetes.default.svc
+          namespace: steps
+          image: registry.example.com/builder@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          nodes: acme/builder-1 acme/builder-2
+          step_keys: acme=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          cluster: kubernetes.default.svc:443
+        reads: [/var/run/secrets/kubernetes.io/serviceaccount]
+  programs:
+    image:
+      reference: registry.example.com/dispatchyard-plugins@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  runners:
+    acme/builder-1: kubernetes
+    acme/builder-2: kubernetes
+  kubernetesRunner:
+    plugin: kubernetes
+    serviceAccountName: dispatchyard-runner
+  egress:
+    to:
+      - ipBlock:
+          cidr: 192.0.2.90/32
+    ports: [443, 6443]

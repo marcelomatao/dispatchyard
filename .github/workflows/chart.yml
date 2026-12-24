@@ -94,8 +94,10 @@ jobs:
             -o "$RUNNER_TEMP/image/linux/amd64/dispatchyard" ./cmd/dispatchyard
       - name: Build the takeover drill, which runs inside the kind node
         run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/takeover" ./deploy/helm/tests/takeover
-      - name: Build the Slack plugin, which the test signs and ships in an image
-        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/dispatchyard-slack" ./cmd/dispatchyard-slack
+      - name: Build the plugins the test signs and ships in an image
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/dispatchyard-slack" ./cmd/dispatchyard-slack
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/dispatchyard-kubernetes-runner" ./cmd/dispatchyard-kubernetes-runner
       - name: Build the image, locally only
         run: |
           docker build --platform linux/amd64 -f deploy/container/Dockerfile \
@@ -105,4 +107,5 @@ jobs:
           BINARY: ${{ runner.temp }}/image/linux/amd64/dispatchyard
           TAKEOVER: ${{ runner.temp }}/takeover
           SLACK_PLUGIN: ${{ runner.temp }}/dispatchyard-slack
+          KUBERNETES_RUNNER: ${{ runner.temp }}/dispatchyard-kubernetes-runner
         run: deploy/helm/tests/test-install.sh

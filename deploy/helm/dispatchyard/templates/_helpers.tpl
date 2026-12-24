@@ -133,6 +133,19 @@ value to set and why.
 {{- fail (printf "plugins.%s is %q, which is not a plugin in plugins.approvals.plugins" $role $name) -}}
 {{- end -}}
 {{- end -}}
+{{- range $machine, $name := .runners -}}
+{{- if not (has $name $names) -}}
+{{- fail (printf "plugins.runners gives %s to %q, which is not a plugin in plugins.approvals.plugins" $machine $name) -}}
+{{- end -}}
+{{- end -}}
+{{- with .kubernetesRunner -}}
+{{- if and .plugin (not (has .plugin $names)) -}}
+{{- fail (printf "plugins.kubernetesRunner.plugin is %q, which is not a plugin in plugins.approvals.plugins" .plugin) -}}
+{{- end -}}
+{{- if ne (empty .plugin) (empty .serviceAccountName) -}}
+{{- fail "plugins.kubernetesRunner needs both plugin and serviceAccountName: the runner plugin, and the service account it makes steps' jobs as" -}}
+{{- end -}}
+{{- end -}}
 {{- if and .vault.address (not .vault.name) -}}
 {{- fail "plugins.vault.address is set with no plugins.vault.name: name the vault plugin steps take their keys from" -}}
 {{- end -}}
@@ -206,6 +219,13 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- with $v.plugins.notifier -}}
 {{- $_ := set $s "notifier_plugin" . -}}
+{{- end -}}
+{{- if $v.plugins.runners -}}
+{{- $pairs := list -}}
+{{- range $machine, $name := $v.plugins.runners -}}
+{{- $pairs = append $pairs (printf "%s=%s" $machine $name) -}}
+{{- end -}}
+{{- $_ := set $s "runners" (join "," $pairs) -}}
 {{- end -}}
 {{- if $v.oidc.groupsScope -}}
 {{- $_ := set $s "oidc_groups_scope" $v.oidc.groupsScope -}}

@@ -1,0 +1,4 @@
+# expect: plugins.runners gives acme/builder-1 to "ssh", which is not a plugin
+plugins:
+  runners:
+    acme/builder-1: ssh
