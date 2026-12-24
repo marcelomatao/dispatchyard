@@ -82,12 +82,53 @@ any step.
 The most memory the step used, as the runner reads it, is recorded on
 the lease, as a node agent's reading would be.
 
+## Signed steps
+
+A runner runs what the broker sends it. So that a broker someone took over
+cannot make up a step, change one or run one again, give each customer's
+agents a key that the broker never has, and let the runner run only steps
+signed with it.
+
+1. Where the agent sends its steps from, make a key:
+
+   ```sh
+   dispatchyard keys step --out /run/agent/step.key
+   ```
+
+2. Add the line it prints to the runner plugin's `step_keys` grant, with the
+   customer's id: `acme=BASE64 PUBLIC KEY`, one key to a line, as many as a
+   customer needs.
+3. Give the key to each step:
+
+   ```sh
+   dispatchyard exec --lease lse_... --broker https://dispatchyard.example.com \
+     --token-file /run/agent/token --step-key /run/agent/step.key -- make check
+   ```
+
+`exec` signs the lease's id, the command and the time. The runner refuses a
+step that no key of the lease's customer signed, one signed more than five
+minutes ago or ahead, one signed before the runner started, and a signature
+it has seen before. So the agent's and the runner's clocks must agree within
+five minutes. A refused step does not run, and exec says why; its lease is
+running, so release it.
+
+`step_keys` is required. `none` runs steps with no signature, as the broker
+sends them.
+
+The signature is worth something only when the broker cannot change
+`step_keys`: run the runner in [a container of its
+own](plugins.md#a-plugin-in-a-container-of-its-own). A runner that the broker
+starts takes its keys from the broker. A signed step does not name its
+machine: which of the customer's machines runs it is still the broker's word.
+
 ## The path
 
 `POST /leases/v1/run` is on the broker's local socket and on HTTPS,
 behind the same checks as the MCP endpoint, and is not an MCP tool, so
 the model never sees a step's output through it. The body is
-`{"lease_id": "...", "argv": ["program", ...]}`, at most 64 KiB. The
+`{"lease_id": "...", "argv": ["program", ...]}`, at most 64 KiB, with
+`signed_at`, in nanoseconds since 1970, and `signature`, in base64, when the
+agent signs its steps. The
 answer streams one JSON object a line: `started`, then `output` with
 `stream` and base64 `data`, at most 64 KiB a line, then `exited` with
 `code` and `signal`, or an `error` line when the step's end is not known.

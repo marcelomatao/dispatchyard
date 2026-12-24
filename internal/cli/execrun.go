@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
@@ -63,7 +65,16 @@ func runOnBroker(ctx context.Context, o brokerOptions, id string, argv []string,
 	if tr, ok := client.Transport.(*http.Transport); ok {
 		tr.ResponseHeaderTimeout = time.Minute
 	}
-	body, err := json.Marshal(mcptransport.LeaseRunRequest{LeaseID: id, Argv: argv})
+	send := mcptransport.LeaseRunRequest{LeaseID: id, Argv: argv}
+	if o.stepKey != "" {
+		key, err := plugins.LoadKey(o.stepKey)
+		if err != nil {
+			return 0, fmt.Errorf("read --step-key: %w", err)
+		}
+		s := stepsign.Sign(key, id, argv, time.Now())
+		send.SignedAt, send.Signature = s.At.UnixNano(), s.Sig
+	}
+	body, err := json.Marshal(send)
 	if err != nil {
 		return 0, err
 	}
