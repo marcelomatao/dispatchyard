@@ -2,6 +2,7 @@ package lease
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -29,14 +30,18 @@ func (s *Service) Start(ctx context.Context, c eventlog.CustomerID, actor, id st
 // StartOn moves customer c's granted lease id to running, by the node
 // agent of machine, the machine the grant holds: its step started under
 // its cap. It returns the lease and its cap, the room admission held for
-// it. A lease that does not hold machine gives ErrNoLease.
-func (s *Service) StartOn(ctx context.Context, c eventlog.CustomerID, machine, id string) (Lease, Amounts, error) {
+// it. A lease that does not hold machine gives ErrNoLease; one requested
+// with a start token, started without that token, ErrStartToken.
+func (s *Service) StartOn(ctx context.Context, c eventlog.CustomerID, machine, id, token string) (Lease, Amounts, error) {
 	var out Lease
 	var limit Amounts
 	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		l, ok := v.Lease(id)
 		if !ok || machine == "" || l.Machine != machine {
 			return nil, ErrNoLease
+		}
+		if l.StartHash != "" && subtle.ConstantTimeCompare([]byte(startHash(token)), []byte(l.StartHash)) != 1 {
+			return nil, fmt.Errorf("%w: lease %s", ErrStartToken, id)
 		}
 		if !l.State.CanMoveTo(Running) {
 			return nil, fmt.Errorf("%w: lease %s is %s, not to be %s", ErrMove, id, l.State, Running)

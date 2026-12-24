@@ -25,7 +25,7 @@ func TestEventDataIsTheDocumentedJSON(t *testing.T) {
 		actor string
 		want  string
 	}{
-		TypeRequested: {requested(buildBot(), "l1", testStep(), Amounts{MemoryBytes: 4096, Tokens: 10}, t0), "agent:build-bot",
+		TypeRequested: {requested(buildBot(), "l1", testStep(), Amounts{MemoryBytes: 4096, Tokens: 10}, "", t0), "agent:build-bot",
 			`{"lease_id":"l1","session_id":"s1","agent":"build-bot","owner":"ops",` +
 				`"step":{"kind":"test","repo":"dispatchyard","command":"make check"},` +
 				`"estimate":{"memory_bytes":4096,"disk_bytes":0,"cpu_millis":0,"tokens":10}}`},

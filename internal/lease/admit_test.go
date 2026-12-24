@@ -190,7 +190,7 @@ func TestAdmitNeverPassesABand(t *testing.T) {
 		applyAll(t, v, events)
 		for k := range r.IntN(4) {
 			id := "g" + string(rune('a'+k))
-			applyAll(t, v, []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, t0.Add(time.Second))})
+			applyAll(t, v, []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, "", t0.Add(time.Second))})
 			if d := v.admit(Lease{ID: id, Agent: "x", Step: testStep(), State: Requested}, time.Time{}); d.machine != "" {
 				applyAll(t, v, []eventlog.Event{granted(acme, id, d.machine, "", t0.Add(time.Hour), t0.Add(2*time.Second))})
 			}
