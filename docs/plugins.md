@@ -62,6 +62,39 @@ release build does. An admin checks a plugin as the broker will:
 dispatchyard plugins verify --publisher-key acme.pub /usr/lib/dispatchyard/plugins/slack
 ```
 
+## The plugins in a release
+
+Each release has, beside the `dispatchyard` archives, one archive of the four
+plugins for each Linux platform, `dispatchyard-plugins_VERSION_linux_ARCH.tar.gz`:
+`dispatchyard-slack`, `dispatchyard-openbao`, `dispatchyard-ssh-runner` and
+`dispatchyard-kubernetes-runner`, each with its manifest and its signature
+beside it. Like every file of the release, the archive is in `checksums.txt`,
+which is signed with Sigstore, and has its own SBOM.
+
+The plugins are signed with the project's plugin key. Its public half is
+[`deploy/plugins/dispatchyard.pub`](../deploy/plugins/dispatchyard.pub); name
+it as a publisher in the plugins file, and check each plugin with it:
+
+```sh
+dispatchyard plugins verify --publisher-key dispatchyard.pub dispatchyard-slack
+```
+
+### The release's plugin key
+
+The release workflow signs the plugins with the private key in the
+repository secret `PLUGIN_SIGNING_KEY`, and refuses to release without it or
+when it does not match `deploy/plugins/dispatchyard.pub`. To set it up once:
+
+1. On a machine you trust, run `dispatchyard plugins keygen --out dispatchyard.key`.
+2. Put the contents of `dispatchyard.key` in the repository secret
+   `PLUGIN_SIGNING_KEY`, and keep a copy offline. Delete it from that machine.
+3. Commit `dispatchyard.pub` as `deploy/plugins/dispatchyard.pub`, and publish
+   its fingerprint where admins can compare it.
+
+A key in a repository secret can sign anything the release workflow runs,
+so anyone who can change that workflow on a tag can sign a plugin. Moving
+the signing to a separate signer is item B3 of the phase 2 fixes.
+
 ## Approve a plugin
 
 List the publishers you trust and the plugins you approve in a plugins
