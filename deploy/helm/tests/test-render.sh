@@ -233,6 +233,12 @@ if grep -qF 'runAsUser: 65533' <<<"$slack" && grep -qF 'name: plugin-slack-keys,
 else
 	fail "values-good-plugins.yaml: the Slack plugin's container: $slack"
 fi
+# A broker that still serves as its pod ends still needs its plugins.
+if grep -qF 'sleep: {seconds: 5}' <<<"$slack"; then
+	pass "values-good-plugins.yaml: a plugin's container waits as the broker's does"
+else
+	fail "values-good-plugins.yaml: a plugin's container stops before the broker's: $slack"
+fi
 if container plugin-openbao | grep -F 'keys' >/dev/null; then
 	fail "values-good-plugins.yaml: a plugin with no secret has some"
 else
