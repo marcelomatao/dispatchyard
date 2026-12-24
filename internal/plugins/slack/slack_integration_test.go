@@ -52,7 +52,8 @@ func startSlack(t *testing.T, f *fakeSlack) notifierv1.NotifierClient {
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-slack", "dispatchyard-slack",
-		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": srv.URL + "/api"})
+		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": srv.URL + "/api",
+			"server": srv.Listener.Addr().String()})
 	return notifierv1.NewNotifierClient(plugintest.Start(t, a).Conn)
 }
 
@@ -94,6 +95,7 @@ func TestIntegrationSlackPassesTheNotifierContract(t *testing.T) {
 	srv := httptest.NewServer(&fakeSlack{})
 	t.Cleanup(srv.Close)
 	_, a := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-slack", "dispatchyard-slack",
-		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": srv.URL + "/api"})
+		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": srv.URL + "/api",
+			"server": srv.Listener.Addr().String()})
 	contract.Notifier(t, plugintest.Start(t, a).Conn)
 }

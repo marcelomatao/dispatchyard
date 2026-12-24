@@ -59,13 +59,15 @@ Approve it in the plugins file (see [Plugins](plugins.md)) with these grants:
     "address": "https://bao.example.com:8200",
     "token": "/etc/dispatchyard/openbao-token",
     "accounts": "{\"openai\": \"openai/creds/step\"}",
-    "secrets": "secret/dispatchyard"
+    "secrets": "secret/dispatchyard",
+    "server": "bao.example.com:8200"
   }
 }
 ```
 
 The address is https, or http on a loopback address only, as OpenBao's
-development server is. The token's file is readable by its owner only.
+development server is. The server is the same host and port: the plugin's
+sandbox lets it connect to that port only. The token's file is readable by its owner only.
 
 Then name the plugin in the broker's settings, and leave out what it
 provides:

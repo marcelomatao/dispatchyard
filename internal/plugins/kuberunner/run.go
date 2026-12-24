@@ -52,7 +52,7 @@ func (*Runner) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1.D
 }
 
 // Configure takes the grants: api, namespace and image.
-func (r *Runner) Configure(_ context.Context, req *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
+func (r *Runner) Configure(ctx context.Context, req *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
 	g := map[string]string{}
 	for _, gr := range req.GetGrants() {
 		g[gr.GetNeed()] = gr.GetValue()
@@ -60,6 +60,9 @@ func (r *Runner) Configure(_ context.Context, req *pluginv1.ConfigureRequest) (*
 	cfg, err := configure(g, r.serviceAccount)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if err := cfg.checkPodSecurity(ctx); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
 	r.mu.Lock()
 	r.cfg = cfg

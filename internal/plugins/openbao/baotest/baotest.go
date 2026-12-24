@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,6 +196,7 @@ func (o *Bao) Install(t *testing.T) (string, plugins.Approvals) {
 			"token":    write("token", []byte(o.PluginToken(t)), 0o600),
 			"accounts": `{"` + Account + `":"` + o.DB + `/creds/step"}`,
 			"secrets":  o.KV + "/dispatchyard",
+			"server":   strings.TrimPrefix(strings.TrimPrefix(o.Addr, "http://"), "https://"),
 		}}},
 	}
 	b, err := json.Marshal(a)

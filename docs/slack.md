@@ -25,13 +25,15 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
   "grants": {
     "token": "/etc/dispatchyard/slack-token",
     "channel": "C0123ABCD",
-    "api": "https://slack.com/api"
+    "api": "https://slack.com/api",
+    "server": "slack.com:443"
   }
 }
 ```
 
 The channel is the channel's id, which Slack shows in the channel's
-details, not its name. Then name the plugin in the broker's settings:
+details, not its name. The server is the API's host and port: the plugin's
+sandbox lets it connect to that port only. Then name the plugin in the broker's settings:
 
 ```json
 {

@@ -39,7 +39,19 @@ rules:
 ```
 
 Bind it to the broker's service account with a RoleBinding in the same
-namespace.
+namespace. The runner also checks, when the broker starts it, that the
+namespace enforces the restricted level, and refuses to run steps if it
+does not. For that its service account may read that one namespace,
+which takes a ClusterRole, since namespaces are cluster-wide, bound with
+a ClusterRoleBinding:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: dispatchyard-runner-steps-namespace}
+rules:
+  - {apiGroups: [""], resources: [namespaces], resourceNames: [steps], verbs: [get]}
+```
 
 ## Approve the plugin
 
@@ -55,8 +67,9 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
     "namespace": "steps",
     "image": "registry.example.com/builder@sha256:...",
     "nodes": "builder-1 builder-2",
-    "cluster": "the cluster's API server, kubernetes.default.svc:443"
-  }
+    "cluster": "kubernetes.default.svc:443"
+  },
+  "reads": ["/var/run/secrets/kubernetes.io/serviceaccount"]
 }
 ```
 
@@ -67,12 +80,13 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
   it by its digest, so a pushed tag cannot change what runs.
 - `nodes` are the nodes steps may run on, by name. A lease on any other
   machine is refused, so no step lands on a control-plane or system node.
-- `cluster` records which address the runner reaches. The broker does not
-  enforce it yet.
+- `cluster` is the API server's host and port. The plugin's sandbox lets it
+  connect to that port only.
 
 The plugin reads the pod's service account token and the cluster's
 certificate from `/var/run/secrets/kubernetes.io/serviceaccount`, as any
-program in a pod does.
+program in a pod does. Its sandbox lets it read that directory only
+because the approval lists it under `reads`.
 
 ## What a step's job looks like
 

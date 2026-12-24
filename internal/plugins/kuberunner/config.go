@@ -6,6 +6,7 @@
 package kuberunner
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -96,4 +99,27 @@ func configure(g map[string]string, saDir string) (*config, error) {
 		return nil, fmt.Errorf("kuberunner: %w", err)
 	}
 	return &config{client: client, namespace: g["namespace"], image: g["image"], nodes: nodes}, nil
+}
+
+// enforceLabel is the label by which a namespace enforces a Pod Security
+// level on every pod made in it.
+const enforceLabel = "pod-security.kubernetes.io/enforce"
+
+// checkPodSecurity checks that the steps' namespace enforces Pod
+// Security's restricted level. The service account may make jobs there,
+// so whatever holds its token may make pods there; only that level keeps
+// such pods from running privileged or reaching the node.
+func (c *config) checkPodSecurity(ctx context.Context) error {
+	ns, err := c.client.CoreV1().Namespaces().Get(ctx, c.namespace, metav1.GetOptions{})
+	switch {
+	case apierrors.IsForbidden(err):
+		return fmt.Errorf("kuberunner: the service account may not read namespace %s, to check its Pod Security level: "+
+			"give it get on that namespace, by name, as docs/kubernetes-runner.md shows", c.namespace)
+	case err != nil:
+		return fmt.Errorf("kuberunner: read namespace %s: %w", c.namespace, err)
+	case ns.Labels[enforceLabel] != "restricted":
+		return fmt.Errorf("kuberunner: namespace %s does not enforce Pod Security's restricted level: label it %s=restricted",
+			c.namespace, enforceLabel)
+	}
+	return nil
 }
