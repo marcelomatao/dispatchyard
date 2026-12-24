@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,9 +50,11 @@ func newKubeWorld(t *testing.T) *kubeWorld {
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
 	t.Cleanup(func() { cancel(); <-served })
-	// The first call would fail if made before the socket is there.
+	// The first call would fail if made before the runner listens, which
+	// is a moment after its socket's file is there.
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(dir, "s")); err == nil {
+		if c, err := (&net.Dialer{}).DialContext(t.Context(), "unix", filepath.Join(dir, "s")); err == nil {
+			_ = c.Close()
 			break
 		} else if time.Now().After(deadline) {
 			t.Fatal(err)
