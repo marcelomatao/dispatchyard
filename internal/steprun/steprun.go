@@ -18,6 +18,7 @@ import (
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // ErrNoRunner is the error of a lease whose machine no runner runs steps
@@ -84,14 +85,29 @@ func New(store eventlog.Store, opts Options) *Service {
 // Has reports whether s runs any step.
 func (s *Service) Has() bool { return s != nil && len(s.runners) > 0 }
 
+// Step is what an agent sends to run: a program and its arguments, and the
+// agent's signature of them, which the runner checks and the broker does
+// not.
+type Step struct {
+	Argv      []string
+	Signature stepsign.Signature
+}
+
+func (s Step) signature() *runnerv1.StepSignature {
+	if len(s.Signature.Sig) == 0 {
+		return nil
+	}
+	return &runnerv1.StepSignature{SignedAtUnixNano: s.Signature.At.UnixNano(), Ed25519: s.Signature.Sig}
+}
+
 // Run starts h's own granted lease id, which holds a machine a runner
-// runs steps on, runs argv there under the lease's cap, and sends each
+// runs steps on, runs step there under the lease's cap, and sends each
 // event the runner streams, Exited last. A lease that is not h's agent's
 // gives lease.ErrNoLease; one not granted or holding no machine,
 // lease.ErrMove; one whose machine has no runner, ErrNoRunner, and the
 // lease stays granted. Once started, the lease is running whether the
 // step runs or not: its agent releases it, as for any step.
-func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []string,
+func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 	send func(*runnerv1.RunEvent) error) error {
 	var l lease.Lease
 	var ok bool
@@ -116,7 +132,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, argv []str
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := r.Client.Run(ctx, &runnerv1.RunRequest{LeaseId: id, Customer: string(h.Customer), Machine: l.Machine, Argv: argv,
+	stream, err := r.Client.Run(ctx, &runnerv1.RunRequest{LeaseId: id, Customer: string(h.Customer), Machine: l.Machine, Argv: step.Argv, Signature: step.signature(),
 		Caps: &runnerv1.Caps{MemoryHighBytes: limit.MemoryBytes, CpuMillis: limit.CPUMillis}})
 	if err != nil {
 		return fmt.Errorf("%w %s: %w", ErrRunner, r.Name, err)

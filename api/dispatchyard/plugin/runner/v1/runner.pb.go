@@ -93,7 +93,13 @@ type RunRequest struct {
 	// The customer whose lease it is. The grants may keep a machine to one
 	// customer: another's lease on it is refused as on a machine they do not
 	// name. Empty from a broker older than this field.
-	Customer      string `protobuf:"bytes,5,opt,name=customer,proto3" json:"customer,omitempty"`
+	Customer string `protobuf:"bytes,5,opt,name=customer,proto3" json:"customer,omitempty"`
+	// The agent's own signature of the lease and argv, as its process made
+	// it: the broker only passes it on. A runner granted step keys refuses,
+	// with PERMISSION_DENIED, a step that none of the customer's signed, or
+	// whose signature is too old or was used already. Unset when the agent
+	// signed nothing.
+	Signature     *StepSignature `protobuf:"bytes,6,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -163,6 +169,69 @@ func (x *RunRequest) GetCustomer() string {
 	return ""
 }
 
+func (x *RunRequest) GetSignature() *StepSignature {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
+}
+
+// StepSignature is an agent's signature of one step (see
+// internal/stepsign for what is signed).
+type StepSignature struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// When it was made, in nanoseconds since 1970.
+	SignedAtUnixNano int64 `protobuf:"varint,1,opt,name=signed_at_unix_nano,json=signedAtUnixNano,proto3" json:"signed_at_unix_nano,omitempty"`
+	// The Ed25519 signature.
+	Ed25519       []byte `protobuf:"bytes,2,opt,name=ed25519,proto3" json:"ed25519,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepSignature) Reset() {
+	*x = StepSignature{}
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepSignature) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepSignature) ProtoMessage() {}
+
+func (x *StepSignature) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepSignature.ProtoReflect.Descriptor instead.
+func (*StepSignature) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *StepSignature) GetSignedAtUnixNano() int64 {
+	if x != nil {
+		return x.SignedAtUnixNano
+	}
+	return 0
+}
+
+func (x *StepSignature) GetEd25519() []byte {
+	if x != nil {
+		return x.Ed25519
+	}
+	return nil
+}
+
 // Caps are what a step may use, from its lease. Zero is no cap.
 type Caps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -180,7 +249,7 @@ type Caps struct {
 
 func (x *Caps) Reset() {
 	*x = Caps{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[1]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -192,7 +261,7 @@ func (x *Caps) String() string {
 func (*Caps) ProtoMessage() {}
 
 func (x *Caps) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[1]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -205,7 +274,7 @@ func (x *Caps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Caps.ProtoReflect.Descriptor instead.
 func (*Caps) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{1}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Caps) GetMemoryHighBytes() uint64 {
@@ -236,7 +305,7 @@ type RunEvent struct {
 
 func (x *RunEvent) Reset() {
 	*x = RunEvent{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[2]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -248,7 +317,7 @@ func (x *RunEvent) String() string {
 func (*RunEvent) ProtoMessage() {}
 
 func (x *RunEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[2]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -261,7 +330,7 @@ func (x *RunEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunEvent.ProtoReflect.Descriptor instead.
 func (*RunEvent) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{2}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RunEvent) GetEvent() isRunEvent_Event {
@@ -336,7 +405,7 @@ type Started struct {
 
 func (x *Started) Reset() {
 	*x = Started{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[3]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -348,7 +417,7 @@ func (x *Started) String() string {
 func (*Started) ProtoMessage() {}
 
 func (x *Started) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[3]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -361,7 +430,7 @@ func (x *Started) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Started.ProtoReflect.Descriptor instead.
 func (*Started) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{3}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Started) GetUnit() string {
@@ -389,7 +458,7 @@ type Output struct {
 
 func (x *Output) Reset() {
 	*x = Output{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[4]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -401,7 +470,7 @@ func (x *Output) String() string {
 func (*Output) ProtoMessage() {}
 
 func (x *Output) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[4]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -414,7 +483,7 @@ func (x *Output) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Output.ProtoReflect.Descriptor instead.
 func (*Output) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{4}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Output) GetStream() Stream {
@@ -450,7 +519,7 @@ type Exited struct {
 
 func (x *Exited) Reset() {
 	*x = Exited{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[5]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -462,7 +531,7 @@ func (x *Exited) String() string {
 func (*Exited) ProtoMessage() {}
 
 func (x *Exited) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[5]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -475,7 +544,7 @@ func (x *Exited) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Exited.ProtoReflect.Descriptor instead.
 func (*Exited) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{5}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Exited) GetCode() int32 {
@@ -511,7 +580,7 @@ type StopRequest struct {
 
 func (x *StopRequest) Reset() {
 	*x = StopRequest{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[6]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +592,7 @@ func (x *StopRequest) String() string {
 func (*StopRequest) ProtoMessage() {}
 
 func (x *StopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[6]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +605,7 @@ func (x *StopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopRequest.ProtoReflect.Descriptor instead.
 func (*StopRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{6}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StopRequest) GetLeaseId() string {
@@ -561,7 +630,7 @@ type StopResponse struct {
 
 func (x *StopResponse) Reset() {
 	*x = StopResponse{}
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[7]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -573,7 +642,7 @@ func (x *StopResponse) String() string {
 func (*StopResponse) ProtoMessage() {}
 
 func (x *StopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[7]
+	mi := &file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -586,21 +655,25 @@ func (x *StopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopResponse.ProtoReflect.Descriptor instead.
 func (*StopResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{7}
+	return file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP(), []int{8}
 }
 
 var File_dispatchyard_plugin_runner_v1_runner_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_plugin_runner_v1_runner_proto_rawDesc = "" +
 	"\n" +
-	"*dispatchyard/plugin/runner/v1/runner.proto\x12\x1ddispatchyard.plugin.runner.v1\x1a\x1egoogle/protobuf/duration.proto\"\xaa\x01\n" +
+	"*dispatchyard/plugin/runner/v1/runner.proto\x12\x1ddispatchyard.plugin.runner.v1\x1a\x1egoogle/protobuf/duration.proto\"\xf6\x01\n" +
 	"\n" +
 	"RunRequest\x12\x19\n" +
 	"\blease_id\x18\x01 \x01(\tR\aleaseId\x12\x18\n" +
 	"\amachine\x18\x02 \x01(\tR\amachine\x12\x12\n" +
 	"\x04argv\x18\x03 \x03(\tR\x04argv\x127\n" +
 	"\x04caps\x18\x04 \x01(\v2#.dispatchyard.plugin.runner.v1.CapsR\x04caps\x12\x1a\n" +
-	"\bcustomer\x18\x05 \x01(\tR\bcustomer\"Q\n" +
+	"\bcustomer\x18\x05 \x01(\tR\bcustomer\x12J\n" +
+	"\tsignature\x18\x06 \x01(\v2,.dispatchyard.plugin.runner.v1.StepSignatureR\tsignature\"X\n" +
+	"\rStepSignature\x12-\n" +
+	"\x13signed_at_unix_nano\x18\x01 \x01(\x03R\x10signedAtUnixNano\x12\x18\n" +
+	"\aed25519\x18\x02 \x01(\fR\aed25519\"Q\n" +
 	"\x04Caps\x12*\n" +
 	"\x11memory_high_bytes\x18\x01 \x01(\x04R\x0fmemoryHighBytes\x12\x1d\n" +
 	"\n" +
@@ -645,35 +718,37 @@ func file_dispatchyard_plugin_runner_v1_runner_proto_rawDescGZIP() []byte {
 }
 
 var file_dispatchyard_plugin_runner_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_dispatchyard_plugin_runner_v1_runner_proto_goTypes = []any{
 	(Stream)(0),                 // 0: dispatchyard.plugin.runner.v1.Stream
 	(*RunRequest)(nil),          // 1: dispatchyard.plugin.runner.v1.RunRequest
-	(*Caps)(nil),                // 2: dispatchyard.plugin.runner.v1.Caps
-	(*RunEvent)(nil),            // 3: dispatchyard.plugin.runner.v1.RunEvent
-	(*Started)(nil),             // 4: dispatchyard.plugin.runner.v1.Started
-	(*Output)(nil),              // 5: dispatchyard.plugin.runner.v1.Output
-	(*Exited)(nil),              // 6: dispatchyard.plugin.runner.v1.Exited
-	(*StopRequest)(nil),         // 7: dispatchyard.plugin.runner.v1.StopRequest
-	(*StopResponse)(nil),        // 8: dispatchyard.plugin.runner.v1.StopResponse
-	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
+	(*StepSignature)(nil),       // 2: dispatchyard.plugin.runner.v1.StepSignature
+	(*Caps)(nil),                // 3: dispatchyard.plugin.runner.v1.Caps
+	(*RunEvent)(nil),            // 4: dispatchyard.plugin.runner.v1.RunEvent
+	(*Started)(nil),             // 5: dispatchyard.plugin.runner.v1.Started
+	(*Output)(nil),              // 6: dispatchyard.plugin.runner.v1.Output
+	(*Exited)(nil),              // 7: dispatchyard.plugin.runner.v1.Exited
+	(*StopRequest)(nil),         // 8: dispatchyard.plugin.runner.v1.StopRequest
+	(*StopResponse)(nil),        // 9: dispatchyard.plugin.runner.v1.StopResponse
+	(*durationpb.Duration)(nil), // 10: google.protobuf.Duration
 }
 var file_dispatchyard_plugin_runner_v1_runner_proto_depIdxs = []int32{
-	2, // 0: dispatchyard.plugin.runner.v1.RunRequest.caps:type_name -> dispatchyard.plugin.runner.v1.Caps
-	4, // 1: dispatchyard.plugin.runner.v1.RunEvent.started:type_name -> dispatchyard.plugin.runner.v1.Started
-	5, // 2: dispatchyard.plugin.runner.v1.RunEvent.output:type_name -> dispatchyard.plugin.runner.v1.Output
-	6, // 3: dispatchyard.plugin.runner.v1.RunEvent.exited:type_name -> dispatchyard.plugin.runner.v1.Exited
-	0, // 4: dispatchyard.plugin.runner.v1.Output.stream:type_name -> dispatchyard.plugin.runner.v1.Stream
-	9, // 5: dispatchyard.plugin.runner.v1.StopRequest.grace:type_name -> google.protobuf.Duration
-	1, // 6: dispatchyard.plugin.runner.v1.Runner.Run:input_type -> dispatchyard.plugin.runner.v1.RunRequest
-	7, // 7: dispatchyard.plugin.runner.v1.Runner.Stop:input_type -> dispatchyard.plugin.runner.v1.StopRequest
-	3, // 8: dispatchyard.plugin.runner.v1.Runner.Run:output_type -> dispatchyard.plugin.runner.v1.RunEvent
-	8, // 9: dispatchyard.plugin.runner.v1.Runner.Stop:output_type -> dispatchyard.plugin.runner.v1.StopResponse
-	8, // [8:10] is the sub-list for method output_type
-	6, // [6:8] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	3,  // 0: dispatchyard.plugin.runner.v1.RunRequest.caps:type_name -> dispatchyard.plugin.runner.v1.Caps
+	2,  // 1: dispatchyard.plugin.runner.v1.RunRequest.signature:type_name -> dispatchyard.plugin.runner.v1.StepSignature
+	5,  // 2: dispatchyard.plugin.runner.v1.RunEvent.started:type_name -> dispatchyard.plugin.runner.v1.Started
+	6,  // 3: dispatchyard.plugin.runner.v1.RunEvent.output:type_name -> dispatchyard.plugin.runner.v1.Output
+	7,  // 4: dispatchyard.plugin.runner.v1.RunEvent.exited:type_name -> dispatchyard.plugin.runner.v1.Exited
+	0,  // 5: dispatchyard.plugin.runner.v1.Output.stream:type_name -> dispatchyard.plugin.runner.v1.Stream
+	10, // 6: dispatchyard.plugin.runner.v1.StopRequest.grace:type_name -> google.protobuf.Duration
+	1,  // 7: dispatchyard.plugin.runner.v1.Runner.Run:input_type -> dispatchyard.plugin.runner.v1.RunRequest
+	8,  // 8: dispatchyard.plugin.runner.v1.Runner.Stop:input_type -> dispatchyard.plugin.runner.v1.StopRequest
+	4,  // 9: dispatchyard.plugin.runner.v1.Runner.Run:output_type -> dispatchyard.plugin.runner.v1.RunEvent
+	9,  // 10: dispatchyard.plugin.runner.v1.Runner.Stop:output_type -> dispatchyard.plugin.runner.v1.StopResponse
+	9,  // [9:11] is the sub-list for method output_type
+	7,  // [7:9] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_dispatchyard_plugin_runner_v1_runner_proto_init() }
@@ -681,7 +756,7 @@ func file_dispatchyard_plugin_runner_v1_runner_proto_init() {
 	if File_dispatchyard_plugin_runner_v1_runner_proto != nil {
 		return
 	}
-	file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[2].OneofWrappers = []any{
+	file_dispatchyard_plugin_runner_v1_runner_proto_msgTypes[3].OneofWrappers = []any{
 		(*RunEvent_Started)(nil),
 		(*RunEvent_Output)(nil),
 		(*RunEvent_Exited)(nil),
@@ -692,7 +767,7 @@ func file_dispatchyard_plugin_runner_v1_runner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dispatchyard_plugin_runner_v1_runner_proto_rawDesc), len(file_dispatchyard_plugin_runner_v1_runner_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
