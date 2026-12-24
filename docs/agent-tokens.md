@@ -118,6 +118,12 @@ The agents file lists every agent:
 issuer, so the broker knows an agent by the pair of `issuer` and `client_id`. Every
 value is required. Unknown keys are refused.
 
+`owner` is the person responsible for the agent, written as the board shows them
+once signed in: their verified email, or else their subject. When one of the
+agent's leases is asked about on the leases page, because the agent went silent,
+only that person may keep or release it, or an operator who may answer blockers
+of level D, standing in. An owner written any other way can only be stood in for.
+
 ## How an agent finds out what it needs
 
 An agent that calls the broker without a token gets `401` with a challenge:
