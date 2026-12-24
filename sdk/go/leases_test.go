@@ -152,3 +152,25 @@ func TestWithLeaseReleasesAfterTheContextEnds(t *testing.T) {
 		t.Errorf("err = %v, releases %v; want the step's error and one release", err, releases)
 	}
 }
+
+// RequestLease asks for version 3's output, and gives the step its lease's
+// start token.
+func TestWithLeaseGivesTheStepItsStartToken(t *testing.T) {
+	f := newFakeBroker(t)
+	var mu sync.Mutex
+	var requests, releases []map[string]any
+	leaseCall{Result: map[string]any{"lease_id": "lse_1", "state": "granted", "start_token": "lst_ABC"}}.serve(f, "request_lease", &mu, &requests)
+	leaseCall{Result: map[string]any{"lease_id": "lse_1", "state": "released"}}.serve(f, "release", &mu, &releases)
+	c, _ := connectFake(t, f, time.Now())
+	var got Lease
+	err := c.WithLease(t.Context(), RequestLeaseInput{SessionID: "ses_1", Kind: "test", Repo: "r", Command: "c"},
+		func(_ context.Context, l Lease) error { got = l; return nil })
+	if err != nil || got.StartToken != "lst_ABC" {
+		t.Fatalf("the step got %+v, %v; want start token lst_ABC", got, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) != 1 || requests[0]["output_version"] != "v3" {
+		t.Errorf("requests %v, want one asking for output v3", requests)
+	}
+}

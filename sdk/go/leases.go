@@ -42,14 +42,27 @@ type Lease struct {
 	State string `json:"state"`
 	// Reason is why it waits, was taken back or was released.
 	Reason string `json:"reason,omitempty"`
+	// StartToken is the lease's start token, which RequestLease gets once
+	// from a broker with request_lease version 3. A step on a node agent's
+	// machine starts only with it: run it with dispatchyard exec, with the
+	// token in DISPATCHYARD_START_TOKEN (StartTokenEnv). Keep it secret.
+	StartToken string `json:"start_token,omitempty"`
 }
 
-// RequestLease asks for a lease. It is not made again after a dropped
-// connection, which returns ErrConnectionLost: calling again asks for a
-// second lease.
+// StartTokenEnv is where dispatchyard exec reads a lease's start token.
+const StartTokenEnv = "DISPATCHYARD_START_TOKEN"
+
+// RequestLease asks for a lease, with its start token. It is not made
+// again after a dropped connection, which returns ErrConnectionLost:
+// calling again asks for a second lease. It needs a broker with
+// request_lease version 3.
 func (c *Client) RequestLease(ctx context.Context, in RequestLeaseInput) (Lease, error) {
 	var out Lease
-	_, err := c.call(ctx, "request_lease", in, nil, false, &out)
+	args := struct {
+		RequestLeaseInput
+		OutputVersion string `json:"output_version"`
+	}{in, "v3"}
+	_, err := c.call(ctx, "request_lease", args, nil, false, &out)
 	return out, err
 }
 
@@ -112,7 +125,9 @@ func (c *Client) WithLease(ctx context.Context, in RequestLeaseInput,
 		return err
 	}
 	if l.State == "queued" && w != nil {
+		token := l.StartToken
 		l = w.until(l)
+		l.StartToken = token
 		w.stop()
 	}
 	ran, base := false, ""

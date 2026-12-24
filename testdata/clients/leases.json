@@ -77,7 +77,7 @@
   "wait_cases": [
     {
       "name": "queued, then granted while it waits: the step runs",
-      "request_lease": {"result": {"lease_id": "lse_wait", "state": "queued", "reason": "every machine is tight"}},
+      "request_lease": {"result": {"lease_id": "lse_wait", "state": "queued", "reason": "every machine is tight", "start_token": "lst_WAITED"}},
       "wait_ms": 10000,
       "events": [
         {"kind": "lease", "type": "dev.dispatchyard.lease.requested", "subject": "lse_wait", "data": {"lease_id": "lse_wait"}},
@@ -121,7 +121,7 @@
     },
     {
       "name": "granted at once, with a wait: the step runs",
-      "request_lease": {"result": {"lease_id": "lse_now", "state": "granted"}},
+      "request_lease": {"result": {"lease_id": "lse_now", "state": "granted", "start_token": "lst_NOW"}},
       "wait_ms": 10000,
       "events": [],
       "step": "succeeds",
