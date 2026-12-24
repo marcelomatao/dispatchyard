@@ -21,6 +21,10 @@ import (
 // names, never one the request names, and runs nothing.
 type CapRequest struct {
 	Lease string `json:"lease"`
+	// StartToken is the lease's start token, which request_lease gave its
+	// agent; the broker checks it, so only a process that holds it starts
+	// the lease.
+	StartToken string `json:"start_token,omitempty"`
 }
 
 // CapAnswer is the agent's answer: the cap the process is now held at, or
@@ -111,7 +115,7 @@ func (s *capServer) answer(ctx context.Context, conn net.Conn) {
 		return
 	}
 	var limit Cap
-	if err := s.agent.post(ctx, leasePath(StartPath, req.Lease), struct{}{}, &limit); err != nil {
+	if err := s.agent.post(ctx, leasePath(StartPath, req.Lease), Start{StartToken: req.StartToken}, &limit); err != nil {
 		reply(CapAnswer{Error: err.Error()})
 		return
 	}

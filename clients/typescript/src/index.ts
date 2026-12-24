@@ -1,6 +1,6 @@
 // Dispatchyard's TypeScript client, which checks every answer for an agent.
 export {
-  Client, type Amounts, type AnswerResult, type Backoff, type Blocker, type CallOptions, type ClientOptions,
+  Client, START_TOKEN_ENV, type Amounts, type AnswerResult, type Backoff, type Blocker, type CallOptions, type ClientOptions,
   type Evidence, type Lease, type RaiseBlockerInput, type RequestLeaseInput, type Session,
 } from "./client.ts";
 export type { Change } from "./change.ts";

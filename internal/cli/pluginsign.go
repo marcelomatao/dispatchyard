@@ -41,6 +41,8 @@ func runPlugins(args []string, stdout, stderr io.Writer) int {
 			return runPluginsSign(args[1:], stdout, stderr)
 		case "verify":
 			return runPluginsVerify(args[1:], stdout, stderr)
+		case "sandbox":
+			return runPluginsSandbox(args[1:], stderr)
 		}
 	}
 	printf(stderr, "%s", pluginsUsage)

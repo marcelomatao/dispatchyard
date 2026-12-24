@@ -32,7 +32,7 @@ func moveEvent(id string, to State, at time.Time) eventlog.Event {
 	case TakenBack:
 		return takenBack(acme, id, "tight", at)
 	}
-	return requested(buildBot(), id, testStep(), Amounts{}, at)
+	return requested(buildBot(), id, testStep(), Amounts{}, "", at)
 }
 
 // path is the events that bring lease id from requested to state s by the
@@ -42,7 +42,7 @@ func path(id string, s State) []eventlog.Event {
 		Requested: nil, Queued: {Queued}, Granted: {Granted}, Running: {Granted, Running},
 		TakenBack: {Granted, TakenBack}, Released: {Released},
 	}
-	events := []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, t0)}
+	events := []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, "", t0)}
 	for i, to := range steps[s] {
 		events = append(events, moveEvent(id, to, t0.Add(time.Duration(i+1)*time.Second)))
 	}
@@ -71,7 +71,7 @@ func TestViewTakesOnlyTheAllowedMoves(t *testing.T) {
 	}
 	v := NewView()
 	applyAll(t, v, path("l1", Requested))
-	if err := v.Apply(requested(buildBot(), "l1", testStep(), Amounts{}, t0)); err == nil {
+	if err := v.Apply(requested(buildBot(), "l1", testStep(), Amounts{}, "", t0)); err == nil {
 		t.Error("a lease requested twice was taken")
 	}
 	if err := NewView().Apply(moveEvent("nowhere", Granted, t0)); err == nil {
@@ -84,7 +84,7 @@ func TestViewBuildsALease(t *testing.T) {
 	v := NewView()
 	est := Amounts{MemoryBytes: 8 << 30}
 	applyAll(t, v, []eventlog.Event{
-		requested(buildBot(), "l1", testStep(), est, t0),
+		requested(buildBot(), "l1", testStep(), est, "", t0),
 		queued(acme, "l1", "no machine has room", t0.Add(time.Second)),
 		granted(acme, "l1", "builder-1", "", t0.Add(3*time.Minute), t0.Add(2*time.Minute)),
 		started(acme, "node:builder-1", "l1", t0.Add(150*time.Second)),
@@ -116,7 +116,7 @@ func TestViewRefusesBadMoves(t *testing.T) {
 			t.Errorf("%s was taken", name)
 		}
 	}
-	newer := requested(buildBot(), "l2", testStep(), Amounts{}, t0)
+	newer := requested(buildBot(), "l2", testStep(), Amounts{}, "", t0)
 	newer.SchemaVersion = 2
 	if err := NewView().Apply(newer); err == nil {
 		t.Error("an event of another schema version was taken")

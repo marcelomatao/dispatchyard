@@ -224,6 +224,7 @@ func (s *Settings) fields() map[string]*string {
 		"machine_ca_key_file":  &s.MachineCAKeyFile,
 		"plugins_file":         &s.PluginsFile,
 		"plugins_dir":          &s.PluginsDir,
+		"plugins_sandbox":      &s.PluginsSandbox,
 		"vault_plugin":         &s.VaultPlugin,
 		"vault_address":        &s.VaultAddress,
 		"notifier_plugin":      &s.NotifierPlugin,

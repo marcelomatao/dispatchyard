@@ -83,8 +83,15 @@ members alone may use it, such as the group the agents' steps run as. An
 agent runs a step under a lease granted on this machine with:
 
 ```sh
-dispatchyard exec --lease LEASE_ID -- make test
+DISPATCHYARD_START_TOKEN=START_TOKEN dispatchyard exec --lease LEASE_ID -- make test
 ```
+
+`START_TOKEN` is the lease's start token, which `request_lease` gives the
+agent when it asks for output version 3. The broker starts such a lease
+only for a step that shows its token, so another local user who learns the
+lease's id, which the board and the log show, cannot start it. `exec` takes
+the token out of the step's environment. A lease asked for with an older
+output version has no token, and starts without one.
 
 `dispatchyard exec` asks the node agent to cap its own process under the
 lease, then becomes the command. The node agent caps the process that

@@ -52,8 +52,11 @@ type leaseOut struct {
 	// caller that sent one, since version 1's output has no such field.
 	Change *lease.Change `json:"change,omitempty"`
 	// Place is a queued step's place in the queue, given back only to a
-	// caller of request_lease that asks for output version 2.
+	// caller of request_lease that asks for output version 2 or 3.
 	Place int `json:"place,omitempty"`
+	// StartToken is the lease's start token, given back only to a caller
+	// of request_lease that asks for output version 3.
+	StartToken string `json:"start_token,omitempty"`
 }
 
 func leaseOf(l lease.Lease) leaseOut {
@@ -71,8 +74,16 @@ func (ts *tools) requestLease() mcp.ToolHandlerFor[requestLeaseIn, leaseOut] {
 		return refuseAll[requestLeaseIn, leaseOut](noLog("request_lease"))
 	}
 	return asCaller(func(ctx context.Context, c Caller, in requestLeaseIn) (leaseOut, error) {
-		l, err := ts.leases.Request(ctx, leaseHolder(c, in.SessionID),
-			lease.Step{Kind: in.Kind, Repo: in.Repo, Command: in.Command, Urgency: in.Urgency}, in.Estimate.amounts())
+		h := leaseHolder(c, in.SessionID)
+		step := lease.Step{Kind: in.Kind, Repo: in.Repo, Command: in.Command, Urgency: in.Urgency}
+		var l lease.Lease
+		var token string
+		var err error
+		if in.OutputVersion == "v3" {
+			l, token, err = ts.leases.RequestStartable(ctx, h, step, in.Estimate.amounts())
+		} else {
+			l, err = ts.leases.Request(ctx, h, step, in.Estimate.amounts())
+		}
 		switch {
 		case errors.Is(err, lease.ErrNoSession):
 			// The id matched the schema's pattern, so it is safe to echo.
@@ -88,7 +99,8 @@ func (ts *tools) requestLease() mcp.ToolHandlerFor[requestLeaseIn, leaseOut] {
 			return leaseOut{}, ts.failed(ctx, "request_lease", err)
 		}
 		out := leaseOf(l)
-		if in.OutputVersion == "v2" && l.State == lease.Queued {
+		out.StartToken = token
+		if in.OutputVersion != "" && in.OutputVersion != "v1" && l.State == lease.Queued {
 			if err := ts.leases.Read(ctx, c.Customer, func(v *lease.View) { out.Place = v.Place(l.ID) }); err != nil {
 				return leaseOut{}, ts.failed(ctx, "request_lease", err)
 			}

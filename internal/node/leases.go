@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -29,6 +30,13 @@ type Pods struct {
 	Pods []lease.PodHeld `json:"pods"`
 }
 
+// Start is the body of a start.
+type Start struct {
+	// StartToken is the lease's start token, which the step's process
+	// showed the node agent; empty for a lease requested without one.
+	StartToken string `json:"start_token,omitempty"`
+}
+
 // Cap is the answer to a start: the memory the step is held at, in bytes,
 // the room admission held for it.
 type Cap struct {
@@ -42,7 +50,7 @@ type Peak struct {
 
 // Leases is what the routes use of *lease.Service.
 type Leases interface {
-	StartOn(ctx context.Context, c eventlog.CustomerID, machine, id string) (lease.Lease, lease.Amounts, error)
+	StartOn(ctx context.Context, c eventlog.CustomerID, machine, id, token string) (lease.Lease, lease.Amounts, error)
 	Measured(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error
 }
 
@@ -91,7 +99,14 @@ func LeasesHandler(ca *machine.CA, clock func() time.Time, leases Leases) http.H
 		if !ok {
 			return
 		}
-		_, limit, err := leases.StartOn(r.Context(), c, name, r.PathValue("id"))
+		var in Start
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxReport))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+			fail(w, http.StatusBadRequest, "the body is not a start")
+			return
+		}
+		_, limit, err := leases.StartOn(r.Context(), c, name, r.PathValue("id"), in.StartToken)
 		if !leaseOK(w, err) {
 			return
 		}
@@ -126,6 +141,8 @@ func leaseOK(w http.ResponseWriter, err error) bool {
 		fail(w, http.StatusNotFound, "no such lease on this machine")
 	case errors.Is(err, lease.ErrMove):
 		fail(w, http.StatusConflict, err.Error())
+	case errors.Is(err, lease.ErrStartToken):
+		fail(w, http.StatusForbidden, "the step did not show its lease's start token")
 	default:
 		fail(w, http.StatusInternalServerError, "the lease was not changed")
 	}

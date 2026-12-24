@@ -15,7 +15,7 @@ import (
 
 // openRunners starts each runner plugin that byMachine names, once, and
 // returns the runner of each machine, and stop, which stops them.
-func openRunners(ctx context.Context, file, dir string, byMachine map[config.RunnerMachine]string, log *slog.Logger,
+func openRunners(ctx context.Context, at pluginPlace, byMachine map[config.RunnerMachine]string, log *slog.Logger,
 ) (map[steprun.Machine]steprun.Runner, func(), error) {
 	started := map[string]*plugins.Plugin{}
 	stop := func() {
@@ -36,7 +36,7 @@ func openRunners(ctx context.Context, file, dir string, byMachine map[config.Run
 		p := started[name]
 		if p == nil {
 			var err error
-			if p, err = startPlugin(ctx, file, dir, name, "runner", log); err != nil {
+			if p, err = startPlugin(ctx, at, name, "runner", log); err != nil {
 				stop()
 				return nil, nil, err
 			}

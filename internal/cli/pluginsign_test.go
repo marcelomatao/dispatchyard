@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/sandbox"
 )
 
 // pluginRun runs dispatchyard with args and returns its exit code and
@@ -137,5 +140,40 @@ func writePluginFile(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// plugins sandbox refuses rules it cannot read, and a program it cannot
+// become, without running anything.
+func TestPluginsSandboxUsageErrors(t *testing.T) {
+	if code, _, errOut := pluginRun(t, "plugins", "sandbox", "--dir", "relative", "--", "/bin/true"); code != 2 ||
+		!strings.Contains(errOut, "clean absolute path") {
+		t.Errorf("a relative directory: exit %d: %s", code, errOut)
+	}
+	if code, _, errOut := pluginRun(t, "plugins", "sandbox", "--dir", t.TempDir()); code != 2 ||
+		!strings.Contains(errOut, "no program") {
+		t.Errorf("no program: exit %d: %s", code, errOut)
+	}
+}
+
+// A broker with plugins sandboxes them with its own program, unless its
+// settings say none.
+func TestPlacePlugins(t *testing.T) {
+	s := config.Settings{PluginsFile: "/etc/dy/plugins.json", PluginsDir: "/var/lib/dy/plugins"}
+	at, err := placePlugins(s)
+	switch {
+	case sandbox.ABI() < 1:
+		if err == nil || !strings.Contains(err.Error(), "plugins_sandbox") {
+			t.Errorf("no Landlock: %v, want a refusal naming plugins_sandbox", err)
+		}
+	case err != nil || len(at.sandbox) != 3 || at.sandbox[1] != "plugins" || at.sandbox[2] != "sandbox":
+		t.Errorf("placePlugins = %+v, %v", at, err)
+	}
+	s.PluginsSandbox = config.SandboxNone
+	if at, err := placePlugins(s); err != nil || at.sandbox != nil || at.file != s.PluginsFile || at.dir != s.PluginsDir {
+		t.Errorf("none: %+v, %v", at, err)
+	}
+	if at, err := placePlugins(config.Settings{}); err != nil || at.sandbox != nil {
+		t.Errorf("no plugins: %+v, %v", at, err)
 	}
 }

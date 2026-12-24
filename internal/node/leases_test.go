@@ -18,9 +18,12 @@ type fakeLeases struct {
 	peak    uint64
 }
 
-func (f *fakeLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, id string) (lease.Lease, lease.Amounts, error) {
+func (f *fakeLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, id, token string) (lease.Lease, lease.Amounts, error) {
 	if c != "acme" || machine != "builder-1" || id != "l1" {
 		return lease.Lease{}, lease.Amounts{}, lease.ErrNoLease
+	}
+	if token != "lst_l1" {
+		return lease.Lease{}, lease.Amounts{}, lease.ErrStartToken
 	}
 	if f.started {
 		return lease.Lease{}, lease.Amounts{}, fmt.Errorf("%w: running", lease.ErrMove)
@@ -95,11 +98,17 @@ func TestLeasesHandler(t *testing.T) {
 	if code, _ := post(client(nil), "/machines/v1/leases/l1/start", ""); code != http.StatusUnauthorized {
 		t.Errorf("no certificate: %d, want 401", code)
 	}
-	if code, got := post(client(&mine), "/machines/v1/leases/l1/start", ""); code != http.StatusOK || !leases.started ||
+	if code, _ := post(client(&mine), "/machines/v1/leases/l1/start", `{"start_token":"lst_other"}`); code != http.StatusForbidden || leases.started {
+		t.Errorf("a start with another token: %d, want 403", code)
+	}
+	if code, _ := post(client(&mine), "/machines/v1/leases/l1/start", `{"token":"lst_l1"}`); code != http.StatusBadRequest {
+		t.Errorf("a start whose body is no start: %d, want 400", code)
+	}
+	if code, got := post(client(&mine), "/machines/v1/leases/l1/start", `{"start_token":"lst_l1"}`); code != http.StatusOK || !leases.started ||
 		got.MemoryBytes != 512<<20 {
 		t.Errorf("start: %d, %+v", code, got)
 	}
-	if code, _ := post(client(&mine), "/machines/v1/leases/l1/start", ""); code != http.StatusConflict {
+	if code, _ := post(client(&mine), "/machines/v1/leases/l1/start", `{"start_token":"lst_l1"}`); code != http.StatusConflict {
 		t.Errorf("a second start: %d, want 409", code)
 	}
 	if code, _ := post(client(&mine), "/machines/v1/leases/l1/peak", `{"memory_bytes":4096}`); code != http.StatusNoContent ||

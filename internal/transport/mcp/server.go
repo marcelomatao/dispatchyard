@@ -16,7 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
-	mcpv2 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v2"
+	mcpv3 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v3"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -67,12 +67,12 @@ type ServerOptions struct {
 }
 
 // NewServer returns the broker's MCP server with the phase 1 tools, each
-// listed with its newest published schemas (mcpv2.Tools). Each
+// listed with its newest published schemas (mcpv3.Tools). Each
 // call's arguments are checked against the tool's input schema before
 // anything else, and its handler learns who calls from CallerOf; a tool
 // whose behaviour is not built yet answers with a tool error that says so.
 func NewServer(opts ServerOptions) (s *mcp.Server, err error) {
-	tools, err := mcpv2.Tools()
+	tools, err := mcpv3.Tools()
 	if err != nil {
 		return nil, err
 	}
