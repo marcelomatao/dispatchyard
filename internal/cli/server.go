@@ -78,14 +78,14 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			}
 			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
 			notifierName = s.NotifierPlugin
+			if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
+				printf(stderr, "dispatchyard server: %v\n", err)
+				return 2
+			}
 			if at, err = placePlugins(s); err != nil {
 				printf(stderr, "dispatchyard server: %v\n", err)
 				return 2
 			}
-		}
-		if err := checkPlugins(at.file, at.dir); err != nil {
-			printf(stderr, "dispatchyard server: %v\n", err)
-			return 2
 		}
 		copyOpts, copying, err := config.LoadCheckpointCopy(copyFile)
 		if err != nil {
@@ -334,10 +334,11 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
 	}
-	at, err := placePlugins(s)
-	if err == nil {
-		err = checkPlugins(at.file, at.dir)
+	if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
+		printf(stderr, "dispatchyard server: %v\n", err)
+		return 2
 	}
+	at, err := placePlugins(s)
 	if err != nil {
 		printf(stderr, "dispatchyard server: %v\n", err)
 		return 2
