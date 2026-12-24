@@ -216,9 +216,9 @@ func (s *step) ended(ctx context.Context, pod string, stop <-chan time.Duration)
 					s.job, p.Status.Reason)
 			}
 		}
-		if p != nil && giveUp == nil && (p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodUnknown) {
-			// Deleted by someone else, or its node out of reach: give it
-			// a while to say how the step ended.
+		if p != nil && giveUp == nil && p.DeletionTimestamp != nil {
+			// Deleted by someone else, or by the cluster because its node
+			// is out of reach: give it a while to say how the step ended.
 			giveUp = time.After(2 * apiTimeout)
 		}
 		select {
