@@ -73,7 +73,8 @@ func TestIntegrationABlockerThatNeedsAPersonIsPostedToSlack(t *testing.T) {
 	fake := httptest.NewServer(posts)
 	defer fake.Close()
 	pluginsFile, _ := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-slack", "dispatchyard-slack",
-		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": fake.URL + "/api"})
+		slack.Manifest, map[string]string{"token": "xoxb-test", "channel": "C0BLOCKERS", "api": fake.URL + "/api",
+			"server": fake.Listener.Addr().String()})
 	notifier, stopNotifier, err := openNotifier(t.Context(), pluginPlace{file: pluginsFile, dir: plugintest.Dir(t), sandbox: testSandbox()},
 		"slack", "https://dy.example.com", nil)
 	if err != nil {

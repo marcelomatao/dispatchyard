@@ -21,7 +21,8 @@ Each plugin's program comes with two files beside it:
     "needs": [
       {"name": "channel", "kind": "setting", "why": "where blockers are posted"},
       {"name": "token", "kind": "secret", "why": "to post as the app"},
-      {"name": "api", "kind": "network", "why": "Slack's API, slack.com:443"}
+      {"name": "api", "kind": "setting", "why": "Slack's Web API, https://slack.com/api"},
+      {"name": "server", "kind": "network", "why": "the host and port of Slack's Web API, slack.com:443"}
     ]
   }
   ```
@@ -113,7 +114,8 @@ file, and name it in the settings:
       "grants": {
         "channel": "#blockers",
         "token": "/etc/dispatchyard/slack-token",
-        "api": "slack.com:443"
+        "api": "https://slack.com/api",
+        "server": "slack.com:443"
       }
     }
   ]

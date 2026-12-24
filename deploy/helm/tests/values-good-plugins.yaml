@@ -12,7 +12,7 @@ plugins:
       - name: slack
         publisher: acme
         program: /opt/dispatchyard/plugins/dispatchyard-slack
-        grants: {channel: "#blockers", token: /etc/dispatchyard/keys/plugin-slack-token, api: "slack.com:443"}
+        grants: {channel: "#blockers", token: /etc/dispatchyard/keys/plugin-slack-token, api: "https://slack.com/api", server: "slack.com:443"}
   programs:
     image:
       reference: registry.example.com/dispatchyard-plugins@sha256:0000000000000000000000000000000000000000000000000000000000000000
