@@ -19,7 +19,10 @@ type Code struct {
 
 // Machine is a machine that joined, with its latest certificate.
 type Machine struct {
-	Name     string    `json:"name"`
+	Name string `json:"name"`
+	// Cluster is the listed Kubernetes cluster whose node it is, or empty
+	// when it joined with a code.
+	Cluster  string    `json:"cluster,omitempty"`
 	JoinedAt time.Time `json:"joined_at"`
 	Serial   string    `json:"serial"`
 	NotAfter time.Time `json:"not_after"`
@@ -62,6 +65,15 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		c.Used = true
 		v.machines[d.Machine] = &Machine{Name: d.Machine, JoinedAt: e.Time, Serial: d.Serial, NotAfter: d.NotAfter}
+	case TypeNodeJoined:
+		var d nodeData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		if m, ok := v.machines[d.Machine]; d.Cluster == "" || ok && m.Cluster != d.Cluster {
+			return fmt.Errorf("join: a node of cluster %q joined as machine %q, which is not its own", d.Cluster, d.Machine)
+		}
+		v.machines[d.Machine] = &Machine{Name: d.Machine, Cluster: d.Cluster, JoinedAt: e.Time, Serial: d.Serial, NotAfter: d.NotAfter}
 	case TypeRenewed:
 		var d certData
 		if err := decode(e, &d); err != nil {

@@ -2,7 +2,9 @@
 // that works once and expires in minutes, and the machine's node agent
 // trades it, with a request for its own key, for a short-lived
 // certificate that names it, which it renews with itself before it
-// expires. Codes are kept only as their SHA-256, in the customer's log.
+// expires. Codes are kept only as their SHA-256, in the customer's log. A
+// node of a Kubernetes cluster an admin listed needs no code: its agent
+// joins with the token the cluster signed for its pod, which names the node.
 package join
 
 import (
@@ -21,6 +23,10 @@ const (
 	// TypeJoined: {"code_hash", "machine", "serial", "not_after"}, the code
 	// traded for the machine's first certificate.
 	TypeJoined = "dev.dispatchyard.machine.joined"
+	// TypeNodeJoined: {"cluster", "pod_uid", "machine", "serial",
+	// "not_after"}, a Kubernetes node's agent joined with its pod's service
+	// account token, checked against the listed cluster.
+	TypeNodeJoined = "dev.dispatchyard.machine.node_joined"
 	// TypeRenewed: {"machine", "serial", "not_after"}, a certificate the
 	// machine renewed with its own, still valid, one.
 	TypeRenewed = "dev.dispatchyard.machine.certificate_renewed"
@@ -40,6 +46,14 @@ type codeData struct {
 
 type certData struct {
 	CodeHash string    `json:"code_hash,omitempty"`
+	Machine  string    `json:"machine"`
+	Serial   string    `json:"serial"`
+	NotAfter time.Time `json:"not_after"`
+}
+
+type nodeData struct {
+	Cluster  string    `json:"cluster"`
+	PodUID   string    `json:"pod_uid"`
 	Machine  string    `json:"machine"`
 	Serial   string    `json:"serial"`
 	NotAfter time.Time `json:"not_after"`
