@@ -54,6 +54,8 @@ func measuresOnASeededLog(t *testing.T, store eventlog.Store) {
 	globex := b.raise(t, "globex", "Deploy it?")
 	b.advance(5 * time.Minute)
 	b.answer(t, "globex", globex, person)
+	b.advance(2 * time.Hour)
+	b.reverse(t, "acme", acme[1])
 
 	hour := measures.Window{From: start, To: start.Add(time.Hour)}
 	for _, tc := range []struct {
@@ -61,9 +63,10 @@ func measuresOnASeededLog(t *testing.T, store eventlog.Store) {
 		window   measures.Window
 		blocked  time.Duration
 		share    float64
+		reversed float64
 		count    int
 	}{
-		{customer: "acme", window: hour, blocked: 20 * time.Minute, share: 2.0 / 3, count: 3},
+		{customer: "acme", window: hour, blocked: 20 * time.Minute, share: 2.0 / 3, reversed: 1.0 / 3, count: 3},
 		{customer: "globex", window: hour, blocked: 5 * time.Minute, share: 0, count: 1},
 		{customer: "acme", window: measures.Window{From: hour.To, To: hour.To.Add(time.Hour)}},
 	} {
@@ -83,6 +86,10 @@ func measuresOnASeededLog(t *testing.T, store eventlog.Store) {
 			case measures.AnsweredWithoutPerson:
 				if m.HasValue != (tc.count > 0) || m.Count != tc.count || m.Value != tc.share {
 					t.Errorf("%s over %v: answered without a person %+v, want %v of %d", tc.customer, tc.window, m, tc.share, tc.count)
+				}
+			case measures.AnswersReversed:
+				if m.HasValue != (tc.count > 0) || m.Count != tc.count || m.Value != tc.reversed {
+					t.Errorf("%s over %v: reversed %+v, want %v of %d", tc.customer, tc.window, m, tc.reversed, tc.count)
 				}
 			default:
 				if m.HasValue || m.FedBy == "" {
@@ -167,6 +174,21 @@ func (b *broker) answer(t *testing.T, c eventlog.CustomerID, id string, by answe
 	if _, err := b.answers.Answer(t.Context(), answer.Given{
 		Customer: c, BlockerID: id, Option: "yes", By: by, SignIn: answer.SignIn{Method: method, At: b.clock()},
 	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// reverse puts ana's answer "no" in place of the one customer c's blocker id
+// has.
+func (b *broker) reverse(t *testing.T, c eventlog.CustomerID, id string) {
+	t.Helper()
+	_, st, err := b.answers.Blocker(t.Context(), c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.answers.Reverse(t.Context(), answer.Given{
+		Customer: c, BlockerID: id, Option: "no", By: person, SignIn: answer.SignIn{Method: answer.OIDC, At: b.clock()},
+	}, st.AnswerSeq); err != nil {
 		t.Fatal(err)
 	}
 }
