@@ -22,7 +22,7 @@ const (
 )
 
 // RaiseBlockerInput asks for a decision the agent cannot make itself.
-// Options, Evidence and Deadline may be left empty.
+// Options, Evidence, Deadline, Kind and Repo may be left empty.
 type RaiseBlockerInput struct {
 	SessionID string
 	Question  string
@@ -31,6 +31,12 @@ type RaiseBlockerInput struct {
 	Evidence  []EvidenceInput
 	Level     Level
 	Deadline  time.Time // zero: none
+	// Kind is a short name for this kind of question, in lower-case
+	// letters, digits and -, the same each time it comes up. Repo is the
+	// repository it is about, as RequestLeaseInput has it. A rule answers
+	// only a blocker that has both. They need a broker with version 3 of
+	// raise_blocker.
+	Kind, Repo string
 }
 
 // EvidenceInput is one thing the agent saw that the question rests on.
@@ -55,6 +61,8 @@ type raiseArgs struct {
 	verify.Raised
 	SessionID string  `json:"session_id"`
 	Deadline  *string `json:"deadline,omitempty"`
+	Kind      string  `json:"kind,omitempty"`
+	Repo      string  `json:"repo,omitempty"`
 }
 
 type waitResult struct {
@@ -78,7 +86,7 @@ func (c *Client) RaiseBlocker(ctx context.Context, in RaiseBlockerInput) (Blocke
 			SeenAt: ev.SeenAt.Format(time.RFC3339Nano), Text: ev.Text, Source: ev.Source,
 		})
 	}
-	a := raiseArgs{Raised: b.Raised, SessionID: in.SessionID}
+	a := raiseArgs{Raised: b.Raised, SessionID: in.SessionID, Kind: in.Kind, Repo: in.Repo}
 	if !in.Deadline.IsZero() {
 		d := in.Deadline.Format(time.RFC3339Nano)
 		a.Deadline = &d

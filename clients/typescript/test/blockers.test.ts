@@ -17,9 +17,13 @@ const GOOD = F.cases[0];
 class Broker extends FakeBroker {
   states: string[] = [];
   waits: any[] = [];
+  raised: any[] = [];
   constructor(c: any) {
     super((tool, args) => {
-      if (tool === "raise_blocker") return toolResult({ blocker_id: c.blocker_id });
+      if (tool === "raise_blocker") {
+        this.raised.push(args);
+        return toolResult({ blocker_id: c.blocker_id });
+      }
       this.waits.push(args);
       const state = this.states.shift() ?? "answered";
       return toolResult({ blocker_id: c.blocker_id, state, blocker: c.blocker, ...(state === "answered" ? { answer: c.answer } : {}) });
@@ -36,13 +40,23 @@ async function client(b: Broker, c: any): Promise<Client> {
   return cl.connect();
 }
 
-function raise(cl: Client, c: any) {
+function raise(cl: Client, c: any, more: { kind?: string; repo?: string } = {}) {
   const b = c.blocker;
   return cl.raiseBlocker({
     sessionId: "s1", question: b.question, holdsUp: b.holds_up, level: b.level, options: b.options,
     evidence: (b.evidence ?? []).map((e: any) => ({ seenAt: e.seen_at, text: e.text, source: e.source })),
+    ...more,
   });
 }
+
+test("kind and repo are sent only when given", async () => {
+  const b = new Broker(GOOD);
+  const cl = await client(b, GOOD);
+  await raise(cl, GOOD);
+  await raise(cl, GOOD, { kind: "deploy", repo: "acme/shop" });
+  assert.deepEqual(b.raised.map((a) => [a.kind, a.repo]), [[undefined, undefined], ["deploy", "acme/shop"]]);
+  assert.ok(!("kind" in b.raised[0]));
+});
 
 test("every case is handed over only when its verdict is accept", async () => {
   for (const c of F.cases) {

@@ -2,6 +2,7 @@ package dispatchyard
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -81,6 +82,7 @@ func raisedFixture(t *testing.T) (RaiseBlockerInput, verify.Blocker, string) {
 	in := RaiseBlockerInput{
 		SessionID: "s1", Question: c.Blocker.Question, Options: c.Blocker.Options, HoldsUp: c.Blocker.HoldsUp,
 		Level: Level(c.Blocker.Level), Deadline: testNow.Add(time.Hour),
+		Kind: "deploy", Repo: "acme/shop",
 	}
 	for _, ev := range c.Blocker.Evidence {
 		seen, err := time.Parse(time.RFC3339Nano, ev.SeenAt)
@@ -97,7 +99,14 @@ func raisedFixture(t *testing.T) (RaiseBlockerInput, verify.Blocker, string) {
 func raisingBroker(t *testing.T, id string, copyOf verify.Blocker, answers ...map[string]any) (*fakeBroker, *atomic.Int32) {
 	t.Helper()
 	f := newFakeBroker(t)
-	f.handle("raise_blocker", func(context.Context, *mcp.CallToolRequest) (any, error) {
+	f.handle("raise_blocker", func(_ context.Context, req *mcp.CallToolRequest) (any, error) {
+		var args struct{ Kind, Repo *string }
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			t.Errorf("arguments: %v", err)
+		}
+		if args.Kind == nil || *args.Kind != "deploy" || args.Repo == nil || *args.Repo != "acme/shop" {
+			t.Errorf("raise_blocker was sent kind and repo in %s", req.Params.Arguments)
+		}
 		return map[string]any{"blocker_id": id}, nil
 	})
 	var waits atomic.Int32

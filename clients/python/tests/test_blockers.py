@@ -72,6 +72,17 @@ class OnTheFixtures(unittest.TestCase):
                 if verdict == "accept":
                     self.assertEqual(got.signature, case["answer"]["signature"])
 
+    def test_kind_and_repo_are_sent_only_when_given(self):
+        broker = Broker(GOOD)
+        c, b = client(broker, GOOD), GOOD["blocker"]
+        raise_case(c, GOOD)
+        c.raise_blocker("s1", b["question"], b["holds_up"], b["level"], options=b.get("options"),
+                        evidence=[Evidence(e["seen_at"], e["text"], e.get("source")) for e in b.get("evidence", [])],
+                        kind="deploy", repo="acme/shop")
+        sent = [args for tool, args in ((x[0], x[1]) for x in broker.calls) if tool == "raise_blocker"]
+        self.assertEqual([(a.get("kind"), a.get("repo")) for a in sent], [(None, None), ("deploy", "acme/shop")])
+        self.assertNotIn("kind", sent[0])
+
     def test_a_byte_changed_on_the_way_is_refused(self):
         sig = GOOD["answer"]["signature"]
         for i in range(len("dya1."), len(sig), 37):
