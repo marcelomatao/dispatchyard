@@ -169,6 +169,7 @@
         "leases_per_agent": {"type": "integer", "minimum": 1},
         "leases_per_customer": {"type": "integer", "minimum": 1},
         "estimate_times": {"type": "integer", "minimum": 1},
+        "learned_sizes": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
         "queued_per_agent": {"type": "integer", "minimum": 1},
         "queued_per_customer": {"type": "integer", "minimum": 1},
         "stale_after_seconds": {"type": "integer", "minimum": 1}
