@@ -45,8 +45,8 @@ so a secret the agent pasted is replaced by the mask's placeholder. For text the
 mask did not change, that is the text the agent sent. `seen_at` is the instant
 the agent gave, whatever its time zone; a client parsing the RFC 3339 string
 must keep all nine digits of the fraction (Python's `datetime` keeps six, so
-read the fraction from the string). The blocker's agent, session, raise time
-and deadline are not part of it.
+read the fraction from the string). The blocker's agent, session, raise time,
+deadline, kind and repository are not part of it.
 
 ## The broker's key
 

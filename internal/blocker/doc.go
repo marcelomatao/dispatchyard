@@ -1,5 +1,5 @@
 // Package blocker takes in the blockers agents raise: it checks every field of
-// a raise_blocker input against version 1 of the tool's published schema and
+// a raise_blocker input against version 3 of the tool's published schema and
 // the broker's own bounds on time, masks the secrets in its free text, seals
 // the sensitive fields with the customer's key and returns the event that
 // records the blocker. It knows no transport; the MCP handler calls it.
@@ -21,8 +21,8 @@
 // encrypted. The masked text is then split in two:
 //
 //   - Sealed, with the customer's key from package sealing: the question, the
-//     options, what the blocker holds up, and each piece of evidence's text
-//     and source. These are what the agent saw and wrote, and may hold
+//     options, what the blocker holds up, its kind and repository, and each
+//     piece of evidence's text and source. These are what the agent saw and wrote, and may hold
 //     customer data the mask cannot recognise. They are sealed together, bound
 //     to the blocker's id, so they open only as that blocker's content, and
 //     destroying the customer's key makes them unreadable.

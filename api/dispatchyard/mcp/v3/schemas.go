@@ -8,6 +8,7 @@
 // accepts every version 2 output, so an agent built against an earlier
 // version works unchanged. An agent asks for request_lease's version 3
 // output, which adds the lease's start token, with output_version "v3".
+// raise_blocker's version 3 adds the optional kind and repo to its input.
 //
 // Like the earlier versions, a published schema never changes: the
 // integration test TestIntegrationPublishedSchemasNeverChange checks this
@@ -30,7 +31,7 @@ const Version = "v3"
 var files embed.FS
 
 // changed are the tools whose schemas this version changes.
-var changed = []string{"request_lease"}
+var changed = []string{"request_lease", "raise_blocker"}
 
 // Changed returns the tools whose schemas version 3 changes, each with its
 // earlier description and its version 3 schemas.

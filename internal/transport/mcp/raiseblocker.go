@@ -11,8 +11,8 @@ import (
 )
 
 // raiseBlockerOut is raise_blocker's result, as raise_blocker.output.json
-// describes it. Its arguments are blocker.Input, as raise_blocker.input.json
-// describes them.
+// describes it. Its arguments are blocker.Input, as version 3 of
+// raise_blocker.input.json describes them.
 type raiseBlockerOut struct {
 	BlockerID string `json:"blocker_id"`
 }

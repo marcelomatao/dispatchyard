@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 )
 
-// Limits of the raise_blocker input, the same as in version 1 of its
-// published schema, api/dispatchyard/mcp/v1/raise_blocker.input.json; a test
+// Limits of the raise_blocker input, the same as in version 3 of its
+// published schema, api/dispatchyard/mcp/v3/raise_blocker.input.json; a test
 // keeps them equal. Lengths count characters (Unicode code points), as JSON
 // Schema does, not bytes.
 const (
@@ -22,6 +22,8 @@ const (
 	MaxEvidenceTextLen = 4000
 	MaxSourceLen       = 500
 	MaxDeadlineLen     = 64
+	MaxKindLen         = 64
+	MaxRepoLen         = 256
 )
 
 // Bounds on the times in a blocker, which the schema leaves to the broker.
@@ -33,8 +35,8 @@ const (
 	MaxDeadline = 30 * 24 * time.Hour
 )
 
-// Input is the raise_blocker tool's arguments, as version 1 of its schema
-// defines them. A nil Options, Evidence, Source or Deadline means the field
+// Input is the raise_blocker tool's arguments, as version 3 of its schema
+// defines them. A nil Options, Evidence, Source, Deadline, Kind or Repo means the field
 // was left out; an empty one was given empty.
 type Input struct {
 	SessionID string          `json:"session_id"`
@@ -44,6 +46,9 @@ type Input struct {
 	Evidence  []EvidenceInput `json:"evidence,omitempty"`
 	Level     string          `json:"level"`
 	Deadline  *string         `json:"deadline,omitempty"`
+	// Kind and Repo say what a rule must cover to answer the blocker.
+	Kind *string `json:"kind,omitempty"`
+	Repo *string `json:"repo,omitempty"`
 }
 
 // EvidenceInput is one piece of evidence in an Input.
@@ -76,6 +81,14 @@ func check(in Input, now time.Time) (checked, error) {
 	}
 	if err := checkOptions(in.Options); err != nil {
 		return c, err
+	}
+	if in.Kind != nil && !ValidKind(*in.Kind) {
+		return c, invalidf("kind is empty, over %d characters or not lower-case letters, digits and -", MaxKindLen)
+	}
+	if in.Repo != nil {
+		if err := checkText("repo", *in.Repo, MaxRepoLen); err != nil {
+			return c, err
+		}
 	}
 	var err error
 	if c.level, err = ParseLevel(in.Level); err != nil {
@@ -183,6 +196,20 @@ func validSessionID(id string) bool {
 	for _, r := range []byte(id) {
 		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-'
 		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidKind reports whether kind matches the schema's ^[a-z0-9-]+$ and its
+// length limit.
+func ValidKind(kind string) bool {
+	if kind == "" || len(kind) > MaxKindLen {
+		return false
+	}
+	for _, r := range []byte(kind) {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
 			return false
 		}
 	}
