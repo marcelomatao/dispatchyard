@@ -5,12 +5,15 @@ import (
 	"log/slog"
 	"time"
 
+	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/modelaccount"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/steprun"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
@@ -53,6 +56,9 @@ type AgentSessions struct {
 	// their machines, by machine, for steps sent to the broker. None
 	// serves no such path.
 	Runners map[steprun.Machine]steprun.Runner
+	// ModelAccounts is the plugin that calls models for the broker. Nil
+	// calls none.
+	ModelAccounts modelaccountv1.ModelAccountClient
 }
 
 // modelKeys is the service that starts model calls and revokes their keys,
@@ -96,6 +102,24 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 	return []blockeranswer.PublicKey{a.Signer.PublicKey()}
 }
 
+// reportQuotas records what the model-account plugin says of its accounts'
+// quotas, beside the sweeps so that a slow provider holds none up, until
+// ctx ends; wait waits for it to end.
+func (a AgentSessions) reportQuotas(ctx context.Context, customers []eventlog.CustomerID, log *slog.Logger) (wait func()) {
+	if a.ModelAccounts == nil {
+		return func() {}
+	}
+	r := modelaccount.NewReporter(a.ModelAccounts, resource.NewService(a.Store, a.Clock), log)
+	t := time.NewTicker(modelaccount.Every)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer t.Stop()
+		r.Run(ctx, customers, t.C)
+	}()
+	return func() { <-done }
+}
+
 // startSweeper marks stale the sessions of customers whose heartbeats
 // stopped, asks the owners of those sessions' leases what happened,
 // releases the leases whose grant lapsed before the step started, grants
@@ -125,8 +149,10 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	quotas := a.reportQuotas(ctx, customers, log)
 	go func() {
 		defer close(done)
+		defer quotas()
 		// It ends only when ctx does; each failed sweep is logged.
 		for {
 			select {
