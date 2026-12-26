@@ -41,7 +41,7 @@ func TestMeasuresPage(t *testing.T) {
 		measures.AnswersReversed:       {"answers later reversed", "0%", "2 answers", "down"},
 		measures.SessionsKilledForMemory: {"killed for memory", "no data yet", "session-ended events",
 			"zero"},
-		measures.CoordinationCalls: {"Model calls an hour", "no data yet", "model calls recorded"},
+		measures.CoordinationCalls: {"Model calls an hour", "no value", "0 model calls"},
 		measures.QuotaUnused:       {"quota left unused", "no data yet"},
 		measures.MachineUseQueued:  {"Machine use while work is queued", "no data yet", "up"},
 	} {
