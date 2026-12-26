@@ -59,7 +59,7 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	if mode == "bad pod" {
 		pod = "not-a-pod"
 	}
-	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod}}}); err != nil {
+	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod, Node: "pool-7"}}}); err != nil {
 		// A run cancelled before the step started is cancelled all the
 		// same: say so, as a held step would.
 		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf" || mode == "bad pod") {
@@ -190,8 +190,8 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	} else if s := g.GetSignature(); s.GetSignedAtUnixNano() != 5_000_000_007 || string(s.GetEd25519()) != "sig" {
 		t.Errorf("the runner got the signature %v", s)
 	}
-	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod || l.Outcome != lease.Failed {
-		t.Errorf("the lease: %s, peak %v, pod %q, outcome %q", l.State, l.Peak, l.Pod, l.Outcome)
+	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod || l.Node != "pool-7" || l.Outcome != lease.Failed {
+		t.Errorf("the lease: %s, peak %v, pod %q on %q, outcome %q", l.State, l.Peak, l.Pod, l.Node, l.Outcome)
 	}
 }
 

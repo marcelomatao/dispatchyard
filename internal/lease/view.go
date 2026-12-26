@@ -71,6 +71,9 @@ type Lease struct {
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
+	// Node is the node the pod is on, when the lease holds a queue, whose
+	// own scheduler picked it, and not the node itself.
+	Node string `json:"node,omitempty"`
 	// KeyID is the vault's id of the key issued for its model account as
 	// its step started, never the key; KeyExpiresAt is when the key stops
 	// working by itself, and KeyRevoked whether it was revoked.
@@ -222,7 +225,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		if !ok && v.forgotten > 0 {
 			return nil
 		}
-		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Peak != nil {
+		if !ok || !l.on(d.Machine) || l.Peak != nil {
 			return fmt.Errorf("lease: lease %q measured by machine %q, which it does not hold, or twice",
 				d.LeaseID, d.Machine)
 		}
@@ -254,7 +257,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Pod != "" || !podUID.MatchString(d.PodUID) {
 			return fmt.Errorf("lease: lease %q placed in a pod on machine %q, which it does not hold, or twice", d.LeaseID, d.Machine)
 		}
-		l.Pod = d.PodUID
+		l.Pod, l.Node = d.PodUID, d.Node
 	case TypeKeyIssued, TypeKeyRevoked:
 		return v.applyKey(e)
 	case TypeKept:

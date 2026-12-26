@@ -75,7 +75,7 @@ func (s *Service) Measured(ctx context.Context, c eventlog.CustomerID, machine, 
 	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		l, ok := v.Lease(id)
 		switch {
-		case !ok || machine == "" || l.Machine != machine:
+		case !ok || !l.on(machine):
 			return nil, ErrNoLease
 		case l.Peak != nil:
 			return nil, fmt.Errorf("%w: lease %s is measured already", ErrMove, id)

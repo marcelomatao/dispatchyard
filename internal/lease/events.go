@@ -250,10 +250,16 @@ type placedData struct {
 	LeaseID string `json:"lease_id"`
 	Machine string `json:"machine"`
 	PodUID  string `json:"pod_uid"`
+	// Node is the machine the pod is on, when it is not the lease's.
+	Node string `json:"node,omitempty"`
 }
 
-func placed(c eventlog.CustomerID, runner, machine, id, pod string, at time.Time) eventlog.Event {
-	return newEvent(c, "runner:"+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
+func placed(c eventlog.CustomerID, runner, machine, id string, pod Pod, at time.Time) eventlog.Event {
+	d := placedData{LeaseID: id, Machine: machine, PodUID: pod.UID, Node: pod.Node}
+	if d.Node == machine {
+		d.Node = ""
+	}
+	return newEvent(c, "runner:"+runner, TypePlaced, id, at, d)
 }
 
 func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Time) eventlog.Event {
