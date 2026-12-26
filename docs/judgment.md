@@ -7,13 +7,13 @@ model is sure. It is off until you name a model.
 
 ## What it may answer
 
-- Only blockers of levels A and B that offer options and that no rule in force
+- Only blockers of levels A and B that offer options and that no [rule](rules.md) in force
   covers. Levels C and D never reach it. This limit is in the broker's code, and
   no setting changes it.
 - Only with one of the options the blocker offers. It writes no answer of its
   own.
-- Only what a model says it is sure of. Everything else goes to people, who are
-  told as soon as the agent leaves it to them.
+- Only what a model says it is sure of. Everything else waits for people on the
+  board.
 
 Its answers are signed by the broker as the judgment agent's, with the reason,
 so nobody can take one for a person's. A person can overrule any of them on the
@@ -49,6 +49,15 @@ repository, and your rules in force. The broker masks what looks like a secret
 when a blocker is raised, before anything is sent. The agent's name, the
 customer's name and the blocker's id are not sent.
 
+## Tell it what you want
+
+On the board, **Notes** holds what the agent reads before every blocker: which
+option to choose when, and what to leave to people. Plain words are enough. An
+operator who may answer level B and is no admin can change them, since they
+steer answers up to that level. The next batch uses the new notes, and each
+change is an event with who made it. The rules in force are given to the agent
+as well.
+
 ## How it is kept in
 
 - **It runs alone.** The broker starts it for each batch of blockers, in a
@@ -70,7 +79,7 @@ must ask for level C or D.
 
 ## When something fails
 
-If a provider does not answer or a quota is used up, people are told of the
-blockers, and the agent tries again later, a minute at first and then less
+If a provider does not answer or a quota is used up, the blockers wait for
+people on the board, and the agent tries again later, a minute at first and then less
 often. A blocker is judged once: a restart does not pay for it again. The page
 of measures shows the model calls an hour.
