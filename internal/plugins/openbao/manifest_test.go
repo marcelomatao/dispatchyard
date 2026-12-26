@@ -19,7 +19,7 @@ func TestManifest(t *testing.T) {
 	for _, n := range m.Needs {
 		needs[n.Name] = n.Kind
 	}
-	want := map[string]string{"address": "setting", "token": "secret", "accounts": "setting", "secrets": "setting", "server": "network"}
+	want := map[string]string{"address": "setting", "token": "secret", "accounts": "setting", "keys_through_broker": "setting", "secrets": "setting", "server": "network"}
 	if len(needs) != len(want) {
 		t.Errorf("needs %v, want %v", needs, want)
 	}

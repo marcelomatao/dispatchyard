@@ -107,7 +107,7 @@ func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*ht
 			return
 		case errors.Is(err, modelkey.ErrVault):
 			log.WarnContext(r.Context(), "leases: the vault issued no key", "lease_id", in.LeaseID, "err", err)
-			http.Error(w, "the vault issued no key; the lease is still granted, so try again", http.StatusServiceUnavailable)
+			http.Error(w, "the vault issued no key; the lease is still granted: try again, or, where steps get their own keys, run exec with --vault", http.StatusServiceUnavailable)
 			return
 		case err != nil:
 			log.ErrorContext(r.Context(), "leases: start a model call", "lease_id", in.LeaseID, "err", err)

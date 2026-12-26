@@ -57,6 +57,9 @@ type config struct {
 	// mount and prefix are where the broker's secrets are, in a key/value
 	// store of version 2: <mount>/data/<prefix>/<name>, field "value".
 	mount, prefix string
+	// throughBroker says that the broker may ask for keys. The admin of the
+	// plugin grants it, not the broker.
+	throughBroker bool
 }
 
 // New returns a vault that serves once it is configured.
@@ -68,8 +71,9 @@ func (*Vault) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1.De
 }
 
 // Configure takes the grants: address, token, accounts (a JSON object of
-// account, or customer/account, to engine path) and secrets (the key/value store's mount and
-// prefix, such as "secret/dispatchyard").
+// account, or customer/account, to engine path), secrets (the key/value store's mount and
+// prefix, such as "secret/dispatchyard") and keys_through_broker (yes, or
+// no when it is not granted).
 func (v *Vault) Configure(_ context.Context, r *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
 	g := map[string]string{}
 	for _, gr := range r.GetGrants() {
@@ -106,7 +110,11 @@ func configure(g map[string]string) (*config, error) {
 	if !ok || !pathPattern.MatchString(g["secrets"]) || strings.Contains(g["secrets"], "..") {
 		return nil, errors.New(`openbao: secrets is not a mount and prefix such as "secret/dispatchyard"`)
 	}
-	return &config{bao: bao, accounts: accounts, mount: mount, prefix: prefix}, nil
+	through := g["keys_through_broker"]
+	if through != "" && through != "yes" && through != "no" {
+		return nil, fmt.Errorf("openbao: keys_through_broker is %q, not yes or no", through)
+	}
+	return &config{bao: bao, accounts: accounts, mount: mount, prefix: prefix, throughBroker: through == "yes"}, nil
 }
 
 // enginePath accepts a path to read keys from, never one of OpenBao's own.
@@ -139,11 +147,17 @@ func (v *Vault) config() (*config, error) {
 }
 
 // IssueKey reads a new key for the account from its engine and wraps it.
-// The key passes through this process only; what leaves it is the wrap.
+// The key passes through this process only; what leaves it is the wrap,
+// which the broker could trade as well as the step it is for: so it is
+// refused unless keys_through_broker was granted.
 func (v *Vault) IssueKey(ctx context.Context, r *vaultv1.IssueKeyRequest) (*vaultv1.IssueKeyResponse, error) {
 	cfg, err := v.config()
 	if err != nil {
 		return nil, err
+	}
+	if !cfg.throughBroker {
+		return nil, status.Error(codes.PermissionDenied, "openbao: this vault gives the broker no keys: "+
+			"run the step with dispatchyard exec --vault, which gets its own")
 	}
 	path, ok := plugins.GrantFor(cfg.accounts, r.GetCustomer(), r.GetAccount())
 	if !ok {
