@@ -62,7 +62,8 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
 			"serves on its listen address, over TLS, with sign-in for people")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
-		var policyFile, copyFile, notifierName string
+		var policyFile, copyFile, notifierName, accountsName string
+		var settings config.Settings
 		var at pluginPlace
 		if *configPath != "" || os.Getenv("DISPATCHYARD_MODE") != "" {
 			s, err := config.Load(*configPath, os.Environ())
@@ -77,7 +78,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				*dataDir = s.DataDir
 			}
 			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
-			notifierName = s.NotifierPlugin
+			notifierName, accountsName, settings = s.NotifierPlugin, s.ModelAccountsPlugin, s
 			if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
 				printf(stderr, "dispatchyard server: %v\n", err)
 				return 2
@@ -153,6 +154,22 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			defer stopNotifier()
 			if notifier != nil {
 				sessions.Raised = notifier.Raised
+			}
+			stopAccounts, err := openModelAccounts(ctx, at, accountsName, &sessions, log)
+			if err != nil {
+				log.ErrorContext(ctx, "server failed", "err", err)
+				return 1
+			}
+			defer stopAccounts()
+			stopPolicies, err := openPolicies(ctx, at, settings.Policies(), &sessions, log)
+			if err != nil {
+				log.ErrorContext(ctx, "server failed", "err", err)
+				return 1
+			}
+			defer stopPolicies()
+			if err := openJudgment(settings, &sessions); err != nil {
+				log.ErrorContext(ctx, "server failed", "err", err)
+				return 1
 			}
 			if checkpoints, err = openLocalCheckpoints(*dataDir); err != nil {
 				log.ErrorContext(ctx, "open the key that signs checkpoints of the log", "err", err)
@@ -403,6 +420,22 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 	}
 	defer stopRunners()
 	sessions.Runners = runners
+	stopAccounts, err := openModelAccounts(ctx, at, s.ModelAccountsPlugin, &sessions, log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopAccounts()
+	stopPolicies, err := openPolicies(ctx, at, s.Policies(), &sessions, log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopPolicies()
+	if err := openJudgment(s, &sessions); err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
 	signIn.Store, sessions.Policy = people, policy
 	leading, err := clusterLeading(sessions)
 	if err != nil {
