@@ -66,6 +66,13 @@
         "succeeded",
         "failed"
       ]
+    },
+    "review": {
+      "type": "string",
+      "description": "Set to person when the change is far larger than usual for its class of task: have a person review it. Given back only to a caller that sent an outcome.",
+      "enum": [
+        "person"
+      ]
     }
   },
   "additionalProperties": false,
