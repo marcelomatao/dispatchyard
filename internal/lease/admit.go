@@ -14,6 +14,10 @@ type decision struct {
 	machine, account, reason string
 	// room is what is held on the machine for the step.
 	room Room
+	// model is what the broker chose for a model call, if it chose, and
+	// explored whether it is another than the best.
+	model    string
+	explored bool
 }
 
 // admit decides, in code alone, whether lease l can be granted now and
@@ -38,6 +42,14 @@ func (v *View) admit(l Lease, now time.Time) decision {
 		return decision{reason: fmt.Sprintf("%s holds %d leases, its most at once", l.Agent, agent)}
 	case customer >= v.policy.PerCustomer:
 		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
+	}
+	if c, ok := v.policy.Models[l.Step.TaskClass]; ok && l.Step.Kind == "model_call" {
+		if v.waits(l, now) {
+			if d, forecast := v.admitWaiting(now); forecast && d.account == "" {
+				return d
+			}
+		}
+		return v.admitModel(l, c, now)
 	}
 	if l.Step.Kind == "model_call" {
 		if v.waits(l, now) {

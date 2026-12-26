@@ -38,6 +38,8 @@ func (p Policy) UsesLearned(loop string, of []string) bool {
 		return len(of) == 3 && slices.Contains(p.LearnedSizes, of[0])
 	case PlacementLoop: // of a machine and a kind
 		return len(of) == 2 && slices.Contains(p.LearnedPlacement, of[1])
+	case ModelsLoop: // of a class, an account and a model
+		return len(of) == 3 && p.Models[of[0]].Learn
 	}
 	return loop == QuotaLoop && p.LearnedQuota
 }

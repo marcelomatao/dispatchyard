@@ -76,6 +76,46 @@ A call waits a day at most and is then treated like any other. No other call wai
 for this, and none waits behind one that does. Until the use of every open quota is
 known, a call that can wait is treated like any other too.
 
+## Which model a call goes to
+
+An agent says what a model call is for with `task_class` in `request_lease`, such as
+`code-review`. For the classes you list in the lease policy file, the broker chooses
+the model, and the account with it:
+
+```json
+{
+  "models": {
+    "code-review": {
+      "learn": true,
+      "explore": 0.05,
+      "options": [
+        {"account": "claude", "model": "MODEL-1", "succeeded": 45, "failed": 5, "cost": 3},
+        {"account": "openai", "model": "MODEL-2", "succeeded": 40, "failed": 10, "cost": 1},
+        {"account": "openai", "model": "MODEL-3", "cost": 1, "unsafe": true}
+      ]
+    }
+  }
+}
+```
+
+- `succeeded` and `failed` are the counts of your own evaluation, which the choice
+  starts from. `cost` is what a call costs, in one unit for the whole class.
+- **The best model** costs the least for each success, among those within five points
+  of the likeliest to succeed.
+- `unsafe` marks a model that failed your safety checks. It is never chosen.
+- `learn` adds how the calls went. The agent tells it with `release`, as `outcome`:
+  whether the result passed the task's tests and review. It may say so in a second
+  call, once it is known.
+- `explore` is the largest share of the class's last 100 calls that may try another
+  model than the best, 0.2 at most. Only calls whose agent gives them `level` A or B
+  do. Calls of level C or D, or of none, always get the best model.
+
+`dispatchyard exec` gives the step the model's name in `DISPATCHYARD_MODEL`. A call of
+any other class gets an account, and its agent chooses the model.
+
+Outcomes are what agents say. An agent that calls every result good makes its model
+look good, so check them against your own reviews.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why

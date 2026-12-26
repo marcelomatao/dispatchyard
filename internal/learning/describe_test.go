@@ -16,6 +16,9 @@ func TestDescribe(t *testing.T) {
 	if got := Describe("placement", pace); got != "1.50 times the usual time, and 25% more of them fail" {
 		t.Errorf("a pace: %q", got)
 	}
+	if got := Describe("models", learned.Value{Data: json.RawMessage(`{"succeeded":9,"failed":1}`)}); got != "9 calls succeeded and 1 failed" {
+		t.Errorf("a record: %q", got)
+	}
 	if got := Describe("quota", learned.Value{Data: json.RawMessage(`{"an_hour":1200}`)}); got != "1200 used in an hour" {
 		t.Errorf("a rate: %q", got)
 	}

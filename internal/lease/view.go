@@ -32,6 +32,10 @@ type Lease struct {
 	Machine  string    `json:"machine"`
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
+	// Model is what the broker chose for a model call, empty when its agent
+	// chooses, and Explored whether it is another than the best.
+	Model    string `json:"model,omitempty"`
+	Explored bool   `json:"explored,omitempty"`
 	// Room is what the grant holds on its machine for the step: Room's
 	// memory is the step's cap.
 	Room Room `json:"room"`
@@ -144,6 +148,7 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine, d.Account)
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
+		l.Model, l.Explored = d.Model, d.Explored
 		switch {
 		case d.Room != nil:
 			l.Room = *d.Room

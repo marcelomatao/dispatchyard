@@ -28,6 +28,9 @@ type Policy struct {
 	// LearnedQuota holds back the model calls that their owner marked as
 	// able to wait, for quota that its learned use says will go unused.
 	LearnedQuota bool
+	// Models chooses the model of a model call, by its class of task. A
+	// call of any other class gets an account, and its agent chooses.
+	Models map[string]ModelChoice
 	// EstimateTimes is how many times its kind's floor a step's own
 	// estimate of memory or disk may be; a larger estimate is refused. It
 	// bounds what an agent can claim for itself.
@@ -90,6 +93,11 @@ func (p Policy) Check() error {
 			if kind == "model_call" || !slices.Contains(kinds, kind) {
 				return fmt.Errorf("lease: learned %s for %q; want a kind of step that runs on a machine", what, kind)
 			}
+		}
+	}
+	for class, c := range p.Models {
+		if err := c.check(class); err != nil {
+			return err
 		}
 	}
 	if p.EstimateTimes < 1 {

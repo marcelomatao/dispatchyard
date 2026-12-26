@@ -22,7 +22,9 @@ const (
 	// {"memory_bytes", "disk_bytes"}}, the machine or model account held
 	// (one of them is empty), when the grant lapses unless the step starts,
 	// and, on a machine, the room held for the step, its memory being the
-	// step's cap.
+	// step's cap. For a model call whose model the broker chose, "model" is
+	// it, and "explored" is true when it is another than the best, to learn
+	// how it does.
 	TypeGranted = "dev.dispatchyard.lease.granted"
 	// TypeStarted: {"lease_id"}, the step started under the grant.
 	TypeStarted = "dev.dispatchyard.lease.started"
@@ -168,6 +170,8 @@ type grantedData struct {
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
 	Room     *Room     `json:"room,omitempty"`
+	Model    string    `json:"model,omitempty"`
+	Explored bool      `json:"explored,omitempty"`
 }
 
 type startedData struct {
@@ -192,7 +196,7 @@ func queued(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Eve
 }
 
 func granted(c eventlog.CustomerID, id string, d decision, lapsesAt, at time.Time) eventlog.Event {
-	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC()}
+	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC(), Model: d.model, Explored: d.explored}
 	if d.room != (Room{}) {
 		g.Room = &d.room
 	}

@@ -25,6 +25,11 @@ func Describe(loop string, v learned.Value) string {
 		if json.Unmarshal(v.Data, &p) == nil {
 			return fmt.Sprintf("%.2f times the usual time, and %.0f%% more of them fail", p.Slowness, p.Failed*100)
 		}
+	case lease.ModelsLoop:
+		var r lease.Record
+		if json.Unmarshal(v.Data, &r) == nil {
+			return fmt.Sprintf("%.0f calls succeeded and %.0f failed", r.Succeeded, r.Failed)
+		}
 	case lease.QuotaLoop:
 		var r lease.Rate
 		if json.Unmarshal(v.Data, &r) == nil {

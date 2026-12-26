@@ -200,8 +200,9 @@ migrate:
 # report may be for a grant on it, 300 by default), and "learned_sizes",
 # "learned_placement" and "learned_quota" (the kinds of step whose learned
 # sizes are used, the kinds that go to the machines where they ran best, and
-# whether model calls that can wait are held back for spare quota; none by
-# default; see docs/learning.md). A key left out keeps the broker's default, and an empty
+# whether model calls that can wait are held back for spare quota) and
+# "models" (the models the broker chooses from, by class of task); none by
+# default; see docs/learning.md. A key left out keeps the broker's default, and an empty
 # object keeps them all. For example:
 #   floors:
 #     build: {memory_bytes: 8589934592, disk_bytes: 21474836480}
