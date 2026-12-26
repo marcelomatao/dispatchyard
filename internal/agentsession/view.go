@@ -42,10 +42,25 @@ type AgentSummary struct {
 	Live, Stale int
 }
 
+// A view keeps every session that is not stale, and of the stale ones those
+// marked in the last keptFor and the keptLatest marked last: agents come and
+// go, and a broker's memory must not grow with the age of the log. An agent
+// that comes back after that registers again.
+const (
+	keptFor    = time.Hour
+	keptLatest = 1000
+	// keptSlack is how many sessions go stale between two looks for what
+	// to forget.
+	keptSlack = 500
+)
+
 // View is one customer's agent sessions, built from the log. Make one with
 // NewView. It is a views.View: it changes only by Apply.
 type View struct {
 	sessions map[string]*Session
+	// fresh is how many went stale since the view last forgot any, and
+	// forgotten how many it did not keep.
+	fresh, forgotten int
 }
 
 var _ views.View = (*View)(nil)
@@ -56,7 +71,8 @@ func NewView() *View { return &View{sessions: make(map[string]*Session)} }
 // Apply changes the view by one event. Events of other kinds leave it as it
 // was. An event of its own that it cannot read, or that names a session it
 // does not hold, or registers one twice, is an error: the log disagrees with
-// itself.
+// itself. Once it has forgotten sessions, what is said of one that it does not
+// hold is left out instead.
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
 	case TypeRegistered:
@@ -75,7 +91,7 @@ func (v *View) Apply(e eventlog.Event) error {
 	case TypeHeartbeat:
 		var d heartbeatData
 		s, err := v.own(e, &d, &d.SessionID)
-		if err != nil {
+		if err != nil || s == nil {
 			return err
 		}
 		s.LastSeen, s.StaleAt = e.Time, d.StaleAt
@@ -86,20 +102,51 @@ func (v *View) Apply(e eventlog.Event) error {
 	case TypeStale:
 		var d staleData
 		s, err := v.own(e, &d, &d.SessionID)
-		if err != nil {
+		if err != nil || s == nil {
 			return err
 		}
 		s.Stale, s.MarkedStaleAt = true, e.Time
+		if v.fresh++; v.fresh >= keptSlack {
+			v.forget(e.Time)
+		}
 	}
 	return nil
 }
 
-// own decodes e's data into d and returns the session its id names.
+// forget gives up the sessions the view need not keep at now, the time of the
+// event it applies: every view of one log keeps the same.
+func (v *View) forget(now time.Time) {
+	v.fresh = 0
+	var stale []*Session
+	for _, s := range v.sessions {
+		if s.Stale {
+			stale = append(stale, s)
+		}
+	}
+	slices.SortFunc(stale, func(a, b *Session) int {
+		return cmp.Or(b.MarkedStaleAt.Compare(a.MarkedStaleAt), cmp.Compare(a.ID, b.ID))
+	})
+	for _, s := range stale[min(keptLatest, len(stale)):] {
+		if now.Sub(s.MarkedStaleAt) > keptFor {
+			delete(v.sessions, s.ID)
+			v.forgotten++
+		}
+	}
+}
+
+// Forgotten returns how many stale sessions the view no longer holds.
+func (v *View) Forgotten() int { return v.forgotten }
+
+// own decodes e's data into d and returns the session its id names, or nil
+// when it may be one the view has forgotten.
 func (v *View) own(e eventlog.Event, d any, id *string) (*Session, error) {
 	if err := decode(e, d); err != nil {
 		return nil, err
 	}
 	s, ok := v.sessions[*id]
+	if !ok && v.forgotten > 0 {
+		return nil, nil
+	}
 	if !ok {
 		return nil, fmt.Errorf("agentsession: %s names session %q, which was never registered", e.Type, *id)
 	}
@@ -129,8 +176,8 @@ func (v *View) Session(id string) (Session, bool) {
 	return *s, true
 }
 
-// Sessions returns every session, stale ones included, by agent name, then
-// by when they registered.
+// Sessions returns every session the view holds, stale ones included, by agent
+// name, then by when they registered.
 func (v *View) Sessions() []Session {
 	out := make([]Session, 0, len(v.sessions))
 	for _, s := range v.sessions {
@@ -173,11 +220,15 @@ func (v *View) Due(now time.Time) []Session {
 }
 
 type snapshot struct {
-	Sessions []Session `json:"sessions"`
+	Sessions  []Session `json:"sessions"`
+	Fresh     int       `json:"fresh,omitempty"`
+	Forgotten int       `json:"forgotten,omitempty"`
 }
 
 // Snapshot returns the whole state.
-func (v *View) Snapshot() ([]byte, error) { return json.Marshal(snapshot{Sessions: v.Sessions()}) }
+func (v *View) Snapshot() ([]byte, error) {
+	return json.Marshal(snapshot{Sessions: v.Sessions(), Fresh: v.fresh, Forgotten: v.forgotten})
+}
 
 // Restore replaces the state with one Snapshot returned.
 func (v *View) Restore(b []byte) error {
@@ -192,6 +243,6 @@ func (v *View) Restore(b []byte) error {
 		}
 		sessions[s.ID] = &s
 	}
-	v.sessions = sessions
+	v.sessions, v.fresh, v.forgotten = sessions, snap.Fresh, snap.Forgotten
 	return nil
 }
