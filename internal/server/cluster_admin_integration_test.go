@@ -100,7 +100,7 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 		{"GET", "/v1/customers/acme/agents", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers/acme/blockers", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers/globex/blockers", viewer, "", http.StatusNotFound},
-		{"GET", "/v1/customers", viewer, "", http.StatusForbidden},
+		{"GET", "/v1/customers", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers", admin, "", http.StatusOK},
 		{"POST", "/v1/customers", admin, `{"customer_id": "globex"}`, http.StatusOK},
 		{"GET", "/v1/customers/globex/blockers", viewer, "", http.StatusOK},
@@ -118,9 +118,8 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 	if n := len(got.GetCustomers()); n != 2 || got.GetCustomers()[0].GetId() != "acme" {
 		t.Errorf("ListCustomers = %v, want acme then globex", got.GetCustomers())
 	}
-	_, err = client.ListCustomers(withBearer(t, viewer), &adminv1.ListCustomersRequest{})
-	if status.Code(err) != codes.PermissionDenied {
-		t.Errorf("ListCustomers as a viewer = %v, want PermissionDenied", err)
+	if _, err = client.ListCustomers(withBearer(t, viewer), &adminv1.ListCustomersRequest{}); err != nil {
+		t.Errorf("ListCustomers as a viewer = %v; a viewer may read every customer", err)
 	}
 }
 

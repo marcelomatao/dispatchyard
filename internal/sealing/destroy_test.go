@@ -19,10 +19,10 @@ func TestDestroyedKeyMakesOldFieldsUnreadable(t *testing.T) {
 	if err := k.DestroyKey(ctx, alice); err != nil {
 		t.Fatalf("destroy: %v", err)
 	}
-	if _, err := k.Decrypt(ctx, alice, aliceField, []byte("ev-1/f")); !errors.Is(err, ErrKeyDestroyed) {
+	if _, err := k.Decrypt(ctx, alice, "r", aliceField, []byte("ev-1/f")); !errors.Is(err, ErrKeyDestroyed) {
 		t.Errorf("decrypt after destroy: err = %v, want ErrKeyDestroyed", err)
 	}
-	if got, err := k.Decrypt(ctx, bob, bobField, []byte("ev-1/f")); err != nil || string(got) != "bob's secret" {
+	if got, err := k.Decrypt(ctx, bob, "r", bobField, []byte("ev-1/f")); err != nil || string(got) != "bob's secret" {
 		t.Errorf("another customer's field after destroy: %q, %v", got, err)
 	}
 }
@@ -34,7 +34,7 @@ func TestDestroyedCustomerIsNotReKeyed(t *testing.T) {
 	if err := k.DestroyKey(ctx, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Encrypt(ctx, alice, []byte("new"), []byte("f")); !errors.Is(err, ErrKeyDestroyed) {
+	if _, err := k.Encrypt(ctx, alice, "r", []byte("new"), []byte("f")); !errors.Is(err, ErrKeyDestroyed) {
 		t.Errorf("encrypt after destroy: err = %v, want ErrKeyDestroyed", err)
 	}
 	if _, err := store.Get(ctx, alice); !errors.Is(err, ErrKeyDestroyed) {
@@ -54,7 +54,7 @@ func TestDestroyKeyForACustomerWithNoKeyBlocksTheirFirstKey(t *testing.T) {
 	if err := k.DestroyKey(ctx, alice); err != nil {
 		t.Fatalf("destroy twice: %v", err)
 	}
-	if _, err := k.Encrypt(ctx, alice, []byte("x"), nil); !errors.Is(err, ErrKeyDestroyed) {
+	if _, err := k.Encrypt(ctx, alice, "r", []byte("x"), nil); !errors.Is(err, ErrKeyDestroyed) {
 		t.Errorf("encrypt: err = %v, want ErrKeyDestroyed", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestDestroyedKeyLeavesTheChainWhole(t *testing.T) {
 		t.Fatalf("chain after destroying the key: %v", err)
 	}
 	for _, e := range chain[:3] {
-		if _, err := k.Decrypt(ctx, alice, e.Data, []byte(e.ID+"/data")); !errors.Is(err, ErrKeyDestroyed) {
+		if _, err := k.Decrypt(ctx, alice, "r", e.Data, []byte(e.ID+"/data")); !errors.Is(err, ErrKeyDestroyed) {
 			t.Errorf("%s: err = %v, want ErrKeyDestroyed", e.ID, err)
 		}
 	}

@@ -43,6 +43,9 @@ type leaseRow struct {
 	Requested, Moved, Asks *stamp
 	// Change is the size of the change its step claimed at release.
 	Change string
+	// Review says that a person should review the change, for one far larger
+	// than usual.
+	Review string
 }
 
 // changeRow is one kind of step's change size, per commit.
@@ -142,6 +145,9 @@ func leaseRowOf(l lease.Lease) leaseRow {
 	}
 	if c := l.Change; c != nil {
 		row.Change = changeText(*c)
+		if l.OverUsual > 0 {
+			row.Review = fmt.Sprintf("Far larger than usual: 95%% of its kind stay within %d lines. A person should review it.", l.OverUsual)
+		}
 	}
 	return row
 }

@@ -1,0 +1,35 @@
+{{define "content"}}
+{{with .Page}}
+<p>The broker learns these from its own log. A value with few runs behind it is weak. An admin can put back the version before it; the broker then learns it anew, from later runs only.</p>
+{{- range .Loops}}
+<h2>{{if eq .Name "sizes"}}Step sizes{{else if eq .Name "models"}}How models do at each class of task{{else if eq .Name "changes"}}How large changes are{{else if eq .Name "quota"}}How fast quotas are used{{else if eq .Name "placement"}}How machines run steps{{else}}{{.Name}}{{end}}</h2>
+<div id="loop-{{.Name}}">
+{{- range .Rows}}
+<section class="rule" id="{{.ID}}">
+<dl>
+<dt>Of</dt><dd><ul>{{range .Of}}<li class="agent-text">{{.}}</li>{{end}}</ul></dd>
+{{if .Value}}<dt>Learned</dt><dd class="answer">{{.Value}}</dd>
+<dt>From</dt><dd class="runs">{{.Runs}} {{if eq .Runs 1}}run{{else}}runs{{end}}{{if .Weak}} <strong class="weak">weak</strong>{{end}}</dd>
+<dt>Why</dt><dd>{{.Why}}</dd>
+{{else}}<dt>Learned</dt><dd class="answer">nothing: every version was rolled back</dd>{{end}}
+</dl>
+<p>{{if .Value}}Version {{.Version}}, since <time datetime="{{.At.ISO}}">{{.At.Text}}</time>. {{end}}{{if .Used}}In use.{{else}}Not in use: the fixed value applies until the settings turn it on.{{end}}</p>
+{{with .RolledBackBy}}<p class="rolled-back">{{.}} rolled a version back{{end}}{{with .RolledBackAt}} on <time datetime="{{.ISO}}">{{.Text}}</time>.</p>{{end}}
+{{if and .Value $.Page.RollBack}}
+<p class="before">Before it: {{if .HasBefore}}{{.Before}}{{else}}nothing, so the fixed value{{end}}.</p>
+<form method="post" action="{{$.Page.RollBack}}" class="once inline">
+<input type="hidden" name="token" value="{{$.Page.Token}}">
+<input type="hidden" name="loop" value="{{.Loop}}">
+{{range .Of}}<input type="hidden" name="of" value="{{.}}">
+{{end}}<input type="hidden" name="version" value="{{.Version}}">
+<button type="submit">Roll back</button>
+</form>
+{{end}}
+</section>
+{{- end}}
+</div>
+{{- else}}
+<p id="nothing-learned">Nothing yet. It takes 10 measured runs of a step, or one that reaches its cap, to learn its size.</p>
+{{- end}}
+{{end}}
+{{end}}
