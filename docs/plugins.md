@@ -29,7 +29,8 @@ Each plugin's program comes with two files beside it:
 
   A kind is one of `agent_protocol`, `runner`, `model_account`, `notifier`,
   `identity`, `vault` and `policy`; a need's kind is `setting`, `secret` or
-  `network`.
+  `network`. A need with `"optional": true` has a default, which its reason
+  names, and the plugin starts without a grant for it.
 
 - `PROGRAM.sig`, the publisher's Ed25519 signature, in base64, over the
   program's SHA-256 and the manifest together. Changing either one after
@@ -131,8 +132,8 @@ file, and name it in the settings:
 
 A secret's grant is the path of a file that holds it, readable by its owner
 only. A plugin must be signed by the publisher its entry names. When it
-needs something its entry does not grant, it does not start: grant it, or
-leave the plugin out. A grant its manifest does not name is not passed on.
+needs something its entry does not grant, and the need is not optional, it
+does not start: grant it, or leave the plugin out. A grant its manifest does not name is not passed on.
 
 At start, the broker checks every plugin in the file this way, without
 starting any, and refuses to start, naming the plugin, if one would fail.

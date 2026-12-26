@@ -95,6 +95,7 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if err := runner.Signed(cfg.steps, req); err != nil {
 		return err
 	}
+	req = cfg.floor.Raise(req)
 	stop := make(chan time.Duration, 1)
 	done, err := r.steps.Begin(req.GetLeaseId(), func(grace time.Duration) {
 		select {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -99,6 +100,10 @@ func Grace(r *runnerv1.StopRequest) time.Duration {
 
 // Steps are the steps a runner runs now, by lease.
 type Steps struct {
+	// MinGrace is the least time a stopped step has to end, whatever the
+	// broker asks; zero means DefaultGrace.
+	MinGrace time.Duration
+
 	mu      sync.Mutex
 	running map[string]func(grace time.Duration)
 }
@@ -123,7 +128,9 @@ func (s *Steps) Begin(lease string, stop func(grace time.Duration)) (done func()
 	}, nil
 }
 
-// Stop stops lease's step, giving it grace to end. It refuses, as
+// Stop stops lease's step, giving it grace to end, and at least MinGrace,
+// so that it can save its work, and writes that it was
+// asked to on standard error, which is the runner's own log. It refuses, as
 // NotFound, a lease with no running step.
 func (s *Steps) Stop(lease string, grace time.Duration) error {
 	s.mu.Lock()
@@ -132,6 +139,12 @@ func (s *Steps) Stop(lease string, grace time.Duration) error {
 	if !ok {
 		return status.Errorf(codes.NotFound, "runner: lease %s runs no step", lease)
 	}
+	least := s.MinGrace
+	if least == 0 {
+		least = DefaultGrace
+	}
+	grace = max(grace, least)
+	fmt.Fprintf(os.Stderr, "runner: the broker asked to stop lease %s's step; it has %v to end\n", lease, grace)
 	stop(grace)
 	return nil
 }

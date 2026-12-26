@@ -232,7 +232,8 @@ func (x *StepSignature) GetEd25519() []byte {
 	return nil
 }
 
-// Caps are what a step may use, from its lease. Zero is no cap.
+// Caps are what a step may use, from its lease. Zero is no cap. A runner may
+// hold a step at more than it is asked, when its grants set a floor.
 type Caps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Memory the step is held at: above it the step is slowed and its
@@ -572,7 +573,7 @@ type StopRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	LeaseId string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
 	// How long the step has to end once asked, before it is killed. Unset
-	// or zero is ten seconds.
+	// or zero is ten seconds, and a runner may give longer than it is asked.
 	Grace         *durationpb.Duration `protobuf:"bytes,2,opt,name=grace,proto3" json:"grace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

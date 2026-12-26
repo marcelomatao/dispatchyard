@@ -51,7 +51,8 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 	client := fake.NewClientset()
 	r := New()
 	r.pollEvery, r.startTimeout = 10*time.Millisecond, 5*time.Second
-	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true}, steps: steps}
+	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true}, steps: steps,
+		floor: runner.Floor{MemoryBytes: runner.DefaultMinMemory, CPUMillis: runner.DefaultMinCPUMillis}}
 	dir, err := os.MkdirTemp("", "dyk") // short, for a unix socket's path
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +237,7 @@ func TestStopDeletesThePodWithTheGrace(t *testing.T) {
 	if status.Code(err) != codes.AlreadyExists {
 		t.Errorf("a second step under the lease: %v, want AlreadyExists", err)
 	}
-	if _, err := w.runner.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1", Grace: durationpb.New(2 * time.Second)}); err != nil {
+	if _, err := w.runner.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1", Grace: durationpb.New(12 * time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	r := wait(t, done)
@@ -258,8 +259,8 @@ func TestStopDeletesThePodWithTheGrace(t *testing.T) {
 			orphaned = true
 		}
 	}
-	if grace != 2 || !orphaned {
-		t.Errorf("the pod deleted with grace %d, the job first: %v; want 2 and true", grace, orphaned)
+	if grace != 12 || !orphaned {
+		t.Errorf("the pod deleted with grace %d, the job first: %v; want 12 and true", grace, orphaned)
 	}
 }
 
@@ -285,6 +286,19 @@ func TestExitedTellsAKillFromAFailure(t *testing.T) {
 	}
 	if s.exited(pod(runningStatus())) != nil {
 		t.Error("a running step has exited")
+	}
+}
+
+// A step's pod asks for the runner's floor when the broker asks for less.
+func TestRunAsksForAtLeastItsFloor(t *testing.T) {
+	w := newKubeWorld(t)
+	if _, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-1", Argv: []string{"x"},
+		Caps: &runnerv1.Caps{MemoryHighBytes: 1, CpuMillis: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	res := w.job(t, jobA1).Spec.Template.Spec.Containers[0].Resources
+	if m, c := res.Requests.Memory().Value(), res.Limits.Cpu().MilliValue(); m != 64<<20 || c != 100 {
+		t.Errorf("memory %d and cpu %d, want the floor", m, c)
 	}
 }
 
@@ -405,9 +419,9 @@ func (w *kubeWorld) listed(t *testing.T, n int) {
 	t.Fatal("the runner never looked for the pod")
 }
 
-// A grace under a second is a second: zero would remove the pod while
-// its step may still run.
-func TestASubSecondGraceIsASecond(t *testing.T) {
+// A grace shorter than a runner's least is the least: the step has time to
+// save its work, however little the broker asks for.
+func TestAShortGraceIsTheLeastOne(t *testing.T) {
 	w := newKubeWorld(t)
 	done := w.start(t, "lse_A1", "sleep", "60")
 	w.job(t, jobA1)
@@ -417,8 +431,8 @@ func TestASubSecondGraceIsASecond(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(t, done)
-	if g := w.podGrace(); g != 1 {
-		t.Errorf("the pod was deleted with grace %d, want 1", g)
+	if g := w.podGrace(); g != 10 {
+		t.Errorf("the pod was deleted with grace %d, want 10", g)
 	}
 }
 
@@ -430,15 +444,15 @@ func TestAStepStoppedBeforeItBeginsHasItsPodDeleted(t *testing.T) {
 	w.job(t, jobA1)
 	w.pod(t, jobA1, corev1.PodStatus{Phase: corev1.PodPending})
 	w.listed(t, 2)
-	if _, err := w.runner.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1", Grace: durationpb.New(3 * time.Second)}); err != nil {
+	if _, err := w.runner.Stop(t.Context(), &runnerv1.StopRequest{LeaseId: "lse_A1", Grace: durationpb.New(13 * time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	r := wait(t, done)
 	if r.err != nil || r.unit != "" || r.exited.GetSignal() != "TERM" {
 		t.Errorf("a step stopped before it began: %+v, %v", r, r.exited)
 	}
-	if g := w.podGrace(); g != 3 {
-		t.Errorf("its pod was deleted with grace %d, want 3", g)
+	if g := w.podGrace(); g != 13 {
+		t.Errorf("its pod was deleted with grace %d, want 13", g)
 	}
 }
 

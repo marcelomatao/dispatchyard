@@ -50,6 +50,8 @@ type Need struct {
 	Kind string `json:"kind"`
 	// Why says what for, to the admin who approves it.
 	Why string `json:"why"`
+	// Optional says the plugin starts without it, at a default Why names.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // ParseManifest reads a manifest and checks it.

@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
@@ -52,6 +53,8 @@ type config struct {
 	nodes map[string]bool
 	// steps checks that an agent signed each step.
 	steps *stepsign.Checker
+	// floor is the least a step is held at.
+	floor runner.Floor
 }
 
 // The client's request rate: each running step reads its pod about once
@@ -62,8 +65,8 @@ const (
 	clientBurst = 100
 )
 
-// configure checks the grants, api, namespace, image, nodes and step_keys, and makes a
-// client with the service account in saDir. It is rest.InClusterConfig
+// configure checks the grants, api, namespace, image, nodes, step_keys and
+// min_caps, and makes a client with the service account in saDir. It is rest.InClusterConfig
 // with the API server's address granted, since the plugin starts with no
 // environment to find it in.
 func configure(g map[string]string, saDir string) (*config, error) {
@@ -95,6 +98,10 @@ func configure(g map[string]string, saDir string) (*config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kuberunner: %w", err)
 	}
+	floor, err := runner.ParseFloor(g["min_caps"])
+	if err != nil {
+		return nil, fmt.Errorf("kuberunner: %w", err)
+	}
 	token, ca := filepath.Join(saDir, "token"), filepath.Join(saDir, "ca.crt")
 	for _, f := range []string{token, ca} {
 		if _, err := os.Stat(f); err != nil {
@@ -112,7 +119,7 @@ func configure(g map[string]string, saDir string) (*config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kuberunner: %w", err)
 	}
-	return &config{client: client, namespace: g["namespace"], image: g["image"], nodes: nodes, steps: steps}, nil
+	return &config{client: client, namespace: g["namespace"], image: g["image"], nodes: nodes, steps: steps, floor: floor}, nil
 }
 
 // enforceLabel is the label by which a namespace enforces a Pod Security

@@ -8,6 +8,7 @@
     {"name": "image", "kind": "setting", "why": "the image steps run in, as user 65532, best named by its digest"},
     {"name": "nodes", "kind": "setting", "why": "the nodes steps may run on, by name, or customer/name for one customer's own, separated by spaces or lines; a lease on any other machine is refused"},
     {"name": "step_keys", "kind": "setting", "why": "the public keys each customer's agents sign their steps with, as customer=KEY, one to a line, so that no step runs that an agent did not send; or none, to run steps no agent signed"},
+    {"name": "min_caps", "kind": "setting", "optional": true, "why": "the least a step is held at, whatever the broker asks, as memory_bytes=N and cpu_millis=N; 64 MiB and a tenth of a core when not granted"},
     {"name": "cluster", "kind": "network", "why": "the cluster's API server"}
   ]
 }

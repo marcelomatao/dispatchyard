@@ -75,6 +75,9 @@ func TestStepsRunOneStepALease(t *testing.T) {
 	if err := s.Stop("l_01", Grace(&runnerv1.StopRequest{})); err != nil || stopped != DefaultGrace {
 		t.Errorf("Stop = %v, stopped with grace %v, want %v", err, stopped, DefaultGrace)
 	}
+	if err := s.Stop("l_01", Grace(&runnerv1.StopRequest{Grace: durationpb.New(time.Millisecond)})); err != nil || stopped != DefaultGrace {
+		t.Errorf("Stop at once = %v, stopped with grace %v, want %v", err, stopped, DefaultGrace)
+	}
 	if g := Grace(&runnerv1.StopRequest{Grace: durationpb.New(time.Minute)}); g != time.Minute {
 		t.Errorf("Grace = %v, want a minute", g)
 	}
