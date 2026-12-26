@@ -37,8 +37,9 @@ const chromeBinEnv = "DISPATCHYARD_TEST_CHROME_BIN"
 // the operator, who signs in through Dex as a member of "authors", made
 // operators up to level D, finds them listed level D first, reads the D
 // one with its evidence as plain text, answers it, and finds the answer
-// on the blocker, the agent on the agents page and the answer at the top
-// of the timeline. No page script fails and the policy refuses nothing.
+// on the blocker. Then they put in a rule, which answers the next blocker of
+// its kind, and write the judgment agent's notes, and find the agent on the
+// agents page and all of it on the timeline. No page script fails and the policy refuses nothing.
 func TestE2EBoardInABrowser(t *testing.T) {
 	ctx := startChrome(t)
 	messages := consoleOf(ctx, t)
@@ -137,6 +138,36 @@ func TestE2EBoardInABrowser(t *testing.T) {
 		t.Error("an answered blocker still offers its answer form")
 	}
 
+	// A rule: put in as a file, confirmed with one press, and then a
+	// blocker it covers has its answer at once.
+	do(ctx, t, chromedp.Click(chromedp.CSS(`header a[href^="/board/rules"]`)),
+		chromedp.WaitVisible(chromedp.ID("add-rules")),
+		chromedp.SetValue(chromedp.ID("file"), `{"rules": [{"kind": "rename-dashboard", "repo": "acme/app",
+			"options": ["yes", "no"], "answer": "no", "reason": "links to it would break"}]}`),
+		chromedp.Click(chromedp.CSS("#add-rules button")),
+		chromedp.WaitVisible(chromedp.CSS("#rules-waiting section.rule")),
+		chromedp.Click(chromedp.CSS("#rules-waiting section.rule form button")),
+		chromedp.WaitVisible(chromedp.CSS("#rules-in-force section.rule")))
+	ruled := as.raise(t, ca, base+"/mcp", map[string]any{
+		"question": "Rename this dashboard too?", "options": []string{"yes", "no"},
+		"holds_up": "the dashboard", "level": "A", "kind": "rename-dashboard", "repo": "acme/app",
+		"evidence": []map[string]any{{"seen_at": time.Now().UTC().Format(time.RFC3339), "text": "it has no title"}},
+	})[0]
+	do(ctx, t, chromedp.Navigate(base+"/board/blockers/"+ruled+"?customer=acme"), chromedp.WaitVisible(chromedp.ID("answer")))
+	if a := read(ctx, t, chromedp.Text(chromedp.ID("answer"))); !strings.Contains(a, "links to it would break") {
+		t.Errorf("the rule's answer reads %q, want its reason", a)
+	}
+
+	// The notes for the judgment agent, kept as they were written.
+	do(ctx, t, chromedp.Click(chromedp.CSS(`header a[href^="/board/notes"]`)),
+		chromedp.WaitVisible(chromedp.CSS("textarea#notes")),
+		chromedp.SetValue(chromedp.ID("notes"), "Prefer what is easy to undo."),
+		chromedp.Click(chromedp.CSS("form.once button")),
+		chromedp.WaitVisible(chromedp.ID("notes-by")))
+	if by := read(ctx, t, chromedp.Text(chromedp.ID("notes-by"))); !strings.Contains(by, "Version 1, by kilgore@kilgore.trout") {
+		t.Errorf("the notes say %q, want who wrote them", by)
+	}
+
 	// The agents page and the timeline, newest first.
 	do(ctx, t, chromedp.Click(chromedp.CSS(`header a[href^="/board/agents"]`)),
 		chromedp.WaitVisible(chromedp.ID("agents")))
@@ -146,8 +177,11 @@ func TestE2EBoardInABrowser(t *testing.T) {
 	do(ctx, t, chromedp.Click(chromedp.CSS(`header a[href^="/board/events"]`)),
 		chromedp.WaitVisible(chromedp.ID("events")))
 	top := read(ctx, t, chromedp.Text(chromedp.CSS("#events tbody tr")))
-	if !strings.Contains(top, "dev.dispatchyard.answer.recorded") || !strings.Contains(top, high) {
-		t.Errorf("the timeline's top row is %q, want the answer to %s", top, high)
+	if !strings.Contains(top, "dev.dispatchyard.judgment.notes") {
+		t.Errorf("the timeline's top row is %q, want the notes", top)
+	}
+	if all := read(ctx, t, chromedp.Text(chromedp.ID("events"))); !strings.Contains(all, "dev.dispatchyard.answer.recorded") || !strings.Contains(all, high) {
+		t.Errorf("the timeline does not show the answer to %s", high)
 	}
 
 	// The leases page: with no machine, two steps wait, the urgent one

@@ -12,6 +12,8 @@ import (
 // to grant it on, or, when neither is set, why it waits.
 type decision struct {
 	machine, account, reason string
+	// room is what is held on the machine for the step.
+	room Room
 }
 
 // admit decides, in code alone, whether lease l can be granted now and
@@ -38,19 +40,29 @@ func (v *View) admit(l Lease, now time.Time) decision {
 		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
 	}
 	if l.Step.Kind == "model_call" {
-		return v.admitCall()
+		if v.waits(l, now) {
+			if d, forecast := v.admitWaiting(now); forecast {
+				return d
+			}
+		}
+		return v.admitCall(now)
 	}
-	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate), now)
+	return v.admitStep(l.Step.Kind, v.size(l), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
-// left, among those with every quota left.
-func (v *View) admitCall() decision {
+// left, among those with every quota left. A quota that has reset by now,
+// when now is given, is all there.
+func (v *View) admitCall(now time.Time) decision {
 	best, bestLeft := "", -1.0
 	for _, a := range v.resources.Accounts() {
 		left := math.Inf(1)
 		for _, q := range a.Quotas {
-			left = min(left, float64(q.Room())/float64(q.Limit))
+			if now.IsZero() || now.Before(q.ResetsAt) {
+				left = min(left, float64(q.Room())/float64(q.Limit))
+			} else {
+				left = min(left, 1)
+			}
 		}
 		if left > 0 && left > bestLeft {
 			best, bestLeft = a.Name, left
@@ -64,14 +76,21 @@ func (v *View) admitCall() decision {
 
 // admitStep picks the machine with the most memory left after the step,
 // among those not tight that have size free and stay below the tight line
-// with it. A machine whose last report is older than the policy's
+// with it, and, where the policy goes by what was learned, among the ones of
+// them that run steps of kind best. A machine whose last report is older than the policy's
 // StaleAfter is passed over: its agent may have stopped.
-func (v *View) admitStep(size Amounts, now time.Time) decision {
+func (v *View) admitStep(kind string, size Room, now time.Time) decision {
 	machines := v.resources.Machines()
 	if len(machines) == 0 {
 		return decision{reason: "no machine has reported its room"}
 	}
-	best, bestLeft, anyEased, anyFresh := "", uint64(0), false, false
+	type fit struct {
+		name string
+		left uint64
+		cost float64
+	}
+	var fits []fit
+	anyEased, anyFresh, least := false, false, math.Inf(1)
 	for _, m := range machines {
 		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
 			continue
@@ -90,13 +109,18 @@ func (v *View) admitStep(size Amounts, now time.Time) decision {
 			fraction(m.Disk.Total-disk, m.Disk.Total) >= v.policy.EnterTight {
 			continue
 		}
-		if best == "" || mem > bestLeft {
-			best, bestLeft = m.Name, mem
+		f := fit{name: m.Name, left: mem, cost: v.paceCost(m.Name, kind, now)}
+		fits, least = append(fits, f), min(least, f.cost)
+	}
+	best, bestLeft := "", uint64(0)
+	for _, f := range fits {
+		if f.cost <= least*paceBand && (best == "" || f.left > bestLeft) {
+			best, bestLeft = f.name, f.left
 		}
 	}
 	switch {
 	case best != "":
-		return decision{machine: best}
+		return decision{machine: best, room: size}
 	case !anyFresh:
 		return decision{reason: fmt.Sprintf("no machine has reported its room in the last %s", v.policy.StaleAfter)}
 	case !anyEased:
@@ -116,9 +140,8 @@ func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
 		if l.Machine != m.Name || !l.State.HoldsRoom() || (l.State != Granted && !l.GrantedAt.After(m.ReportedAt)) {
 			continue
 		}
-		s := v.policy.size(l.Step.Kind, l.Estimate)
-		mem -= min(mem, s.MemoryBytes)
-		disk -= min(disk, s.DiskBytes)
+		mem -= min(mem, l.Room.MemoryBytes)
+		disk -= min(disk, l.Room.DiskBytes)
 	}
 	return mem, disk
 }

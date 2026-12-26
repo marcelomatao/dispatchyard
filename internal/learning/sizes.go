@@ -1,0 +1,169 @@
+package learning
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+)
+
+const (
+	// MinRuns is how many measured runs of a step it takes to learn its
+	// size; until then its kind's floor applies, unless a run hits its cap.
+	MinRuns = 10
+	// recentRuns is how many of the latest runs count.
+	recentRuns = 50
+	// recentHits is how many runs after one that hit its cap the raise it
+	// caused stays, whatever the others needed.
+	recentHits = MinRuns
+	// hitTimes is what a step that hit its cap is taken to need, in caps:
+	// how much more it would have used is not known.
+	hitTimes = 1.5
+	// unit is what sizes are rounded up to.
+	unit = 64 << 20
+)
+
+// Sizes learns how much memory and disk each step needs, by its kind,
+// repository and command: a high percentile of its recent runs plus a
+// margin that shrinks as runs pile up. A run that hit its cap raises the
+// size at once.
+type Sizes struct {
+	leases *lease.Service
+	values *learned.Service
+	policy lease.Policy
+}
+
+// NewSizes returns the loop on store. policy bounds the sizes; one with no
+// floors is lease.DefaultPolicy.
+func NewSizes(store eventlog.Store, clock func() time.Time, policy lease.Policy) *Sizes {
+	if len(policy.Floors) == 0 {
+		policy = lease.DefaultPolicy()
+	}
+	return &Sizes{leases: lease.NewService(store, lease.Options{Clock: clock, Policy: policy}),
+		values: learned.NewService(store, clock), policy: policy}
+}
+
+// Name is lease.SizesLoop.
+func (*Sizes) Name() string { return lease.SizesLoop }
+
+// run is what one run of a step used.
+type run struct {
+	at           time.Time
+	memory, disk uint64
+	hit          bool
+}
+
+// Learn is Loop's.
+func (s *Sizes) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
+	runs := map[string][]run{} // by the step, as sizeKey has it
+	if err := s.leases.Read(ctx, c, func(v *lease.View) {
+		for _, l := range v.Leases() {
+			if r, ok := runOf(l); ok {
+				k := strings.Join(lease.SizeOf(l.Step), "\x00")
+				runs[k] = append(runs[k], r)
+			}
+		}
+	}); err != nil {
+		return 0, fmt.Errorf("sizes: read the leases: %w", err)
+	}
+	var out []learned.New
+	if err := s.values.Read(ctx, c, func(v *learned.View) {
+		for k, rs := range runs {
+			of := strings.Split(k, "\x00")
+			known, _ := v.Of(lease.SizesLoop, of...)
+			if n, ok := s.next(of, known, rs); ok {
+				out = append(out, n)
+			}
+		}
+	}); err != nil {
+		return 0, fmt.Errorf("sizes: read the values: %w", err)
+	}
+	if len(out) == 0 || ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	slices.SortFunc(out, func(a, b learned.New) int { return slices.Compare(a.Of, b.Of) })
+	return s.values.Put(ctx, c, lease.SizesLoop, out)
+}
+
+// runOf is what lease l's step used, once its node agent measured it: a
+// run that nobody measured teaches nothing.
+func runOf(l lease.Lease) (run, bool) {
+	if l.State != lease.Released || l.Machine == "" || l.Peak == nil || *l.Peak == 0 || l.Room.MemoryBytes == 0 {
+		return run{}, false
+	}
+	r := run{at: l.MovedAt, memory: *l.Peak, disk: l.Used.DiskBytes}
+	// A step held at its cap is measured at it, or a little under.
+	if r.memory >= l.Room.MemoryBytes-l.Room.MemoryBytes/32 {
+		r.hit, r.memory = true, uint64(hitTimes*float64(l.Room.MemoryBytes))
+	}
+	return r, true
+}
+
+// next is the size to put in force from rs, a step's runs, given what is
+// known of it, if it is to change.
+func (s *Sizes) next(of []string, known learned.Learned, rs []run) (learned.New, bool) {
+	rs = slices.DeleteFunc(slices.Clone(rs), func(r run) bool { return !r.at.After(known.RolledBackAt) })
+	slices.SortStableFunc(rs, func(a, b run) int { return a.at.Compare(b.at) })
+	rs = rs[max(0, len(rs)-recentRuns):]
+	raised, hits := uint64(0), 0
+	for i, r := range rs {
+		if r.hit {
+			hits++
+			if i >= len(rs)-recentHits {
+				raised = max(raised, r.memory)
+			}
+		}
+	}
+	if len(rs) < MinRuns && raised == 0 {
+		return learned.New{}, false
+	}
+	var size lease.Room
+	why := fmt.Sprintf("a run hit its cap; %d of the last %d runs did", hits, len(rs))
+	if len(rs) >= MinRuns {
+		margin := 1.1 + 1/math.Sqrt(float64(len(rs)))
+		size.MemoryBytes = uint64(margin * float64(p95(rs, func(r run) uint64 { return r.memory })))
+		size.DiskBytes = uint64(margin * float64(p95(rs, func(r run) uint64 { return r.disk })))
+		if raised <= size.MemoryBytes {
+			why = fmt.Sprintf("the 95th percentile of the last %d runs, plus %.0f%%", len(rs), (margin-1)*100)
+		}
+	}
+	_, most := s.policy.Bounds(of[0])
+	raised = min(raised, most.MemoryBytes)
+	size.MemoryBytes = max(size.MemoryBytes, raised)
+	size.MemoryBytes, size.DiskBytes = roundUp(size.MemoryBytes), roundUp(size.DiskBytes)
+	size = s.policy.Within(of[0], size)
+	if now, ok := known.Now(); ok {
+		var is lease.Room
+		if json.Unmarshal(now.Data, &is) == nil && near(is.MemoryBytes, size.MemoryBytes) && near(is.DiskBytes, size.DiskBytes) &&
+			raised <= is.MemoryBytes {
+			return learned.New{}, false
+		}
+	}
+	return learned.New{Of: of, Data: size, Runs: len(rs), Why: why, After: known.Last, RolledBackAt: known.RolledBackAt}, true
+}
+
+// p95 is the 95th percentile of what of says of rs, by the nearest rank.
+func p95(rs []run, of func(run) uint64) uint64 {
+	all := make([]uint64, len(rs))
+	for i, r := range rs {
+		all[i] = of(r)
+	}
+	slices.SortFunc(all, cmp.Compare)
+	return all[int(math.Ceil(0.95*float64(len(all))))-1]
+}
+
+func roundUp(n uint64) uint64 { return (n + unit - 1) / unit * unit }
+
+// near reports whether b is within a tenth of a: too little to be worth a
+// new version.
+func near(a, b uint64) bool {
+	return math.Abs(float64(a)-float64(b)) <= float64(a)/10
+}

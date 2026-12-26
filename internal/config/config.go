@@ -189,6 +189,26 @@ type Settings struct {
 	// that tells people of each blocker only a person may answer, in
 	// either mode; empty tells no one but the board.
 	NotifierPlugin string `json:"notifier_plugin"`
+	// ModelAccountsPlugin is the name, in plugins_file, of the model-account
+	// plugin that calls models for the broker, in either mode, and says what
+	// is left of its accounts' quotas; empty calls none.
+	ModelAccountsPlugin string `json:"model_accounts_plugin"`
+	// JudgmentModel turns on the judgment agent, in either mode: the model
+	// that answers the blockers of levels A and B that no rule covers, as
+	// "account/model", with an account and a model of the model-account
+	// plugin. JudgmentTopModel, written the same way, is asked what the first
+	// is not sure of; empty asks no second one. JudgmentCallsAnHour is the
+	// most model calls it makes for a customer in an hour, 2 to 10000; empty
+	// means 60.
+	JudgmentModel       string `json:"judgment_model"`
+	JudgmentTopModel    string `json:"judgment_top_model"`
+	JudgmentCallsAnHour string `json:"judgment_calls_an_hour"`
+	// PolicyPlugins names, in either mode, the plugin that decides by the
+	// policies of each language: "language=plugin" pairs, by commas, such as
+	// "cedar=cedar", each plugin one that plugins_file approves, of kind
+	// policy. Without a language's, no rule with such a policy can be put
+	// in, and none answers.
+	PolicyPlugins string `json:"policy_plugins"`
 	// Runners names, in cluster mode, the machines whose steps a runner
 	// plugin runs, with no node agent there: "customer/machine=plugin"
 	// pairs, by commas, each plugin one that plugins_file approves, of
@@ -410,6 +430,16 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.NotifierPlugin != "" && s.PluginsFile == "" {
 		p.invalidf("notifier_plugin is set without plugins_file, which approves it")
+	}
+	if s.ModelAccountsPlugin != "" && s.PluginsFile == "" {
+		p.invalidf("model_accounts_plugin is set without plugins_file, which approves it")
+	}
+	s.checkJudgment(p)
+	if _, err := parsePolicies(s.PolicyPlugins); err != nil {
+		p.invalidf("policy_plugins: %v; write it as language=plugin pairs, by commas", err)
+	}
+	if s.PolicyPlugins != "" && s.PluginsFile == "" {
+		p.invalidf("policy_plugins is set without plugins_file, which approves them")
 	}
 	if _, err := parseRunners(s.Runners); err != nil {
 		p.invalidf("runners: %v; write it as customer/machine=plugin pairs, by commas", err)

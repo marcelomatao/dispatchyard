@@ -1,0 +1,88 @@
+# What the broker learns
+
+The broker's leader reads its own log every 15 seconds and learns from it. What
+it learns is an event in the log, with a version, how many runs it comes from and
+why it is so. It is learned for each customer apart, and nothing learned from one
+reaches another.
+
+Learning never sits in the way of a step. The broker keeps granting leases while a
+learning loop is slow, stuck or broken.
+
+## Step sizes
+
+For each kind of step, repository and command, the broker learns how much memory
+and disk the step needs.
+
+- **Until 10 runs were measured**, the kind's floor applies.
+- **After that**, the size is the 95th percentile of the last 50 runs plus a
+  margin: 42% after 10 runs, down to 24% after 50.
+- **A run that reaches its cap** raises the size to one and a half times that cap,
+  even if it is the first run. The raise stays for at least 10 runs.
+- **The limits are fixed.** Memory stays between an eighth of the kind's floor and
+  `estimate_times` times the floor. Disk is never less than the floor.
+
+Memory counts only as the node agent measured it. Disk is what agents say they
+used, so it can raise a step's room and never lowers it.
+
+The broker always learns sizes, and uses them only for the kinds of step you name
+in the lease policy file:
+
+```json
+{"learned_sizes": ["test"]}
+```
+
+With the Helm chart, it is `leasePolicy.learned_sizes`. A step whose agent asks for
+more than the learned size gets what it asks for, within the same limits. A step
+keeps the room it was granted with, whatever is learned while it runs.
+
+## Where steps run
+
+For each machine and kind of step, the broker learns two numbers from the steps that
+ran on that machine and on another one too:
+
+- **How long they took**, in times what is usual for the same step.
+- **How many failed** beyond what is usual for the same step. A runner tells this
+  from the exit code. On a node agent's machine the agent tells it with `release`,
+  as `outcome`.
+
+A run that is a week older counts half as much. A machine needs 10 such runs.
+
+For the kinds you name in the lease policy file, steps go to the machine that runs
+them best, among those with room:
+
+```json
+{"learned_placement": ["test"]}
+```
+
+Machines within a tenth of the best count as equal, and then the one with the most
+memory left gets the step. After a week without news, a machine counts as usual
+again, so that it gets steps and is measured anew.
+
+## When model calls that can wait go
+
+For each quota of each model account, the broker learns how much is used in an hour,
+from the account's reports of the last day. It takes an hour of reports.
+
+An agent marks a model call as able to wait with `can_wait` in `request_lease`. With
+`learned_quota` in the lease policy file, the broker holds such a call back until an
+account's quotas would each have at least 5% left when they reset, and then gives it
+the account with the most to spare:
+
+```json
+{"learned_quota": true}
+```
+
+A call waits a day at most and is then treated like any other. No other call waits
+for this, and none waits behind one that does. Until the use of every open quota is
+known, a call that can wait is treated like any other too.
+
+## See it, and go back a version
+
+The board's **Learned** page shows every value, how many runs stand behind it, why
+it is so and whether the broker uses it. A value from fewer than 30 runs is marked
+**weak**.
+
+An admin can press **Roll back** there to put back the version before it, and go
+further back, until nothing is learned and the floor applies again. The broker
+keeps the last 10 versions. It then learns that value anew, only from runs after the
+rollback.
