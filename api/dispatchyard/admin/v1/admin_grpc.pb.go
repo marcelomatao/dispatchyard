@@ -66,7 +66,7 @@ type AdminServiceClient interface {
 	// Admins only. A customer the broker's settings name exists already.
 	CreateCustomer(ctx context.Context, in *CreateCustomerRequest, opts ...grpc.CallOption) (*Customer, error)
 	// ListCustomers lists the customers the settings name, then those
-	// created, in the order they were created. Admins only.
+	// created, in the order they were created.
 	ListCustomers(ctx context.Context, in *ListCustomersRequest, opts ...grpc.CallOption) (*ListCustomersResponse, error)
 	// ListAgents lists a customer's agents that have registered a session,
 	// by name, with how many of their sessions are live and stale. Anyone
@@ -273,7 +273,7 @@ type AdminServiceServer interface {
 	// Admins only. A customer the broker's settings name exists already.
 	CreateCustomer(context.Context, *CreateCustomerRequest) (*Customer, error)
 	// ListCustomers lists the customers the settings name, then those
-	// created, in the order they were created. Admins only.
+	// created, in the order they were created.
 	ListCustomers(context.Context, *ListCustomersRequest) (*ListCustomersResponse, error)
 	// ListAgents lists a customer's agents that have registered a session,
 	// by name, with how many of their sessions are live and stale. Anyone

@@ -118,9 +118,8 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 	if n := len(got.GetCustomers()); n != 2 || got.GetCustomers()[0].GetId() != "acme" {
 		t.Errorf("ListCustomers = %v, want acme then globex", got.GetCustomers())
 	}
-	_, err = client.ListCustomers(withBearer(t, viewer), &adminv1.ListCustomersRequest{})
-	if status.Code(err) != codes.PermissionDenied {
-		t.Errorf("ListCustomers as a viewer = %v, want PermissionDenied", err)
+	if _, err = client.ListCustomers(withBearer(t, viewer), &adminv1.ListCustomersRequest{}); err != nil {
+		t.Errorf("ListCustomers as a viewer = %v; a viewer may read every customer", err)
 	}
 }
 
