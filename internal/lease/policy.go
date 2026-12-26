@@ -52,6 +52,9 @@ type Policy struct {
 	QueuedPerAgent, QueuedPerCustomer int
 	// Customers are the customers whose limits differ from the four above.
 	Customers map[eventlog.CustomerID]Limits
+	// OnlyMachine, when set, is the one machine that steps go to, whatever
+	// others have reported: a computer's own, whose name may have changed.
+	OnlyMachine string
 	// StaleAfter is how old a machine's last report may be for admission
 	// to grant on it: an older one may be from an agent that stopped.
 	StaleAfter time.Duration

@@ -39,6 +39,19 @@ func (a AgentSessions) here(m *ThisMachine) *mcptransport.HereOptions {
 		Leases: lease.NewService(a.Store, lease.Options{Clock: a.Clock, Policy: a.Policy})}
 }
 
+// only is p for a broker whose steps run on m alone: a grant on the name this
+// computer had before would be one that nothing can start.
+func (m *ThisMachine) only(p lease.Policy) lease.Policy {
+	if m == nil {
+		return p
+	}
+	if p.Floors == nil {
+		p = lease.DefaultPolicy()
+	}
+	p.OnlyMachine = m.Name
+	return p
+}
+
 // report reports m's room in customer c's log, at once and then again and
 // again until ctx is done or stop is called, which waits for the last one.
 func (m *ThisMachine) report(ctx context.Context, c eventlog.CustomerID, a AgentSessions, log *slog.Logger) (stop func()) {

@@ -105,6 +105,9 @@ func (v *View) admitStep(kind string, size Room, now time.Time) decision {
 	var fits []fit
 	anyEased, anyFresh, least := false, false, math.Inf(1)
 	for _, m := range machines {
+		if v.policy.OnlyMachine != "" && m.Name != v.policy.OnlyMachine {
+			continue
+		}
 		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
 			continue
 		}
