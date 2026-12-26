@@ -25,6 +25,9 @@ type Policy struct {
 	// steps of their kind ran fast and clean, among those with room; every
 	// other kind goes where the most memory is left.
 	LearnedPlacement []string
+	// LearnedQuota holds back the model calls that their owner marked as
+	// able to wait, for quota that its learned use says will go unused.
+	LearnedQuota bool
 	// EstimateTimes is how many times its kind's floor a step's own
 	// estimate of memory or disk may be; a larger estimate is refused. It
 	// bounds what an agent can claim for itself.

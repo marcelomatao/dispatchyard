@@ -31,6 +31,7 @@ type leasePolicyFile struct {
 	StaleAfterSeconds *int                  `json:"stale_after_seconds"`
 	LearnedSizes      []string              `json:"learned_sizes"`
 	LearnedPlacement  []string              `json:"learned_placement"`
+	LearnedQuota      bool                  `json:"learned_quota"`
 }
 
 // LoadLeasePolicy reads what admission decides by from the JSON file at
@@ -44,9 +45,10 @@ type leasePolicyFile struct {
 // "queued_per_agent" and "queued_per_customer" (leases waiting at once),
 // and "stale_after_seconds" (how old a machine's last report may be for a
 // grant on it), and "learned_sizes" (the kinds of step whose learned sizes
-// are used in place of their floors, none by default) and
+// are used in place of their floors, none by default),
 // "learned_placement" (the kinds that go where they ran best, none by
-// default).
+// default) and "learned_quota" (whether model calls marked as able to wait
+// are held back for quota that would go unused, false by default).
 // A key left out keeps its default. Keys and kinds
 // match exactly, and anything unknown is an error, which wraps ErrInvalid.
 func LoadLeasePolicy(path string) (lease.Policy, error) {
@@ -66,7 +68,7 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 	var probs problems
 	checkKeys(&probs, where, top, []string{"floors", "tight_at_percent", "eased_at_percent",
 		"leases_per_agent", "leases_per_customer", "estimate_times", "queued_per_agent", "queued_per_customer",
-		"stale_after_seconds", "learned_sizes", "learned_placement"})
+		"stale_after_seconds", "learned_sizes", "learned_placement", "learned_quota"})
 	if len(probs) > 0 {
 		return lease.Policy{}, errors.Join(probs...)
 	}
@@ -107,7 +109,7 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 	if f.StaleAfterSeconds != nil {
 		p.StaleAfter = time.Duration(*f.StaleAfterSeconds) * time.Second
 	}
-	p.LearnedSizes, p.LearnedPlacement = f.LearnedSizes, f.LearnedPlacement
+	p.LearnedSizes, p.LearnedPlacement, p.LearnedQuota = f.LearnedSizes, f.LearnedPlacement, f.LearnedQuota
 	if len(probs) > 0 {
 		return lease.Policy{}, errors.Join(probs...)
 	}

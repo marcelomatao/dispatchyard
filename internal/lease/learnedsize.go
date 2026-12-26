@@ -39,7 +39,7 @@ func (p Policy) UsesLearned(loop string, of []string) bool {
 	case PlacementLoop: // of a machine and a kind
 		return len(of) == 2 && slices.Contains(p.LearnedPlacement, of[1])
 	}
-	return false
+	return loop == QuotaLoop && p.LearnedQuota
 }
 
 // size is the room lease l's step is given: its learned size where the

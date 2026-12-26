@@ -40,6 +40,11 @@ func (v *View) admit(l Lease, now time.Time) decision {
 		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
 	}
 	if l.Step.Kind == "model_call" {
+		if v.waits(l, now) {
+			if d, forecast := v.admitWaiting(now); forecast {
+				return d
+			}
+		}
 		return v.admitCall(now)
 	}
 	return v.admitStep(l.Step.Kind, v.size(l), now)

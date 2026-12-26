@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
@@ -64,11 +65,12 @@ func (v *View) Place(id string) int {
 }
 
 // ahead returns how many queued leases come before a new request of
-// urgency u: those as urgent or more, since every one of them is older.
-func (v *View) ahead(u string) int {
+// urgency u at now: those as urgent or more, since every one of them is
+// older, but for those held back as able to wait, which nobody waits behind.
+func (v *View) ahead(u string, now time.Time) int {
 	n := 0
 	for _, l := range v.leases {
-		if l.State == Queued && urgencyRank(l.Step.Urgency) <= urgencyRank(u) {
+		if l.State == Queued && !v.waits(*l, now) && urgencyRank(l.Step.Urgency) <= urgencyRank(u) {
 			n++
 		}
 	}

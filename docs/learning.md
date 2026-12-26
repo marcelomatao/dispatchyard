@@ -58,6 +58,24 @@ Machines within a tenth of the best count as equal, and then the one with the mo
 memory left gets the step. After a week without news, a machine counts as usual
 again, so that it gets steps and is measured anew.
 
+## When model calls that can wait go
+
+For each quota of each model account, the broker learns how much is used in an hour,
+from the account's reports of the last day. It takes an hour of reports.
+
+An agent marks a model call as able to wait with `can_wait` in `request_lease`. With
+`learned_quota` in the lease policy file, the broker holds such a call back until an
+account's quotas would each have at least 5% left when they reset, and then gives it
+the account with the most to spare:
+
+```json
+{"learned_quota": true}
+```
+
+A call waits a day at most and is then treated like any other. No other call waits
+for this, and none waits behind one that does. Until the use of every open quota is
+known, a call that can wait is treated like any other too.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why

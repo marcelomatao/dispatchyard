@@ -192,8 +192,8 @@ func (s *Service) request(ctx context.Context, h Holder, step Step, estimate Amo
 		now := s.clock()
 		// A step waits behind the queued steps ahead of it, which get room
 		// first, in the leader's next sweep.
-		d := decision{reason: aheadReason(v.ahead(step.Urgency))}
-		if v.ahead(step.Urgency) == 0 {
+		d := decision{reason: aheadReason(v.ahead(step.Urgency, now))}
+		if v.ahead(step.Urgency, now) == 0 {
 			d = v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested}, now)
 		}
 		if d.reason != "" {
