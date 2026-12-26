@@ -1,0 +1,11 @@
+{
+  "name": "model-accounts",
+  "kind": "model_account",
+  "version": "0.1.0",
+  "needs": [
+    {"name": "accounts", "kind": "setting", "why": "a JSON object of each model account, or customer/account for one customer's own, to its provider, the path of its key at OpenBao and the models the broker may call"},
+    {"name": "vault", "kind": "setting", "why": "OpenBao's URL, https, or http on a loopback address"},
+    {"name": "token", "kind": "secret", "why": "an OpenBao token whose policy reads the accounts' keys and revokes them, and nothing else"},
+    {"name": "servers", "kind": "network", "why": "the host and port of OpenBao and of each account's provider, separated by commas, such as bao.example.com:8200,api.anthropic.com:443"}
+  ]
+}

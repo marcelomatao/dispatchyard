@@ -51,12 +51,14 @@ func (r LeaseStartRequest) key() (*lease.Key, bool) {
 var keyIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
 
 // LeaseStarted is the answer to a POST to LeaseStartPath: the lease, now
-// running, the model account it holds, and the wrap of the step's key
+// running, the model account it holds, the model the broker chose, empty
+// when the agent chooses, and the wrap of the step's key
 // with the vault's address to trade it at, both empty with no vault.
 type LeaseStarted struct {
 	LeaseID      string `json:"lease_id"`
 	State        string `json:"state"`
 	Account      string `json:"account"`
+	Model        string `json:"model,omitempty"`
 	Wrapped      string `json:"wrapped,omitempty"`
 	VaultAddress string `json:"vault_address,omitempty"`
 }
@@ -117,7 +119,7 @@ func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*ht
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(LeaseStarted{
-			LeaseID: st.Lease.ID, State: string(st.Lease.State), Account: st.Lease.Account,
+			LeaseID: st.Lease.ID, State: string(st.Lease.State), Account: st.Lease.Account, Model: st.Lease.Model,
 			Wrapped: st.Wrapped, VaultAddress: st.VaultAddress,
 		})
 	})

@@ -193,15 +193,18 @@ fi
 # Plugins: none by default; with some, each in a container of its own with
 # its programs, its own plugins file and its own secrets, the broker with
 # their sockets alone, the vault and notifier settings, and their peers.
-expect_json values-good.yaml 'has("plugins_file") or has("vault_plugin") or has("notifier_plugin") | not' "$good"
+expect_json values-good.yaml 'has("plugins_file") or has("vault_plugin") or has("notifier_plugin") or has("model_accounts_plugin") or has("judgment_model") | not' "$good"
 plugins="$here/values-good-plugins.yaml"
 expect_json values-good-plugins.yaml '.plugins_file == "/etc/dispatchyard/settings/plugins.json" and
 	(has("plugins_dir") | not) and .vault_plugin == "openbao" and
-	.vault_address == "https://bao.example.com:8200" and .notifier_plugin == "slack"' "$good" "$plugins"
+	.vault_address == "https://bao.example.com:8200" and .notifier_plugin == "slack" and
+	.model_accounts_plugin == "model-accounts" and .judgment_model == "claude/claude-haiku-5-5" and
+	.judgment_top_model == "claude/claude-opus-5-6" and .judgment_calls_an_hour == "120"' "$good" "$plugins"
 plugins_file="$(render "$good" "$plugins" |
 	awk '/^  plugins.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
 if jq -e '.plugins == [{name: "openbao", socket: "/var/run/dispatchyard/plugins/openbao/plugin.sock"},
-	{name: "slack", socket: "/var/run/dispatchyard/plugins/slack/plugin.sock"}]' <<<"$plugins_file" >/dev/null; then
+	{name: "slack", socket: "/var/run/dispatchyard/plugins/slack/plugin.sock"},
+	{name: "model-accounts", socket: "/var/run/dispatchyard/plugins/model-accounts/plugin.sock"}]' <<<"$plugins_file" >/dev/null; then
 	pass "values-good-plugins.yaml: the broker's plugins.json holds the sockets alone"
 else
 	fail "values-good-plugins.yaml: the broker's plugins.json is not the sockets alone: $plugins_file"
@@ -228,7 +231,7 @@ else
 fi
 slack="$(container plugin-slack)"
 if grep -qF 'runAsUser: 65533' <<<"$slack" && grep -qF 'name: plugin-slack-keys, mountPath' <<<"$slack" &&
-	! grep -E 'name: (keys|tls|data|settings|plugin-openbao)|PGPASSWORD|secretKeyRef' <<<"$slack" >/dev/null; then
+	! grep -E 'name: (keys|tls|data|settings|plugin-openbao)|models-token|PGPASSWORD|secretKeyRef' <<<"$slack" >/dev/null; then
 	pass "values-good-plugins.yaml: a plugin's container has a user of its own and nothing of the broker's"
 else
 	fail "values-good-plugins.yaml: the Slack plugin's container: $slack"

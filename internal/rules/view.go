@@ -17,8 +17,8 @@ import (
 // reverse before it answers nothing more.
 const ReversalsToDrop = 2
 
-// View is one customer's rules that are in force, wait to be confirmed or
-// were dropped, built from the log. What each says stays sealed in it. Make one with
+// View is one customer's rules: in force, waiting to be confirmed, dropped
+// or ended, built from the log. What each says stays sealed in it. Make one with
 // NewView. It is a views.View: it changes only by Apply.
 type View struct {
 	byID map[string]entry
@@ -29,7 +29,8 @@ type View struct {
 var _ views.View = (*View)(nil)
 
 // entry is one rule as the view and its snapshot keep it. At least one of
-// InForce, Waiting and Dropped is set, and never both InForce and Dropped.
+// InForce, Waiting and Dropped is set, and never both InForce and Dropped,
+// or else Ended is.
 type entry struct {
 	ID string `json:"id"`
 	// Seq is where the rule was first proposed, which orders the rules.
@@ -38,22 +39,34 @@ type entry struct {
 	Last    int      `json:"last"`
 	InForce *version `json:"in_force,omitempty"`
 	Waiting *version `json:"waiting,omitempty"`
+	// Before was in force until the last one was confirmed in its place. A
+	// person can put it back.
+	Before *version `json:"before,omitempty"`
 	// Dropped was in force until ReversalsToDrop of its answers were
 	// reversed. It stays, so that people see why the rule stopped, until
 	// another version is confirmed or the rule is removed.
 	Dropped *version `json:"dropped,omitempty"`
+	// Ended is what a rule that was removed, or never confirmed, said. It
+	// is kept so that the broker does not propose again, from the same
+	// answers, what a person has decided against.
+	Ended *version `json:"ended,omitempty"`
+	// Since is the seq of the last event that decided against it: a
+	// rejection, a removal, a rollback or the reversal that dropped it.
+	Since uint64 `json:"since,omitempty"`
 }
 
 // version is one version of a rule.
 type version struct {
 	N           int       `json:"n"`
 	Sealed      []byte    `json:"sealed"`
-	ProposedBy  string    `json:"proposed_by"`
+	ProposedBy  string    `json:"proposed_by,omitempty"` // empty for the broker
 	ProposedAt  time.Time `json:"proposed_at"`
 	ConfirmedBy string    `json:"confirmed_by,omitempty"`
 	ConfirmedAt time.Time `json:"confirmed_at,omitzero"`
 	// Reversed is how many of its answers people have reversed.
 	Reversed int `json:"reversed,omitempty"`
+	// Answers are the blockers whose answers the broker proposed it from.
+	Answers []string `json:"answers,omitempty"`
 }
 
 // NewView returns an empty view.
@@ -64,7 +77,7 @@ func NewView() *View { return &View{byID: make(map[string]entry)} }
 // type of event leaves the view as it was.
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
-	case ProposedType, ConfirmedType, RejectedType, RemovedType:
+	case ProposedType, ConfirmedType, RejectedType, RemovedType, RolledBackType:
 	case answer.ReversedType:
 		return v.reversed(e)
 	default:
@@ -84,12 +97,23 @@ func (v *View) Apply(e eventlog.Event) error {
 			r = entry{ID: d.ID, Seq: e.Seq}
 		}
 		r.Last = d.Version
-		r.Waiting = &version{N: d.Version, Sealed: d.Sealed, ProposedBy: by, ProposedAt: e.Time.UTC()}
+		r.Waiting = &version{N: d.Version, Sealed: d.Sealed, ProposedBy: by, ProposedAt: e.Time.UTC(), Answers: d.Answers}
+		r.Ended = nil
 		v.byID[d.ID] = r
 		return nil
 	}
-	if !known {
+	if !known || r.Ended != nil {
 		return malformedf(e, "there is no rule %s", d.ID)
+	}
+	if e.Type == RolledBackType {
+		if r.Before == nil || r.Before.N != d.Version {
+			return malformedf(e, "version %d of %s was not in force before", d.Version, d.ID)
+		}
+		x := *r.Before
+		x.ConfirmedBy, x.ConfirmedAt, x.Reversed = by, e.Time.UTC(), 0
+		r.InForce, r.Before, r.Dropped, r.Since = &x, nil, nil, e.Seq
+		v.byID[d.ID] = r
+		return nil
 	}
 	if e.Type != RemovedType && (r.Waiting == nil || r.Waiting.N != d.Version) {
 		return malformedf(e, "version %d of %s does not wait", d.Version, d.ID)
@@ -98,15 +122,19 @@ func (v *View) Apply(e eventlog.Event) error {
 	case ConfirmedType:
 		w := *r.Waiting
 		w.ConfirmedBy, w.ConfirmedAt = by, e.Time.UTC()
+		if r.InForce != nil {
+			r.Before = r.InForce
+		}
 		r.InForce, r.Waiting, r.Dropped = &w, nil, nil
 	case RejectedType:
+		r.end(e.Seq, r.Waiting)
 		r.Waiting = nil
 	case RemovedType:
-		r.InForce, r.Waiting, r.Dropped = nil, nil, nil
+		r.end(e.Seq, r.InForce, r.Dropped, r.Waiting)
+		r.InForce, r.Waiting, r.Dropped, r.Before = nil, nil, nil, nil
 	}
-	if r.empty() {
-		delete(v.byID, d.ID)
-		return nil
+	if r.live() {
+		r.Ended = nil
 	}
 	v.byID[d.ID] = r
 	return nil
@@ -129,13 +157,26 @@ func (v *View) reversed(e eventlog.Event) error {
 	x.Reversed++
 	r.InForce = &x
 	if x.Reversed >= ReversalsToDrop {
-		r.InForce, r.Dropped = nil, &x
+		r.InForce, r.Dropped, r.Since = nil, &x, e.Seq
 	}
 	v.byID[id], v.changed = r, e.Seq
 	return nil
 }
 
-func (r entry) empty() bool { return r.InForce == nil && r.Waiting == nil && r.Dropped == nil }
+// end keeps the first of versions there is as what r said, decided against
+// at seq.
+func (r *entry) end(seq uint64, versions ...*version) {
+	r.Since = seq
+	for _, x := range versions {
+		if x != nil {
+			r.Ended = x
+			return
+		}
+	}
+}
+
+// live reports whether r is more than a rule that ended.
+func (r entry) live() bool { return r.InForce != nil || r.Waiting != nil || r.Dropped != nil }
 
 // entries returns the rules in the order they were first proposed.
 func (v *View) entries() []entry {
@@ -160,8 +201,8 @@ func (v *View) Restore(b []byte) error {
 	}
 	byID := make(map[string]entry, len(snap.Rules))
 	for _, r := range snap.Rules {
-		if _, ok := byID[r.ID]; ok || r.empty() {
-			return fmt.Errorf("rules: restore: %s is in the snapshot twice or has no version", r.ID)
+		if _, ok := byID[r.ID]; ok || r.live() == (r.Ended != nil) {
+			return fmt.Errorf("rules: restore: %s is in the snapshot twice, or neither live nor ended", r.ID)
 		}
 		byID[r.ID] = r
 	}
