@@ -40,6 +40,11 @@ Each kind is a family of CloudEvent types:
 | `answer`  | `dev.dispatchyard.answer.*`    |
 | `lease`   | `dev.dispatchyard.lease.*`     |
 
+A blocker has one answer at a time. When a person overrules it on the board,
+the new answer is an event of type `dev.dispatchyard.answer.reversed`, and
+`wait_for_answer` returns the new answer from then on. An agent that has acted
+on the old one hears of it by following the `answer` kind.
+
 A lease's events carry its id and how it moved: who asked for it and the
 kind and urgency of its step, why it waits, the machine or model account
 granted and when the grant lapses, and why it was taken back or released.

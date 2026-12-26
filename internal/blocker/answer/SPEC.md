@@ -210,12 +210,19 @@ recorded once, and every call after that returns it again, the same signed
 answer byte for byte, for as long as the agent asks. An acknowledgement
 could itself be lost with the connection, and an agent that acknowledged
 and then stopped before acting would have nothing to act on; asking again
-is always safe, since the answer cannot change. So an agent whose
+is always safe, since the answer changes only when a person reverses it. So an agent whose
 connection dropped at any point (before the answer, while waiting, after
 the answer was recorded but before it arrived, or after it arrived) simply
 calls again, on a new connection or MCP session if need be, and gets the
 one answer. An agent acts on an answer at most once by remembering its
 `signature`.
+
+There is one exception. A person may reverse an answer, whoever gave it, by
+signing another in its place. Every call from then on returns that one, with
+its own `signature`, again the same byte for byte. The broker cannot take back
+an answer an agent has acted on: an agent that wants to hear of a reversal
+follows the `answer` kind with `subscribe`, where it is an event of type
+`dev.dispatchyard.answer.reversed`, and asks again.
 
 A call left open by a dropped connection can run on in the broker until
 its wait runs out. A new call of the same agent for the same blocker ends
@@ -298,6 +305,10 @@ kind and name (`person:ana@example.com`). Its data is JSON with
 reason given for the answer (masked), sealed with the customer's key and bound
 to this answer's blocker and signature. Reading the event back gives the wire
 answer again, which is checked as above.
+
+A person's answer that reverses another is recorded in the same form as
+`dev.dispatchyard.answer.reversed`, with `reverses` beside the rest: the
+`kind` and `subject` of what gave the answer it replaces.
 
 ## Test vectors
 

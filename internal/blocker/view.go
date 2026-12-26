@@ -26,8 +26,9 @@ type View struct {
 var _ views.View = (*View)(nil)
 
 // Status is what the view keeps of one raised blocker: its clear fields,
-// the seq of the event that holds the rest, and the seq of the event that
-// records its answer, zero while it has none.
+// the seq of the event that holds the rest, the seq of the event that
+// records its answer as it stands, zero while it has none, and how many
+// times a person has reversed one.
 type Status struct {
 	ID        string    `json:"id"`
 	Agent     string    `json:"agent"`
@@ -37,6 +38,7 @@ type Status struct {
 	RaisedAt  time.Time `json:"raised_at"`
 	Deadline  time.Time `json:"deadline"` // zero when none was given
 	AnswerSeq uint64    `json:"answer_seq,omitempty"`
+	Reversals int       `json:"reversals,omitempty"`
 }
 
 // NewView returns an empty view.
@@ -45,14 +47,14 @@ func NewView() *View {
 }
 
 // Apply changes the view by one event. A raised blocker it cannot read, or
-// one raised twice, and an answer to a blocker it does not hold or one
-// answered already, is an error: the log disagrees with itself. The agent
+// one raised twice, an answer to a blocker it does not hold or one answered
+// already, and a reversal of an answer there is not, is an error: the log disagrees with itself. The agent
 // sessions' events go to the sessions' own view, and any other event leaves
 // the view as it was.
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
 	case RaisedType:
-	case AnsweredType:
+	case AnsweredType, ReversedType:
 		return v.applyAnswer(e)
 	default:
 		return v.sessions.Apply(e)
@@ -83,7 +85,8 @@ func (v *View) Apply(e eventlog.Event) error {
 	return nil
 }
 
-// applyAnswer marks the blocker an answer event names as answered.
+// applyAnswer marks the blocker an answer event names as answered, by that
+// event from now on.
 func (v *View) applyAnswer(e eventlog.Event) error {
 	if e.SchemaVersion != answeredVersion {
 		return fmt.Errorf("%w: %s has data version %d; this build reads %d",
@@ -99,6 +102,10 @@ func (v *View) applyAnswer(e eventlog.Event) error {
 	switch {
 	case !ok:
 		return fmt.Errorf("blocker: event %d answers %s, which was never raised", e.Seq, d.BlockerID)
+	case e.Type == ReversedType && r.AnswerSeq == 0:
+		return fmt.Errorf("blocker: event %d reverses the answer to %s, which has none", e.Seq, d.BlockerID)
+	case e.Type == ReversedType:
+		r.Reversals++
 	case r.AnswerSeq != 0:
 		return fmt.Errorf("blocker: %s answered twice, at seq %d and %d", d.BlockerID, r.AnswerSeq, e.Seq)
 	}

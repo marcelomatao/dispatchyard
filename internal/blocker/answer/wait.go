@@ -44,9 +44,9 @@ type State struct {
 // While the blocker has no answer and its deadline has not come, it waits
 // up to d for one; it returns Pending when d runs out first.
 //
-// A blocker has one answer, recorded once, so every call after it is
-// recorded returns that same signed answer, byte for byte: an agent that
-// lost its connection, or the result, calls again and gets it again. It
+// Every call after the answer is recorded returns that same signed answer,
+// byte for byte, until a person reverses it, and then the person's: an agent
+// that lost its connection, or the result, calls again and gets it again. It
 // refuses a blocker the customer's log does not hold and one another agent
 // raised alike (ErrNoBlocker), and returns ctx's error when ctx ends first.
 func (s *Service) Wait(ctx context.Context, c blocker.Caller, id string, d time.Duration) (State, error) {

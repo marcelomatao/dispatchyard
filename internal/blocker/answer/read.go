@@ -10,8 +10,8 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
-// ErrNotAnswered is returned by Recorded for a blocker that has no answer
-// yet.
+// ErrNotAnswered is returned by Recorded and Reverse for a blocker that has
+// no answer yet.
 var ErrNotAnswered = errors.New("answer: the blocker has no answer yet")
 
 // Blockers returns customer c's raised blockers, answered ones too, by
@@ -39,8 +39,8 @@ func (s *Service) Blocker(ctx context.Context, c eventlog.CustomerID, id string)
 	return b, st, nil
 }
 
-// Recorded returns the answer recorded for customer c's blocker id, opened
-// for a reader of c, with its reason. It returns ErrNoBlocker when c has no
+// Recorded returns the answer to customer c's blocker id as it stands,
+// opened for a reader of c, with its reason. It returns ErrNoBlocker when c has no
 // such blocker and ErrNotAnswered when it has no answer yet. It does not
 // check the signature: the broker recorded only what it signed.
 func (s *Service) Recorded(ctx context.Context, c eventlog.CustomerID, id string) (Recorded, error) {

@@ -300,3 +300,73 @@ func TestServiceAnswerAuthorizeRefusesFirst(t *testing.T) {
 		t.Errorf("a manager agent at level D: err = %v, want ErrNotAllowed", err)
 	}
 }
+
+// A person's answer takes the place of the one the blocker has, for the
+// agent too, and the event says what gave the one it replaces.
+func TestServiceReverse(t *testing.T) {
+	b := newBroker(t)
+	id := b.raise(t, builder, "Ship it?")
+	no := given(id)
+	no.Option, no.Reason = "no", "the tests ran on another branch"
+	if _, err := b.answers.Reverse(t.Context(), no, 1); !errors.Is(err, ErrNotAnswered) {
+		t.Fatalf("reversed no answer: %v", err)
+	}
+	if _, err := b.answers.Answer(t.Context(), given(id)); err != nil {
+		t.Fatal(err)
+	}
+	first, err := b.answers.Wait(t.Context(), builder, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, st, err := b.answers.Blocker(t.Context(), "acme", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	agent := no
+	agent.By = Answerer{Kind: ManagerAgent, Name: "lead", Issuer: "acme", Subject: "lead", MaxLevel: blocker.LevelC}
+	agent.SignIn.Method = AgentToken
+	refused := func(what string, g Given, seq uint64, want error) {
+		t.Helper()
+		if _, err := b.answers.Reverse(t.Context(), g, seq); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	refused("by an agent", agent, st.AnswerSeq, ErrNotAllowed)
+	refused("the same answer", given(id), st.AnswerSeq, ErrInvalid)
+	refused("another answer than the blocker's", no, st.AnswerSeq-1, ErrReplaced)
+
+	b.clock.Advance(2 * time.Hour) // past the blocker's deadline
+	no.SignIn.At = b.clock.Now()
+	a, err := b.answers.Reverse(t.Context(), no, st.AnswerSeq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("the answer it replaced", given(id), st.AnswerSeq, ErrReplaced)
+	got, err := b.answers.Wait(t.Context(), builder, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalAnswers(got.Answer, a) || equalAnswers(got.Answer, first.Answer) || a.Option != "no" {
+		t.Errorf("the agent gets %+v, want the answer that replaced the first", got.Answer)
+	}
+	if err := Verify(got.Answer, got.Blocker, b.clock.Now(), testKeys(t)); err != nil {
+		t.Errorf("the agent's check: %v", err)
+	}
+	events := b.events(t, "acme")
+	last := events[len(events)-1]
+	was, err := ReversedOf(last)
+	if err != nil || last.Type != ReversedType || was != (Reversed{Kind: "person", Subject: "user-123"}) {
+		t.Errorf("the event %s reverses %+v, %v", last.Type, was, err)
+	}
+	if _, err := ReversedOf(events[len(events)-2]); !errors.Is(err, ErrMalformed) {
+		t.Errorf("an answer that reverses nothing: %v", err)
+	}
+	rec, err := b.answers.Recorded(t.Context(), "acme", id)
+	if err != nil || rec.Reason != no.Reason {
+		t.Errorf("recorded %+v, %v", rec, err)
+	}
+	if _, st, _ := b.answers.Blocker(t.Context(), "acme", id); st.Reversals != 1 || st.AnswerSeq != last.Seq {
+		t.Errorf("the blocker stands at %+v", st)
+	}
+}

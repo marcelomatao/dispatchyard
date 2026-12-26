@@ -22,6 +22,12 @@ const RaisedType = "dev.dispatchyard.blocker.raised"
 // blocker_id. A blocker has at most one.
 const AnsweredType = "dev.dispatchyard.answer.recorded"
 
+// ReversedType is the CloudEvents type of the event that records a person's
+// answer in place of the one a blocker had; package answer writes it. Its
+// Subject and Data are an AnsweredType event's, and it may follow one, or
+// another reversal, of the same blocker.
+const ReversedType = "dev.dispatchyard.answer.reversed"
+
 const (
 	raisedVersion   = 1
 	answeredVersion = 1
