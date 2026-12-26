@@ -8,7 +8,8 @@
 // accepts every earlier output, so an agent built against an earlier
 // version works unchanged. request_lease's version 4 adds the optional
 // task_class, level and can_wait to its input, and release's the optional
-// outcome to its input, and to its output for a caller that sent one.
+// outcome to its input, and that and review to its output for a caller that
+// sent one.
 //
 // Like the earlier versions, a published schema never changes: the
 // integration test TestIntegrationPublishedSchemasNeverChange checks this

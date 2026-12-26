@@ -37,7 +37,7 @@ func TestVersionFourOnlyAdds(t *testing.T) {
 	}
 	added := map[string][2][]string{
 		"request_lease": {{"can_wait", "level", "task_class"}, nil},
-		"release":       {{"outcome"}, {"outcome"}},
+		"release":       {{"outcome"}, {"outcome", "review"}},
 	}
 	for i, s := range served {
 		was := old[i]
