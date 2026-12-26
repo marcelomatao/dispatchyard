@@ -35,7 +35,8 @@
 #                test that skips elsewhere
 #   kubernetes-runner  steps run as jobs by the Kubernetes runner plugin on
 #                a kind cluster, with a service account's rights only (P2-16):
-#                the integration test that skips elsewhere
+#                the integration test that skips elsewhere; and steps that
+#                wait in a queue of Kueue's (P5-03)
 # The nightly jobs, such as fuzzing, are in nightly.yml.
 name: ci
 
@@ -515,6 +516,10 @@ jobs:
       # agents' chart.
       HELM_VERSION: v4.3.3
       HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+      # Kueue, whose queues steps may wait in. Its release publishes no sum of
+      # its manifests, so this is the sum they had when they were pinned.
+      KUEUE_VERSION: v0.21.1
+      KUEUE_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -588,6 +593,55 @@ jobs:
             ./internal/plugins/kuberunner/ | tee test.log
           if grep -q -- '--- SKIP' test.log; then
             echo "a runner test skipped, though the cluster is set"
+            exit 1
+          fi
+      # Kueue, with room for one of the test's steps at a time: 64 MiB each.
+      - name: Install Kueue, with one small queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          deploy/helm/tests/install-tools.sh kueue
+          kubectl apply --server-side -f "$RUNNER_TEMP/chart-tools/kueue.yaml"
+          kubectl -n kueue-system rollout status deployment/kueue-controller-manager --timeout=240s
+          # Its webhooks answer a moment after the deployment is ready.
+          for try in $(seq 1 30); do
+            if kubectl apply -f - <<'EOF'
+          apiVersion: kueue.x-k8s.io/v1beta2
+          kind: ResourceFlavor
+          metadata: {name: default-flavor}
+          ---
+          apiVersion: kueue.x-k8s.io/v1beta2
+          kind: ClusterQueue
+          metadata: {name: steps}
+          spec:
+            namespaceSelector: {}
+            resourceGroups:
+              - coveredResources: [cpu, memory]
+                flavors:
+                  - name: default-flavor
+                    resources:
+                      - {name: cpu, nominalQuota: "1"}
+                      - {name: memory, nominalQuota: 100Mi}
+          ---
+          apiVersion: kueue.x-k8s.io/v1beta2
+          kind: LocalQueue
+          metadata: {name: team-a, namespace: steps}
+          spec: {clusterQueue: steps}
+          EOF
+            then break; fi
+            [ "$try" -lt 30 ] || exit 1
+            sleep 2
+          done
+      - name: Kueue decides when a step starts
+        shell: bash
+        env:
+          DISPATCHYARD_TEST_KUEUE_LOCALQUEUE: team-a
+          DISPATCHYARD_TEST_KUEUE_CLUSTERQUEUE: steps
+        run: |
+          go test -tags integration -count=1 -v -run 'TestIntegrationKueue' \
+            ./internal/plugins/kuberunner/ | tee kueue.log
+          if grep -q -- '--- SKIP' kueue.log; then
+            echo "the Kueue test skipped, though Kueue is set"
             exit 1
           fi
       # The token the kubelet projects into a pod, as it does into the node
