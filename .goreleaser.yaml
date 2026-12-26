@@ -165,6 +165,33 @@ archives:
         info:
           mtime: "{{ .CommitDate }}"
 
+# Packages of the broker alone for Linux's package managers. Each brings a
+# service that a person turns on for themselves; none starts by itself.
+nfpms:
+  - id: packages
+    ids: [dispatchyard]
+    package_name: dispatchyard
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    vendor: Dispatchyard
+    homepage: https://github.com/marcelomatao/dispatchyard
+    maintainer: The Dispatchyard authors <marcelomatao@users.noreply.github.com>
+    description: Broker between AI agents and the machines and people they depend on
+    license: Apache-2.0
+    formats: [deb, rpm, archlinux]
+    bindir: /usr/bin
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: deploy/local/dispatchyard.service
+        dst: /usr/lib/systemd/user/dispatchyard.service
+        file_info:
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: LICENSE
+        dst: /usr/share/doc/dispatchyard/LICENSE
+        file_info:
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+
 # One SPDX components list per archive, made by Syft.
 sboms:
   - id: archive

@@ -176,6 +176,9 @@ jobs:
           name: snapshot
           path: |
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/*.sbom.json
             dist/checksums.txt
           if-no-files-found: error
