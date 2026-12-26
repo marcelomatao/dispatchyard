@@ -95,6 +95,7 @@ func TestViewBuildsALease(t *testing.T) {
 		ID: "l1", SessionID: "s1", Agent: "build-bot", Owner: "ops", Step: testStep(), Estimate: est,
 		State: Released, Reason: ReasonReleased, Machine: "builder-1", Room: Room{MemoryBytes: 8 * gib, DiskBytes: 5 * gib}, LapsesAt: t0.Add(3 * time.Minute),
 		Used: Amounts{MemoryBytes: 6 << 30}, RequestedAt: t0, GrantedAt: t0.Add(2 * time.Minute), MovedAt: t0.Add(time.Hour),
+		StartedAt: t0.Add(150 * time.Second), EndedAt: t0.Add(time.Hour),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("l1 = %+v\nwant %+v", got, want)

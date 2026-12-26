@@ -50,11 +50,21 @@ const (
 	// memory the step used, as the node agent of the machine the lease
 	// holds measured it, once the step ended.
 	TypeMeasured = "dev.dispatchyard.lease.measured"
+	// TypeOutcome: {"lease_id", "outcome"}, whether the step did what it was
+	// for, "succeeded" or "failed": by the runner that ran it, from its
+	// exit code, or else as its agent claims.
+	TypeOutcome = "dev.dispatchyard.lease.outcome"
 	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
 	// running lease's step runs in on its machine, by the uid the cluster
 	// gave it, as the runner that made it says: the pod its node agent
 	// holds at the lease's memory.
 	TypePlaced = "dev.dispatchyard.lease.placed"
+)
+
+// The outcomes of a step.
+const (
+	Succeeded = "succeeded"
+	Failed    = "failed"
 )
 
 // The reasons a lease is released.
@@ -86,6 +96,14 @@ type Step struct {
 	// Urgency is how soon the step needs room: high, normal or low; empty
 	// is normal. It orders the queue.
 	Urgency string `json:"urgency,omitempty"`
+	// TaskClass is what kind of task a model call is for, by which its model
+	// is chosen, and Level the highest level of decision the task touches,
+	// A to D; empty is not known.
+	TaskClass string `json:"task_class,omitempty"`
+	Level     string `json:"level,omitempty"`
+	// CanWait marks a model call as able to wait for quota that would
+	// otherwise go unused.
+	CanWait bool `json:"can_wait,omitempty"`
 }
 
 // Change is the size of the change a step made, from the commits made
@@ -204,6 +222,15 @@ func kept(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event 
 type changeData struct {
 	LeaseID string `json:"lease_id"`
 	Change  Change `json:"change"`
+}
+
+type outcomeData struct {
+	LeaseID string `json:"lease_id"`
+	Outcome string `json:"outcome"`
+}
+
+func outcomeOf(c eventlog.CustomerID, actor, id, outcome string, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeOutcome, id, at, outcomeData{LeaseID: id, Outcome: outcome})
 }
 
 type measuredData struct {

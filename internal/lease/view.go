@@ -55,6 +55,12 @@ type Lease struct {
 	// Peak is the most memory its step used, as the node agent of its
 	// machine measured it; nil until measured.
 	Peak *uint64 `json:"peak,omitempty"`
+	// StartedAt is when its step started, and EndedAt when it was measured
+	// or said how it went, or else released: zero until then.
+	StartedAt time.Time `json:"started_at,omitzero"`
+	EndedAt   time.Time `json:"ended_at,omitzero"`
+	// Outcome is Succeeded or Failed, once known.
+	Outcome string `json:"outcome,omitempty"`
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
@@ -146,9 +152,11 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 	case TypeStarted:
 		var d startedData
-		if _, err := v.move(e, &d, &d.LeaseID, Running); err != nil {
+		l, err := v.move(e, &d, &d.LeaseID, Running)
+		if err != nil {
 			return err
 		}
+		l.StartedAt = e.Time
 	case TypeReleased:
 		var d releasedData
 		l, err := v.move(e, &d, &d.LeaseID, Released)
@@ -159,6 +167,7 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: lease %q released for %q, which is no reason", d.LeaseID, d.Reason)
 		}
 		l.Reason, l.Used, l.Asked = d.Reason, d.Used, ""
+		l.ended(e.Time)
 	case TypeTakenBack:
 		var d reasonData
 		l, err := v.move(e, &d, &d.LeaseID, TakenBack)
@@ -194,6 +203,18 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine)
 		}
 		l.Peak = &d.PeakMemoryBytes
+		l.ended(e.Time)
+	case TypeOutcome:
+		var d outcomeData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		l, ok := v.leases[d.LeaseID]
+		if !ok || !l.takesOutcome() || (d.Outcome != Succeeded && d.Outcome != Failed) {
+			return fmt.Errorf("lease: an outcome %q of lease %q, whose step never started, or that has one", d.Outcome, d.LeaseID)
+		}
+		l.Outcome = d.Outcome
+		l.ended(e.Time)
 	case TypePlaced:
 		var d placedData
 		if err := decode(e, &d); err != nil {
@@ -228,6 +249,16 @@ func (v *View) Apply(e eventlog.Event) error {
 	}
 	return nil
 }
+
+// ended notes when l's step ended, by the first event that says so.
+func (l *Lease) ended(at time.Time) {
+	if l.EndedAt.IsZero() && !l.StartedAt.IsZero() {
+		l.EndedAt = at
+	}
+}
+
+// takesOutcome reports whether l's step started and nobody said how it went.
+func (l Lease) takesOutcome() bool { return !l.StartedAt.IsZero() && l.Outcome == "" }
 
 // held decodes e's data into d and returns the lease its id names, which
 // must hold room.

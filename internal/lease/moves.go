@@ -117,6 +117,42 @@ func (s *Service) Release(ctx context.Context, h Holder, id string, used Amounts
 	return out, nil
 }
 
+// Outcome records whether the step of h's own lease id did what it was for,
+// Succeeded or Failed, as its agent says, while it is held or once it is
+// released. A lease whose step never started, or that has an outcome, gives
+// ErrMove; one that is not h's agent's, ErrNoLease.
+func (s *Service) Outcome(ctx context.Context, h Holder, id, outcome string) (Lease, error) {
+	return s.outcome(ctx, h.Customer, "agent:"+h.Agent, id, outcome, func(l Lease) bool { return h.Agent != "" && l.Agent == h.Agent })
+}
+
+// OutcomeOn records as Outcome does how the step of customer c's lease id
+// went on machine, as the runner that ran it there saw it end.
+func (s *Service) OutcomeOn(ctx context.Context, c eventlog.CustomerID, runner, machine, id, outcome string) error {
+	_, err := s.outcome(ctx, c, "runner:"+runner, id, outcome, func(l Lease) bool { return machine != "" && l.Machine == machine })
+	return err
+}
+
+func (s *Service) outcome(ctx context.Context, c eventlog.CustomerID, actor, id, outcome string, theirs func(Lease) bool) (Lease, error) {
+	if outcome != Succeeded && outcome != Failed {
+		return Lease{}, fmt.Errorf("%w: outcome %q, want %s or %s", ErrInvalid, outcome, Succeeded, Failed)
+	}
+	var out Lease
+	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		switch {
+		case !ok || !theirs(l):
+			return nil, ErrNoLease
+		case !l.takesOutcome():
+			return nil, fmt.Errorf("%w: lease %s has its outcome, or its step never started", ErrMove, id)
+		}
+		return []eventlog.Event{outcomeOf(c, actor, id, outcome, s.clock())}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, fmt.Errorf("lease: outcome: %w", err)
+	}
+	return out, nil
+}
+
 // Lapse releases customer c's grants whose step has not started by the
 // time they lapse, with one event each, and returns how many.
 func (s *Service) Lapse(ctx context.Context, c eventlog.CustomerID) (int, error) {
