@@ -1,8 +1,8 @@
 # Blockers in Slack
 
 `dispatchyard-slack` is the notifier plugin for Slack. When an agent raises a
-blocker that only a person may answer, level D, the broker posts it to one
-Slack channel: its level, its question, its deadline and a link to it on the
+blocker that only a person may answer, level D, the broker posts it to its
+customer's Slack channel: its level, its question, its deadline and a link to it on the
 board. The blocker's evidence is never posted. The question is an agent's
 text, so it is posted as plain text that can mention no one and make no
 link, cut at 1,000 characters.
@@ -32,7 +32,10 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
 ```
 
 The channel is the channel's id, which Slack shows in the channel's
-details, not its name. The server is the API's host and port: the plugin's
+details, not its name. A broker with more than one customer gives each its
+own: `"channel": "acme=C0123ABCD, globex=C0456EFGH"`. An id alone among them
+is the channel of every customer not named; with none, their blockers show on
+the board and are posted nowhere, and the broker's log says so. The server is the API's host and port: the plugin's
 sandbox lets it connect to that port only. Then name the plugin in the broker's settings:
 
 ```json
