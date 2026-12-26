@@ -201,8 +201,9 @@ go test ./...
 | `runner` | `contract.Runner`, and `contract.SignedOnce` when it checks signed steps | `runner/v1` |
 | `model_account` | `contract.ModelAccount` | `modelaccount/v1` |
 | `policy` | `contract.Policy` | `policy/v1` |
+| `agent_protocol` | `contract.AgentProtocol` | `agentprotocol/v1` |
 
-The kinds `identity` and `agent_protocol` have no service yet.
+The kind `identity` has no service yet.
 
 ## 3. Sign it
 

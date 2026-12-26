@@ -16,6 +16,7 @@ User docs, built into the docs site. Design documents and plans are kept separat
 - [Rules](rules.md): answers that people confirmed for one kind of blocker, and how to add, confirm, roll back and remove them.
 - [The judgment agent](judgment.md): a model that answers routine blockers no rule covers, what it may do and how to turn it on.
 - [What the broker learns](learning.md): step sizes, the machines where steps run best, how fast quotas go and which model does best at what, how to use them, and how a value goes back a version.
+- [Agents that speak A2A](a2a.md): their questions as blockers, and the signed answers handed back.
 - [Blockers in Slack](slack.md): posting blockers that need a person to a Slack channel.
 - [Steps on machines over ssh](ssh-runner.md): the ssh runner plugin, setting up its machines and approving it.
 - [Steps on Kubernetes](kubernetes-runner.md): the Kubernetes runner plugin, its service account and approving it.

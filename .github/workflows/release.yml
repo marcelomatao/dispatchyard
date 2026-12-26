@@ -251,7 +251,7 @@ jobs:
             d="plugins-$(basename "$a" .tar.gz)"
             mkdir "$d"
             tar -xzf "$a" -C "$d"
-            for p in slack openbao model-accounts ssh-runner kubernetes-runner; do
+            for p in slack openbao model-accounts ssh-runner kubernetes-runner a2a; do
               dy/dispatchyard plugins verify --publisher-key ../src/deploy/plugins/dispatchyard.pub \
                 "$d/dispatchyard-$p" || status=1
             done
