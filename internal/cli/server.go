@@ -217,6 +217,12 @@ func (r localRun) run(ctx context.Context, command, version string, stderr io.Wr
 			return 1
 		}
 		defer stopPolicies()
+		stopSpeakers, err := openSpeakers(ctx, at, settings.SpokenAgents(), &sessions, log)
+		if err != nil {
+			log.ErrorContext(ctx, "server failed", "err", err)
+			return 1
+		}
+		defer stopSpeakers()
 		if err := openJudgment(settings, &sessions); err != nil {
 			log.ErrorContext(ctx, "server failed", "err", err)
 			return 1
@@ -501,6 +507,12 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 1
 	}
 	defer stopPolicies()
+	stopSpeakers, err := openSpeakers(ctx, at, s.SpokenAgents(), &sessions, log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopSpeakers()
 	if err := openJudgment(s, &sessions); err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1

@@ -217,6 +217,12 @@ type Settings struct {
 	// policy. Without a language's, no rule with such a policy can be put
 	// in, and none answers.
 	PolicyPlugins string `json:"policy_plugins"`
+	// AgentProtocols names, in either mode, the agents that do not speak MCP
+	// and the plugin that speaks for each: "customer/agent=plugin" pairs, by
+	// commas, each plugin one that plugins_file approves, of kind
+	// agent_protocol. What such an agent waits for a person to answer is raised
+	// as its blocker. A plugin speaks for no agent that is not named here.
+	AgentProtocols string `json:"agent_protocols"`
 	// Runners names, in cluster mode, the machines whose steps a runner
 	// plugin runs, with no node agent there: "customer/machine=plugin"
 	// pairs, by commas, each plugin one that plugins_file approves, of
@@ -455,6 +461,12 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.PolicyPlugins != "" && s.PluginsFile == "" {
 		p.invalidf("policy_plugins is set without plugins_file, which approves them")
+	}
+	if _, err := parseSpoken(s.AgentProtocols); err != nil {
+		p.invalidf("agent_protocols: %v; write it as customer/agent=plugin pairs, by commas", err)
+	}
+	if s.AgentProtocols != "" && s.PluginsFile == "" {
+		p.invalidf("agent_protocols is set without plugins_file, which approves them")
 	}
 	if _, err := parseRunners(s.Runners); err != nil {
 		p.invalidf("runners: %v; write it as customer/machine=plugin pairs, by commas", err)

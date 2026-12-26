@@ -6,6 +6,7 @@ import (
 	"time"
 
 	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
+	"github.com/marcelomatao/dispatchyard/internal/agentproto"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
@@ -72,6 +73,8 @@ type AgentSessions struct {
 	// ModelAccounts, the blockers that no rule covers and a model may. Nil
 	// leaves them all to people.
 	Judgment *Judgment
+	// Speakers are the plugins that speak for agents that do not speak MCP.
+	Speakers []agentproto.Speaker
 }
 
 // modelKeys is the service that starts model calls and revokes their keys,
@@ -139,8 +142,8 @@ func (a AgentSessions) reportQuotas(ctx context.Context, customers []eventlog.Cu
 // the queued steps that have room now, in queue order, takes back a lease
 // on each machine that got tight, revokes the keys of released model calls,
 // answers the open blockers that a rule covers, proposes rules from people's
-// answers, has the judgment agent judge the other blockers, and runs the
-// learning loops, until ctx ends or stop is called; stop waits for it to end.
+// answers, has the judgment agent judge the other blockers, speaks with the
+// agents of the agent protocol plugins, and runs the learning loops, until ctx ends or stop is called; stop waits for it to end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -163,12 +166,14 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 		log = slog.New(slog.DiscardHandler)
 	}
 	quotas, judged := a.reportQuotas(ctx, customers, log), a.judge(ctx, customers, log)
+	spoken := a.speak(ctx, customers, log)
 	stopLearning := learning.Start(ctx, learning.All(a.Store, a.Clock, a.Policy),
 		learning.Options{Customers: customers, Logger: log})
 	go func() {
 		defer close(done)
 		defer quotas()
 		defer judged()
+		defer spoken()
 		defer stopLearning(learningStops)
 		// It ends only when ctx does; each failed sweep is logged.
 		for {
