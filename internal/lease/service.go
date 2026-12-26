@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -128,6 +129,28 @@ func (s *Service) RequestStartable(ctx context.Context, h Holder, step Step, est
 	return l, token, nil
 }
 
+// taskClass is what a task class looks like.
+var taskClass = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// maxTaskClass is the longest task class, in characters.
+const maxTaskClass = 64
+
+// checkCall refuses a step whose fields for model calls alone cannot be
+// taken.
+func checkCall(s Step) error {
+	switch {
+	case s.Kind != "model_call" && (s.TaskClass != "" || s.Level != "" || s.CanWait):
+		return fmt.Errorf("%w: task_class, level and can_wait are for a model_call", ErrInvalid)
+	case s.TaskClass != "" && (len(s.TaskClass) > maxTaskClass || !taskClass.MatchString(s.TaskClass)):
+		return fmt.Errorf("%w: a task_class is up to %d lower-case letters and digits, with single hyphens between them", ErrInvalid, maxTaskClass)
+	case s.Level != "" && !slices.Contains([]string{"A", "B", "C", "D"}, s.Level):
+		return fmt.Errorf("%w: level %q, want A, B, C or D", ErrInvalid, s.Level)
+	case s.Level != "" && s.TaskClass == "":
+		return fmt.Errorf("%w: a level goes with a task_class", ErrInvalid)
+	}
+	return nil
+}
+
 // startHash is what the log keeps of a start token.
 func startHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -143,6 +166,9 @@ func (s *Service) request(ctx context.Context, h Holder, step Step, estimate Amo
 	}
 	if step.Urgency != "" && !slices.Contains(Urgencies(), step.Urgency) {
 		return Lease{}, fmt.Errorf("%w: urgency %q, want one of %v", ErrInvalid, step.Urgency, Urgencies())
+	}
+	if err := checkCall(step); err != nil {
+		return Lease{}, err
 	}
 	if err := checkText("repo", step.Repo, MaxRepo); err != nil {
 		return Lease{}, err
@@ -177,7 +203,7 @@ func (s *Service) request(ctx context.Context, h Holder, step Step, estimate Amo
 		}
 		next := queued(h.Customer, id, d.reason, now)
 		if d.reason == "" {
-			next = granted(h.Customer, id, d.machine, d.account, now.Add(s.lapse), now)
+			next = granted(h.Customer, id, d, now.Add(s.lapse), now)
 		}
 		return []eventlog.Event{requested(h, id, step, estimate, hash, now), next}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })

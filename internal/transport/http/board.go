@@ -41,6 +41,15 @@ type Board struct {
 	// Joins makes the codes machines join with; nil when the broker
 	// serves no machines.
 	Joins Joins
+	// Rules are the customers' rules, and Notes what people write for the
+	// judgment agent.
+	Rules Rules
+	Notes Notes
+	// Learned are the values the broker learned from the customers' logs,
+	// and LearnedUsed says whether the broker uses what a loop learned of a
+	// thing. Nil means it uses none.
+	Learned     Learned
+	LearnedUsed func(loop string, of []string) bool
 	// Events is the event log, which the timeline reads.
 	Events Events
 	// FreshSignIn is how recent a person's sign-in must be to answer a
@@ -101,10 +110,23 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "leases", "machines", "events", "measures", "join")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "leases", "machines", "events", "measures", "join", "rules", "notes", "learned")
+
+// decision is a form with nothing to fill in but its button: what it decides
+// about one version of something. With no Action there is none.
+type decision struct {
+	Action, Token string
+	Version       int
+	Name          string
+}
+
+func newDecision(action, token string, version int, name string) decision {
+	return decision{Action: action, Token: token, Version: version, Name: name}
+}
 
 func parsePages(names ...string) map[string]*template.Template {
-	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
+	layout := template.Must(template.New("layout.html").Funcs(template.FuncMap{"decision": newDecision}).
+		ParseFS(templateFiles, "web/templates/layout.html"))
 	out := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		out[name] = template.Must(template.Must(layout.Clone()).ParseFS(templateFiles, "web/templates/"+name+".html"))
