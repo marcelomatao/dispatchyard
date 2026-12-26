@@ -46,6 +46,37 @@ func (i *idleReader) Read(p []byte) (int, error) {
 // ends by, as a shell reports them.
 var signals = map[string]int{"HUP": 1, "INT": 2, "QUIT": 3, "ABRT": 6, "KILL": 9, "SEGV": 11, "PIPE": 13, "ALRM": 14, "TERM": 15}
 
+// sendStep posts lease id's step, argv, signed for machine when there is a
+// key to sign it with.
+func (o brokerOptions) sendStep(ctx context.Context, client *http.Client, base, token, id, machine string, argv []string) (*http.Response, error) {
+	send := mcptransport.LeaseRunRequest{LeaseID: id, Argv: argv}
+	if o.stepKey != "" {
+		key, err := plugins.LoadKey(o.stepKey)
+		if err != nil {
+			return nil, fmt.Errorf("read --step-key: %w", err)
+		}
+		s := stepsign.Sign(key, stepsign.Step{Lease: id, Machine: machine, Argv: argv}, time.Now())
+		send.Machine, send.SignedAt, send.Signature = machine, s.At.UnixNano(), s.Sig
+	}
+	body, err := json.Marshal(send)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+mcptransport.LeaseRunPath, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req) //nolint:gosec // the broker the caller named
+	if err != nil {
+		return nil, fmt.Errorf("send lease %s's step to the broker: %w", id, err)
+	}
+	return resp, nil
+}
+
 // runOnBroker sends lease id's step, argv, to the broker, which runs it on
 // the lease's machine through that machine's runner, writes what the step
 // writes to stdout and stderr, and returns the step's exit code: its own,
@@ -65,30 +96,15 @@ func runOnBroker(ctx context.Context, o brokerOptions, id string, argv []string,
 	if tr, ok := client.Transport.(*http.Transport); ok {
 		tr.ResponseHeaderTimeout = time.Minute
 	}
-	send := mcptransport.LeaseRunRequest{LeaseID: id, Argv: argv}
-	if o.stepKey != "" {
-		key, err := plugins.LoadKey(o.stepKey)
-		if err != nil {
-			return 0, fmt.Errorf("read --step-key: %w", err)
-		}
-		s := stepsign.Sign(key, id, argv, time.Now())
-		send.SignedAt, send.Signature = s.At.UnixNano(), s.Sig
+	resp, err := o.sendStep(ctx, client, base, token, id, "", argv)
+	if err == nil && resp.StatusCode == http.StatusConflict && o.stepKey != "" && resp.Header.Get(mcptransport.MachineHeader) != "" {
+		// The broker said which machine the lease holds: sign for that one,
+		// once, so there is one signature that a runner takes.
+		_ = resp.Body.Close()
+		resp, err = o.sendStep(ctx, client, base, token, id, resp.Header.Get(mcptransport.MachineHeader), argv)
 	}
-	body, err := json.Marshal(send)
 	if err != nil {
 		return 0, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+mcptransport.LeaseRunPath, bytes.NewReader(body))
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := client.Do(req) //nolint:gosec // the broker the caller named
-	if err != nil {
-		return 0, fmt.Errorf("send lease %s's step to the broker: %w", id, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

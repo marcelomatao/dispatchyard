@@ -94,10 +94,11 @@ type RunRequest struct {
 	// customer: another's lease on it is refused as on a machine they do not
 	// name. Empty from a broker older than this field.
 	Customer string `protobuf:"bytes,5,opt,name=customer,proto3" json:"customer,omitempty"`
-	// The agent's own signature of the lease and argv, as its process made
+	// The agent's own signature of the lease, machine and argv, as its process made
 	// it: the broker only passes it on. A runner granted step keys refuses,
 	// with PERMISSION_DENIED, a step that none of the customer's signed, or
-	// whose signature is too old or was used already. Unset when the agent
+	// whose signature is too old or was used already, by any of the machine's
+	// runners. Unset when the agent
 	// signed nothing.
 	Signature     *StepSignature `protobuf:"bytes,6,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields

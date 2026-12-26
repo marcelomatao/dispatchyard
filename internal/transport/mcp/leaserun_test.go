@@ -57,6 +57,8 @@ func (f *fakeStepper) Run(_ context.Context, h lease.Holder, id string, step ste
 		return fmt.Errorf("%w: lease lse_started is running, not granted", lease.ErrMove)
 	case "lse_unsigned":
 		return fmt.Errorf("%w ssh: %w", steprun.ErrRunner, status.Error(codes.PermissionDenied, "no key of 10.0.0.5"))
+	case "lse_elsewhere":
+		return &steprun.OtherMachineError{Machine: "builder-1"}
 	case "lse_down":
 		return fmt.Errorf("%w ssh: dial 10.0.0.5:22: refused", steprun.ErrRunner)
 	}
@@ -83,7 +85,7 @@ func TestLeaseRunOnTheSocket(t *testing.T) {
 	t.Cleanup(func() { CloseSessions(s) })
 	stepper := &fakeStepper{}
 	h := NewSocketServer(s, SocketOptions{Stepper: stepper}).Handler
-	rec := runOnSocket(t, h, `{"lease_id":"lse_ok","argv":["make","check"],"signed_at":1766566800000000001,"signature":"c2ln"}`)
+	rec := runOnSocket(t, h, `{"lease_id":"lse_ok","argv":["make","check"],"machine":"builder-1","signed_at":1766566800000000001,"signature":"c2ln"}`)
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/x-ndjson" {
 		t.Fatalf("run: %d %s", rec.Code, rec.Body)
 	}
@@ -100,7 +102,7 @@ func TestLeaseRunOnTheSocket(t *testing.T) {
 		string(lines[1].Output.Data) != "oops" || lines[2].Exited.Code != 3 {
 		t.Errorf("lines %+v", lines)
 	}
-	if s := stepper.step; stepper.got.Agent != LocalAgent || strings.Join(s.Argv, " ") != "make check" ||
+	if s := stepper.step; stepper.got.Agent != LocalAgent || strings.Join(s.Argv, " ") != "make check" || s.Machine != "builder-1" ||
 		s.Signature.At.UnixNano() != 1766566800000000001 || string(s.Signature.Sig) != "sig" {
 		t.Errorf("ran %+v for %+v", s, stepper.got)
 	}
@@ -115,6 +117,10 @@ func TestLeaseRunOnTheSocket(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"error":"the runner did not say how the step ended`) ||
 		strings.Contains(rec.Body.String(), "10.0.0.5") {
 		t.Errorf("a run cut short: %d %s", rec.Code, rec.Body)
+	}
+	rec = runOnSocket(t, h, `{"lease_id":"lse_elsewhere","argv":["make"],"machine":"builder-2","signed_at":1,"signature":"c2ln"}`)
+	if rec.Code != http.StatusConflict || rec.Header().Get(MachineHeader) != "builder-1" {
+		t.Errorf("a step signed for another machine: %d, %q", rec.Code, rec.Header().Get(MachineHeader))
 	}
 	for body, code := range map[string]int{
 		`{"lease_id":"lse_other","argv":["make"]}`:   http.StatusNotFound,

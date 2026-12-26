@@ -42,7 +42,10 @@ type Runner struct {
 	// setupTimeout bounds the time from login to the gate opening;
 	// giveUpAfter is how long a killed step's session has to end.
 	setupTimeout, giveUpAfter time.Duration
-	steps                     runner.Steps
+	// marks is the folder on a machine, as its shell reads it, that holds the
+	// marks of the signatures used there.
+	marks string
+	steps runner.Steps
 
 	mu  sync.Mutex
 	cfg *config
@@ -92,7 +95,8 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if !ok {
 		return status.Errorf(codes.NotFound, "sshrunner: no machine %q is granted for customer %q", req.GetMachine(), req.GetCustomer())
 	}
-	if err := runner.Signed(cfg.steps, req); err != nil {
+	mark, err := runner.Signed(cfg.steps, req)
+	if err != nil {
 		return err
 	}
 	req = cfg.floor.Raise(req)
@@ -123,6 +127,11 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if shell, err := output(c, `echo "$SHELL"`); err != nil || !posixShell(shell) {
 		return status.Errorf(codes.FailedPrecondition,
 			"sshrunner: machine %s: the login shell %q is not a POSIX shell, which the runner's quoting needs (%v)", req.GetMachine(), shell, err)
+	}
+	if mark != "" {
+		if err := keepMark(c, r.marks, mark); err != nil {
+			return err
+		}
 	}
 	sc, err := r.scopes(ctx, c)
 	if err != nil {

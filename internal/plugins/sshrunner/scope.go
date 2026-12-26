@@ -18,7 +18,7 @@ import (
 // New returns a runner that runs steps once it is configured, writing
 // the granted host keys to knownHosts, a file in a folder only it uses.
 func New(knownHosts string) *Runner {
-	return &Runner{knownHosts: knownHosts, scopes: openSystemd, setupTimeout: defaultSetupTimeout, giveUpAfter: defaultGiveUpAfter}
+	return &Runner{knownHosts: knownHosts, scopes: openSystemd, setupTimeout: defaultSetupTimeout, giveUpAfter: defaultGiveUpAfter, marks: userMarks}
 }
 
 // systemd is the login user's manager on a machine, reached through its

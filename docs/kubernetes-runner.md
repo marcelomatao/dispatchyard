@@ -128,6 +128,10 @@ change them.
 
 ## What a step's job looks like
 
+Beside each signed step's job, the runner makes a job named `dy-used-...` that
+asks for no pod: it marks the step's signature as used, and the cluster deletes
+it after 20 minutes ([Signed steps](runners.md#signed-steps)).
+
 - It runs once (`backoffLimit: 0`, `restartPolicy: Never`), named
   `dy-` and the lease's id, on the lease's node, which its
   affinity names by the node's own name.

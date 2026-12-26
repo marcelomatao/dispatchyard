@@ -342,7 +342,7 @@ func TestRunRefusesAStepNoAgentSigned(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied || len(w.client.Actions()) != 0 {
 		t.Errorf("unsigned: %v, want PermissionDenied; the cluster was asked %v", err, w.client.Actions())
 	}
-	sig := stepsign.Sign(key, req.GetLeaseId(), req.GetArgv(), time.Now())
+	sig := stepsign.Sign(key, stepsign.Step{Lease: req.GetLeaseId(), Machine: req.GetMachine(), Argv: req.GetArgv()}, time.Now())
 	req.Signature = &runnerv1.StepSignature{SignedAtUnixNano: sig.At.UnixNano(), Ed25519: sig.Sig}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -350,6 +350,35 @@ func TestRunRefusesAStepNoAgentSigned(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.job(t, jobA1)
+}
+
+// Two brokers have a runner each: a signature that one of them marked as used
+// starts nothing through the other.
+func TestASignatureMarkedByAnotherRunnerIsRefused(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newKubeWorldWith(t, "acme="+plugins.PublicKeyText(pub))
+	sig := stepsign.Sign(key, stepsign.Step{Lease: "lse_A1", Machine: "builder-1", Argv: []string{"make"}}, time.Now())
+	another := &config{client: w.client, namespace: "steps", image: testImage}
+	if err := another.keepMark(t.Context(), sig.Mark()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Customer: "acme", Machine: "builder-1", Argv: []string{"make"},
+		Signature: &runnerv1.StepSignature{SignedAtUnixNano: sig.At.UnixNano(), Ed25519: sig.Sig}})
+	if err == nil {
+		_, err = s.Recv()
+	}
+	jobs, lerr := w.client.BatchV1().Jobs("steps").List(t.Context(), metav1.ListOptions{})
+	if status.Code(err) != codes.PermissionDenied || lerr != nil || len(jobs.Items) != 1 {
+		t.Fatalf("%v, want PermissionDenied; %d jobs, want the mark alone", err, len(jobs.Items))
+	}
+	// The mark asks for no pod, and outlasts the signature.
+	if j := jobs.Items[0].Spec; *j.Completions != 0 || *j.Parallelism != 0 ||
+		time.Duration(*j.TTLSecondsAfterFinished)*time.Second < stepsign.MarkFor {
+		t.Errorf("the mark's job: %+v", j)
+	}
 }
 
 // A pod that ends with no word from its step, as an evicted one does,
