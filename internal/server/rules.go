@@ -20,6 +20,16 @@ func (a AgentSessions) ruleAnswers() *rules.Answers {
 		blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock}))
 }
 
+// ruleProposer proposes rules from people's answers, or is nil as
+// ruleAnswers is.
+func (a AgentSessions) ruleProposer() *rules.Proposer {
+	if a.Store == nil || a.Keys == nil || a.Signer == nil {
+		return nil
+	}
+	return rules.NewProposer(rules.NewService(a.Store, a.Keys, rules.Options{Clock: a.Clock}),
+		blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock}))
+}
+
 // raised returns what to call with each new blocker: it answers one that a
 // rule covers, and tells Raised of any other. A rule that cannot be read
 // leaves the blocker open, to be tried again by the leader's sweep.
