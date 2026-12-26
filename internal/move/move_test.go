@@ -3,6 +3,7 @@ package move
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func exported(t *testing.T, n int) (from Broker, transfer *sealing.MasterKey, se
 	if err := from.Log.Append(t.Context(), eventlog.Anchor{}, storetest.Events(acme, eventlog.Anchor{}, n)); err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := from.Keys.Encrypt(t.Context(), acme, []byte("a question"), []byte("b"))
+	sealed, err := from.Keys.Encrypt(t.Context(), acme, "r", []byte("a question"), []byte("b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestMove(t *testing.T) {
 	if last, err := to.Log.Read(t.Context(), acme, n+1, 1); err != nil || last[0].Type != customer.ImportedType || !strings.Contains(string(last[0].Data), about.Head) {
 		t.Errorf("the last event: %+v, %v", last, err)
 	}
-	if got, err := to.Keys.Decrypt(t.Context(), acme, sealed, []byte("b")); err != nil || string(got) != "a question" {
+	if got, err := to.Keys.Decrypt(t.Context(), acme, "r", sealed, []byte("b")); err != nil || string(got) != "a question" {
 		t.Errorf("what was sealed: %q, %v", got, err)
 	}
 	after := head(t, to)
@@ -112,6 +113,31 @@ func TestImportGoesOn(t *testing.T) {
 	}
 	if _, err := Import(t.Context(), to, transfer, bytes.NewReader(file), now); err != nil || head(t, to).Seq != page+51 {
 		t.Errorf("Import = %v, up to %d", err, head(t, to).Seq)
+	}
+}
+
+// What was removed before a move stays removed after it, however many records
+// that is.
+func TestMoveKeepsRemovals(t *testing.T) {
+	from, transfer, sealed, _ := exported(t, 2)
+	for i := range 20 {
+		if err := from.Keys.RemoveRecord(t.Context(), acme, fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if _, err := Export(t.Context(), from, acme, transfer, &out, now, verify.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	to := broker(t)
+	if _, err := Import(t.Context(), to, transfer, bytes.NewReader(out.Bytes()), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := to.Keys.Encrypt(t.Context(), acme, "7", []byte("x"), nil); !errors.Is(err, sealing.ErrRecordRemoved) {
+		t.Errorf("a removed record there: %v", err)
+	}
+	if got, err := to.Keys.Decrypt(t.Context(), acme, "r", sealed, []byte("b")); err != nil || string(got) != "a question" {
+		t.Errorf("another there: %q, %v", got, err)
 	}
 }
 

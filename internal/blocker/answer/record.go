@@ -113,7 +113,7 @@ func record(ctx context.Context, keys blocker.Sealer, a Answer, reason string, r
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: encode: %w", err)
 	}
-	sealed, err := keys.Encrypt(ctx, a.Customer, plain, binding(typ, a))
+	sealed, err := keys.Encrypt(ctx, a.Customer, a.BlockerID, plain, binding(typ, a))
 	clear(plain)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: seal: %w", err)
@@ -160,7 +160,7 @@ func Open(ctx context.Context, keys blocker.Opener, reader eventlog.CustomerID, 
 	if signed.BlockerID != e.Subject || signed.Customer != e.Customer {
 		return Recorded{}, malformedf("the signature names another blocker or customer")
 	}
-	plain, err := keys.Decrypt(ctx, e.Customer, d.Sealed, binding(e.Type, signed))
+	plain, err := keys.Decrypt(ctx, e.Customer, signed.BlockerID, d.Sealed, binding(e.Type, signed))
 	if err != nil {
 		return Recorded{}, fmt.Errorf("answer: open the answer to %s: %w", e.Subject, err)
 	}

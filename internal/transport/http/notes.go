@@ -112,7 +112,7 @@ func (b *board) failNotes(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, judgment.ErrChanged):
 		b.fail(w, r, http.StatusConflict, "Someone changed the notes since you opened them. Go back to copy what you wrote, and open them again.")
 	case errors.Is(err, sealing.ErrKeyDestroyed):
-		b.fail(w, r, http.StatusGone, "These notes can no longer be read: the customer's key was destroyed.")
+		b.fail(w, r, http.StatusGone, "These notes can no longer be read: the customer's texts were removed.")
 	default:
 		b.internal(w, r, "notes for the judgment agent", err)
 	}

@@ -87,6 +87,10 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 	slices.SortFunc(all, func(a, b blocker.Status) int { return cmp.Compare(a.AnswerSeq, b.AnswerSeq) })
 	for _, st := range all {
 		b, rec, err := p.read(ctx, c, st.ID)
+		if errors.Is(err, sealing.ErrRecordRemoved) {
+			h.upTo = st.AnswerSeq // nobody can read this one again
+			continue
+		}
 		if errors.Is(err, sealing.ErrKeyDestroyed) {
 			return 0, nil // nobody can read this customer's blockers again
 		}

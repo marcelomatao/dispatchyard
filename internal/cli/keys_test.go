@@ -23,7 +23,7 @@ func TestOpenLocalKeysMakesThenReusesTheKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := first.Encrypt(t.Context(), "local", []byte("the plan"), []byte("b"))
+	sealed, err := first.Encrypt(t.Context(), "local", "r", []byte("the plan"), []byte("b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestOpenLocalKeysMakesThenReusesTheKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := again.Decrypt(t.Context(), "local", sealed, []byte("b"))
+	got, err := again.Decrypt(t.Context(), "local", "r", sealed, []byte("b"))
 	if err != nil || string(got) != "the plan" {
 		t.Errorf("decrypt after a restart = %q, %v", got, err)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
@@ -278,25 +279,25 @@ func (s *Service) inForce(ctx context.Context, c eventlog.CustomerID) (changed u
 	return changed, some, wrap("read", err)
 }
 
-// open returns c's rules with what they say, the ended ones too.
+// open returns c's rules with what they say, the ended ones too. One whose
+// text was removed is left out: it covers nothing any more.
 func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]Stored, error) {
 	var out []Stored
 	for _, r := range v.entries() {
 		st := Stored{ID: r.ID, since: r.Since}
 		var err error
-		if st.InForce, err = s.openVersion(ctx, c, r.ID, r.InForce); err != nil {
-			return nil, err
+		for _, x := range []struct {
+			to   **Version
+			from *version
+		}{{&st.InForce, r.InForce}, {&st.Waiting, r.Waiting}, {&st.Dropped, r.Dropped}, {&st.Before, r.Before}, {&st.ended, r.Ended}} {
+			if *x.to, err = s.openVersion(ctx, c, r.ID, x.from); err != nil {
+				break
+			}
 		}
-		if st.Waiting, err = s.openVersion(ctx, c, r.ID, r.Waiting); err != nil {
-			return nil, err
+		if errors.Is(err, sealing.ErrRecordRemoved) {
+			continue
 		}
-		if st.Dropped, err = s.openVersion(ctx, c, r.ID, r.Dropped); err != nil {
-			return nil, err
-		}
-		if st.Before, err = s.openVersion(ctx, c, r.ID, r.Before); err != nil {
-			return nil, err
-		}
-		if st.ended, err = s.openVersion(ctx, c, r.ID, r.Ended); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, st)
@@ -308,7 +309,7 @@ func (s *Service) openVersion(ctx context.Context, c eventlog.CustomerID, id str
 	if x == nil {
 		return nil, nil
 	}
-	plain, err := s.keys.Decrypt(ctx, c, x.Sealed, binding(id, x.N))
+	plain, err := s.keys.Decrypt(ctx, c, id, x.Sealed, binding(id, x.N))
 	if err != nil {
 		return nil, fmt.Errorf("open version %d of %s: %w", x.N, id, err)
 	}
@@ -328,7 +329,7 @@ func (s *Service) proposal(ctx context.Context, c eventlog.CustomerID, id string
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("encode: %w", err)
 	}
-	sealed, err := s.keys.Encrypt(ctx, c, plain, binding(id, n))
+	sealed, err := s.keys.Encrypt(ctx, c, id, plain, binding(id, n))
 	clear(plain)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("seal: %w", err)

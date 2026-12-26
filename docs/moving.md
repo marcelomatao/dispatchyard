@@ -52,4 +52,5 @@ The log then goes on in the cluster, after an event that says where it came from
   collect them before you stop it: afterwards they trust the cluster's key.
 - **Old checkpoints** stay with the old broker. The export checked the log against
   them, and the cluster signs its own from then on.
-- **A customer whose key was destroyed** moves without it, and gets no new one.
+- **A customer whose key was destroyed** moves without it, and gets no new one. Records that were
+  removed stay removed.

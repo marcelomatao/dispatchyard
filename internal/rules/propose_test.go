@@ -209,3 +209,34 @@ func TestADecisionAgainstARuleHoldsUntilNewAnswers(t *testing.T) {
 		})
 	}
 }
+
+// A blocker whose text was removed counts for nothing, and the answers
+// around it still make a proposal. A rule whose text was removed covers
+// nothing, and another may take its place.
+func TestRemovedTextProposesNothing(t *testing.T) {
+	b := newBroker(t)
+	p := rules.NewProposer(b.rules, b.answers)
+	ids := b.history(t, "acme", "retry", "retry", "retry")
+	if err := b.keys.RemoveRecord(t.Context(), "acme", ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, p, "acme", 0)
+	b.history(t, "acme", "retry")
+	sweep(t, p, "acme", 1)
+	all := b.list(t, "acme")
+	if len(all) != 1 {
+		t.Fatalf("the rules: %+v", all)
+	}
+	if err := b.keys.RemoveRecord(t.Context(), "acme", all[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if all := b.list(t, "acme"); len(all) != 0 {
+		t.Errorf("a removed rule is listed: %+v", all)
+	}
+	if _, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{retry}); err != nil {
+		t.Errorf("another in its place: %v", err)
+	}
+	if all := b.list(t, "acme"); len(all) != 1 {
+		t.Errorf("the rules after: %+v", all)
+	}
+}

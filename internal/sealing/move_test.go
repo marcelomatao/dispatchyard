@@ -18,7 +18,7 @@ func TestTakeMoved(t *testing.T) {
 		return m
 	}
 	from, transfer := NewKeyring(newMaster(), NewMemoryKeyStore()), newMaster()
-	field, err := from.Encrypt(t.Context(), "acme", []byte("x"), nil)
+	field, err := from.Encrypt(t.Context(), "acme", "r", []byte("x"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestTakeMoved(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := to.Decrypt(t.Context(), "acme", field, nil); err != nil || string(got) != "x" {
+	if got, err := to.Decrypt(t.Context(), "acme", "r", field, nil); err != nil || string(got) != "x" {
 		t.Errorf("the field there: %q, %v", got, err)
 	}
 	other := NewKeyring(newMaster(), NewMemoryKeyStore())

@@ -1,14 +1,19 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog/storetest"
 	"github.com/marcelomatao/dispatchyard/internal/move"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
 // localBroker opens the data folder of a local broker, made when missing.
@@ -36,7 +41,7 @@ func TestLogExportAndImport(t *testing.T) {
 	if err := from.Log.Append(t.Context(), eventlog.Anchor{}, storetest.Events("shop", eventlog.Anchor{}, 9)); err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := from.Keys.Encrypt(t.Context(), "shop", []byte("a question"), []byte("b"))
+	sealed, err := from.Keys.Encrypt(t.Context(), "shop", "r", []byte("a question"), []byte("b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +58,7 @@ func TestLogExportAndImport(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "is sound, with 10 events") {
 		t.Fatalf("import: exit %d, %s%s", code, out, stderr)
 	}
-	if got, err := localBroker(t, path("to")).Keys.Decrypt(t.Context(), "shop", sealed, []byte("b")); err != nil || string(got) != "a question" {
+	if got, err := localBroker(t, path("to")).Keys.Decrypt(t.Context(), "shop", "r", sealed, []byte("b")); err != nil || string(got) != "a question" {
 		t.Errorf("what was sealed: %q, %v", got, err)
 	}
 	other := localBroker(t, path("two"))
@@ -94,5 +99,63 @@ func TestLogExportAndImport(t *testing.T) {
 	}
 	if code, _, stderr := runCLI(t, "server", "--data-dir", path("new"), "--customer", "Not An Id"); code != 2 || !strings.Contains(stderr, "is not an id") {
 		t.Errorf("a customer that is no id: exit %d, %s", code, stderr)
+	}
+}
+
+// log remove makes one record's text unreadable, or all of a customer's, and
+// the log still verifies and says who did it.
+func TestLogRemove(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	b := localBroker(t, dir)
+	s, err := agentsession.New(b.Log, agentsession.Options{}).Register(t.Context(), agentsession.Agent{Customer: "shop", Name: "bot"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, q := range []string{"Call Maria?", "Ship it?"} {
+		r, err := blocker.NewService(b.Log, b.Keys, blocker.Options{}).Raise(t.Context(), blocker.Caller{Customer: "shop", Agent: "bot"},
+			blocker.Input{SessionID: s.ID, Question: q, HoldsUp: "x", Level: "A"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	answers := answer.NewService(b.Log, b.Keys, nil, answer.ServiceOptions{})
+	open := func(id string) error {
+		_, _, err := answers.Blocker(t.Context(), "shop", id)
+		return err
+	}
+	code, out, stderr := runCLI(t, "log", "remove", "--data-dir", dir, "--customer", "shop", "--record", ids[0], "--by", "ana@example.test")
+	if code != 0 || !strings.Contains(out, "The log is sound") {
+		t.Fatalf("exit %d, %s%s", code, out, stderr)
+	}
+	if err := open(ids[0]); !errors.Is(err, sealing.ErrRecordRemoved) {
+		t.Errorf("the removed one: %v", err)
+	}
+	if err := open(ids[1]); err != nil {
+		t.Errorf("the other: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		args []string
+		code int
+		says string
+	}{
+		"no customer":      {[]string{"--data-dir", dir, "--everything", "--by", "ana"}, 2, "--customer"},
+		"nothing named":    {[]string{"--data-dir", dir, "--customer", "shop", "--by", "ana"}, 2, "--record, or --everything"},
+		"both named":       {[]string{"--data-dir", dir, "--customer", "shop", "--record", ids[1], "--everything", "--by", "ana"}, 2, "--record, or --everything"},
+		"nobody named":     {[]string{"--data-dir", dir, "--customer", "shop", "--everything"}, 2, "--by"},
+		"no such record":   {[]string{"--data-dir", dir, "--customer", "shop", "--record", "blk_x", "--by", "ana"}, 1, "no such record"},
+		"no such broker":   {[]string{"--data-dir", dir + "x", "--customer", "shop", "--everything", "--by", "ana"}, 1, "open the log"},
+		"no such customer": {[]string{"--data-dir", dir, "--customer", "none", "--everything", "--by", "ana"}, 1, "no such customer"},
+	} {
+		if code, _, stderr := runCLI(t, append([]string{"log", "remove"}, tc.args...)...); code != tc.code || !strings.Contains(stderr, tc.says) {
+			t.Errorf("%s: exit %d, %s", name, code, stderr)
+		}
+	}
+	if code, out, stderr := runCLI(t, "log", "remove", "--data-dir", dir, "--customer", "shop", "--everything", "--by", "ana"); code != 0 {
+		t.Fatalf("everything: exit %d, %s%s", code, out, stderr)
+	}
+	if err := open(ids[1]); !errors.Is(err, sealing.ErrKeyDestroyed) {
+		t.Errorf("the other after everything went: %v", err)
 	}
 }

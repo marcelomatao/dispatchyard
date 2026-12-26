@@ -88,13 +88,15 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 			switch args[1] {
 			case "replay":
 				return runLogReplay(ctx, args[2:], stdout, stderr)
+			case "remove":
+				return runLogRemove(ctx, args[2:], stdout, stderr)
 			case "export":
 				return runLogExport(ctx, args[2:], stdout, stderr)
 			case "import":
 				return runLogImport(ctx, args[2:], stdout, stderr)
 			}
 		}
-		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags,\nor \"dispatchyard log replay --help\" for the replay of a log.\n\"dispatchyard log export\" and \"dispatchyard log import\" move a customer to another broker.\n", "log verify")
+		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags,\nor \"dispatchyard log replay --help\" for the replay of a log.\n\"dispatchyard log export\" and \"dispatchyard log import\" move a customer to another broker,\nand \"dispatchyard log remove\" makes what one says unreadable.\n", "log verify")
 		return 2
 	}
 	if args[0] == "plugins" {

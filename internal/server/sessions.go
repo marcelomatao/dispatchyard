@@ -9,6 +9,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/erase"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/learning"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
@@ -157,7 +158,7 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	leases := lease.NewService(a.Store, lease.Options{Clock: a.Clock, Policy: a.Policy})
-	keys, byRule, proposer := a.modelKeys(a.Store), a.ruleAnswers(), a.ruleProposer()
+	keys, byRule, proposer, erased := a.modelKeys(a.Store), a.ruleAnswers(), a.ruleProposer(), a.eraser()
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -195,6 +196,11 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				if _, err := keys.RevokeReleased(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: revoke the keys of released model calls", "customer", string(c), "err", err)
 				}
+				if erased != nil {
+					if err := erased.Finish(ctx, c); err != nil && ctx.Err() == nil {
+						log.WarnContext(ctx, "erase: finish the removals in the log", "customer", string(c), "err", err)
+					}
+				}
 				if byRule == nil {
 					continue
 				}
@@ -212,4 +218,14 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 		<-done
 		stopTicker()
 	}
+}
+
+// eraser finishes the removals of texts that the logs record, nil without
+// keys that can be destroyed.
+func (a AgentSessions) eraser() *erase.Service {
+	keys, ok := a.Keys.(erase.Keys)
+	if !ok {
+		return nil
+	}
+	return erase.NewService(a.Store, keys, a.Clock)
 }

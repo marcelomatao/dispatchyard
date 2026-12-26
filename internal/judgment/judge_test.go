@@ -83,6 +83,7 @@ type fixture struct {
 	*Judge
 	store  *memory.Store
 	raise  *blocker.Service
+	keys   *sealing.Keyring
 	models *models
 	left   []string
 	now    time.Time
@@ -102,7 +103,7 @@ func newFixture(t *testing.T, change func(*Options)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{store: memory.New(), models: &models{complete: first}, now: start, sessions: map[string]string{}}
+	f := &fixture{store: memory.New(), keys: keys, models: &models{complete: first}, now: start, sessions: map[string]string{}}
 	clock := func() time.Time { return f.now }
 	f.raise = blocker.NewService(f.store, keys, blocker.Options{Clock: clock})
 	opts := Options{Small: Model{"claude", "small"}, Agent: within(agent.Run), Clock: clock,
@@ -412,5 +413,32 @@ func TestNotesReachTheNextDigest(t *testing.T) {
 		if got := f.models.asked[i].GetInstructions(); !strings.Contains(got, text) || i == 1 && strings.Contains(got, "at most once") {
 			t.Errorf("version %d: the model was told %s", i+1, got)
 		}
+	}
+}
+
+// A blocker whose text was removed is passed over, and the others are judged.
+// Notes that were removed are none, and new ones may take their place.
+func TestRemovedTextIsPassedOver(t *testing.T) {
+	f := newFixture(t, nil)
+	gone, kept := f.raises(t, "bot", blocker.LevelA, "yes", "no"), f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	if err := f.notes.Write(t.Context(), ana, acme, 0, "Say no."); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{gone, "notes-1"} {
+		if err := f.keys.RemoveRecord(t.Context(), acme, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.sweep(t); n != 1 {
+		t.Errorf("answered %d, want 1", n)
+	}
+	if _, err := f.blockers.Recorded(t.Context(), acme, kept); err != nil {
+		t.Errorf("the other blocker: %v", err)
+	}
+	if got, err := f.notes.Read(t.Context(), acme); err != nil || got.Text != "" || got.Version != 1 {
+		t.Errorf("the notes: %+v, %v", got, err)
+	}
+	if err := f.notes.Write(t.Context(), ana, acme, 1, "Say yes."); err != nil {
+		t.Errorf("new notes: %v", err)
 	}
 }

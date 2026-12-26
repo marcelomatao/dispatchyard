@@ -15,8 +15,9 @@ const (
 
 	// The first byte of what is sealed for a move: what the customer had.
 	movedNoKey     byte = 0
-	movedKey       byte = 1 // followed by the data key
+	movedKey       byte = 1 // followed by a whole data key
 	movedDestroyed byte = 2
+	movedTree      byte = 3 // followed by the kept nodes of a tree of keys
 )
 
 // ErrMove is returned for a moved key that does not open: another transfer
@@ -28,9 +29,9 @@ var ErrMove = errors.New("sealing: the moved key does not open with this transfe
 // whose key was destroyed, moves as such. binding is what the key is moved
 // with; TakeMoved must be given the same.
 func (k *Keyring) SealForMove(ctx context.Context, customer eventlog.CustomerID, transfer *MasterKey, binding []byte) ([]byte, error) {
-	moved := []byte{movedKey}
-	key, err := k.dataKey(ctx, customer, false /* create */)
-	defer clear(key)
+	moved := []byte{movedTree}
+	keys, _, err := k.dataKeys(ctx, customer, false /* create */)
+	defer keys.clear()
 	switch {
 	case errors.Is(err, ErrNoKey):
 		moved[0] = movedNoKey
@@ -38,8 +39,14 @@ func (k *Keyring) SealForMove(ctx context.Context, customer eventlog.CustomerID,
 		moved[0] = movedDestroyed
 	case err != nil:
 		return nil, err
+	default:
+		version, b := keys.encode()
+		if version == wrappedVersion {
+			moved[0] = movedKey
+		}
+		moved = append(moved, b...)
+		clear(b)
 	}
-	moved = append(moved, key...)
 	defer clear(moved)
 	return seal(transfer.key[:], movedVersion, moved, moveAD(customer, binding))
 }
@@ -63,18 +70,29 @@ func (k *Keyring) TakeMoved(ctx context.Context, customer eventlog.CustomerID, t
 		return nil
 	case len(moved) == 1 && moved[0] == movedDestroyed:
 		return k.DestroyKey(ctx, customer)
-	case len(moved) != 1+KeySize || moved[0] != movedKey:
+	case len(moved) == 0:
 		return fmt.Errorf("%w: it holds no key", ErrMove)
 	}
-	wrapped, err := seal(k.master.key[:], wrappedVersion, moved[1:], keyAD(customer))
+	version := wrappedTree
+	if moved[0] == movedKey {
+		version = wrappedVersion
+	}
+	keys, err := decodeKeys(version, moved[1:])
+	if err != nil || moved[0] != movedKey && moved[0] != movedTree {
+		return fmt.Errorf("%w: it holds no key", ErrMove)
+	}
+	defer keys.clear()
+	wrapped, err := k.wrap(customer, keys)
 	if err != nil {
 		return err
 	}
 	err = k.store.Put(ctx, customer, wrapped)
 	if errors.Is(err, ErrKeyExists) {
-		has, herr := k.dataKey(ctx, customer, false /* create */)
-		defer clear(has)
-		if herr == nil && subtle.ConstantTimeCompare(has, moved[1:]) == 1 {
+		has, _, herr := k.dataKeys(ctx, customer, false /* create */)
+		defer has.clear()
+		_, b := has.encode()
+		defer clear(b)
+		if herr == nil && subtle.ConstantTimeCompare(b, moved[1:]) == 1 {
 			return nil
 		}
 	}

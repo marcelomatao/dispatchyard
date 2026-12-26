@@ -34,9 +34,11 @@ const (
 	format = "dispatchyard-log/1"
 	// page is how many events are read and appended at a time.
 	page = 200
-	// maxLine bounds the two lines before the events, and maxEvent one
-	// event: its data, and room for its other fields.
+	// maxLine bounds the first line, maxKey the second, whose key grows with
+	// each record that was removed, and maxEvent one event: its data, and
+	// room for its other fields.
 	maxLine  = 4 << 10
+	maxKey   = 8 << 20
 	maxEvent = eventlog.MaxDataSize + 16*eventlog.MaxFieldSize
 )
 
@@ -232,9 +234,13 @@ func readAbout(in *bufio.Reader) (About, error) {
 	}
 	about.head.Seq = about.Events
 	copy(about.head.Hash[:], head)
-	key, err := in.ReadSlice('\n')
-	if err != nil {
-		return bad("it has no key")
+	var key []byte
+	for more := true; more; {
+		part, err := in.ReadSlice('\n')
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) || len(key)+len(part) > maxKey {
+			return bad("it has no key")
+		}
+		key, more = append(key, part...), err != nil
 	}
 	if about.key, err = base64.StdEncoding.DecodeString(string(key[:len(key)-1])); err != nil {
 		return bad("its key is not base64")

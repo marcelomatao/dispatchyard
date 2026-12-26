@@ -230,7 +230,7 @@ func (b *board) failRules(w http.ResponseWriter, r *http.Request, c eventlog.Cus
 	case errors.Is(err, rules.ErrNotWaiting), errors.Is(err, rules.ErrNotBefore):
 		b.fail(w, r, http.StatusConflict, "The rule changed since the page was opened: open the rules again to see it as it is now.")
 	case errors.Is(err, sealing.ErrKeyDestroyed):
-		b.fail(w, r, http.StatusGone, "This customer's rules can no longer be read: their key was destroyed.")
+		b.fail(w, r, http.StatusGone, "This customer's rules can no longer be read: the customer's texts were removed.")
 	default:
 		b.internal(w, r, "rules not read or changed", err)
 	}
