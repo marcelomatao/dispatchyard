@@ -1,5 +1,5 @@
 // Package stepsign is how an agent vouches for a step that a runner runs
-// for it: the agent's own process signs the step's lease and command with a
+// for it: the agent's own process signs the step's lease, machine and command with a
 // key the broker never has, and the runner checks the signature before it
 // runs anything. A broker that was taken over can then not make up a step,
 // change one, or run one again.
@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,7 +25,7 @@ const Window = 5 * time.Minute
 const Unsigned = "none"
 
 // domain keeps a step's signature from being read as one of anything else.
-const domain = "dispatchyard-step-v1"
+const domain = "dispatchyard-step-v2"
 
 // Errors of the package. ErrRefused wraps why a step's signature does not
 // count.
@@ -33,6 +34,13 @@ var (
 	ErrInvalid = errors.New("stepsign: invalid")
 )
 
+// Step is what an agent signs: a command, the lease it runs under, and the
+// machine that lease holds, so that it runs nowhere else.
+type Step struct {
+	Lease, Machine string
+	Argv           []string
+}
+
 // Signature is an agent's signature of one step, and when it was made. The
 // zero Signature is none.
 type Signature struct {
@@ -40,9 +48,21 @@ type Signature struct {
 	Sig []byte
 }
 
+// Mark names s for a runner to keep where every runner of its machine looks,
+// so that a step runs once whichever of them it is sent to. It says nothing
+// of the step.
+func (s Signature) Mark() string {
+	sum := sha256.Sum256(append([]byte(domain+" used "), s.Sig...))
+	return hex.EncodeToString(sum[:16])
+}
+
+// MarkFor is the least time a mark is kept: from the first moment a signature
+// counts to the last.
+const MarkFor = 2 * Window
+
 // message is what is signed: each part by its length and then its bytes, so
 // that no two steps have one message, whatever bytes their words hold.
-func message(lease string, argv []string, at time.Time) []byte {
+func message(step Step, at time.Time) []byte {
 	h := sha256.New()
 	part := func(s string) {
 		var n [8]byte
@@ -51,19 +71,20 @@ func message(lease string, argv []string, at time.Time) []byte {
 		h.Write([]byte(s))
 	}
 	part(domain)
-	part(lease)
+	part(step.Lease)
+	part(step.Machine)
 	var t [8]byte
 	binary.BigEndian.PutUint64(t[:], uint64(at.UnixNano())) //nolint:gosec // the same bits, both ways
 	h.Write(t[:])
-	for _, a := range argv {
+	for _, a := range step.Argv {
 		part(a)
 	}
 	return h.Sum(nil)
 }
 
-// Sign signs the step argv of lease at a time.
-func Sign(key ed25519.PrivateKey, lease string, argv []string, at time.Time) Signature {
-	return Signature{At: at, Sig: ed25519.Sign(key, message(lease, argv, at))}
+// Sign signs step at a time.
+func Sign(key ed25519.PrivateKey, step Step, at time.Time) Signature {
+	return Signature{At: at, Sig: ed25519.Sign(key, message(step, at))}
 }
 
 // Checker checks steps' signatures for one runner. It is safe for
@@ -108,18 +129,21 @@ func NewChecker(grant string, now func() time.Time) (*Checker, error) {
 	return c, nil
 }
 
+// Needed reports whether steps need a signature.
+func (c *Checker) Needed() bool { return c.keys != nil }
+
 // Check refuses, with ErrRefused, a step that no key of customer signed,
 // one signed more than Window ago or ahead, and one whose signature was
 // used already. One signed before the checker was made is refused too,
 // since it may have been used before.
-func (c *Checker) Check(customer, lease string, argv []string, s Signature) error {
+func (c *Checker) Check(customer string, step Step, s Signature) error {
 	if c.keys == nil {
 		return nil
 	}
 	if len(s.Sig) == 0 {
 		return fmt.Errorf("%w: it has no signature", ErrRefused)
 	}
-	msg := message(lease, argv, s.At)
+	msg := message(step, s.At)
 	signed := false
 	for _, k := range c.keys[customer] {
 		signed = signed || ed25519.Verify(k, msg, s.Sig)

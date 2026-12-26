@@ -62,17 +62,27 @@ func Check(r *runnerv1.RunRequest) error {
 
 // Signed refuses, as PermissionDenied, a request whose step is not signed
 // as the runner's step_keys, read into c, need. A signature counts once, so
-// ask only when the step is about to run.
-func Signed(c *stepsign.Checker, r *runnerv1.RunRequest) error {
+// ask only when the step is about to run. It returns the signature's mark,
+// which the runner keeps where every runner of the machine looks, and refuses
+// the step with ErrUsed when it is there already; the mark is empty when
+// steps need no signature.
+func Signed(c *stepsign.Checker, r *runnerv1.RunRequest) (mark string, err error) {
 	var s stepsign.Signature
 	if sig := r.GetSignature(); sig != nil {
 		s = stepsign.Signature{At: time.Unix(0, sig.GetSignedAtUnixNano()), Sig: sig.GetEd25519()}
 	}
-	if err := c.Check(r.GetCustomer(), r.GetLeaseId(), r.GetArgv(), s); err != nil {
-		return status.Error(codes.PermissionDenied, err.Error())
+	step := stepsign.Step{Lease: r.GetLeaseId(), Machine: r.GetMachine(), Argv: r.GetArgv()}
+	if err := c.Check(r.GetCustomer(), step, s); err != nil {
+		return "", status.Error(codes.PermissionDenied, err.Error())
 	}
-	return nil
+	if !c.Needed() {
+		return "", nil
+	}
+	return s.Mark(), nil
 }
+
+// ErrUsed refuses a step whose signature another runner of its machine used.
+var ErrUsed = status.Error(codes.PermissionDenied, "runner: the step's signature was used already, through another broker")
 
 // CheckLease refuses, as InvalidArgument, an id that could not name one
 // unit or job.

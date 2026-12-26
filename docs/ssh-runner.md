@@ -108,4 +108,6 @@ the step ended, and says so; the step may still be running on the machine.
   model call's, so no model key goes through one.
 - It gives a step no input.
 - A step's output goes back to the broker only. Nothing is written on the
-  machine besides what the step writes itself.
+  machine besides what the step writes itself and, for a [signed
+  step](runners.md#signed-steps), the mark that its signature was used. Those
+  marks belong to the login user, so a step could remove one.

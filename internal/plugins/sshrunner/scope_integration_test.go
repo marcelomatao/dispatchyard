@@ -3,6 +3,8 @@
 package sshrunner
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 )
@@ -91,6 +94,14 @@ func TestIntegrationSSHRunnerHoldsAStepAtItsCap(t *testing.T) {
 	plugin := plugintest.Start(t, a)
 	client := runnerv1.NewRunnerClient(plugin.Conn)
 	t.Run("contract", func(t *testing.T) { contract.Runner(t, plugin.Conn, "builder-1") })
+	t.Run("a signature counts once for two brokers", func(t *testing.T) {
+		pub, key, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Plugins[0].Grants["step_keys"] = "acme=" + plugins.PublicKeyText(pub)
+		contract.SignedOnce(t, plugintest.Start(t, a).Conn, plugintest.Start(t, a).Conn, "acme", "builder-1", key)
+	})
 
 	const lease = "lse_INTEGRATION1"
 	unit := "dy-" + lease + ".scope"

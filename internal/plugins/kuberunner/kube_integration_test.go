@@ -3,6 +3,8 @@
 package kuberunner
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 )
@@ -49,6 +52,24 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("a signature counts once for two brokers", func(t *testing.T) {
+		pub, key, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Plugins[0].Grants["step_keys"] = "acme=" + plugins.PublicKeyText(pub)
+		mark := contract.SignedOnce(t, plugintest.Start(t, a).Conn, plugintest.Start(t, a).Conn, "acme", node, key)
+		// The mark's job is finished at once, so the cluster deletes it in time.
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+			j, err := cfg.client.BatchV1().Jobs(ns).Get(t.Context(), "dy-used-"+mark, metav1.GetOptions{})
+			if err == nil && j.Status.CompletionTime != nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the mark's job did not finish: %+v, %v", j.Status, err)
+			}
+		}
+	})
 	run := func(lease string, argv ...string) runnerv1.Runner_RunClient {
 		s, err := client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: lease, Machine: node, Argv: argv,
 			Caps: &runnerv1.Caps{MemoryHighBytes: 64 << 20, CpuMillis: 250}})

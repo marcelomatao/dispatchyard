@@ -175,7 +175,7 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	h := w.holder(t, "build-bot")
 	id := w.granted(t, h, "builder-1")
 	var events []*runnerv1.RunEvent
-	signed := Step{Argv: []string{"make"}, Signature: stepsign.Signature{At: time.Unix(5, 7), Sig: []byte("sig")}}
+	signed := Step{Argv: []string{"make"}, Machine: "builder-1", Signature: stepsign.Signature{At: time.Unix(5, 7), Sig: []byte("sig")}}
 	if err := w.svc.Run(t.Context(), h, id, signed, func(e *runnerv1.RunEvent) error {
 		events = append(events, e)
 		return nil
@@ -209,6 +209,10 @@ func TestRunRefusesWhatItCannotRun(t *testing.T) {
 	globex := w.holderOf(t, "globex", "build-bot")
 	if err := w.svc.Run(t.Context(), globex, w.granted(t, globex, "builder-1"), Step{Argv: []string{"make"}}, none); !errors.Is(err, ErrNoRunner) {
 		t.Errorf("another customer's machine of the same name: %v, want ErrNoRunner", err)
+	}
+	elsewhere := Step{Argv: []string{"make"}, Machine: "builder-2", Signature: stepsign.Signature{At: time.Unix(5, 7), Sig: []byte("sig")}}
+	if m, ok := errors.AsType[*OtherMachineError](w.svc.Run(t.Context(), h, id, elsewhere, none)); !ok || m.Machine != "builder-1" {
+		t.Errorf("a step signed for another machine: %v, want an OtherMachineError naming builder-1", m)
 	}
 	other := w.granted(t, h, "builder-9")
 	if err := w.svc.Run(t.Context(), h, other, Step{Argv: []string{"make"}}, none); !errors.Is(err, ErrNoRunner) {
