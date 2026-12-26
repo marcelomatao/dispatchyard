@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 
 	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
+	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
@@ -250,6 +251,41 @@ func TestARuleComesFirst(t *testing.T) {
 	}
 	if !strings.Contains(f.models.asked[0].GetInstructions(), `"answer":"no"`) {
 		t.Error("the model was not told of the rule")
+	}
+}
+
+// choosesNothing is a policy plugin whose policies choose no option.
+type choosesNothing struct{ policyv1.PolicyClient }
+
+func (choosesNothing) Check(context.Context, *policyv1.CheckRequest, ...grpc.CallOption) (*policyv1.CheckResponse, error) {
+	return &policyv1.CheckResponse{}, nil
+}
+
+func (choosesNothing) Decide(context.Context, *policyv1.DecideRequest, ...grpc.CallOption) (*policyv1.DecideResponse, error) {
+	return &policyv1.DecideResponse{}, nil
+}
+
+// Where the team's own policy chose nothing, people choose, not a model.
+func TestAModelDoesNotOverrideAPolicy(t *testing.T) {
+	f := newFixture(t, nil)
+	rs := rules.NewService(f.store, f.notes.keys, rules.Options{Clock: f.opts.Clock, Policies: rules.Policies{"cedar": choosesNothing{}}})
+	if _, err := rs.Propose(t.Context(), ana, acme, []rules.Rule{{Kind: "retry-flaky-test", Repo: "acme/shop",
+		Options: []string{"yes", "no"}, Policy: &rules.Policy{Language: "cedar", Text: "forbid(principal, action, resource);"}}}); err != nil {
+		t.Fatal(err)
+	}
+	have, err := rs.List(t.Context(), acme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rs.Confirm(t.Context(), ana, acme, have[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	f.Judge = NewJudge(f.store, f.notes.keys, rs, f.blockers, f.models, f.opts)
+	id := f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	for range 2 {
+		if n := f.sweep(t); n != 0 || len(f.models.asked) != 0 || !slices.Equal(f.left, []string{id}) {
+			t.Fatalf("answered %d with %d calls, left %v", n, len(f.models.asked), f.left)
+		}
 	}
 }
 

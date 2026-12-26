@@ -34,6 +34,9 @@ var (
 type Options struct {
 	// Clock gives the time of each change. Nil means time.Now.
 	Clock func() time.Time
+	// Policies decide for the rules that hold a policy. With none, no such
+	// rule can be proposed, and none answers.
+	Policies Policies
 }
 
 // Service records changes to the rules in each customer's log and reads
@@ -43,11 +46,13 @@ type Service struct {
 	logs  *views.Logs[*View]
 	keys  blocker.Keys
 	clock func() time.Time
+
+	policies Policies
 }
 
 // NewService returns a Service on store that seals what rules say with keys.
 func NewService(store eventlog.Store, keys blocker.Keys, opts Options) *Service {
-	s := &Service{logs: views.NewLogs(store, NewView), keys: keys, clock: opts.Clock}
+	s := &Service{logs: views.NewLogs(store, NewView), keys: keys, clock: opts.Clock, policies: opts.Policies}
 	if s.clock == nil {
 		s.clock = time.Now
 	}
@@ -105,6 +110,11 @@ func (s *Service) Propose(ctx context.Context, by role.Identity, c eventlog.Cust
 	for i, r := range rs {
 		if err := r.Check(); err != nil {
 			return 0, fmt.Errorf("rule %d: %w", i+1, err)
+		}
+		if r.Policy != nil {
+			if err := s.policies.check(ctx, *r.Policy); err != nil {
+				return 0, fmt.Errorf("rule %d: %w", i+1, err)
+			}
 		}
 		for _, o := range rs[:i] {
 			if r.sameScope(o) {

@@ -158,7 +158,7 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	if err != nil {
 		return nil, fmt.Errorf("judgment: read what was judged: %w", err)
 	}
-	var out []blocker.Blocker
+	var out, theirs []blocker.Blocker
 	still := make(map[string]bool)
 	for _, st := range all {
 		b, _, err := j.blockers.Blocker(ctx, c, st.ID)
@@ -169,14 +169,27 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 			continue
 		}
 		// A rule comes first, also one confirmed a moment ago.
-		if byRule, err := j.byRule.Answer(ctx, b); err != nil {
-			return nil, err
-		} else if byRule {
+		byRule, err := j.byRule.Answer(ctx, b)
+		if err != nil {
+			j.opts.Logger.WarnContext(ctx, "judgment: a rule's policy did not decide", "customer", string(c), "blocker", b.ID, "err", err)
+		}
+		if byRule {
 			continue
 		}
+		// Where the team has a rule and it chose nothing, no model chooses
+		// in its place.
+		ruled, err := j.byRule.Covers(ctx, b)
+		if err != nil {
+			return nil, err
+		}
 		still[b.ID] = true
-		out = append(out, b)
+		if ruled {
+			theirs = append(theirs, b)
+		} else {
+			out = append(out, b)
+		}
 	}
+	defer func() { j.leave(ctx, c, theirs) }() // once j.mu is free
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	kept := make(map[string]bool)
@@ -271,7 +284,7 @@ func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []block
 	}
 	d := agent.Digest{Notes: notes.Text, Top: j.opts.Top != Model{}}
 	for _, st := range have {
-		if st.InForce != nil {
+		if st.InForce != nil && st.InForce.Rule.Policy == nil {
 			r := st.InForce.Rule
 			d.Rules = append(d.Rules, agent.Rule{Kind: r.Kind, Repo: r.Repo, Answer: r.Answer, Reason: r.Reason})
 		}
