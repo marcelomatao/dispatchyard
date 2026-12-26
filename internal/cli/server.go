@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +20,8 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/checkpoint"
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/leader"
@@ -57,6 +61,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"takes; made on the first start for this user only; made with mode 0700 when "+
 			"missing (empty: register, heartbeat, raise_blocker and wait_for_answer are not available). "+
 			"Settings with data_dir set it too")
+	customerID := fs.String("customer", "",
+		"the `id` of this install's one customer, fixed once the log has events: choose one "+
+			"that no other install uses if the log may move to a cluster one day (default local). "+
+			"Settings with customer set it too")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
@@ -77,6 +85,9 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			if *dataDir == "" {
 				*dataDir = s.DataDir
 			}
+			if *customerID == "" {
+				*customerID = s.Customer
+			}
 			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
 			notifierName, accountsName, settings = s.NotifierPlugin, s.ModelAccountsPlugin, s
 			if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
@@ -87,6 +98,12 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				printf(stderr, "dispatchyard server: %v\n", err)
 				return 2
 			}
+		}
+		local := cmp.Or(eventlog.CustomerID(*customerID), localCustomer)
+		if !customer.ValidID(local) {
+			printf(stderr, "dispatchyard server: --customer %q is not an id: 1 to 63 lower-case letters, "+
+				"digits and hyphens, starting with a letter\n", local)
+			return 2
 		}
 		copyOpts, copying, err := config.LoadCheckpointCopy(copyFile)
 		if err != nil {
@@ -136,6 +153,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 					log.ErrorContext(ctx, "close the event log", "err", err)
 				}
 			}()
+			if err := checkLocalCustomer(ctx, store, local); err != nil {
+				log.ErrorContext(ctx, "open the event log", "err", err)
+				return 1
+			}
 			sessions.Store, sessions.Policy = store, policy
 			if sessions.Keys, err = openLocalKeys(*dataDir); err != nil {
 				log.ErrorContext(ctx, "open the keys that seal blockers", "err", err)
@@ -189,6 +210,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			SocketPath:    *socket,
 			MCPSocketPath: *mcpSocket,
 			Version:       version,
+			Customer:      local,
 			Sessions:      sessions,
 			Checkpoints:   checkpoints,
 			Authenticator: owner,
@@ -227,6 +249,19 @@ func openLocalLog(ctx context.Context, dir string) (*sqlite.Store, error) {
 		return nil, fmt.Errorf("event log: %w", err)
 	}
 	return store, nil
+}
+
+// checkLocalCustomer refuses a local log that is another customer's: its
+// events, and what is sealed and signed in them, are bound to that id.
+func checkLocalCustomer(ctx context.Context, store *sqlite.Store, local eventlog.CustomerID) error {
+	has, err := store.Customers(ctx)
+	if err != nil {
+		return err
+	}
+	if len(has) == 0 || slices.Contains(has, local) {
+		return nil
+	}
+	return fmt.Errorf("the log is customer %q's, not %q's: start the broker with --customer %s", has[0], local, has[0])
 }
 
 // openLocalKeys returns the keyring of local mode, in dir: the master key

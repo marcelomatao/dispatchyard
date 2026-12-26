@@ -21,6 +21,9 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // Mode is how a broker runs: alone on one machine or as part of a cluster.
@@ -48,6 +51,11 @@ type Settings struct {
 	Mode Mode `json:"mode"`
 	// DataDir is the folder that holds the SQLite log in local mode.
 	DataDir string `json:"data_dir"`
+	// Customer is the id of the one customer of local mode, "local" when
+	// empty. It is fixed once the log has events: everything in the log is
+	// bound to it. Choose one no other install uses if the log may move to
+	// a cluster one day.
+	Customer string `json:"customer"`
 	// PostgresDSN is the Postgres connection string in cluster mode, of the
 	// app role: the role that may only read and append to the log, bound by
 	// its row-level security. The broker refuses to run as the role that
@@ -277,6 +285,9 @@ func (s Settings) checkLocal(p *problems) {
 	if s.DataDir == "" {
 		p.invalidf("data_dir is not set: local mode keeps its log there")
 	}
+	if s.Customer != "" && !customer.ValidID(eventlog.CustomerID(s.Customer)) {
+		p.invalidf("customer %q is not an id: 1 to 63 lower-case letters, digits and hyphens, starting with a letter", s.Customer)
+	}
 	if s.Listen != "" {
 		p.unsafef("listen is set in local mode: local mode opens no network port; " +
 			"use cluster mode, with TLS and sign-in, to serve over the network")
@@ -375,6 +386,10 @@ func (s Settings) checkCluster(p *problems) {
 		p.invalidf("listen is not set: cluster mode needs a host:port to serve on")
 	} else if _, _, err := net.SplitHostPort(s.Listen); err != nil {
 		p.invalidf("listen %q is not a host:port, such as \":8443\"", s.Listen)
+	}
+	if s.Customer != "" {
+		p.invalidf("customer is set in cluster mode: it names local mode's one customer; " +
+			"agents_file names a cluster's")
 	}
 	if s.DataDir != "" {
 		p.invalidf("data_dir is set in cluster mode: it is for local mode; " +

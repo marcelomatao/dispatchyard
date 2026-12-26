@@ -30,6 +30,7 @@ import (
 // fakeAdmin is an admin API that answers from what a test puts in it and
 // records what it was asked.
 type fakeAdmin struct {
+	local string // the install's own customer, listed without a record of the call
 	adminv1.UnimplementedAdminServiceServer
 
 	mu sync.Mutex
@@ -69,6 +70,9 @@ func (f *fakeAdmin) CreateCustomer(ctx context.Context, req *adminv1.CreateCusto
 }
 
 func (f *fakeAdmin) ListCustomers(ctx context.Context, req *adminv1.ListCustomersRequest) (*adminv1.ListCustomersResponse, error) {
+	if f.local != "" {
+		return &adminv1.ListCustomersResponse{Customers: []*adminv1.Customer{{Id: f.local}}}, nil
+	}
 	if err := f.record(ctx, ""); err != nil {
 		return nil, err
 	}
@@ -246,13 +250,13 @@ func serve(t *testing.T, srv *grpc.Server, f *fakeAdmin, ln net.Listener) {
 }
 
 // Over the local socket a call needs no sign-in, and names the local
-// install's customer unless --customer names another. Lists are read to
+// install's own customer, as its broker lists it, unless --customer names another. Lists are read to
 // their last page.
 func TestAgentsListOverSocket(t *testing.T) {
 	f := &fakeAdmin{agents: []*adminv1.Agent{
 		{Name: "build-bot", Owner: "ops", LiveSessions: 2, StaleSessions: 1},
 		{Name: "\x1b[31mrogue\x1b[0m", Owner: "eve", LiveSessions: 0},
-	}}
+	}, local: "shop"}
 	sock := serveSocket(t, f)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
@@ -266,7 +270,7 @@ func TestAgentsListOverSocket(t *testing.T) {
 	if out != want {
 		t.Errorf("agents list printed\n%q\nwant\n%q", out, want)
 	}
-	if strings.Join(f.customers, ",") != "local,local" || strings.Join(f.auth, "") != "" {
+	if strings.Join(f.customers, ",") != "shop,shop" || strings.Join(f.auth, "") != "" {
 		t.Errorf("the calls named customers %q with authorization %q", f.customers, f.auth)
 	}
 
