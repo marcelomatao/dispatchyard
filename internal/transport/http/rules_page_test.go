@@ -1,11 +1,15 @@
 package httptransport
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc"
+
+	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
@@ -179,6 +183,39 @@ func TestRulesPageRefuses(t *testing.T) {
 		if rec := serveWeb(t, aViewerNow, http.MethodGet, target, nil); rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("GET %s on a broker with no log = %d, want 503", target, rec.Code)
 		}
+	}
+}
+
+// oneYes is a policy plugin that takes any text and chooses nothing.
+type oneYes struct{ policyv1.PolicyClient }
+
+func (oneYes) Check(context.Context, *policyv1.CheckRequest, ...grpc.CallOption) (*policyv1.CheckResponse, error) {
+	return &policyv1.CheckResponse{}, nil
+}
+
+// A rule that decides by a policy shows the policy, as text.
+func TestRulesPageShowsPolicies(t *testing.T) {
+	w := newWorld(t)
+	w.board.Rules = rules.NewService(w.store, w.keys, rules.Options{Clock: w.clock.Now, Policies: rules.Policies{"cedar": oneYes{}}})
+	file := `{"rules":[{"kind":"k","repo":"r","options":["a","b"],"policy":{"language":"cedar","text":"permit(principal, action, resource) when { 1 < 2 };"}}]}`
+	if code := w.post(t, anOperatorNow, rulesOfLocal, url.Values{"file": {file}}); code != http.StatusSeeOther {
+		t.Fatalf("a policy = %d", code)
+	}
+	el := "waiting-" + w.ruleID(t)
+	p := w.okPage(t, anOperatorNow, rulesOfLocal)
+	if text := textOf(p.byID(el)); !strings.Contains(text, "Policy (cedar) permit(principal, action, resource) when { 1 < 2 };") || strings.Contains(text, "Answer") {
+		t.Errorf("the rule: %s", text)
+	}
+	w.press(t, anOperatorNow, p, el, "Confirm")
+	if code := w.post(t, anOperatorNow, rulesOfLocal, url.Values{"file": {strings.ReplaceAll(file, "1 < 2", "2 < 1")}}); code != http.StatusSeeOther {
+		t.Fatalf("a second policy = %d", code)
+	}
+	if text := textOf(w.okPage(t, anOperatorNow, rulesOfLocal).byID(el)); !strings.Contains(text, "now answers what its cedar policy chooses") {
+		t.Errorf("the second: %s", text)
+	}
+	unknown := strings.ReplaceAll(file, `"cedar"`, `"rego"`)
+	if code := w.post(t, anOperatorNow, rulesOfLocal, url.Values{"file": {unknown}}); code != http.StatusBadRequest {
+		t.Errorf("a language with no plugin = %d, want 400", code)
 	}
 }
 

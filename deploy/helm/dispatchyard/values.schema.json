@@ -261,6 +261,11 @@
           },
           "additionalProperties": false
         },
+        "policies": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z0-9-]+$"},
+          "additionalProperties": {"type": "string", "minLength": 1}
+        },
         "runners": {
           "type": "object",
           "propertyNames": {"pattern": "^[^/=,\\s]+/[^/=,\\s]+$"},

@@ -73,7 +73,8 @@
 <dt>Kind</dt><dd><code>{{.Kind}}</code></dd>
 <dt>Repository</dt><dd class="agent-text">{{.Repo}}</dd>
 <dt>Options</dt><dd><ul>{{range .Options}}<li class="agent-text">{{.}}</li>{{end}}</ul></dd>
-<dt>Answer</dt><dd class="answer agent-text">{{.Answer}}</dd>
+{{if .Policy}}<dt>Policy ({{.Language}})</dt><dd><pre class="answer agent-text">{{.Policy}}</pre></dd>
+{{else}}<dt>Answer</dt><dd class="answer agent-text">{{.Answer}}</dd>{{end}}
 {{with .Reason}}<dt>Reason</dt><dd class="agent-text">{{.}}</dd>{{end}}
 </dl>{{end}}
 

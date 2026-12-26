@@ -45,7 +45,10 @@ type rulesPage struct {
 type ruleRow struct {
 	ID, Kind, Repo, Answer, Reason string
 	Options                        []string
-	N                              int
+	// Language and Policy are what chooses the answer instead, and Answer is
+	// then empty.
+	Language, Policy string
+	N                int
 	// By is who proposed it, "" for the broker, from the answers to the
 	// blockers From.
 	By          string
@@ -111,7 +114,7 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		}
 		back := func(row ruleRow) ruleRow {
 			if st.Before != nil {
-				row.Before, row.BeforeN, row.Rollback = st.Before.Rule.Answer, st.Before.N, do("rollback", mayConfirm)
+				row.Before, row.BeforeN, row.Rollback = answerOf(st.Before.Rule), st.Before.N, do("rollback", mayConfirm)
 			}
 			row.Remove = do("remove", mayPropose)
 			return row
@@ -119,7 +122,7 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		if v := st.Waiting; v != nil {
 			row := rowOf(c, st.ID, v)
 			if st.InForce != nil {
-				row.Now = st.InForce.Rule.Answer
+				row.Now = answerOf(st.InForce.Rule)
 			}
 			row.Confirm, row.Reject = do("confirm", mayConfirm), do("reject", mayPropose)
 			p.Waiting = append(p.Waiting, row)
@@ -134,10 +137,21 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 	b.render(w, r, status, "rules", view{Title: "Rules", Customer: c, Page: p})
 }
 
+// answerOf says what r answers, in a few words.
+func answerOf(r rules.Rule) string {
+	if r.Policy != nil {
+		return "what its " + r.Policy.Language + " policy chooses"
+	}
+	return r.Answer
+}
+
 func rowOf(c eventlog.CustomerID, id string, v *rules.Version) ruleRow {
 	row := ruleRow{ID: id, Kind: v.Rule.Kind, Repo: v.Rule.Repo, Options: v.Rule.Options, Answer: v.Rule.Answer, Reason: v.Rule.Reason,
 		N: v.N, By: v.ProposedBy, Proposed: stampOf(v.ProposedAt), ConfirmedBy: v.ConfirmedBy, Confirmed: stampOf(v.ConfirmedAt),
 		Overruled: v.Reversed}
+	if p := v.Rule.Policy; p != nil {
+		row.Language, row.Policy = p.Language, p.Text
+	}
 	for _, bl := range v.Answers {
 		row.From = append(row.From, blockerLink{ID: bl, Href: blockerHref(c, bl)})
 	}
