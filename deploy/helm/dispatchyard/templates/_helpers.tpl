@@ -131,7 +131,7 @@ value to set and why.
 {{- if and $names (not .programs) -}}
 {{- fail "plugins.programs is not set: the approved plugins' programs come from that volume; give it as a volume source" -}}
 {{- end -}}
-{{- range $role, $name := dict "vault.name" .vault.name "notifier" .notifier -}}
+{{- range $role, $name := dict "vault.name" .vault.name "notifier" .notifier "modelAccounts" .modelAccounts -}}
 {{- if and $name (not (has $name $names)) -}}
 {{- fail (printf "plugins.%s is %q, which is not a plugin in plugins.approvals.plugins" $role $name) -}}
 {{- end -}}
@@ -225,6 +225,18 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- with $v.plugins.notifier -}}
 {{- $_ := set $s "notifier_plugin" . -}}
+{{- end -}}
+{{- with $v.plugins.modelAccounts -}}
+{{- $_ := set $s "model_accounts_plugin" . -}}
+{{- end -}}
+{{- with $v.plugins.judgment.model -}}
+{{- $_ := set $s "judgment_model" . -}}
+{{- end -}}
+{{- with $v.plugins.judgment.topModel -}}
+{{- $_ := set $s "judgment_top_model" . -}}
+{{- end -}}
+{{- with $v.plugins.judgment.callsAnHour -}}
+{{- $_ := set $s "judgment_calls_an_hour" (int . | toString) -}}
 {{- end -}}
 {{- if $v.plugins.runners -}}
 {{- $pairs := list -}}
