@@ -83,6 +83,11 @@ func TestGranted(t *testing.T) {
 	if _, err := p.granted(m); !errors.Is(err, ErrNotApproved) || !strings.Contains(err.Error(), "token") {
 		t.Errorf("a need not granted: %v, want ErrNotApproved naming it", err)
 	}
+	m.Needs = append(m.Needs, Need{Name: "color", Kind: "setting", Optional: true})
+	p.Grants = map[string]string{"channel": "#b", "token": secret}
+	if got, err := p.granted(m); err != nil || len(got) != 2 {
+		t.Errorf("an optional need not granted: %v, %v; want the others", got, err)
+	}
 	p.Grants = map[string]string{"channel": "#b", "token": open}
 	if _, err := p.granted(m); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a secret others can read: %v, want ErrInvalid", err)

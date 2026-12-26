@@ -55,6 +55,7 @@ func newRunnerWorldWith(t *testing.T, keys string) *runnerWorld {
 	r := &Runner{knownHosts: filepath.Join(dir, "known_hosts"), setupTimeout: defaultSetupTimeout,
 		giveUpAfter: 500 * time.Millisecond,
 		scopes:      func(context.Context, *ssh.Client) (scopes, error) { return fake, nil }}
+	r.steps.MinGrace = time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
@@ -115,6 +116,19 @@ func (w *runnerWorld) run(ctx context.Context, lease string, argv ...string) (*r
 		case *runnerv1.RunEvent_Exited:
 			out.exited = e.Exited
 		}
+	}
+}
+
+// A step is held at the runner's floor when the broker asks for less.
+func TestRunHoldsAStepAtLeastAtItsFloor(t *testing.T) {
+	w := newRunnerWorld(t)
+	s, err := w.client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-1", Argv: []string{"true"},
+		Caps: &runnerv1.Caps{MemoryHighBytes: 1, CpuMillis: 1}})
+	for err == nil {
+		_, err = s.Recv()
+	}
+	if c := w.fake.caps["dy-lse_A1.scope"]; !errors.Is(err, io.EOF) || c.GetMemoryHighBytes() != 64<<20 || c.GetCpuMillis() != 100 {
+		t.Errorf("%v; the scope's caps: %v, want the floor", err, c)
 	}
 }
 

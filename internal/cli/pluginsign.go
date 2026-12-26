@@ -182,7 +182,11 @@ func runPluginsVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	printf(stdout, "%s %s (%s) is signed by %s. It needs:\n", m.Name, m.Version, m.Kind, plugins.Fingerprint(pub))
 	for _, n := range m.Needs {
-		printf(stdout, "  %s, a %s: %s\n", n.Name, n.Kind, n.Why)
+		kind := "a " + n.Kind
+		if n.Optional {
+			kind = "an optional " + n.Kind
+		}
+		printf(stdout, "  %s, %s: %s\n", n.Name, kind, n.Why)
 	}
 	return 0
 }

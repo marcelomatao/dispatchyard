@@ -139,15 +139,17 @@ func publicKey(s string) (ed25519.PublicKey, error) {
 }
 
 // granted returns the value of each of m's needs, by need, and refuses
-// when the approval lacks one. Only m's needs are in it, whatever else
-// was granted.
+// when the approval lacks one that is not optional. Only m's needs are in
+// it, whatever else was granted.
 func (p Approval) granted(m Manifest) (map[string]string, error) {
 	out := map[string]string{}
 	var missing []string
 	for _, n := range m.Needs {
 		v, ok := p.Grants[n.Name]
 		if !ok {
-			missing = append(missing, n.Name)
+			if !n.Optional {
+				missing = append(missing, n.Name)
+			}
 			continue
 		}
 		if n.Kind == "secret" {

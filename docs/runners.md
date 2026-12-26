@@ -70,6 +70,8 @@ any step.
   step: TERM, then KILL ten seconds later. A lease taken back is not
   stopped: as on a node agent's machine, its owner is asked to hold or
   stop the step.
+  Ten seconds is the least a runner gives a step, and it notes each step it
+  is asked to stop in its own log.
 - Interrupting exec stops the step the same way. The lease stays
   running; release it.
 - When the answer ends before the step did, as when a connection drops,
