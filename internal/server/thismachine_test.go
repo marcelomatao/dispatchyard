@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
@@ -59,5 +60,14 @@ func TestNoMachineReportsNothing(t *testing.T) {
 	none.report(t.Context(), "local", AgentSessions{Store: memory.New()}, slog.New(slog.DiscardHandler))()
 	if got := (AgentSessions{Store: memory.New()}).here(nil); got != nil {
 		t.Errorf("here(nil) = %+v", got)
+	}
+}
+
+func TestThisMachineIsTheOnlyOne(t *testing.T) {
+	if p := (&ThisMachine{Name: "laptop"}).only(lease.Policy{}); p.OnlyMachine != "laptop" || p.Floors["build"].MemoryBytes == 0 {
+		t.Errorf("the policy = %+v", p)
+	}
+	if p := (*ThisMachine)(nil).only(lease.Policy{PerAgent: 3}); p.OnlyMachine != "" || p.PerAgent != 3 {
+		t.Errorf("with no machine, the policy = %+v", p)
 	}
 }

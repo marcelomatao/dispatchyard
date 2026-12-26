@@ -55,6 +55,9 @@ type Policy struct {
 	// Queues are the queues of other schedulers that steps go to in place of
 	// a machine, by name.
 	Queues map[string]Queue
+	// OnlyMachine, when set, is the one machine that steps go to, whatever
+	// others have reported: a computer's own, whose name may have changed.
+	OnlyMachine string
 	// StaleAfter is how old a machine's last report may be for admission
 	// to grant on it: an older one may be from an agent that stopped.
 	StaleAfter time.Duration

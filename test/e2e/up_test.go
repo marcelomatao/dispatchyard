@@ -145,8 +145,14 @@ func TestE2EUp(t *testing.T) {
 		StartToken string `json:"start_token"`
 	}
 	callTool(t.Context(), t, "", "request_lease", map[string]any{"session_id": reg.SessionID, "kind": "test", "repo": "shop", "command": "echo it ran"}, &l)
-	if l.State != "granted" {
-		t.Fatalf("request_lease = %+v, want it granted on this computer", l)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first start had another name for this computer, which its log still
+	// has as a machine with room.
+	if l.State != "granted" || l.Machine == "ana-s-laptop" {
+		t.Fatalf("request_lease = %+v, want it granted on this computer, %s", l, host)
 	}
 	env := append(os.Environ(), "DISPATCHYARD_START_TOKEN="+l.StartToken)
 	code, out, errOut := dy(t, env, "exec", "--lease", l.LeaseID, "--", "sh", "-c", "echo it ran; exit 7")

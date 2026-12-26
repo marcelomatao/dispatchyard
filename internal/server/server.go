@@ -190,6 +190,7 @@ func Run(ctx context.Context, cfg Config) error {
 	httpSrvs := []*http.Server{httptransport.NewServer(gateway)}
 	httpLis := []net.Listener{lis.http}
 	if lis.mcpSocket != nil {
+		cfg.Sessions.Policy = cfg.Machine.only(cfg.Sessions.Policy)
 		mcpSrv, err := mcptransport.NewServer(cfg.Sessions.mcpOptions(cfg.Version, log))
 		if err != nil {
 			return errors.Join(err, conn.Close(), lis.close())
