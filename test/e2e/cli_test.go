@@ -244,14 +244,16 @@ func callTool(ctx context.Context, t *testing.T, sock, name string, args map[str
 }
 
 // TestE2ECLICustomersLocal checks that a local broker's owner, its
-// operator, may not create or list customers, and is told so.
+// operator, lists its one customer and may not create another.
 func TestE2ECLICustomersLocal(t *testing.T) {
 	b := startLocalBroker(t)
 	env := append(localEnv(t), "DISPATCHYARD_SOCKET="+b.admin)
-	for _, args := range [][]string{{"customers", "create", "globex"}, {"customers", "list"}} {
-		code, out, errOut := dy(t, env, args...)
-		if code != 1 || out != "" || !strings.Contains(errOut, "the broker refused") {
-			t.Errorf("%v over the local socket: exit %d, %q, %q; want a refusal", args, code, out, errOut)
-		}
+	code, out, errOut := dy(t, env, "customers", "create", "globex")
+	if code != 1 || out != "" || !strings.Contains(errOut, "the broker refused") {
+		t.Errorf("customers create over the local socket: exit %d, %q, %q; want a refusal", code, out, errOut)
+	}
+	code, out, errOut = dy(t, env, "customers", "list")
+	if code != 0 || !strings.Contains(out, "local  settings") || strings.Contains(out, "globex") {
+		t.Errorf("customers list over the local socket: exit %d, %q, %q; want local alone", code, out, errOut)
 	}
 }
