@@ -60,6 +60,25 @@ type leasePolicyFile struct {
 	LearnedQuota      bool                   `json:"learned_quota"`
 	Models            map[string]modelsEntry `json:"models"`
 	Customers         map[string]limitsEntry `json:"customers"`
+	Queues            map[string]queueEntry  `json:"queues"`
+}
+
+// queueEntry is one queue of another scheduler in the lease policy file.
+type queueEntry struct {
+	Kinds     []string `json:"kinds"`
+	Customers []string `json:"customers"`
+}
+
+// queue checks the entry of the queue called name and returns the queue.
+func (e queueEntry) queue(probs *problems, where, name string) lease.Queue {
+	q := lease.Queue{Kinds: e.Kinds}
+	for _, c := range e.Customers {
+		if !customer.ValidID(eventlog.CustomerID(c)) {
+			probs.invalidf("%s: queues: %s: %q is not a customer's id", where, name, c)
+		}
+		q.Customers = append(q.Customers, eventlog.CustomerID(c))
+	}
+	return q
 }
 
 // limitsEntry is one customer's own limits in the lease policy file.
@@ -113,7 +132,9 @@ func (e limitsEntry) limits(probs *problems, where, c string) lease.Limits {
 // model calls: an object with "options", each with "account", "model",
 // "succeeded", "failed", "cost" and "unsafe", and "learn" and "explore"), and "customers" (by customer, an
 // object with those of the four limits, on leases and on those queued, that
-// differ for it).
+// differ for it), and "queues" (by name, the queues of another scheduler,
+// such as Kueue's, that steps go to in place of a machine: an object with
+// "kinds" and, for some customers' steps alone, "customers").
 // A key left out keeps its default. Keys and kinds
 // match exactly, and anything unknown is an error, which wraps ErrInvalid.
 func LoadLeasePolicy(path string) (lease.Policy, error) {
@@ -133,7 +154,7 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 	var probs problems
 	checkKeys(&probs, where, top, []string{"floors", "tight_at_percent", "eased_at_percent",
 		"leases_per_agent", "leases_per_customer", "estimate_times", "queued_per_agent", "queued_per_customer",
-		"stale_after_seconds", "learned_sizes", "learned_placement", "learned_quota", "models", "customers"})
+		"stale_after_seconds", "learned_sizes", "learned_placement", "learned_quota", "models", "customers", "queues"})
 	if len(probs) > 0 {
 		return lease.Policy{}, errors.Join(probs...)
 	}
@@ -185,6 +206,12 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 			p.Customers = map[eventlog.CustomerID]lease.Limits{}
 		}
 		p.Customers[eventlog.CustomerID(c)] = e.limits(&probs, where, c)
+	}
+	for name, e := range f.Queues {
+		if p.Queues == nil {
+			p.Queues = map[string]lease.Queue{}
+		}
+		p.Queues[name] = e.queue(&probs, where, name)
 	}
 	p.LearnedSizes, p.LearnedPlacement, p.LearnedQuota = f.LearnedSizes, f.LearnedPlacement, f.LearnedQuota
 	if len(probs) > 0 {

@@ -204,7 +204,9 @@ migrate:
 # whether model calls that can wait are held back for spare quota) and
 # "models" (the models the broker chooses from, by class of task); none by
 # default; see docs/learning.md, and "customers" (by customer, those of the
-# four limits on leases that differ for it; see docs/customers.md). A key left out keeps the broker's default, and an empty
+# four limits on leases that differ for it; see docs/customers.md), and
+# "queues" (the queues of Kueue that steps go to in place of a machine, by
+# name, each with "kinds"; see docs/kubernetes-runner.md). A key left out keeps the broker's default, and an empty
 # object keeps them all. For example:
 #   floors:
 #     build: {memory_bytes: 8589934592, disk_bytes: 21474836480}

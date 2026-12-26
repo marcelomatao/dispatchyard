@@ -25,7 +25,8 @@ type decision struct {
 // a model call on an account with every quota left, any other step on a
 // machine that is not tight and keeps its step's size free in memory and
 // disk without reaching the tight line, whose last report is no older
-// than the policy's StaleAfter at now (a zero now checks no age). It never
+// than the policy's StaleAfter at now (a zero now checks no age). A kind that
+// the policy gives to a queue gets that queue, at once. It never
 // calls a model.
 func (v *View) admit(l Lease, now time.Time) decision {
 	agent, customer := 0, 0
@@ -59,6 +60,9 @@ func (v *View) admit(l Lease, now time.Time) decision {
 			}
 		}
 		return v.admitCall(now)
+	}
+	if d, ok := v.admitQueue(l.Step.Kind, v.size(l)); ok {
+		return d
 	}
 	return v.admitStep(l.Step.Kind, v.size(l), now)
 }
