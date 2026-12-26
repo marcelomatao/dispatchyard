@@ -30,6 +30,15 @@ func Describe(loop string, v learned.Value) string {
 		if json.Unmarshal(v.Data, &r) == nil {
 			return fmt.Sprintf("%.0f calls succeeded and %.0f failed", r.Succeeded, r.Failed)
 		}
+	case lease.ChangesLoop:
+		var u lease.ChangeUsual
+		if json.Unmarshal(v.Data, &u) == nil {
+			s := fmt.Sprintf("%d lines in the middle one, and 95%% within %d", u.Median, u.P95)
+			if u.PerAccepted > 0 {
+				s += fmt.Sprintf("; %d lines for each that succeeded", u.PerAccepted)
+			}
+			return s
+		}
 	case lease.QuotaLoop:
 		var r lease.Rate
 		if json.Unmarshal(v.Data, &r) == nil {

@@ -107,7 +107,7 @@ func (s *Service) Release(ctx context.Context, h Holder, id string, used Amounts
 		now, actor := s.clock(), "agent:"+h.Agent
 		events := []eventlog.Event{released(h.Customer, actor, id, ReasonReleased, used, now)}
 		if change.Known() {
-			events = append(events, changeClaimed(h.Customer, actor, id, change, now))
+			events = append(events, changeClaimed(h.Customer, actor, id, change, v.overUsual(l, change), now))
 		}
 		return events, nil
 	}, func(v *View) { out, _ = v.Lease(id) })

@@ -53,6 +53,10 @@ type Lease struct {
 	// Change is the size of the change its step made, as its agent
 	// claimed it at release; nil if it claimed none.
 	Change *Change `json:"change,omitempty"`
+	// OverUsual is set for a change far above what was usual for its class
+	// when it was claimed, to the lines that 95% of the class's stay within:
+	// a person is to review it.
+	OverUsual uint64 `json:"over_usual,omitempty"`
 	// StartHash is the SHA-256 of its start token, in hex; empty for a
 	// lease requested without one.
 	StartHash string `json:"start_hash,omitempty"`
@@ -196,7 +200,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		if !ok || l.State != Released || l.Change != nil {
 			return fmt.Errorf("lease: a change claimed for lease %q, which is not released or has one", d.LeaseID)
 		}
-		l.Change = &d.Change
+		l.Change, l.OverUsual = &d.Change, d.OverUsual
 	case TypeMeasured:
 		var d measuredData
 		if err := decode(e, &d); err != nil {

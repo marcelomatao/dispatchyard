@@ -41,7 +41,7 @@ func (p Policy) UsesLearned(loop string, of []string) bool {
 	case ModelsLoop: // of a class, an account and a model
 		return len(of) == 3 && p.Models[of[0]].Learn
 	}
-	return loop == QuotaLoop && p.LearnedQuota
+	return loop == ChangesLoop || loop == QuotaLoop && p.LearnedQuota
 }
 
 // size is the room lease l's step is given: its learned size where the

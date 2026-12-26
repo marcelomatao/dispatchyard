@@ -46,7 +46,8 @@ const (
 	// TypeChangeClaimed: {"lease_id", "change": {"commits",
 	// "lines_added", "lines_removed", "files"}}, the size of the change
 	// the step made, as its agent says at release. A count left out is
-	// unknown.
+	// unknown. "over_usual" is the lines that 95% of its class's changes
+	// stay within, when this one is far above what is usual.
 	TypeChangeClaimed = "dev.dispatchyard.lease.change_claimed"
 	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes"}, the most
 	// memory the step used, as the node agent of the machine the lease
@@ -226,6 +227,8 @@ func kept(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event 
 type changeData struct {
 	LeaseID string `json:"lease_id"`
 	Change  Change `json:"change"`
+	// OverUsual is Lease.OverUsual.
+	OverUsual uint64 `json:"over_usual,omitempty"`
 }
 
 type outcomeData struct {
@@ -258,8 +261,8 @@ func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Ti
 		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak})
 }
 
-func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, at time.Time) eventlog.Event {
-	return newEvent(c, actor, TypeChangeClaimed, id, at, changeData{LeaseID: id, Change: ch})
+func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, over uint64, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeChangeClaimed, id, at, changeData{LeaseID: id, Change: ch, OverUsual: over})
 }
 
 func newEvent(c eventlog.CustomerID, actor, typ, subject string, at time.Time, data any) eventlog.Event {

@@ -116,6 +116,20 @@ any other class gets an account, and its agent chooses the model.
 Outcomes are what agents say. An agent that calls every result good makes its model
 look good, so check them against your own reviews.
 
+## Unusually large changes
+
+Agents may say how large the change a step made is, with `release`. For each
+repository and class of task (the `task_class` of a model call, or else the kind of
+step), the broker learns from 20 such changes on what is usual: the median, the lines
+that 95% stay within, and the lines for each step that succeeded.
+
+A change above that 95% line and above twice the median is marked on the **Leases**
+page for a person to review. An agent that sends an `outcome` with the release gets
+`review: person` back.
+
+This is a signal for people. A large change gives no step more room and raises no
+level. Agents give the counts themselves, so a small number proves nothing.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why

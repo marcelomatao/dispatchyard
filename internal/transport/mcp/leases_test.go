@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -251,5 +252,41 @@ func TestReleaseTakesTheOutcome(t *testing.T) {
 	}
 	if _, err := release(begin(), "perhaps"); err == nil {
 		t.Error("an unknown outcome was taken")
+	}
+}
+
+// release asks for a person's review of a change far larger than usual, only
+// of a caller that sent an outcome with it.
+func TestReleaseAsksForAReview(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	ts := newTools(store, clock)
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := learned.NewService(store, clock.Now).Put(t.Context(), "acme", lease.ChangesLoop, []learned.New{{Of: []string{"r", "code-review"},
+		Data: lease.ChangeUsual{Median: 10, P95: 300}, Runs: 40}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lines   uint64
+		outcome string
+		want    string
+	}{{5000, lease.Succeeded, "person"}, {5000, "", ""}, {20, lease.Succeeded, ""}} {
+		got, err := callAs(t, ts.requestLease(), &buildBot, requestLeaseIn{SessionID: reg.SessionID, Kind: "model_call", Repo: "r", Command: "c", TaskClass: "code-review"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.leases.Grant(t.Context(), "acme", got.LeaseID, "", "claude"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.leases.Start(t.Context(), "acme", "agent:build-bot", got.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+		none := uint64(0)
+		out, err := callAs(t, ts.release(), &buildBot, releaseIn{LeaseID: got.LeaseID, Outcome: tc.outcome, Change: &lease.Change{LinesAdded: &tc.lines, LinesRemoved: &none}})
+		if err != nil || out.Review != tc.want {
+			t.Errorf("%d lines with outcome %q: review %q, %v; want %q", tc.lines, tc.outcome, out.Review, err, tc.want)
+		}
 	}
 }

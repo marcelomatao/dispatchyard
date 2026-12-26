@@ -2,7 +2,7 @@
 {{with .Page}}
 <p>The broker learns these from its own log. A value with few runs behind it is weak. An admin can put back the version before it; the broker then learns it anew, from later runs only.</p>
 {{- range .Loops}}
-<h2>{{if eq .Name "sizes"}}Step sizes{{else if eq .Name "models"}}How models do at each class of task{{else if eq .Name "quota"}}How fast quotas are used{{else if eq .Name "placement"}}How machines run steps{{else}}{{.Name}}{{end}}</h2>
+<h2>{{if eq .Name "sizes"}}Step sizes{{else if eq .Name "models"}}How models do at each class of task{{else if eq .Name "changes"}}How large changes are{{else if eq .Name "quota"}}How fast quotas are used{{else if eq .Name "placement"}}How machines run steps{{else}}{{.Name}}{{end}}</h2>
 <div id="loop-{{.Name}}">
 {{- range .Rows}}
 <section class="rule" id="{{.ID}}">

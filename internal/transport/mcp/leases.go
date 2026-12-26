@@ -66,6 +66,9 @@ type leaseOut struct {
 	// Outcome is the outcome recorded with a release, given back only to a
 	// caller that sent one.
 	Outcome string `json:"outcome,omitempty"`
+	// Review is "person" for a change far above what is usual, given back
+	// only to a caller that sent an outcome with it.
+	Review string `json:"review,omitempty"`
 }
 
 func leaseOf(l lease.Lease) leaseOut {
@@ -158,6 +161,9 @@ func (ts *tools) release() mcp.ToolHandlerFor[releaseIn, leaseOut] {
 		}
 		if in.Outcome != "" {
 			out.Outcome = l.Outcome
+			if l.OverUsual > 0 {
+				out.Review = "person"
+			}
 		}
 		return out, nil
 	})

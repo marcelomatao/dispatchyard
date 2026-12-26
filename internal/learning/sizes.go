@@ -1,7 +1,6 @@
 package learning
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -156,9 +155,12 @@ func p95(rs []run, of func(run) uint64) uint64 {
 	for i, r := range rs {
 		all[i] = of(r)
 	}
-	slices.SortFunc(all, cmp.Compare)
-	return all[int(math.Ceil(0.95*float64(len(all))))-1]
+	slices.Sort(all)
+	return p95Of(all)
 }
+
+// p95Of is the 95th percentile of sorted, by the nearest rank.
+func p95Of(sorted []uint64) uint64 { return sorted[int(math.Ceil(0.95*float64(len(sorted))))-1] }
 
 func roundUp(n uint64) uint64 { return (n + unit - 1) / unit * unit }
 
