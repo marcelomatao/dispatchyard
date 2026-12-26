@@ -8,6 +8,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 )
 
 const usage = `usage: dispatchyard <command> [flags]
@@ -87,6 +89,9 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 	}
 	if args[0] == "plugins" {
 		return runPlugins(ctx, args[1:], stdout, stderr)
+	}
+	if slices.Equal(args, []string{"judgment", "agent"}) {
+		return runJudgmentAgent(os.Stdin, stdout, stderr)
 	}
 	if args[0] == "exec" {
 		return runExec(ctx, args[1:], stdout, stderr)

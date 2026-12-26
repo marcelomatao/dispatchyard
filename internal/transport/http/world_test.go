@@ -20,8 +20,10 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/identity/machine"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/join"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
@@ -101,6 +103,8 @@ func newWorld(t *testing.T) *world {
 	w.board = Board{Customers: customers, Blockers: w.answers, Sessions: w.sessions, Resources: w.resources, Events: store,
 		Leases: w.leases,
 		Joins:  w.joins, Clock: w.clock.Now,
+		Rules: rules.NewService(store, keys, rules.Options{Clock: w.clock.Now}),
+		Notes: judgment.NewNotesService(store, keys, w.clock.Now),
 	}
 	return w
 }

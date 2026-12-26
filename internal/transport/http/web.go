@@ -50,6 +50,20 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/machines/join":  role.Manage,
 		"POST /board/machines/join": role.Manage,
 		"GET /board/measures":       role.Read, // from the log's clear fields
+		"GET /board/rules":          role.Read,
+		// Rules: confirming one, or rolling one back, puts answers in a
+		// person's place, so operators, and the service checks their level.
+		// Admins too may propose, reject and remove one, which makes none
+		// answer; the service refuses anyone else.
+		"POST /board/rules":               role.Read,
+		"POST /board/rules/{id}/confirm":  role.Answer,
+		"POST /board/rules/{id}/rollback": role.Answer,
+		"POST /board/rules/{id}/reject":   role.Read,
+		"POST /board/rules/{id}/remove":   role.Read,
+		// The notes steer the judgment agent's answers: operators, and the
+		// service checks their level.
+		"GET /board/notes":  role.Read,
+		"POST /board/notes": role.Answer,
 		// The timeline shows events' clear fields, never their data.
 		"GET /board/events": role.Read,
 		// The live route sends again the sections of the pages above.
@@ -132,6 +146,14 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("GET /board/events", bd.events)
 	r.HandleFunc("GET "+livePath, bd.live)
 	r.HandleFunc("GET /board/measures", bd.measuresOf)
+	r.HandleFunc("GET /board/rules", bd.showRules)
+	r.HandleFunc("POST /board/rules", bd.addRules)
+	r.HandleFunc("POST /board/rules/{id}/confirm", bd.confirmRule)
+	r.HandleFunc("POST /board/rules/{id}/rollback", bd.rollbackRule)
+	r.HandleFunc("POST /board/rules/{id}/reject", bd.rejectRule)
+	r.HandleFunc("POST /board/rules/{id}/remove", bd.removeRule)
+	r.HandleFunc("GET /board/notes", bd.showNotes)
+	r.HandleFunc("POST /board/notes", bd.writeNotes)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	r.registerAPI()
 	return r.mux, r.patterns

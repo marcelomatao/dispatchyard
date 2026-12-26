@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
@@ -24,6 +25,9 @@ var (
 	// ErrNotWaiting is returned when the version named does not wait to be
 	// confirmed: it was decided already, or a newer one took its place.
 	ErrNotWaiting = errors.New("rules: that version of the rule does not wait to be confirmed")
+	// ErrNotBefore is returned when the version named was not in force right
+	// before the one that is.
+	ErrNotBefore = errors.New("rules: that version of the rule was not in force before this one")
 )
 
 // Options configure NewService.
@@ -50,8 +54,9 @@ func NewService(store eventlog.Store, keys blocker.Keys, opts Options) *Service 
 	return s
 }
 
-// Version is one version of a rule: what it says, who proposed it and when,
-// and, once it is in force, who confirmed it and when.
+// Version is one version of a rule: what it says, who proposed it and when
+// (nobody, for one the broker proposed, from the answers to the blockers
+// Answers), and, once it is in force, who confirmed it and when.
 type Version struct {
 	N           int
 	Rule        Rule
@@ -61,6 +66,7 @@ type Version struct {
 	ConfirmedAt time.Time
 	// Reversed is how many of its answers people have reversed.
 	Reversed int
+	Answers  []string
 }
 
 // Stored is a rule as the log has it: the version in force, which answers,
@@ -72,7 +78,16 @@ type Stored struct {
 	InForce *Version
 	Waiting *Version
 	Dropped *Version
+	// Before is the version that was in force before the last one confirmed,
+	// which Rollback puts back, or nil.
+	Before *Version
+	// ended is set instead for a rule that List leaves out, and since is the
+	// seq of the last decision against it.
+	ended *Version
+	since uint64
 }
+
+func (s Stored) live() bool { return s.ended == nil }
 
 // Propose records each of rs that customer c does not have already, by an
 // admin or a person who may answer level A. Each waits to be confirmed: a
@@ -103,17 +118,17 @@ func (s *Service) Propose(ctx context.Context, by role.Identity, c eventlog.Cust
 		if err != nil {
 			return nil, err
 		}
-		total := len(have)
+		total := count(have)
 		var events []eventlog.Event
 		for _, r := range rs {
 			id, next, same := place(have, v, r)
 			if same {
 				continue
 			}
-			if next == 1 {
+			if !slices.ContainsFunc(have, func(h Stored) bool { return h.ID == id && h.live() }) {
 				total++
 			}
-			e, err := s.proposal(ctx, c, id, next, r, by.Name, at)
+			e, err := s.proposal(ctx, c, id, next, r, by.Name, nil, at)
 			if err != nil {
 				return nil, err
 			}
@@ -131,14 +146,25 @@ func (s *Service) Propose(ctx context.Context, by role.Identity, c eventlog.Cust
 	return n, nil
 }
 
+// count is how many of have List shows.
+func count(have []Stored) int {
+	n := 0
+	for _, h := range have {
+		if h.live() {
+			n++
+		}
+	}
+	return n
+}
+
 // place returns the rule r is a version of and that version's number, a new
 // rule's id and 1 when there is none, and whether r is there already.
 func place(have []Stored, v *View, r Rule) (id string, next int, same bool) {
 	for _, h := range have {
-		for _, x := range []*Version{h.InForce, h.Waiting, h.Dropped} {
+		for _, x := range []*Version{h.InForce, h.Waiting, h.Dropped, h.ended} {
 			if x != nil && x.Rule.sameScope(r) {
 				id = h.ID
-				same = same || x != h.Dropped && x.Rule.Equal(r)
+				same = same || (x == h.InForce || x == h.Waiting) && x.Rule.Equal(r)
 			}
 		}
 	}
@@ -153,10 +179,29 @@ func place(have []Stored, v *View, r Rule) (id string, next int, same bool) {
 // must be the version that waits (ErrNotWaiting), so nobody confirms
 // something other than what they read.
 func (s *Service) Confirm(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error {
-	if _, _, err := answer.ForPerson(by, blocker.LevelA, s.clock(), 0); err != nil {
-		return fmt.Errorf("%w: only a person who may answer level A confirms a rule: %w", ErrForbidden, err)
+	if err := s.mayConfirm(by); err != nil {
+		return err
 	}
 	return s.decide(ctx, ConfirmedType, by, c, id, n)
+}
+
+// Rollback puts version n of customer c's rule id, the one that was in force
+// before the last one confirmed (ErrNotBefore for any other), back in force
+// in that one's place, by a person who may confirm it.
+func (s *Service) Rollback(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error {
+	if err := s.mayConfirm(by); err != nil {
+		return err
+	}
+	return s.decide(ctx, RolledBackType, by, c, id, n)
+}
+
+// mayConfirm returns ErrForbidden unless by is a person who may answer the
+// blockers a rule answers.
+func (s *Service) mayConfirm(by role.Identity) error {
+	if _, _, err := answer.ForPerson(by, blocker.LevelA, s.clock(), 0); err != nil {
+		return fmt.Errorf("%w: only a person who may answer level A puts a rule in force: %w", ErrForbidden, err)
+	}
+	return nil
 }
 
 // Reject drops version n of customer c's rule id, which must be the one
@@ -181,8 +226,12 @@ func (s *Service) decide(ctx context.Context, typ string, by role.Identity, c ev
 	err := s.logs.Append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		r, ok := v.byID[id]
 		switch {
-		case !ok:
+		case !ok || !r.live():
 			return nil, views.Refusal(ErrNotFound)
+		case typ == RolledBackType:
+			if r.Before == nil || r.Before.N != n {
+				return nil, views.Refusal(ErrNotBefore)
+			}
 		case typ != RemovedType && (r.Waiting == nil || r.Waiting.N != n):
 			return nil, views.Refusal(ErrNotWaiting)
 		}
@@ -195,14 +244,15 @@ func (s *Service) decide(ctx context.Context, typ string, by role.Identity, c ev
 	return wrap("record", err)
 }
 
-// List returns customer c's rules, in the order they were first proposed.
+// List returns customer c's rules, in the order they were first proposed,
+// without those that ended.
 func (s *Service) List(ctx context.Context, c eventlog.CustomerID) ([]Stored, error) {
 	var out []Stored
 	err := s.logs.Read(ctx, c, func(v *View) (err error) {
 		out, err = s.open(ctx, c, v)
 		return err
 	})
-	return out, wrap("read", err)
+	return slices.DeleteFunc(out, func(st Stored) bool { return !st.live() }), wrap("read", err)
 }
 
 // inForce returns the seq of customer c's last change to its rules, and
@@ -218,11 +268,11 @@ func (s *Service) inForce(ctx context.Context, c eventlog.CustomerID) (changed u
 	return changed, some, wrap("read", err)
 }
 
-// open returns c's rules with what they say.
+// open returns c's rules with what they say, the ended ones too.
 func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]Stored, error) {
 	var out []Stored
 	for _, r := range v.entries() {
-		st := Stored{ID: r.ID}
+		st := Stored{ID: r.ID, since: r.Since}
 		var err error
 		if st.InForce, err = s.openVersion(ctx, c, r.ID, r.InForce); err != nil {
 			return nil, err
@@ -231,6 +281,12 @@ func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]S
 			return nil, err
 		}
 		if st.Dropped, err = s.openVersion(ctx, c, r.ID, r.Dropped); err != nil {
+			return nil, err
+		}
+		if st.Before, err = s.openVersion(ctx, c, r.ID, r.Before); err != nil {
+			return nil, err
+		}
+		if st.ended, err = s.openVersion(ctx, c, r.ID, r.Ended); err != nil {
 			return nil, err
 		}
 		out = append(out, st)
@@ -248,15 +304,16 @@ func (s *Service) openVersion(ctx context.Context, c eventlog.CustomerID, id str
 	}
 	defer clear(plain)
 	out := &Version{N: x.N, ProposedBy: x.ProposedBy, ProposedAt: x.ProposedAt,
-		ConfirmedBy: x.ConfirmedBy, ConfirmedAt: x.ConfirmedAt, Reversed: x.Reversed}
+		ConfirmedBy: x.ConfirmedBy, ConfirmedAt: x.ConfirmedAt, Reversed: x.Reversed, Answers: x.Answers}
 	if err := json.Unmarshal(plain, &out.Rule); err != nil {
 		return nil, fmt.Errorf("%w: version %d of %s does not decode", ErrMalformed, x.N, id)
 	}
 	return out, nil
 }
 
-// proposal returns the event that records version n of rule id.
-func (s *Service) proposal(ctx context.Context, c eventlog.CustomerID, id string, n int, r Rule, by string, at time.Time) (eventlog.Event, error) {
+// proposal returns the event that records version n of rule id, proposed by
+// the person by, or by the broker from the answers to the blockers answers.
+func (s *Service) proposal(ctx context.Context, c eventlog.CustomerID, id string, n int, r Rule, by string, answers []string, at time.Time) (eventlog.Event, error) {
 	plain, err := json.Marshal(r)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("encode: %w", err)
@@ -266,7 +323,7 @@ func (s *Service) proposal(ctx context.Context, c eventlog.CustomerID, id string
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("seal: %w", err)
 	}
-	return newEvent(c, ProposedType, eventData{ID: id, Version: n, Sealed: sealed}, by, at)
+	return newEvent(c, ProposedType, eventData{ID: id, Version: n, Sealed: sealed, Answers: answers}, by, at)
 }
 
 func (s *Service) now() time.Time { return s.clock().UTC().Truncate(time.Second) }
@@ -280,7 +337,7 @@ func mayPropose(id role.Identity) bool {
 
 // wrap says what failed, but leaves this package's own errors as they are.
 func wrap(what string, err error) error {
-	for _, own := range []error{ErrInvalid, ErrNotFound, ErrNotWaiting, ErrMalformed} {
+	for _, own := range []error{ErrInvalid, ErrNotFound, ErrNotWaiting, ErrNotBefore, ErrMalformed} {
 		if errors.Is(err, own) {
 			return err
 		}
