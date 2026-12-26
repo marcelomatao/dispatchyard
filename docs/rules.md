@@ -39,14 +39,51 @@ On the board, open **Rules** and paste a rule file under **Add rules**:
 | `repo`    | the repository, as agents name it                                     |
 | `options` | every option the blocker offers, 2 to 10                              |
 | `answer`  | the option to answer with                                             |
+| `policy`  | in place of `answer`: the policy that chooses the option, below       |
 | `reason`  | shown with the answer; it can be left out                             |
 
 Rules that the file does not name stay as they are. A rule for a kind and
 repository that has one already is a new version of it.
 
-The broker proposes rules too. When people give three blockers of the same kind,
-repository and options the same answer in a row, the rule for it waits on the
-same page, with links to the three.
+## Let a policy choose
+
+Where the answer depends on who asks or on what, a rule can hold a policy
+instead of an answer:
+
+```json
+{
+  "kind": "retry-flaky-test",
+  "repo": "acme/shop",
+  "options": ["retry", "stop"],
+  "policy": {"language": "cedar", "text": "THE POLICY"}
+}
+```
+
+A policy plugin reads the language. It is given the policy and the blocker (the
+agent, kind, repository, question, options and evidence), and it returns one of
+the options or none. The broker checks a policy with its plugin before anyone is
+asked to confirm it, and a person confirms its text like any other rule. When the
+policy chooses nothing or fails, the blocker waits for a person. The
+[judgment agent](judgment.md) leaves it alone, so that a model never decides what
+a policy left open.
+
+Approve the plugin in the [plugins file](plugins.md), then name each language's
+plugin in the settings:
+
+```json
+{"policy_plugins": "cedar=PLUGIN"}
+```
+
+With the Helm chart, it is `plugins.policies: {cedar: PLUGIN}`. No release holds a
+policy plugin yet. To write one, serve
+[`dispatchyard.plugin.policy.v1`](../api/dispatchyard/plugin/policy/v1/policy.proto)
+and run the contract suite `contract.Policy` against it.
+
+## Rules that the broker proposes
+
+When people give three blockers of the same kind, repository and options the
+same answer in a row, the rule for it waits on the same page, with links to the
+three.
 
 ## Who does what
 
