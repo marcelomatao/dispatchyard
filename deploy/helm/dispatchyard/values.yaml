@@ -248,8 +248,9 @@ plugins:
   # whose grants name that path, and in no other, the broker's included.
   #   - {file: slack-token, secretName: dispatchyard-slack, key: token}
   secrets: []
-  # The vault plugin the broker takes its own secrets and the model calls'
-  # keys from, and the vault's address as steps reach it. Optional.
+  # The vault plugin the broker takes its own secrets from, and which revokes
+  # steps' model keys. The address is only for keys through the broker, which
+  # docs/vault.md advises against on a cluster. Both optional.
   vault:
     name: ""
     address: ""

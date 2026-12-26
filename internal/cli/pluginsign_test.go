@@ -44,7 +44,8 @@ func TestPluginsKeygenSignVerify(t *testing.T) {
 	program := filepath.Join(dir, "slack")
 	writePluginFile(t, program, "a program")
 	writePluginFile(t, program+".manifest.json",
-		`{"name":"slack","kind":"notifier","version":"1.0.0","needs":[{"name":"token","kind":"secret","why":"to post"}]}`)
+		`{"name":"slack","kind":"notifier","version":"1.0.0","needs":[{"name":"token","kind":"secret","why":"to post"},`+
+			`{"name":"color","kind":"setting","optional":true,"why":"of a post; blue by default"}]}`)
 	if code, out, errOut = pluginRun(t, "plugins", "sign", "--key", key, program); code != 0 {
 		t.Fatalf("sign: exit %d: %s", code, errOut)
 	}
@@ -54,8 +55,8 @@ func TestPluginsKeygenSignVerify(t *testing.T) {
 	if code, out, errOut = pluginRun(t, "plugins", "verify", "--publisher-key", pub, program); code != 0 {
 		t.Fatalf("verify: exit %d: %s", code, errOut)
 	}
-	if !strings.Contains(out, "token, a secret: to post") {
-		t.Errorf("verify does not list the need:\n%s", out)
+	if !strings.Contains(out, "token, a secret: to post") || !strings.Contains(out, "color, an optional setting: of a post") {
+		t.Errorf("verify does not list the needs:\n%s", out)
 	}
 	// A changed program no longer verifies.
 	writePluginFile(t, program, "another program")

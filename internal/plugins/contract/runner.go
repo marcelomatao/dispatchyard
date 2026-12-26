@@ -2,6 +2,7 @@ package contract
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
+	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
 // RunnerWait bounds how long a runner suite waits for one step to start
@@ -87,6 +89,31 @@ func Runner(t *testing.T, conn grpc.ClientConnInterface, machine string) {
 	}
 	_, err = c.Stop(ctx(t), &runnerv1.StopRequest{LeaseId: l3})
 	refused(t, "a Stop of a lease whose step's call was cancelled", err, codes.NotFound)
+}
+
+// SignedOnce checks that a step that an agent of customer signed with key runs
+// once on machine, though two runners are sent it: first and second, each one
+// broker's, both granted the key. It returns the signature's mark.
+func SignedOnce(t *testing.T, first, second grpc.ClientConnInterface, customer, machine string, key ed25519.PrivateKey) (mark string) {
+	t.Helper()
+	step := stepsign.Step{Lease: "lse_ONCE_" + rand.Text()[:8], Machine: machine, Argv: []string{"true"}}
+	s := stepsign.Sign(key, step, time.Now())
+	send := func(conn grpc.ClientConnInterface) error {
+		stream, err := runnerv1.NewRunnerClient(conn).Run(ctx(t), &runnerv1.RunRequest{LeaseId: step.Lease, Customer: customer,
+			Machine: machine, Argv: step.Argv, Signature: &runnerv1.StepSignature{SignedAtUnixNano: s.At.UnixNano(), Ed25519: s.Sig}})
+		for err == nil {
+			_, err = stream.Recv()
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
+	if err := send(first); err != nil {
+		t.Fatalf("a signed step: %v", err)
+	}
+	refused(t, "a signed step sent to the machine's other runner", send(second), codes.PermissionDenied)
+	return s.Mark()
 }
 
 // startLong starts a step under lease that runs until it is stopped, and

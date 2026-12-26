@@ -30,6 +30,10 @@ const LeaseRunPath = "/leases/v1/run"
 // holds: "machine" sends its step to LeaseRunPath instead.
 const HoldsHeader = "Dispatchyard-Lease-Holds"
 
+// MachineHeader is the header that, on a 409 answer to LeaseRunPath, names the
+// machine the lease holds, for a signed step whose signature must name it.
+const MachineHeader = "Dispatchyard-Lease-Machine"
+
 // maxArgv bounds a step's command line.
 const maxArgv = 64 << 10
 
@@ -48,6 +52,9 @@ type Stepper interface {
 type LeaseRunRequest struct {
 	LeaseID string   `json:"lease_id"`
 	Argv    []string `json:"argv"`
+	// Machine is the machine the step is signed for: when it is not the one
+	// the lease holds, the answer is 409 with that one in MachineHeader.
+	Machine string `json:"machine,omitempty"`
 	// SignedAt and Signature are the agent's signature of the step, for a
 	// runner that needs one: when it was made, in nanoseconds since 1970,
 	// and the Ed25519 signature. The broker passes them on unchecked.
@@ -56,7 +63,7 @@ type LeaseRunRequest struct {
 }
 
 func (r LeaseRunRequest) step() steprun.Step {
-	s := steprun.Step{Argv: r.Argv}
+	s := steprun.Step{Argv: r.Argv, Machine: r.Machine}
 	if len(r.Signature) > 0 {
 		s.Signature = stepsign.Signature{At: time.Unix(0, r.SignedAt), Sig: r.Signature}
 	}
@@ -185,6 +192,7 @@ func leaseRunHandler(s Stepper, log *slog.Logger, callerOf func(*http.Request) (
 		err := s.Run(r.Context(), lease.Holder{Customer: c.Customer, Agent: c.Agent, Owner: c.Owner}, in.LeaseID, in.step(), send)
 		close(alive)
 		keeping.Wait()
+		other, notForIt := errors.AsType[*steprun.OtherMachineError](err)
 		switch {
 		case err == nil:
 		case r.Context().Err() != nil:
@@ -196,6 +204,9 @@ func leaseRunHandler(s Stepper, log *slog.Logger, callerOf func(*http.Request) (
 			_ = enc.Encode(RunLine{Error: "the runner did not say how the step ended; it may still run on its machine"})
 		case errors.Is(err, lease.ErrNoLease):
 			http.Error(w, "no lease "+in.LeaseID+" of this agent", http.StatusNotFound)
+		case notForIt:
+			w.Header().Set(MachineHeader, other.Machine)
+			http.Error(w, "the step's signature does not name the machine its lease holds, "+other.Machine, http.StatusConflict)
 		case errors.Is(err, steprun.ErrNoRunner):
 			http.Error(w, "lease "+in.LeaseID+"'s machine has no runner: run its step on that machine, with dispatchyard exec and no broker",
 				http.StatusConflict)

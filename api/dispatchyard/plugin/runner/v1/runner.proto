@@ -38,10 +38,11 @@ message RunRequest {
   // customer: another's lease on it is refused as on a machine they do not
   // name. Empty from a broker older than this field.
   string customer = 5;
-  // The agent's own signature of the lease and argv, as its process made
+  // The agent's own signature of the lease, machine and argv, as its process made
   // it: the broker only passes it on. A runner granted step keys refuses,
   // with PERMISSION_DENIED, a step that none of the customer's signed, or
-  // whose signature is too old or was used already. Unset when the agent
+  // whose signature is too old or was used already, by any of the machine's
+  // runners. Unset when the agent
   // signed nothing.
   StepSignature signature = 6;
 }
@@ -55,7 +56,8 @@ message StepSignature {
   bytes ed25519 = 2;
 }
 
-// Caps are what a step may use, from its lease. Zero is no cap.
+// Caps are what a step may use, from its lease. Zero is no cap. A runner may
+// hold a step at more than it is asked, when its grants set a floor.
 message Caps {
   // Memory the step is held at: above it the step is slowed and its
   // memory reclaimed, never killed for it. The ssh runner holds the step
@@ -115,7 +117,7 @@ message Exited {
 message StopRequest {
   string lease_id = 1;
   // How long the step has to end once asked, before it is killed. Unset
-  // or zero is ten seconds.
+  // or zero is ten seconds, and a runner may give longer than it is asked.
   google.protobuf.Duration grace = 2;
 }
 

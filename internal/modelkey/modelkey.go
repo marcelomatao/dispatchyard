@@ -44,6 +44,7 @@ type Options struct {
 	// Vault issues the keys. Nil starts model calls with no key.
 	Vault Vault
 	// Address is the vault's address as steps reach it, to trade the wrap.
+	// Empty issues no key: a step has its own, or none.
 	Address string
 	// UnwrapWithin is how long a step has to trade its wrap; zero means
 	// DefaultUnwrapWithin.
@@ -137,7 +138,7 @@ func (s *Service) Start(ctx context.Context, h lease.Holder, id string, own *lea
 	if err != nil {
 		return Started{}, err
 	}
-	if s.vault == nil || own != nil {
+	if s.vault == nil || s.address == "" || own != nil {
 		l, err := s.leases.StartAccount(ctx, h, id, own)
 		return Started{Lease: l}, err
 	}

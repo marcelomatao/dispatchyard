@@ -29,16 +29,17 @@ all it starts are held at the cap, and the agent records the most memory
 they used once they end. Without the cap, nothing runs.
 
 For a model call's lease, which holds a model account, give the broker
-instead: it starts the lease and gives a wrapped key for the account,
-which this command trades at the vault for the key and puts in COMMAND's
-environment, as DISPATCHYARD_KEY_ and each of the key's fields in
-capitals, or as each NAME that --key-env gives. Neither the broker nor
-the model sees the key. Without the key, when the broker has a vault,
-nothing runs.
+instead, which starts the lease, and --vault: this command gets a key for
+the account from the vault itself, signed in as the agent, and puts it in
+COMMAND's environment, as DISPATCHYARD_KEY_ and each of the key's fields
+in capitals, or as each NAME that --key-env gives. The broker is told only
+the key's id, to revoke it once the lease is released: a broker that
+someone took over cannot get it. Without the key, nothing runs.
 
-With --vault, this command gets the key from the vault itself, signed in
-as the agent, and the broker is told only the key's id, to revoke it once
-the lease is released: a broker that someone took over cannot get it.
+Without --vault, a broker with a vault may offer a wrapped key instead,
+which this command trades at the vault for the key. It takes one from a
+local broker, and from a cluster's only with --key-from-broker, since a
+broker that someone took over could trade it first or choose another.
 
 A lease that request_lease gave a start token starts only with it: put
 it in DISPATCHYARD_START_TOKEN, where this command reads it, shows it to
@@ -80,6 +81,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&b.caFile, "ca-file", "", "the PEM `file` of the CA that issued --broker's certificate, if not the system's")
 	fs.StringVar(&b.stepKey, "step-key", "", "the private key `file` to sign a step with that a runner runs, as dispatchyard keys step makes it")
 	b.vault.flags(fs)
+	fs.BoolVar(&b.brokerKey, "key-from-broker", false, "take a model call's key that --broker passes on, instead of getting it with --vault")
 	var names stringList
 	fs.Var(&names, "key-env", "put the key's `field` in variable NAME, as NAME=FIELD; may be repeated")
 	if err := fs.Parse(args); err != nil {
@@ -174,6 +176,10 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 			return nil, fmt.Errorf("lease %s started with no key, since the broker has no vault, so --key-env has none to give", id)
 		}
 		return stepEnviron(), nil
+	}
+	if b.broker != "" && !b.brokerKey {
+		return nil, fmt.Errorf("lease %s is running with no key: the broker offered one, which this command takes only with --key-from-broker; "+
+			"release it, and get the key with --vault", id)
 	}
 	fields, err := unwrapKey(ctx, started.VaultAddress, started.Wrapped)
 	if err != nil {

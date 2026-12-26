@@ -88,6 +88,9 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
 - `step_keys` are the keys each customer's agents sign their steps with, one
   `customer=KEY` to a line, or `none` to run unsigned steps ([Signed
   steps](runners.md#signed-steps)).
+- `min_caps`, which may be left out, is the least a step is held at, as
+  `memory_bytes=N` and `cpu_millis=N`: 64 MiB and a tenth of a core unless
+  you say otherwise. A cap below it is raised to it.
 - `cluster` is the API server's host and port. The plugin's sandbox lets it
   connect to that port only.
 
@@ -124,6 +127,10 @@ Give `step_keys` your agents' keys here, not `none`: the broker cannot
 change them.
 
 ## What a step's job looks like
+
+Beside each signed step's job, the runner makes a job named `dy-used-...` that
+asks for no pod: it marks the step's signature as used, and the cluster deletes
+it after 20 minutes ([Signed steps](runners.md#signed-steps)).
 
 - It runs once (`backoffLimit: 0`, `restartPolicy: Never`), named
   `dy-` and the lease's id, on the lease's node, which its

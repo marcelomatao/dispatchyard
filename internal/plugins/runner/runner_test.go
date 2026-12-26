@@ -49,13 +49,20 @@ func TestSigned(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &runnerv1.RunRequest{LeaseId: "l_01", Customer: "acme", Machine: "builder-1", Argv: []string{"make"}}
-	if err := Signed(c, r); status.Code(err) != codes.PermissionDenied {
+	if _, err := Signed(c, r); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("an unsigned step: %v, want PermissionDenied", err)
 	}
-	s := stepsign.Sign(key, "l_01", r.GetArgv(), time.Now())
+	s := stepsign.Sign(key, stepsign.Step{Lease: "l_01", Machine: "builder-1", Argv: r.GetArgv()}, time.Now())
 	r.Signature = &runnerv1.StepSignature{SignedAtUnixNano: s.At.UnixNano(), Ed25519: s.Sig}
-	if err := Signed(c, r); err != nil {
-		t.Errorf("a signed step: %v", err)
+	if mark, err := Signed(c, r); err != nil || mark != s.Mark() {
+		t.Errorf("a signed step: %q, %v", mark, err)
+	}
+	none, err := stepsign.NewChecker(stepsign.Unsigned, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mark, err := Signed(none, r); err != nil || mark != "" {
+		t.Errorf("where steps need no signature: %q, %v; want no mark", mark, err)
 	}
 }
 
@@ -74,6 +81,9 @@ func TestStepsRunOneStepALease(t *testing.T) {
 	}
 	if err := s.Stop("l_01", Grace(&runnerv1.StopRequest{})); err != nil || stopped != DefaultGrace {
 		t.Errorf("Stop = %v, stopped with grace %v, want %v", err, stopped, DefaultGrace)
+	}
+	if err := s.Stop("l_01", Grace(&runnerv1.StopRequest{Grace: durationpb.New(time.Millisecond)})); err != nil || stopped != DefaultGrace {
+		t.Errorf("Stop at once = %v, stopped with grace %v, want %v", err, stopped, DefaultGrace)
 	}
 	if g := Grace(&runnerv1.StopRequest{Grace: durationpb.New(time.Minute)}); g != time.Minute {
 		t.Errorf("Grace = %v, want a minute", g)

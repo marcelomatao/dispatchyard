@@ -87,10 +87,19 @@ func (s *Service) Has() bool { return s != nil && len(s.runners) > 0 }
 
 // Step is what an agent sends to run: a program and its arguments, and the
 // agent's signature of them, which the runner checks and the broker does
-// not.
+// not. Machine is the one a signed step's signature names.
 type Step struct {
 	Argv      []string
+	Machine   string
 	Signature stepsign.Signature
+}
+
+// OtherMachineError refuses a signed step whose signature does not name the
+// machine its lease holds, Machine. The lease stays granted.
+type OtherMachineError struct{ Machine string }
+
+func (e *OtherMachineError) Error() string {
+	return "steprun: the step is not signed for machine " + e.Machine + ", which its lease holds"
 }
 
 func (s Step) signature() *runnerv1.StepSignature {
@@ -102,7 +111,8 @@ func (s Step) signature() *runnerv1.StepSignature {
 
 // Run starts h's own granted lease id, which holds a machine a runner
 // runs steps on, runs step there under the lease's cap, and sends each
-// event the runner streams, Exited last. A lease that is not h's agent's
+// event the runner streams, Exited last. A step signed for another machine
+// gives an OtherMachineError, and the lease stays granted. A lease that is not h's agent's
 // gives lease.ErrNoLease; one not granted or holding no machine,
 // lease.ErrMove; one whose machine has no runner, ErrNoRunner, and the
 // lease stays granted. Once started, the lease is running whether the
@@ -123,6 +133,9 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 	r, has := s.runners[Machine{Customer: h.Customer, Name: l.Machine}]
 	if !has {
 		return fmt.Errorf("%w: machine %s", ErrNoRunner, l.Machine)
+	}
+	if len(step.Signature.Sig) > 0 && step.Machine != l.Machine {
+		return &OtherMachineError{Machine: l.Machine}
 	}
 	// The machine is checked again as the lease starts: a lease granted
 	// elsewhere since the read is not started here.

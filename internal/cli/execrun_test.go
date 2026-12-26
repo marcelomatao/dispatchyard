@@ -59,8 +59,13 @@ func machineBrokerWith(t *testing.T, signedBy *stepsign.Checker) string {
 			"lse_short":  {{Started: &mcptransport.RunStarted{Unit: "u"}}},
 		}[in.LeaseID]
 		if in.LeaseID == "lse_signed" {
+			if len(in.Signature) > 0 && in.Machine != "builder-1" {
+				w.Header().Set(mcptransport.MachineHeader, "builder-1")
+				http.Error(w, "not signed for the lease's machine", http.StatusConflict)
+				return
+			}
 			// The broker passes the signature on: as the runner, check it.
-			err := signedBy.Check("acme", in.LeaseID, in.Argv, stepsign.Signature{At: time.Unix(0, in.SignedAt), Sig: in.Signature})
+			err := signedBy.Check("acme", stepsign.Step{Lease: in.LeaseID, Machine: "builder-1", Argv: in.Argv}, stepsign.Signature{At: time.Unix(0, in.SignedAt), Sig: in.Signature})
 			lines = []mcptransport.RunLine{{Exited: &mcptransport.RunExited{Code: map[bool]int32{true: 0, false: 9}[err == nil]}}}
 		}
 		if lines == nil {
@@ -131,6 +136,9 @@ func TestExecSignsAStepWithTheAgentsKey(t *testing.T) {
 	socket := machineBrokerWith(t, checker)
 	if _, errOut, code := execHere(t, "--lease", "lse_signed", "--broker-socket", socket, "--step-key", key, "--", "make", "it's"); code != 0 {
 		t.Errorf("a signed step: exit %d, %q", code, errOut)
+	}
+	if _, errOut, code := execHere(t, "--lease", "lse_signed", "--broker-socket", socket, "--step-key", key, "--", "a-program-not-here"); code != 0 {
+		t.Errorf("a signed step whose program is only on its machine: exit %d, %q", code, errOut)
 	}
 	if _, _, code := execHere(t, "--lease", "lse_signed", "--broker-socket", socket, "--", "make"); code != 9 {
 		t.Errorf("an unsigned step: exit %d, want the runner's refusal", code)

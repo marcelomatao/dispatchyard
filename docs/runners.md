@@ -70,6 +70,8 @@ any step.
   step: TERM, then KILL ten seconds later. A lease taken back is not
   stopped: as on a node agent's machine, its owner is asked to hold or
   stop the step.
+  Ten seconds is the least a runner gives a step, and it notes each step it
+  is asked to stop in its own log.
 - Interrupting exec stops the step the same way. The lease stays
   running; release it.
 - When the answer ends before the step did, as when a connection drops,
@@ -105,14 +107,21 @@ signed with it.
      --token-file /run/agent/token --step-key /run/agent/step.key -- make check
    ```
 
-`exec` signs the lease's id, the command and the time. The runner refuses a
-step that no key of the lease's customer signed, one signed more than five
-minutes ago or ahead, one signed before the runner started, and a signature
-it has seen before. Each runner remembers only the signatures it saw itself:
-with more than one broker, each has runners of its own, and a signed step
-could be run again by another within those five minutes. The agent's and the
-runner's clocks must agree within five minutes. A refused step does not run,
-and exec says why; its lease is running, so release it.
+`exec` signs the lease's id, the machine it holds, the command and the time.
+It asks the broker which machine that is, and signs for one machine only. The
+runner refuses a step that no key of the lease's customer signed, one signed
+for another machine, one signed more than five minutes ago or ahead, one
+signed before the runner started, and a signature that was used before.
+
+With more than one broker, each has runners of its own. So a runner also marks
+each signature as used where the machine's other runners look: the ssh runner
+makes a folder in the login user's `/run/user/UID/dispatchyard-used`, and the
+Kubernetes runner makes a job that asks for no pod, `dy-used-...`, in the
+steps' namespace. Both go away on their own, in half an hour or less. All of a
+machine's runners must log in as the same user, and all of a node's must use
+the same namespace. The agent's and the runner's clocks must agree within five
+minutes. A refused step does not run, and exec says why; its lease is running,
+so release it.
 
 `step_keys` is required. `none` runs steps with no signature, as the broker
 sends them.
@@ -120,8 +129,8 @@ sends them.
 The signature is worth something only when the broker cannot change
 `step_keys`: run the runner in [a container of its
 own](plugins.md#a-plugin-in-a-container-of-its-own). A runner that the broker
-starts takes its keys from the broker. A signed step does not name its
-machine: which of the customer's machines runs it is still the broker's word.
+starts takes its keys from the broker. Which of the customer's machines a step
+is signed for is still the broker's word.
 
 ## The path
 
@@ -129,9 +138,10 @@ machine: which of the customer's machines runs it is still the broker's word.
 behind the same checks as the MCP endpoint, and is not an MCP tool, so
 the model never sees a step's output through it. The body is
 `{"lease_id": "...", "argv": ["program", ...]}`, at most 64 KiB, with
-`signed_at`, in nanoseconds since 1970, and `signature`, in base64, when the
-agent signs its steps. The
-answer streams one JSON object a line: `started`, then `output` with
+`machine`, `signed_at`, in nanoseconds since 1970, and `signature`, in
+base64, when the agent signs its steps. When `machine` is not the one the
+lease holds, the answer is 409 with that one in the header
+`Dispatchyard-Lease-Machine`, and the lease is not started. The answer streams one JSON object a line: `started`, then `output` with
 `stream` and base64 `data`, at most 64 KiB a line, then `exited` with
 `code` and `signal`, or an `error` line when the step's end is not known.
 An empty object, every 15 seconds, only keeps the answer open. Before it streams, the

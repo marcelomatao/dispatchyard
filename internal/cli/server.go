@@ -498,7 +498,9 @@ func openClusterSessions(ctx context.Context, s config.Settings, vault *brokerVa
 		return server.AgentSessions{}, nil, nil, fmt.Errorf("open people's sessions: %w", err)
 	}
 	sessions := server.AgentSessions{Store: store, Keys: keys, Signer: signer}
-	if vault != nil && s.VaultAddress != "" {
+	if vault != nil {
+		// With no address, steps get their own keys: the vault still revokes
+		// each one once its lease is released.
 		sessions.Vault, sessions.VaultAddress = vault, s.VaultAddress
 	}
 	return sessions, people, func() {

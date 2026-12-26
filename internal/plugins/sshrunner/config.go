@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 	"github.com/marcelomatao/dispatchyard/internal/stepsign"
 )
 
@@ -53,15 +54,22 @@ type config struct {
 	signer   ssh.Signer
 	// steps checks that an agent signed each step.
 	steps *stepsign.Checker
+	// floor is the least a step is held at.
+	floor runner.Floor
 }
 
-// configure checks the grants: machines, known_hosts, key and step_keys.
+// configure checks the grants: machines, known_hosts, key, step_keys and
+// min_caps.
 func configure(g map[string]string, knownHostsFile string) (*config, error) {
 	machines, err := parseMachines(g["machines"])
 	if err != nil {
 		return nil, err
 	}
 	steps, err := stepsign.NewChecker(g["step_keys"], nil)
+	if err != nil {
+		return nil, fmt.Errorf("sshrunner: %w", err)
+	}
+	floor, err := runner.ParseFloor(g["min_caps"])
 	if err != nil {
 		return nil, fmt.Errorf("sshrunner: %w", err)
 	}
@@ -88,7 +96,7 @@ func configure(g map[string]string, knownHostsFile string) (*config, error) {
 		}
 		machines[name] = m
 	}
-	return &config{machines: machines, hostKey: hostKey, signer: signer, steps: steps}, nil
+	return &config{machines: machines, hostKey: hostKey, signer: signer, steps: steps, floor: floor}, nil
 }
 
 // hostKeyAlgorithms are the algorithms of the keys lines grant addr, by

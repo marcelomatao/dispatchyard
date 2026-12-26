@@ -265,7 +265,7 @@ func TestAKeyForALeaseThatCannotStartIsRevoked(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	svc := New(f.store, Options{Vault: racing})
+	svc := New(f.store, Options{Vault: racing, Address: "https://bao.example.com:8200"})
 	if _, err := svc.Start(t.Context(), h, id, nil); !errors.Is(err, lease.ErrMove) {
 		t.Fatalf("start: %v, want ErrMove", err)
 	}
@@ -287,7 +287,7 @@ func TestAKeyThatCannotBeRevokedIsNamed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	_, err := New(f.store, Options{Vault: racing}).Start(t.Context(), h, id, nil)
+	_, err := New(f.store, Options{Vault: racing, Address: "https://bao.example.com:8200"}).Start(t.Context(), h, id, nil)
 	u, ok := errors.AsType[*UnrevokedError](err)
 	if !ok || !errors.Is(err, lease.ErrMove) || u.KeyID != "openai/creds/"+id || u.Revoke == nil {
 		t.Fatalf("start: %#v, want an UnrevokedError naming the key", err)
@@ -305,6 +305,28 @@ type startingVault struct {
 func (v *startingVault) IssueKey(ctx context.Context, c eventlog.CustomerID, id, account string, within time.Duration) (Issued, error) {
 	v.start()
 	return v.fakeVault.IssueKey(ctx, c, id, account, within)
+}
+
+// With a vault and no address, the vault is asked for no key; a key the step
+// got itself is still revoked once its lease is released.
+func TestAVaultWithNoAddressOnlyRevokes(t *testing.T) {
+	f := newFixture(t, true)
+	f.svc = New(f.store, Options{Vault: f.vault, Lease: lease.Options{Clock: func() time.Time { return f.now }}})
+	f.vault.failIssue = true
+	h := f.holder(t, "build-bot")
+	if got, err := f.svc.Start(t.Context(), h, f.granted(t, h), nil); err != nil || got.Wrapped != "" {
+		t.Fatalf("a step with no key: %+v, %v", got, err)
+	}
+	id := f.granted(t, h)
+	if _, err := f.svc.Start(t.Context(), h, id, &lease.Key{ID: "openai/creds/step/own", ExpiresAt: f.now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.leases.Release(t.Context(), h, id, lease.Amounts{}, lease.Change{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.svc.RevokeReleased(t.Context(), acme); err != nil || n != 1 {
+		t.Errorf("revoked %d, %v; want the step's own key", n, err)
+	}
 }
 
 // With no vault a model call starts with no key, and nothing is revoked.

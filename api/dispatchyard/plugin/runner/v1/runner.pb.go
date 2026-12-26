@@ -94,10 +94,11 @@ type RunRequest struct {
 	// customer: another's lease on it is refused as on a machine they do not
 	// name. Empty from a broker older than this field.
 	Customer string `protobuf:"bytes,5,opt,name=customer,proto3" json:"customer,omitempty"`
-	// The agent's own signature of the lease and argv, as its process made
+	// The agent's own signature of the lease, machine and argv, as its process made
 	// it: the broker only passes it on. A runner granted step keys refuses,
 	// with PERMISSION_DENIED, a step that none of the customer's signed, or
-	// whose signature is too old or was used already. Unset when the agent
+	// whose signature is too old or was used already, by any of the machine's
+	// runners. Unset when the agent
 	// signed nothing.
 	Signature     *StepSignature `protobuf:"bytes,6,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -232,7 +233,8 @@ func (x *StepSignature) GetEd25519() []byte {
 	return nil
 }
 
-// Caps are what a step may use, from its lease. Zero is no cap.
+// Caps are what a step may use, from its lease. Zero is no cap. A runner may
+// hold a step at more than it is asked, when its grants set a floor.
 type Caps struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Memory the step is held at: above it the step is slowed and its
@@ -572,7 +574,7 @@ type StopRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	LeaseId string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
 	// How long the step has to end once asked, before it is killed. Unset
-	// or zero is ten seconds.
+	// or zero is ten seconds, and a runner may give longer than it is asked.
 	Grace         *durationpb.Duration `protobuf:"bytes,2,opt,name=grace,proto3" json:"grace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

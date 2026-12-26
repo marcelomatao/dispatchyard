@@ -150,7 +150,7 @@ value to set and why.
 {{- end -}}
 {{- end -}}
 {{- if and .vault.address (not .vault.name) -}}
-{{- fail "plugins.vault.address is set with no plugins.vault.name: name the vault plugin steps take their keys from" -}}
+{{- fail "plugins.vault.address is set with no plugins.vault.name: name the vault plugin the broker asks for steps' keys" -}}
 {{- end -}}
 {{- if and .egress.to (not .egress.ports) -}}
 {{- fail "plugins.egress.ports is empty: name the ports the plugins may reach their peers on" -}}

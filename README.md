@@ -27,7 +27,7 @@ What exists today:
 - **The event log:** its hash chain and signed checkpoints, on SQLite (local mode) and Postgres (cluster mode).
 - **The blockers board:** the MCP tools, the live board with sign-in for people, and signed answers.
 - **Leases:** room on [machines](docs/machines.md) and model accounts, granted and taken back by the broker, with a node agent on each machine that reports its room and holds each step at its memory.
-- **Plugins:** a [vault](docs/vault.md) that hands out model keys, [runners](docs/runners.md) over ssh and on Kubernetes, and [Slack](docs/slack.md) messages. Each is a signed program of its own, run in a sandbox on Linux.
+- **Plugins:** a [vault](docs/vault.md) that steps get model keys from, [runners](docs/runners.md) over ssh and on Kubernetes, and [Slack](docs/slack.md) messages. Each is a signed program of its own, run in a sandbox on Linux.
 - **Ways in:** the admin API, the command line, the [event stream](docs/events.md), the Go SDK and the Python and TypeScript clients.
 - **Helm charts:** one for the brokers, with a standby that takes over, and one for the [node agents](docs/kubernetes-nodes.md).
 

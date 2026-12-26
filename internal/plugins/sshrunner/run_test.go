@@ -34,6 +34,8 @@ type runnerWorld struct {
 	client runnerv1.RunnerClient
 	fake   *fakeScopes
 	sshd   *testSSHD
+	// marks is where the runner keeps signatures' marks.
+	marks string
 }
 
 func newRunnerWorld(t *testing.T) *runnerWorld {
@@ -41,8 +43,9 @@ func newRunnerWorld(t *testing.T) *runnerWorld {
 	return newRunnerWorldWith(t, stepsign.Unsigned)
 }
 
-// newRunnerWorldWith is newRunnerWorld with the step_keys grant keys.
-func newRunnerWorldWith(t *testing.T, keys string) *runnerWorld {
+// newRunnerWorldWith is newRunnerWorld with the step_keys grant keys, on a
+// machine that keeps marks in the folder given, if any.
+func newRunnerWorldWith(t *testing.T, keys string, marks ...string) *runnerWorld {
 	t.Helper()
 	signer, key := testKey(t)
 	d := startSSHD(t, signer.PublicKey())
@@ -55,6 +58,10 @@ func newRunnerWorldWith(t *testing.T, keys string) *runnerWorld {
 	r := &Runner{knownHosts: filepath.Join(dir, "known_hosts"), setupTimeout: defaultSetupTimeout,
 		giveUpAfter: 500 * time.Millisecond,
 		scopes:      func(context.Context, *ssh.Client) (scopes, error) { return fake, nil }}
+	r.steps.MinGrace, r.marks = time.Millisecond, filepath.Join(dir, "used")
+	if len(marks) > 0 {
+		r.marks = marks[0]
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
@@ -78,7 +85,7 @@ func newRunnerWorldWith(t *testing.T, keys string) *runnerWorld {
 	if !ok {
 		t.Fatalf("Configure: %v", err)
 	}
-	return &runnerWorld{conn: conn, client: runnerv1.NewRunnerClient(conn), fake: fake, sshd: d}
+	return &runnerWorld{conn: conn, client: runnerv1.NewRunnerClient(conn), fake: fake, sshd: d, marks: r.marks}
 }
 
 // ran is what a Run streamed.
@@ -115,6 +122,19 @@ func (w *runnerWorld) run(ctx context.Context, lease string, argv ...string) (*r
 		case *runnerv1.RunEvent_Exited:
 			out.exited = e.Exited
 		}
+	}
+}
+
+// A step is held at the runner's floor when the broker asks for less.
+func TestRunHoldsAStepAtLeastAtItsFloor(t *testing.T) {
+	w := newRunnerWorld(t)
+	s, err := w.client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Machine: "builder-1", Argv: []string{"true"},
+		Caps: &runnerv1.Caps{MemoryHighBytes: 1, CpuMillis: 1}})
+	for err == nil {
+		_, err = s.Recv()
+	}
+	if c := w.fake.caps["dy-lse_A1.scope"]; !errors.Is(err, io.EOF) || c.GetMemoryHighBytes() != 64<<20 || c.GetCpuMillis() != 100 {
+		t.Errorf("%v; the scope's caps: %v, want the floor", err, c)
 	}
 }
 
@@ -185,7 +205,7 @@ func TestRunNeedsAnAgentsSignature(t *testing.T) {
 	w := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub))
 	mark := filepath.Join(t.TempDir(), "ran")
 	argv := []string{"sh", "-c", "echo x >> " + mark}
-	sig := stepsign.Sign(key, "lse_A1", argv, time.Now())
+	sig := stepsign.Sign(key, stepsign.Step{Lease: "lse_A1", Machine: "builder-1", Argv: argv}, time.Now())
 	signed := &runnerv1.StepSignature{SignedAtUnixNano: sig.At.UnixNano(), Ed25519: sig.Sig}
 	for i, c := range []struct {
 		name string
@@ -212,6 +232,54 @@ func TestRunNeedsAnAgentsSignature(t *testing.T) {
 		if b, _ := os.ReadFile(mark); i < 2 && len(b) != 0 || i >= 2 && string(b) != "x\n" {
 			t.Errorf("after %s, the step had written %q", c.name, b)
 		}
+	}
+}
+
+// Two brokers have a runner each: a step signed once runs through one of them,
+// and marks are kept no longer than they matter.
+func TestASignatureCountsOnceForEveryRunnerOfAMachine(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub))
+	second := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub), first.marks)
+	old := filepath.Join(first.marks, "0123")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, time.Now(), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	send := func(w *runnerWorld, s stepsign.Signature) error {
+		run, err := w.client.Run(t.Context(), &runnerv1.RunRequest{LeaseId: "lse_A1", Customer: "acme", Machine: "builder-1",
+			Argv: []string{"true"}, Signature: &runnerv1.StepSignature{SignedAtUnixNano: s.At.UnixNano(), Ed25519: s.Sig}})
+		for err == nil {
+			_, err = run.Recv()
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
+	step := stepsign.Step{Lease: "lse_A1", Machine: "builder-1", Argv: []string{"true"}}
+	s := stepsign.Sign(key, step, time.Now())
+	if err := send(first, s); err != nil {
+		t.Fatalf("the first runner: %v", err)
+	}
+	if err := send(second, s); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("the second runner: %v, want PermissionDenied", err)
+	}
+	if err := send(second, stepsign.Sign(key, step, time.Now())); err != nil {
+		t.Errorf("the step signed again: %v", err)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an old mark is kept: %v", err)
+	}
+	// Where no mark can be kept, no signed step runs.
+	nowhere := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub), "/dev/null/used")
+	if err := send(nowhere, stepsign.Sign(key, step, time.Now())); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("a machine that keeps no mark: %v, want FailedPrecondition", err)
 	}
 }
 

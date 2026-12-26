@@ -94,9 +94,11 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	if _, ok := plugins.GrantFor(cfg.nodes, req.GetCustomer(), req.GetMachine()); !ok {
 		return status.Errorf(codes.NotFound, "kuberunner: no node %q is granted for customer %q", req.GetMachine(), req.GetCustomer())
 	}
-	if err := runner.Signed(cfg.steps, req); err != nil {
+	mark, err := runner.Signed(cfg.steps, req)
+	if err != nil {
 		return err
 	}
+	req = cfg.floor.Raise(req)
 	stop := make(chan time.Duration, 1)
 	done, err := r.steps.Begin(req.GetLeaseId(), func(grace time.Duration) {
 		select {
@@ -109,6 +111,11 @@ func (r *Runner) Run(req *runnerv1.RunRequest, stream grpc.ServerStreamingServer
 	}
 	defer done()
 	ctx := stream.Context()
+	if mark != "" {
+		if err := cfg.keepMark(ctx, mark); err != nil {
+			return err
+		}
+	}
 	job := jobFor(cfg, req)
 	s := &step{cfg: cfg, job: job.Name, stream: stream, pollEvery: r.pollEvery, startTimeout: r.startTimeout}
 	cctx, cancel := context.WithTimeout(ctx, apiTimeout)
