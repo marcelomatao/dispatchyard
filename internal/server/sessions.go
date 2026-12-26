@@ -5,12 +5,16 @@ import (
 	"log/slog"
 	"time"
 
+	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/modelaccount"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/steprun"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
@@ -42,8 +46,9 @@ type AgentSessions struct {
 	// Policy is what admission decides leases by. One with no floors
 	// means lease.DefaultPolicy.
 	Policy lease.Policy
-	// Raised, when set, is called with each new blocker that no rule
-	// answered, as blocker.Options.Raised says: the notifier, for one.
+	// Raised, when set, is called with each new blocker that people are to
+	// answer, as blocker.Options.Raised says, or by the leader once the
+	// judgment agent leaves it to them: the notifier, for one.
 	Raised func(context.Context, blocker.Blocker)
 	// Vault issues the keys of model calls' leases, which steps trade at
 	// VaultAddress. Nil starts model calls with no key.
@@ -53,6 +58,15 @@ type AgentSessions struct {
 	// their machines, by machine, for steps sent to the broker. None
 	// serves no such path.
 	Runners map[steprun.Machine]steprun.Runner
+	// ModelAccounts is the plugin that calls models for the broker. Nil
+	// calls none.
+	ModelAccounts modelaccountv1.ModelAccountClient
+	// Policies decide for the rules that hold a policy, by language.
+	Policies rules.Policies
+	// Judgment is with what the judgment agent answers, through
+	// ModelAccounts, the blockers that no rule covers and a model may. Nil
+	// leaves them all to people.
+	Judgment *Judgment
 }
 
 // modelKeys is the service that starts model calls and revokes their keys,
@@ -96,13 +110,32 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 	return []blockeranswer.PublicKey{a.Signer.PublicKey()}
 }
 
+// reportQuotas records what the model-account plugin says of its accounts'
+// quotas, beside the sweeps so that a slow provider holds none up, until
+// ctx ends; wait waits for it to end.
+func (a AgentSessions) reportQuotas(ctx context.Context, customers []eventlog.CustomerID, log *slog.Logger) (wait func()) {
+	if a.ModelAccounts == nil {
+		return func() {}
+	}
+	r := modelaccount.NewReporter(a.ModelAccounts, resource.NewService(a.Store, a.Clock), log)
+	t := time.NewTicker(modelaccount.Every)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer t.Stop()
+		r.Run(ctx, customers, t.C)
+	}()
+	return func() { <-done }
+}
+
 // startSweeper marks stale the sessions of customers whose heartbeats
 // stopped, asks the owners of those sessions' leases what happened,
 // releases the leases whose grant lapsed before the step started, grants
 // the queued steps that have room now, in queue order, takes back a lease
 // on each machine that got tight, revokes the keys of released model calls,
-// and answers the open blockers that a rule covers, until ctx ends or stop
-// is called; stop waits for it to end.
+// answers the open blockers that a rule covers, proposes rules from people's
+// answers, and has the judgment agent judge the other blockers, until ctx ends or stop is called; stop waits for it to
+// end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -120,12 +153,15 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	leases := lease.NewService(a.Store, lease.Options{Clock: a.Clock, Policy: a.Policy})
-	keys, byRule := a.modelKeys(a.Store), a.ruleAnswers()
+	keys, byRule, proposer := a.modelKeys(a.Store), a.ruleAnswers(), a.ruleProposer()
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	quotas, judged := a.reportQuotas(ctx, customers, log), a.judge(ctx, customers, log)
 	go func() {
 		defer close(done)
+		defer quotas()
+		defer judged()
 		// It ends only when ctx does; each failed sweep is logged.
 		for {
 			select {
@@ -157,6 +193,9 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				}
 				if _, err := byRule.Sweep(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "rules: answer the open blockers they cover", "customer", string(c), "err", err)
+				}
+				if _, err := proposer.Sweep(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "rules: propose from people's answers", "customer", string(c), "err", err)
 				}
 			}
 		}

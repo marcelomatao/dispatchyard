@@ -251,6 +251,21 @@
           "additionalProperties": false
         },
         "notifier": {"type": "string"},
+        "modelAccounts": {"type": "string"},
+        "judgment": {
+          "type": "object",
+          "properties": {
+            "model": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
+            "topModel": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
+            "callsAnHour": {"type": "integer", "minimum": 0, "maximum": 10000}
+          },
+          "additionalProperties": false
+        },
+        "policies": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z0-9-]+$"},
+          "additionalProperties": {"type": "string", "minLength": 1}
+        },
         "runners": {
           "type": "object",
           "propertyNames": {"pattern": "^[^/=,\\s]+/[^/=,\\s]+$"},
