@@ -74,7 +74,7 @@ plugins for each Linux platform, `dispatchyard-plugins_VERSION_linux_ARCH.tar.gz
 which is signed with Sigstore, and has its own SBOM.
 
 The plugins are signed with the project's plugin key. Its public half is
-[`deploy/plugins/dispatchyard.pub`](../deploy/plugins/dispatchyard.pub); name
+`deploy/plugins/dispatchyard.pub` in the repository, from the first release on; name
 it as a publisher in the plugins file, and check each plugin with it:
 
 ```sh

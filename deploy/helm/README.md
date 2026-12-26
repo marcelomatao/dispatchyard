@@ -138,7 +138,7 @@ kubectl -n dispatchyard create secret generic dispatchyard-machine-ca \
   --from-file=machine-ca.crt --from-file=machine-ca.key
 ```
 
-Then set `machines.caSecret.name: dispatchyard-machine-ca` and list the node agents in
+The [node agent's own chart](../../docs/kubernetes-nodes.md) runs one on every node. Then set `machines.caSecret.name: dispatchyard-machine-ca` and list the node agents in
 `machines.ingressFrom`. Node agents join at `https://<publicURL's host>:8444` (see `docs/machines.md`), so the
 broker's TLS certificate must name that host for them too.
 
@@ -248,9 +248,8 @@ itself, and nightly, with Helm and kind checked against their pinned SHA-256.
 
 ## Not supported yet
 
-- **The node agent on Kubernetes.** The chart serves node agents but does not run them (P2-13).
-- **The checkpoint copy and plugins on a cluster.** The render test checks what the chart writes for them; the
-  install test does not run an object store or a plugin.
+- **The checkpoint copy on a cluster.** The render test checks what the chart writes for it; the install test
+  does not run an object store.
 - **Brokers on different nodes.** The install test runs two brokers on one kind node, on a `ReadWriteOnce`
   volume; `ReadWriteMany` storage across nodes has not been tested.
 - **Storage that needs `fsGroup`** for user 65532 to write the data volume: `fsGroup` can make the
