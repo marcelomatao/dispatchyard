@@ -15,6 +15,7 @@ import (
 const usage = `usage: dispatchyard <command> [flags]
 
 Commands:
+  up         set up and run a broker for yourself, on this computer
   server     run a broker server
   mcp        serve the broker's MCP tools to an agent on stdin and stdout
   migrate    set up the cluster's Postgres schema, as the role that owns it
@@ -46,6 +47,7 @@ type command struct {
 type runFunc func(ctx context.Context, version string, stdout, stderr io.Writer) int
 
 var commands = []command{
+	{name: "up", summary: "set up and run a broker for yourself, on this computer", flags: upFlags},
 	{name: "server", summary: "run a broker server", flags: serverFlags},
 	{name: "mcp", summary: "serve the broker's MCP tools to an agent on stdin and stdout", flags: mcpFlags},
 	{name: "migrate", summary: "set up the cluster's Postgres schema, as the role that owns it", flags: migrateFlags},

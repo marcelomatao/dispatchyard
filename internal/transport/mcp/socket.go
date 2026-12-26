@@ -37,6 +37,9 @@ type SocketOptions struct {
 	Starter Starter
 	// Stepper, when set, runs steps sent to LeaseRunPath through runners.
 	Stepper Stepper
+	// Here, when set, starts at StartHerePath the leases on the broker's
+	// own computer, in a runner's place.
+	Here *HereOptions
 }
 
 type peerKey struct{}
@@ -95,8 +98,18 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	case keys != nil:
 		mux.Handle(AnswerKeysPath, ownerOnly(keys))
 	}
+	if opts.Here != nil {
+		mux.Handle("POST "+StartHerePath, ownerOnly(startHereHandler(opts.Here, log, func(r *http.Request) (Caller, bool) {
+			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
+			return localCaller(opts.Customer, peer.UID), ok
+		})))
+	}
 	if opts.Starter != nil {
-		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, opts.Stepper != nil, log, func(r *http.Request) (Caller, bool) {
+		holds := holdsMachine(opts.Stepper != nil)
+		if opts.Here != nil {
+			holds = HoldsHere
+		}
+		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, holds, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
 			return localCaller(opts.Customer, peer.UID), ok
 		})))

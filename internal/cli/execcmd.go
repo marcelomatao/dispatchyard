@@ -56,6 +56,11 @@ COMMAND need not be on this machine. Interrupting this command stops
 the step. A runner that trusts only its customers' keys runs COMMAND only
 when --step-key signs it with one of them.
 
+On the computer of a broker that dispatchyard up runs, no flag but
+--lease is needed: that broker starts the lease. The step is held at the
+lease's memory where the system can do so for a user, which is Linux with
+systemd; elsewhere it runs unheld, and this command says so.
+
 Flags:
 `
 
@@ -92,6 +97,13 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
+	if _, err := os.Stat(*socket); !b.set() && *socket == defaultNodeSocket && errors.Is(err, os.ErrNotExist) {
+		// No node agent is on this computer: the broker of dispatchyard up
+		// starts the steps here.
+		if path, ok := upSocket(home.mcpSocket); ok {
+			b.socket = path
+		}
+	}
 	switch {
 	case *id == "":
 		printf(stderr, "dispatchyard exec: name the step's lease with --lease\n\n")
@@ -123,6 +135,16 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 127
 		}
 		env, err := prepare(ctx, *socket, b, names, *id)
+		argv := fs.Args()
+		if errors.Is(err, errHoldsHere) && len(names) == 0 && !b.vault.set() {
+			// The broker's own computer has no node agent: the step runs
+			// here, held at its memory where this system can.
+			var memory uint64
+			if memory, err = startHere(ctx, b, *id, os.Getenv(startTokenEnv)); err == nil {
+				path, argv = hold(ctx, *id, memory, path, argv, stderr)
+				env = stepEnviron()
+			}
+		}
 		if errors.Is(err, errHoldsMachine) {
 			// Its machine has no node agent of its own here: the broker
 			// runs the step there, through that machine's runner.
@@ -144,7 +166,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 		// The process is in the step's cgroup, or has its key, now; the
 		// step replaces it.
-		err = syscall.Exec(path, fs.Args(), env) //nolint:gosec // the command its caller asked to run
+		err = syscall.Exec(path, argv, env) //nolint:gosec // the command its caller asked to run
 		printf(stderr, "dispatchyard exec: %v\n", err)
 		return 126
 	}

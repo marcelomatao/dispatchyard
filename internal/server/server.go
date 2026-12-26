@@ -78,6 +78,9 @@ type Config struct {
 	// TracerProvider makes the request spans. Nil means an OpenTelemetry SDK
 	// provider with no exporter, which Run logs at start.
 	TracerProvider trace.TracerProvider
+	// Machine is the computer the broker runs on, when its room is to be
+	// reported and leases on it started here, with no node agent.
+	Machine *ThisMachine
 	// Ready, when set, is called with the bound addresses once both
 	// listeners are open.
 	Ready func(Addrs)
@@ -193,6 +196,9 @@ func Run(ctx context.Context, cfg Config) error {
 		}
 		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{cfg.customer()}, log)
 		defer stopSweeper()
+		here := cfg.Sessions.here(cfg.Machine)
+		stopReports := cfg.Machine.report(ctx, cfg.customer(), cfg.Sessions, log)
+		defer stopReports()
 		// The event stream is served on the MCP socket, the one HTTP
 		// listener that knows who is calling: the admin API's
 		// authenticator names its callers by the socket's peer.
@@ -204,8 +210,8 @@ func Run(ctx context.Context, cfg Config) error {
 		}, events)
 		sock := mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
 			Customer: cfg.customer(), Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
-			Stepper: cfg.Sessions.stepper(log),
-			Routes:  map[string]http.Handler{"GET " + httptransport.EventsPath: api},
+			Stepper: cfg.Sessions.stepper(log), Here: here,
+			Routes: map[string]http.Handler{"GET " + httptransport.EventsPath: api},
 		})
 		sock.RegisterOnShutdown(events.Close)
 		httpSrvs = append(httpSrvs, sock)
