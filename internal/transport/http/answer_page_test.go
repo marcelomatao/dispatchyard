@@ -254,3 +254,64 @@ func TestAnswerFormRefusals(t *testing.T) {
 	}
 	w.checkUnanswered(t, c)
 }
+
+// A person who may answer a blocker may overrule its answer, whoever gave
+// it, from its page, on the form's token and a fresh sign-in like an answer,
+// and only the answer they read.
+func TestReverseForm(t *testing.T) {
+	w := newWorld(t)
+	id := w.raiseSimple(t, "C", "Ship it?", time.Hour)
+	page := "/board/blockers/" + id + "?customer=local"
+	target := "/board/blockers/" + id + "/reverse?customer=local"
+	if rec := w.get(t, anOperatorNow, target); rec.Code != http.StatusConflict {
+		t.Errorf("the form with no answer to overrule = %d, want 409", rec.Code)
+	}
+	w.answerAs(t, id)
+	if w.okPage(t, aViewerNow, page).byID("reverse-link") != nil {
+		t.Error("a viewer is offered to overrule")
+	}
+	if link := w.okPage(t, anOperatorNow, page).byID("reverse-link"); link == nil || attr(link, "href") != target {
+		t.Fatal("the page does not offer an operator to overrule")
+	}
+	p := w.okPage(t, anOperatorNow, target)
+	if was := detailOf(t, p, "was"); !strings.Contains(was, "yes") || !strings.Contains(was, "ana@example.test (person)") {
+		t.Errorf("the form shows %q, want the answer it overrules", was)
+	}
+	form := answerForm(t, p, target, "no", "the tests ran on another branch")
+
+	if rec := w.serve(t, aViewerNow, http.MethodPost, target, form, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("a viewer's post = %d, want 403", rec.Code)
+	}
+	forged := url.Values{"option": {"no"}, "answer": form["answer"]}
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, target, forged, nil); rec.Code != http.StatusForbidden {
+		t.Errorf("a post without the token = %d, want 403", rec.Code)
+	}
+	stale := lead(boardNow.Add(-11 * time.Minute))
+	stale.session.FormToken = form.Get("token")
+	if rec := w.serve(t, stale, http.MethodPost, target, form, nil); rec.Header().Get("Location") != oidc.LoginURL(target, 10*time.Minute) {
+		t.Errorf("an old sign-in = %d to %q, want to sign in and back to the form", rec.Code, rec.Header().Get("Location"))
+	}
+	same := url.Values{"token": form["token"], "answer": form["answer"], "option": {"yes"}}
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, target, same, nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("the answer it has already = %d, want 400", rec.Code)
+	}
+	if got := w.recorded(t, id); got.Answer.Option != "yes" {
+		t.Fatalf("a refused post recorded %+v", got)
+	}
+
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, target, form, nil); rec.Code != http.StatusSeeOther ||
+		rec.Header().Get("Location") != page {
+		t.Fatalf("POST = %d to %q:\n%s", rec.Code, rec.Header().Get("Location"), rec.Body)
+	}
+	if got := w.recorded(t, id); got.Answer.Option != "no" || got.Reason != "the tests ran on another branch" {
+		t.Errorf("recorded %+v", got)
+	}
+	if w.okPage(t, aViewerNow, page).byID("overruled") == nil {
+		t.Error("the page does not say that the answer was overruled")
+	}
+	// The form still open in another tab names the answer that is gone.
+	form.Set("option", "yes")
+	if rec := w.serve(t, anOperatorNow, http.MethodPost, target, form, nil); rec.Code != http.StatusConflict {
+		t.Errorf("overruling an answer that is gone = %d, want 409", rec.Code)
+	}
+}

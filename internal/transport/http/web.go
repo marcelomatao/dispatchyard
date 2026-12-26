@@ -34,10 +34,12 @@ func webPermissions() map[string]role.Permission {
 		"GET /board/blockers/{id}": role.Read,
 		// Answering: the blocker's level is checked against the person's
 		// roles and sign-in by answer.ForPerson.
-		"GET /board/blockers/{id}/answer":  role.Answer,
-		"POST /board/blockers/{id}/answer": role.Answer,
-		"GET /board/agents":                role.Read,
-		"GET /board/leases":                role.Read,
+		"GET /board/blockers/{id}/answer":   role.Answer,
+		"POST /board/blockers/{id}/answer":  role.Answer,
+		"GET /board/blockers/{id}/reverse":  role.Answer,
+		"POST /board/blockers/{id}/reverse": role.Answer,
+		"GET /board/agents":                 role.Read,
+		"GET /board/leases":                 role.Read,
 		// An owner's answer about a silent agent's lease: operators. No
 		// fresh sign-in is asked, unlike a blocker of level C or D: keeping
 		// or releasing a lease commits the owner to nothing but its room.
@@ -118,6 +120,8 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("GET /board/blockers/{id}", bd.blocker)
 	r.HandleFunc("GET /board/blockers/{id}/answer", bd.answerForm)
 	r.HandleFunc("POST /board/blockers/{id}/answer", bd.answer)
+	r.HandleFunc("GET /board/blockers/{id}/reverse", bd.reverseForm)
+	r.HandleFunc("POST /board/blockers/{id}/reverse", bd.reverse)
 	r.HandleFunc("GET /board/agents", bd.agents)
 	r.HandleFunc("GET /board/leases", bd.leases)
 	r.HandleFunc("POST /board/leases/{id}/keep", bd.keepLease)

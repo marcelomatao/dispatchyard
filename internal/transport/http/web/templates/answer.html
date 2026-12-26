@@ -3,9 +3,19 @@
 <p><a href="{{.Href}}">Back to the blocker</a></p>
 <p>Level <span class="level level-{{.Level}}">{{.Level}}</span></p>
 <p id="question" class="agent-text">{{.Question}}</p>
+{{with .Was}}<section id="was">
+<h2>The answer now</h2>
+<dl class="fields">
+{{with .Option}}<dt>Option</dt><dd class="agent-text">{{.}}</dd>{{end}}
+{{with .Text}}<dt>Text</dt><dd class="agent-text">{{.}}</dd>{{end}}
+<dt>Answered by</dt><dd>{{.By}} ({{.Kind}})</dd>
+</dl>
+<p>Your answer takes its place. An agent that has acted on it already is not stopped.</p>
+</section>{{end}}
 {{with .Error}}<p id="form-error" class="error">{{.}}</p>{{end}}
 <form method="post" action="{{.Action}}" class="once">
 <input type="hidden" name="token" value="{{.Token}}">
+{{with .Seq}}<input type="hidden" name="answer" value="{{.}}">{{end}}
 {{with $.Page.Options}}
 <fieldset>
 <legend>Option</legend>
@@ -19,7 +29,7 @@
 <textarea name="text" id="text" maxlength="4000">{{.Text}}</textarea></p>
 <p><label for="reason">Reason</label><br>
 <textarea name="reason" id="reason" maxlength="2000">{{.Reason}}</textarea></p>
-<p><button type="submit">Answer</button></p>
+<p><button type="submit">{{if .Was}}Overrule{{else}}Answer{{end}}</button></p>
 </form>
 {{end}}
 {{end}}
