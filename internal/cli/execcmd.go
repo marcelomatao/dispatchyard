@@ -15,7 +15,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/node"
+	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
 const execUsage = `usage: dispatchyard exec --lease ID [--socket PATH] -- COMMAND [ARGS...]
@@ -54,6 +56,11 @@ COMMAND need not be on this machine. Interrupting this command stops
 the step. A runner that trusts only its customers' keys runs COMMAND only
 when --step-key signs it with one of them.
 
+On the computer of a broker that dispatchyard up runs, no flag but
+--lease is needed: that broker starts the lease. The step is held at the
+lease's memory where the system can do so for a user, which is Linux with
+systemd; elsewhere it runs unheld, and this command says so.
+
 Flags:
 `
 
@@ -90,6 +97,13 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
+	if _, err := os.Stat(*socket); !b.set() && *socket == defaultNodeSocket && errors.Is(err, os.ErrNotExist) {
+		// No node agent is on this computer: the broker of dispatchyard up
+		// starts the steps here.
+		if path, ok := upSocket(home.mcpSocket); ok {
+			b.socket = path
+		}
+	}
 	switch {
 	case *id == "":
 		printf(stderr, "dispatchyard exec: name the step's lease with --lease\n\n")
@@ -121,6 +135,16 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 127
 		}
 		env, err := prepare(ctx, *socket, b, names, *id)
+		argv := fs.Args()
+		if errors.Is(err, errHoldsHere) && len(names) == 0 && !b.vault.set() {
+			// The broker's own computer has no node agent: the step runs
+			// here, held at its memory where this system can.
+			var memory uint64
+			if memory, err = startHere(ctx, b, *id, os.Getenv(startTokenEnv)); err == nil {
+				path, argv = hold(ctx, *id, memory, path, argv, stderr)
+				env = stepEnviron()
+			}
+		}
 		if errors.Is(err, errHoldsMachine) {
 			// Its machine has no node agent of its own here: the broker
 			// runs the step there, through that machine's runner.
@@ -142,7 +166,7 @@ func runExec(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 		// The process is in the step's cgroup, or has its key, now; the
 		// step replaces it.
-		err = syscall.Exec(path, fs.Args(), env) //nolint:gosec // the command its caller asked to run
+		err = syscall.Exec(path, argv, env) //nolint:gosec // the command its caller asked to run
 		printf(stderr, "dispatchyard exec: %v\n", err)
 		return 126
 	}
@@ -175,7 +199,7 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 		if len(names) > 0 {
 			return nil, fmt.Errorf("lease %s started with no key, since the broker has no vault, so --key-env has none to give", id)
 		}
-		return stepEnviron(), nil
+		return withModel(stepEnviron(), started.Model), nil
 	}
 	if b.broker != "" && !b.brokerKey {
 		return nil, fmt.Errorf("lease %s is running with no key: the broker offered one, which this command takes only with --key-from-broker; "+
@@ -185,11 +209,25 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
 	}
-	env, err := keyEnv(stepEnviron(), fields, names)
+	env, err := keyEnv(withModel(stepEnviron(), started.Model), fields, names)
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
 	}
 	return env, nil
+}
+
+// modelEnv is where a model call's step finds the model that the broker
+// chose for it.
+const modelEnv = "DISPATCHYARD_MODEL"
+
+// withModel is env with the model that the broker chose, if it chose one
+// that can be a model's name, and with no other in its place.
+func withModel(env []string, model string) []string {
+	env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, modelEnv+"=") })
+	if lease.ValidModel(model) {
+		env = append(env, modelEnv+"="+model)
+	}
+	return env
 }
 
 // prepareOwnKey is prepare for a model call whose step gets its key from
@@ -206,7 +244,10 @@ func prepareOwnKey(ctx context.Context, b brokerOptions, names []string, id stri
 	}
 	env, err := keyEnv(stepEnviron(), key.fields, names)
 	if err == nil {
-		_, err = startModelCall(ctx, b, id, key)
+		var started mcptransport.LeaseStarted
+		if started, err = startModelCall(ctx, b, id, key); err == nil {
+			env = withModel(env, started.Model)
+		}
 	}
 	if err != nil {
 		if gerr := key.giveUp(ctx); gerr != nil {

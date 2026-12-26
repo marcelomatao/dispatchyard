@@ -97,6 +97,47 @@ var webRoutes = []webRoute{
 		pattern: "GET /board/events", method: http.MethodGet, path: "/board/events", status: http.StatusSeeOther,
 		allowed: readers,
 	},
+	{
+		pattern: "GET /board/rules", method: http.MethodGet, path: "/board/rules", status: http.StatusSeeOther,
+		allowed: readers,
+	},
+	{
+		pattern: "GET /board/notes", method: http.MethodGet, path: "/board/notes", status: http.StatusSeeOther,
+		allowed: readers,
+	},
+	{
+		pattern: "GET /board/learned", method: http.MethodGet, path: "/board/learned", status: http.StatusSeeOther,
+		allowed: readers,
+	},
+	// The posts carry no form token, so even an operator is refused.
+	{
+		pattern: "POST /board/rules", method: http.MethodPost, path: "/board/rules", status: http.StatusForbidden,
+		allowed: readers,
+	},
+	{
+		pattern: "POST /board/rules/{id}/confirm", method: http.MethodPost, path: "/board/rules/rul_1/confirm",
+		status: http.StatusForbidden, allowed: []string{"operator"},
+	},
+	{
+		pattern: "POST /board/rules/{id}/rollback", method: http.MethodPost, path: "/board/rules/rul_1/rollback",
+		status: http.StatusForbidden, allowed: []string{"operator"},
+	},
+	{
+		pattern: "POST /board/rules/{id}/reject", method: http.MethodPost, path: "/board/rules/rul_1/reject",
+		status: http.StatusForbidden, allowed: readers,
+	},
+	{
+		pattern: "POST /board/rules/{id}/remove", method: http.MethodPost, path: "/board/rules/rul_1/remove",
+		status: http.StatusForbidden, allowed: readers,
+	},
+	{
+		pattern: "POST /board/learned/rollback", method: http.MethodPost, path: "/board/learned/rollback", status: http.StatusForbidden,
+		allowed: []string{"admin"},
+	},
+	{
+		pattern: "POST /board/notes", method: http.MethodPost, path: "/board/notes", status: http.StatusForbidden,
+		allowed: []string{"operator"},
+	},
 	// A page route, not an API one; with no stream to run on, readers are
 	// told it is not available.
 	{

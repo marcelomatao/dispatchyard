@@ -8,11 +8,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 )
 
 const usage = `usage: dispatchyard <command> [flags]
 
 Commands:
+  up         set up and run a broker for yourself, on this computer
   server     run a broker server
   mcp        serve the broker's MCP tools to an agent on stdin and stdout
   migrate    set up the cluster's Postgres schema, as the role that owns it
@@ -23,7 +26,7 @@ Commands:
   blockers   list, show and answer agents' blockers
   agents     list a customer's agents
   customers  create and list customers
-  log        verify that event logs are unbroken hash chains
+  log        verify that event logs are unbroken hash chains, replay one, and move one
   plugins    make a publisher's key, and sign and check a plugin
   keys       make the keys a cluster's brokers sign with and issue machines' certificates with
   version    print the version
@@ -44,6 +47,7 @@ type command struct {
 type runFunc func(ctx context.Context, version string, stdout, stderr io.Writer) int
 
 var commands = []command{
+	{name: "up", summary: "set up and run a broker for yourself, on this computer", flags: upFlags},
 	{name: "server", summary: "run a broker server", flags: serverFlags},
 	{name: "mcp", summary: "serve the broker's MCP tools to an agent on stdin and stdout", flags: mcpFlags},
 	{name: "migrate", summary: "set up the cluster's Postgres schema, as the role that owns it", flags: migrateFlags},
@@ -82,11 +86,26 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 		if len(args) >= 2 && args[1] == "verify" {
 			return runLogVerify(ctx, "log verify", args[2:], stdout, stderr)
 		}
-		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags.\n", "log verify")
+		if len(args) >= 2 {
+			switch args[1] {
+			case "replay":
+				return runLogReplay(ctx, args[2:], stdout, stderr)
+			case "remove":
+				return runLogRemove(ctx, args[2:], stdout, stderr)
+			case "export":
+				return runLogExport(ctx, args[2:], stdout, stderr)
+			case "import":
+				return runLogImport(ctx, args[2:], stdout, stderr)
+			}
+		}
+		printf(stderr, logVerifyUsage+"\nRun \"dispatchyard log verify --help\" for its flags,\nor \"dispatchyard log replay --help\" for the replay of a log.\n\"dispatchyard log export\" and \"dispatchyard log import\" move a customer to another broker,\nand \"dispatchyard log remove\" makes what one says unreadable.\n", "log verify")
 		return 2
 	}
 	if args[0] == "plugins" {
 		return runPlugins(ctx, args[1:], stdout, stderr)
+	}
+	if slices.Equal(args, []string{"judgment", "agent"}) {
+		return runJudgmentAgent(os.Stdin, stdout, stderr)
 	}
 	if args[0] == "exec" {
 		return runExec(ctx, args[1:], stdout, stderr)

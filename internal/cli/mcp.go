@@ -16,13 +16,18 @@ import (
 // since stdout is the MCP channel.
 func mcpFlags(fs *flag.FlagSet) runFunc {
 	socket := fs.String("socket", "",
-		"`path` of the broker's MCP socket, as given to `dispatchyard server --mcp-socket`; "+
+		"`path` of the broker's MCP socket, as given to `dispatchyard server --mcp-socket` "+
+			"(default the one of dispatchyard up); "+
 			"this command speaks MCP on stdin and stdout and passes every call to the broker there")
 	return func(ctx context.Context, version string, stdout, stderr io.Writer) int {
 		if *socket == "" {
-			printf(stderr, "dispatchyard mcp: --socket is required: the path the broker "+
-				"was started with as `dispatchyard server --mcp-socket PATH`\n")
-			return 2
+			path, ok := upSocket(home.mcpSocket)
+			if !ok {
+				printf(stderr, "dispatchyard mcp: no broker is running: start one with dispatchyard up, "+
+					"or give --socket, the path the broker was started with as `dispatchyard server --mcp-socket PATH`\n")
+				return 2
+			}
+			*socket = path
 		}
 		log := observe.NewLogger(stderr, nil)
 		err := mcptransport.ServeStdio(ctx, mcptransport.StdioOptions{

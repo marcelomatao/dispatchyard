@@ -62,7 +62,10 @@ func startModelCall(ctx context.Context, o brokerOptions, id string, own *ownKey
 	var out mcptransport.LeaseStarted
 	if err := doJSON(client, req, &out); err != nil {
 		if r, ok := errors.AsType[*refusal](err); ok && r.code == http.StatusConflict &&
-			r.header.Get(mcptransport.HoldsHeader) == "machine" {
+			r.header.Get(mcptransport.HoldsHeader) != "" {
+			if r.header.Get(mcptransport.HoldsHeader) == mcptransport.HoldsHere {
+				return mcptransport.LeaseStarted{}, errHoldsHere
+			}
 			return mcptransport.LeaseStarted{}, errHoldsMachine
 		}
 		return mcptransport.LeaseStarted{}, fmt.Errorf("the broker did not start lease %s: %w", id, err)
