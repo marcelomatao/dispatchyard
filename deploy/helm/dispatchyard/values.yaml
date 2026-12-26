@@ -260,6 +260,16 @@ plugins:
   # The model-account plugin that calls models for the broker. Optional. See
   # docs/model-accounts.md.
   modelAccounts: ""
+  # The judgment agent, a model that answers the blockers of levels A and B
+  # that no rule covers, through modelAccounts. Off until model is set, as
+  # ACCOUNT/MODEL. See docs/judgment.md.
+  judgment:
+    model: ""
+    # A better model for what the first is not sure of. Optional.
+    topModel: ""
+    # The most model calls for each customer in an hour; 0 is the broker's
+    # default, 60.
+    callsAnHour: 0
   # The machines whose steps a runner plugin runs, as CUSTOMER/MACHINE:
   # PLUGIN, such as {acme/builder-1: kubernetes}. See docs/runners.md.
   runners: {}
