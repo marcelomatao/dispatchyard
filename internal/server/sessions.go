@@ -42,8 +42,8 @@ type AgentSessions struct {
 	// Policy is what admission decides leases by. One with no floors
 	// means lease.DefaultPolicy.
 	Policy lease.Policy
-	// Raised, when set, is called with each new blocker, as
-	// blocker.Options.Raised says: the notifier, for one.
+	// Raised, when set, is called with each new blocker that no rule
+	// answered, as blocker.Options.Raised says: the notifier, for one.
 	Raised func(context.Context, blocker.Blocker)
 	// Vault issues the keys of model calls' leases, which steps trade at
 	// VaultAddress. Nil starts model calls with no key.
@@ -84,7 +84,7 @@ func (a AgentSessions) stepper(log *slog.Logger) mcptransport.Stepper {
 // mcpOptions are the MCP server's options for these sessions.
 func (a AgentSessions) mcpOptions(version string, log *slog.Logger) mcptransport.ServerOptions {
 	return mcptransport.ServerOptions{Version: version, Logger: log, Log: a.Store, Clock: a.Clock, Keys: a.Keys,
-		Signer: a.Signer, LeasePolicy: a.Policy, Raised: a.Raised}
+		Signer: a.Signer, LeasePolicy: a.Policy, Raised: a.raised(log)}
 }
 
 // answerKeys are the public keys to publish for agents to check answers
@@ -100,8 +100,9 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 // stopped, asks the owners of those sessions' leases what happened,
 // releases the leases whose grant lapsed before the step started, grants
 // the queued steps that have room now, in queue order, takes back a lease
-// on each machine that got tight, and revokes the keys of released model
-// calls, until ctx ends or stop is called; stop waits for it to end.
+// on each machine that got tight, revokes the keys of released model calls,
+// and answers the open blockers that a rule covers, until ctx ends or stop
+// is called; stop waits for it to end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -119,7 +120,7 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	leases := lease.NewService(a.Store, lease.Options{Clock: a.Clock, Policy: a.Policy})
-	keys := a.modelKeys(a.Store)
+	keys, byRule := a.modelKeys(a.Store), a.ruleAnswers()
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -150,6 +151,12 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				}
 				if _, err := keys.RevokeReleased(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: revoke the keys of released model calls", "customer", string(c), "err", err)
+				}
+				if byRule == nil {
+					continue
+				}
+				if _, err := byRule.Sweep(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "rules: answer the open blockers they cover", "customer", string(c), "err", err)
 				}
 			}
 		}

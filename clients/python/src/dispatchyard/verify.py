@@ -230,17 +230,21 @@ _SECOND = 1_000_000_000
 _MAX_SKEW = 60 * _SECOND
 _MAX_TTL = 7 * 86400 * _SECOND
 _ZERO_TIME = _wire.parse_rfc3339("0001-01-01T00:00:00Z")  # Go's zero time, never a sign-in
-_PERSON, _AGENT = b"person", b"agent"
-_METHODS = {_PERSON: (b"oidc", b"local-socket"), _AGENT: (b"agent-token",)}
-_CEILING = {_PERSON: "D", _AGENT: "C"}
+_PERSON, _AGENT, _RULE, _MODEL = b"person", b"agent", b"rule", b"judgment"
+_METHODS = {_PERSON: (b"oidc", b"local-socket"), _AGENT: (b"agent-token",),
+            _RULE: (b"confirmed-rule",), _MODEL: (b"checked-proposal",)}
+_ALL_METHODS = frozenset(m for ms in _METHODS.values() for m in ms)
+# The levels each kind may answer, fixed in the broker's code; the last is
+# the highest it may hold.
+_MAY = {_PERSON: "ABCD", _AGENT: "C", _RULE: "A", _MODEL: "AB"}
 
 
 @dataclass(frozen=True)
 class Answerer:
     """Who answered, as the broker signed it."""
 
-    kind: str  # "person" or "agent"
-    issuer: str  # an OpenID Connect issuer, "local", or an agent token's issuer
+    kind: str  # "person", "agent", "rule" or "judgment", the broker's model
+    issuer: str  # an OpenID Connect issuer, "local", an agent token's issuer, or "dispatchyard"
     subject: str  # their subject there
     max_level: str  # the highest level they could answer, "A" to "D"
 
@@ -367,7 +371,7 @@ def _parse(answer) -> tuple[dict, dict]:
     if len(tk["fingerprint"]) != 32 or len(tk["signature"]) != 64:
         raise _refuse(MALFORMED, "fingerprint or signature size")
     if tk["kind"] not in _METHODS or _ascii(tk["max_level"]) not in _LEVELS or \
-            tk["method"] not in (b"oidc", b"local-socket", b"agent-token"):
+            tk["method"] not in _ALL_METHODS:
         raise _refuse(MALFORMED, "answerer kind, level or sign-in method")
     for field, most in (("issuer", _MAX_ISSUER), ("subject", _MAX_SUBJECT)):
         if len(tk[field]) > most or not _wire.valid_text(_utf8(tk[field]), most):
@@ -398,13 +402,10 @@ def _signed_bytes(blocker_id: str, customer: str, fp: bytes, a: dict, tk: dict) 
 
 
 def _may_answer(kind: bytes, up_to: str, level: str) -> bool:
-    """The level limits of phase 1, fixed in the broker's code: level D is
-    only a person's, level C a person's or a manager agent's, and levels A
-    and B a person's until the broker's rules and judgment model answer
-    them. The answerer's highest level must be no higher than its kind may
-    hold, and at least the level. Levels compare as letters."""
-    kind_may = kind == _PERSON or (kind == _AGENT and level == "C")
-    return kind_may and up_to <= _CEILING[kind] and level <= up_to
+    """Whether an answerer of kind whose highest level is up_to may answer
+    level: its kind may, and its highest level is no higher than its kind
+    may hold and at least the level. Levels compare as letters."""
+    return level in _MAY[kind] and up_to <= _MAY[kind][-1] and level <= up_to
 
 
 def _check_rules(copy: dict, a: dict, tk: dict) -> None:

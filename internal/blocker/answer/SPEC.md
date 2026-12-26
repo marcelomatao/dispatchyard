@@ -110,11 +110,13 @@ str(level)                  the blocker's level, "A" to "D"
 str(option)                 str("") when no option was chosen
 str(text)                   str("") when no text was written
 str(answered_by)            how the answerer is shown
-str(answerer_kind)          "person" or "agent"
-str(answerer_issuer)        an OpenID Connect issuer, "local", or an agent token's issuer
-str(answerer_subject)       their subject there: the OIDC sub, the local user id, the agent's client id
+str(answerer_kind)          "person", "agent", "rule" or "judgment"
+str(answerer_issuer)        an OpenID Connect issuer, "local", an agent token's issuer, or "dispatchyard"
+str(answerer_subject)       their subject there: the OIDC sub, the local user id, the agent's client id,
+                            the rule's id and version ("rul_…/2"), or the model
 str(answerer_max_level)     the highest level they could answer, "A" to "D"
-str(sign_in_method)         "oidc", "local-socket" or "agent-token"
+str(sign_in_method)         "oidc", "local-socket", "agent-token", "confirmed-rule" or
+                            "checked-proposal"
 str(sign_in_at)             when they signed in
 str(answered_at)
 str(expires_at)
@@ -127,8 +129,11 @@ reformatting them, and parses them only to compare them with its clock.
 
 A person signs in with `oidc` (the time is the provider's `auth_time`) or, on
 a local broker, `local-socket` (the time the socket's owner was checked). A
-manager agent signs in with `agent-token` (the time its token was issued). No
-other pairing is valid. The broker masks the answer's text before it signs it,
+manager agent signs in with `agent-token` (the time its token was issued). A
+rule and the judgment agent do not sign in: a rule's answer has
+`confirmed-rule` and the time a person confirmed it, and the judgment agent's
+has `checked-proposal` and the time the broker got its proposal. No other
+pairing is valid. The broker masks the answer's text before it signs it,
 as it masks a blocker's.
 
 ## The answer on the wire
@@ -225,7 +230,7 @@ refuses. The token's issuer and client id name the agent in the broker's
 registry, which gives its registered name and customer. The broker records
 the answer only when one of that agent's delegations, in force, covers the
 blocker's agent and level, the blocker is not the manager's own, and its
-level is one an agent may answer at all (level C in version 1). It decides
+level is one an agent may answer at all (level C). It decides
 this from the blocker as it recorded it, within the same step that records
 the answer, before it looks at whether the blocker is answered already, so
 an agent no delegation covers learns nothing of where the blocker stands.
@@ -237,6 +242,22 @@ and client id, `answerer_max_level` the delegation's level, never one the
 agent claims, and `sign_in_method` `agent-token` at the token's `iat`; a
 token without `iat` is refused. The agent that raised the blocker gets it
 from `wait_for_answer` and checks it as any other.
+
+## Answers by a rule or by the judgment agent
+
+The broker itself answers a blocker of level A from a rule that a person
+confirmed, when the blocker's kind, repository and options are the rule's.
+The answer is signed with `answerer_kind` `rule`, `answerer_issuer`
+`dispatchyard`, `answerer_subject` the rule's id and version, such as
+`rul_…/2`, `answered_by` the same in words, and `answerer_max_level` `A`. The
+broker's judgment agent, a model, answers up to level B, with `answerer_kind`
+`judgment`, the same issuer, the model as subject and `answerer_max_level`
+`B`. Neither is ever a person's answer: a guard that needs a person's yes
+checks `answerer_kind`, or asks for level D.
+
+These two kinds came after the first clients. A client that does not know them
+refuses such an answer as malformed. No rule answers a blocker raised without
+`kind` and `repo`, which such a client never sends.
 
 ## Checking an answer
 
@@ -255,10 +276,9 @@ the first that fails says why (the names are the Go errors):
    (`ErrBadSignature`).
 6. The answer's level is the blocker's, the answerer's kind may answer that
    level at all, and the answerer's highest level is at least that level and
-   no higher than its kind may answer (`ErrNotAllowed`). In version 1 a
-   `person` may answer every level, A to D, and an `agent` level C only: level
-   D is only a person's, and levels A and B go to a person until the broker's
-   rules and judgment model answer them.
+   no higher than its kind may answer (`ErrNotAllowed`). A `person`
+   may answer every level, A to D, an `agent` level C only, a `rule` level A
+   only, and `judgment` levels A and B. Level D is only a person's.
 7. The answer keeps the rules the broker signs by (`ErrInvalid`): the kind and
    sign-in method are a valid pair, the sign-in is no later than the answer
    plus one minute, there is an option or a text, an option is one of the

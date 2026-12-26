@@ -14,7 +14,7 @@ import (
 )
 
 // moreClientCases are the fixtures' cases beyond the vectors: every level
-// limit of P1-14, the blocker's copy, the trusted keys, and more of the
+// limit, the blocker's copy, the trusted keys, and more of the
 // answer's rules and form.
 func moreClientCases(t *testing.T, v vectors) []clientCase {
 	t.Helper()
@@ -66,6 +66,23 @@ func moreClientCases(t *testing.T, v vectors) []clientCase {
 	limit("a person up to D, at B", "B", operator(role.LevelD), OIDC, "accept")
 	limit("a person up to C, at D", "D", operator(role.LevelC), OIDC, "not_allowed")
 	limit("a person up to A, at B", "B", operator(role.LevelA), OIDC, "not_allowed")
+	rule := func(upTo blocker.Level) Answerer {
+		return Answerer{Kind: Rule, Name: "rule rul_1, version 2", Issuer: BrokerIssuer, Subject: "rul_1/2", MaxLevel: upTo}
+	}
+	model := func(upTo blocker.Level) Answerer {
+		return Answerer{Kind: Judgment, Name: "judgment agent", Issuer: BrokerIssuer, Subject: "small-model-1", MaxLevel: upTo}
+	}
+	limit("a rule, at A", "A", rule(blocker.LevelA), ConfirmedRule, "accept")
+	limit("a rule, at B", "B", rule(blocker.LevelA), ConfirmedRule, "not_allowed")
+	limit("a rule claiming B, at A", "A", rule(blocker.LevelB), ConfirmedRule, "not_allowed")
+	limit("a rule claiming B, at B", "B", rule(blocker.LevelB), ConfirmedRule, "not_allowed")
+	limit("a rule claiming D, at D", "D", rule(blocker.LevelD), ConfirmedRule, "not_allowed")
+	limit("the judgment agent, at A", "A", model(blocker.LevelB), CheckedProposal, "accept")
+	limit("the judgment agent, at B", "B", model(blocker.LevelB), CheckedProposal, "accept")
+	limit("the judgment agent held to A, at B", "B", model(blocker.LevelA), CheckedProposal, "not_allowed")
+	limit("the judgment agent, at C", "C", model(blocker.LevelB), CheckedProposal, "not_allowed")
+	limit("the judgment agent claiming C, at C", "C", model(blocker.LevelC), CheckedProposal, "not_allowed")
+	limit("the judgment agent claiming D, at A", "A", model(blocker.LevelD), CheckedProposal, "not_allowed")
 	limit("an admin holds no level to answer at, so its token names none", "C",
 		PersonAnswerer(role.NewIdentity("root@example.com", 0, role.Admin), "https://id.example.com", "user-root"),
 		OIDC, "malformed")
@@ -136,6 +153,12 @@ func moreClientCases(t *testing.T, v vectors) []clientCase {
 	add("invalid: a manager agent signed in on the local socket", base.Blocker, resigned(func(a *Answer) {
 		a.By, a.SignIn.Method = agent(blocker.LevelC), LocalSocket
 	}), base.Now, "invalid")
+	add("invalid: a rule that signed in as a person does", atLevel("A"),
+		signedAs("A", rule(blocker.LevelA), OIDC), base.Now, "invalid")
+	add("invalid: a person signed in as a confirmed rule", atLevel("A"),
+		signedAs("A", operator(role.LevelD), ConfirmedRule), base.Now, "invalid")
+	add("invalid: the judgment agent signed in as a confirmed rule", atLevel("A"),
+		signedAs("A", model(blocker.LevelB), ConfirmedRule), base.Now, "invalid")
 
 	wire := func(change func(*Wire)) Wire {
 		w := good.Wire()

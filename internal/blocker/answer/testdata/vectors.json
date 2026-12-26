@@ -835,7 +835,7 @@
       "want": "not_allowed"
     },
     {
-      "name": "level: signed for a manager agent delegated C at level B, which only a person may answer in phase 1",
+      "name": "level: signed for a manager agent delegated C at level B, which a manager agent may not answer",
       "blocker": {
         "blocker_id": "blk_VECTOR1",
         "customer": "acme",
