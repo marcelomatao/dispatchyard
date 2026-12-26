@@ -15,9 +15,9 @@ import (
 	"google.golang.org/grpc/status"
 
 	notifierv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1"
-	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/slack"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 // fakeSlack is Slack's chat.postMessage, which keeps what it was posted.

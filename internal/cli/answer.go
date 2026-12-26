@@ -39,7 +39,7 @@ func blockersAnswerFlags(fs *flag.FlagSet) callFunc {
 		}
 		defer conn.close()
 		req := &adminv1.AnswerBlockerRequest{BlockerId: args[0], Text: *text, Reason: *note}
-		if req.CustomerId, err = c.customerFor(conn); err != nil {
+		if req.CustomerId, err = c.customerFor(ctx, conn); err != nil {
 			return err
 		}
 		if *ttl != 0 {

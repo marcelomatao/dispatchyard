@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
@@ -38,12 +39,13 @@ var (
 // roles allow the method's permission, with the context auth returned. A
 // caller auth refuses or does not name gets Unauthenticated, one whose roles
 // do not allow it, or who calls a method perms does not name,
-// PermissionDenied.
+// PermissionDenied. A call about one customer is allowed by the roles its
+// caller holds for that customer, and runs with the identity narrowed to it.
 func UnaryAuthInterceptor(auth Authenticator, perms Permissions) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo,
 		handler grpc.UnaryHandler,
 	) (any, error) {
-		ctx, err := authorize(ctx, auth, perms, info.FullMethod)
+		ctx, err := authorize(ctx, auth, perms, info.FullMethod, req)
 		if err != nil {
 			return nil, err
 		}
@@ -57,7 +59,7 @@ func StreamAuthInterceptor(auth Authenticator, perms Permissions) grpc.StreamSer
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo,
 		handler grpc.StreamHandler,
 	) error {
-		ctx, err := authorize(ss.Context(), auth, perms, info.FullMethod)
+		ctx, err := authorize(ss.Context(), auth, perms, info.FullMethod, nil)
 		if err != nil {
 			return err
 		}
@@ -65,9 +67,20 @@ func StreamAuthInterceptor(auth Authenticator, perms Permissions) grpc.StreamSer
 	}
 }
 
-// authorize returns the context a call of method runs with, or the status
-// error that refuses it.
-func authorize(ctx context.Context, auth Authenticator, perms Permissions, method string) (context.Context, error) {
+// forTheInstall are the methods that belong to no customer, though a request
+// of theirs may name one: only roles held for every customer allow them.
+var forTheInstall = map[string]bool{adminv1.AdminService_CreateCustomer_FullMethodName: true}
+
+// ofSomeCustomers are the methods that a caller may call who may for some
+// customer; each answers with what is theirs alone.
+var ofSomeCustomers = map[string]bool{
+	adminv1.AdminService_ListCustomers_FullMethodName: true,
+	adminv1.AdminService_Version_FullMethodName:       true,
+}
+
+// authorize returns the context a call of method with req runs with, or the
+// status error that refuses it.
+func authorize(ctx context.Context, auth Authenticator, perms Permissions, method string, req any) (context.Context, error) {
 	p, ok := perms[method]
 	if !ok {
 		return nil, errDenied
@@ -83,7 +96,15 @@ func authorize(ctx context.Context, auth Authenticator, perms Permissions, metho
 	if !ok {
 		return nil, errSignIn
 	}
-	if !role.Allows(id, p) {
+	if about, ok := req.(interface{ GetCustomerId() string }); ok && !forTheInstall[method] {
+		id = id.For(about.GetCustomerId())
+		ctx = role.NewContext(ctx, id)
+	}
+	allowed := role.Allows(id, p)
+	if !allowed && ofSomeCustomers[method] {
+		allowed = role.AllowsSome(id, p)
+	}
+	if !allowed {
 		return nil, errDenied
 	}
 	return ctx, nil

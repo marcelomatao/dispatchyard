@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
 // groupGrant is one entry of the roles file.
 type groupGrant struct {
-	Group    string   `json:"group"`
-	Roles    []string `json:"roles"`
-	MaxLevel string   `json:"max_level"`
+	Group     string    `json:"group"`
+	Roles     []string  `json:"roles"`
+	MaxLevel  string    `json:"max_level"`
+	Customers *[]string `json:"customers"`
 }
 
 // rolesFile is the JSON form of the roles file.
@@ -26,7 +29,8 @@ type rolesFile struct {
 // keys "group" (the name in the provider's groups claim, matched exactly),
 // "roles" (any of "viewer", "operator", "admin" and "auditor") and, for an
 // operator group only, "max_level" (the highest level its members answer,
-// "A" to "D"). Keys, roles and levels match exactly, case included, and
+// "A" to "D"). "customers", a list of customers' ids, makes the roles count
+// for those alone; without it they count for every customer. Keys, roles and levels match exactly, case included, and
 // anything unknown is an error. The file is used whole or not at all: one
 // wrong entry refuses it (see role.NewMapping). Every error wraps
 // ErrInvalid, and on error LoadRoles returns the zero Mapping, which grants
@@ -52,7 +56,7 @@ func LoadRoles(path string) (role.Mapping, error) {
 		}
 	}
 	for i, e := range entries {
-		checkKeys(&p, fmt.Sprintf("%s: group %d", where, i+1), e, []string{"group", "roles", "max_level"})
+		checkKeys(&p, fmt.Sprintf("%s: group %d", where, i+1), e, []string{"group", "roles", "max_level", "customers"})
 	}
 	if len(p) > 0 {
 		return role.Mapping{}, errors.Join(p...)
@@ -96,6 +100,18 @@ func parseGrant(p *problems, where string, g groupGrant) role.Grant {
 			p.invalidf("%s: max_level: %v", where, err)
 		}
 		out.MaxLevel = l
+	}
+	if g.Customers != nil {
+		out.Customers = *g.Customers
+		if len(out.Customers) == 0 {
+			// An empty list must not read as every customer.
+			p.invalidf("%s: customers is an empty list: name some, or leave it out for every customer", where)
+		}
+		for _, c := range out.Customers {
+			if c != strings.TrimSpace(c) || len(c) > eventlog.MaxFieldSize {
+				p.invalidf("%s: customers: %q is not a customer's id", where, c)
+			}
+		}
 	}
 	return out
 }

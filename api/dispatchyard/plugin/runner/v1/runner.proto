@@ -86,6 +86,10 @@ message Started {
   // of its node holds at the lease's memory; empty for a step that is not
   // in a pod.
   string pod_uid = 2;
+  // The node the pod is on, when that is not the machine the lease holds,
+  // as when the lease holds a queue whose own scheduler picks the node: the
+  // agent of this node holds the pod.
+  string node = 3;
 }
 
 // Output is what the step wrote, in the order it wrote it on each stream.

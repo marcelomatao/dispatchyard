@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/binary"
 	"errors"
 	"strings"
 	"testing"
@@ -58,6 +59,31 @@ func TestParseNvidiaSMI(t *testing.T) {
 	for _, bad := range []string{"0, A10G, 10\n", "0, A10G, 10, 20\n", "0, A10G, [N/A], 1\n"} {
 		if _, err := parseNvidiaSMI(bad); !errors.Is(err, errFormat) {
 			t.Errorf("%q: %v, want errFormat", bad, err)
+		}
+	}
+}
+
+func TestMemoryAtLevel(t *testing.T) {
+	for level, want := range map[uint32]uint64{0: 0, 40: 40 << 20, 100: 100 << 20, 130: 100 << 20} {
+		if got := memoryAtLevel(100<<20, level); got.Total != 100<<20 || got.Free != want {
+			t.Errorf("at level %d: %+v, want %d free", level, got, want)
+		}
+	}
+}
+
+func TestParseLoadAvg(t *testing.T) {
+	raw := func(load uint32, scale uint64) []byte {
+		b := binary.LittleEndian.AppendUint32(nil, load)
+		return binary.LittleEndian.AppendUint64(append(b, make([]byte, 12)...), scale)
+	}
+	for load, want := range map[uint32]uint64{0: 8000, 2048: 7000, 2048 * 8: 0, 2048 * 20: 0} {
+		if got, err := parseLoadAvg(raw(load, 2048), 8); err != nil || got.Total != 8000 || got.Free != want {
+			t.Errorf("a load of %d in 2048: %+v, %v, want %d free", load, got, err, want)
+		}
+	}
+	for name, b := range map[string][]byte{"short": make([]byte, 12), "no scale": raw(1, 0)} {
+		if _, err := parseLoadAvg(b, 8); err == nil {
+			t.Errorf("%s: read", name)
 		}
 	}
 }

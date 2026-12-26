@@ -22,16 +22,23 @@ import (
 // It returns the plugins file it wrote there, and its approvals.
 func Install(t *testing.T, pkg, name string, manifest []byte, grants map[string]string) (string, plugins.Approvals) {
 	t.Helper()
-	m, err := plugins.ParseManifest(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	program := filepath.Join(dir, name)
+	program := filepath.Join(t.TempDir(), name)
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, pkg) //nolint:gosec // into the test's own folder
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build %s: %v\n%s", pkg, err, out)
 	}
+	return Approve(t, program, manifest, grants)
+}
+
+// Approve is Install for a program built already, beside which it writes the
+// manifest, the signature and the secrets.
+func Approve(t *testing.T, program string, manifest []byte, grants map[string]string) (string, plugins.Approvals) {
+	t.Helper()
+	m, err := plugins.ParseManifest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, name := filepath.Split(program)
 	bin, err := os.ReadFile(program) //nolint:gosec // built just now
 	if err != nil {
 		t.Fatal(err)

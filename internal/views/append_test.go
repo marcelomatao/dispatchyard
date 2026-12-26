@@ -1,8 +1,11 @@
 package views_test
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -85,6 +88,47 @@ func TestAppendGivesUpAfterRepeatedConflicts(t *testing.T) {
 	})
 	if !errors.Is(err, eventlog.ErrConflict) {
 		t.Fatalf("Append: %v, want ErrConflict", err)
+	}
+}
+
+// Writers of several brokers on one busy log wait a little and take turns: none
+// gives up, though each append takes time and another may come first.
+func TestAppendOfManyWritersGivesUpNone(t *testing.T) {
+	store := memory.New()
+	var writers sync.WaitGroup
+	for range 6 {
+		writers.Go(func() {
+			r := views.New(store, acme, newKV)
+			for range 40 {
+				_, err := r.Append(t.Context(), func(*kvView) ([]eventlog.Event, error) {
+					time.Sleep(200 * time.Microsecond) // as a database would
+					return []eventlog.Event{event(typeIncr, "n", "")}, nil
+				})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	writers.Wait()
+}
+
+// A caller that has gone waits for no other try.
+func TestAppendStopsTryingWhenItsCallerIsGone(t *testing.T) {
+	store := memory.New()
+	r := views.New(store, acme, newKV)
+	ctx, cancel := context.WithCancel(t.Context())
+	head, calls := eventlog.Anchor{}, 0
+	_, err := r.Append(ctx, func(*kvView) ([]eventlog.Event, error) {
+		if calls++; calls == 3 {
+			cancel()
+		}
+		head = appendAll(t, store, head, seal(head, []eventlog.Event{event(typeIncr, "n", "")}))
+		return []eventlog.Event{event(typeSet, "a", "lost")}, nil
+	})
+	if !errors.Is(err, context.Canceled) || calls != 3 {
+		t.Errorf("Append: %v after %d decisions, want it to stop at the third", err, calls)
 	}
 }
 

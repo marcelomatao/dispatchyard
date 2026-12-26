@@ -61,7 +61,9 @@ func brokerHandler(vault, token string) http.Handler {
 			_ = json.NewEncoder(w).Encode(mcptransport.LeaseStarted{LeaseID: in.LeaseID, State: "running",
 				Account: "pg", Wrapped: "s.wrap", VaultAddress: vault})
 		case "lse_nokey":
-			_ = json.NewEncoder(w).Encode(mcptransport.LeaseStarted{LeaseID: in.LeaseID, State: "running", Account: "pg"})
+			_ = json.NewEncoder(w).Encode(mcptransport.LeaseStarted{LeaseID: in.LeaseID, State: "running", Account: "pg", Model: "claude-x-1"})
+		case "lse_oddmodel":
+			_ = json.NewEncoder(w).Encode(mcptransport.LeaseStarted{LeaseID: in.LeaseID, State: "running", Account: "pg", Model: "a b\nPATH=/tmp"})
 		default:
 			http.Error(w, "no lease "+in.LeaseID+" of this agent", http.StatusNotFound)
 		}
@@ -82,6 +84,19 @@ func TestExecPutsAModelCallsKeyInItsEnvironment(t *testing.T) {
 	out, code = execInAProcess(t, "--lease", "lse_ok", "--broker-socket", socket, "--", "env")
 	if code != 1 || !strings.Contains(out, "running with no key") || strings.Contains(out, "pw-of-the-step") {
 		t.Errorf("a used wrap: exit %d:\n%s", code, out)
+	}
+}
+
+// The step finds the model that the broker chose, in place of any that this
+// process had, and no name that is not a model's.
+func TestExecGivesTheStepTheBrokersModel(t *testing.T) {
+	t.Setenv("DISPATCHYARD_MODEL", "another-calls")
+	socket := fakeBroker(t, "")
+	for id, want := range map[string]string{"lse_nokey": "DISPATCHYARD_MODEL=claude-x-1\n", "lse_oddmodel": ""} {
+		out, code := execInAProcess(t, "--lease", id, "--broker-socket", socket, "--", "env")
+		if code != 0 || strings.Count(out, "DISPATCHYARD_MODEL=") != strings.Count(want, "=") || !strings.Contains(out, want) || strings.Contains(out, "PATH=/tmp\n") {
+			t.Errorf("%s: exit %d:\n%s", id, code, out)
+		}
 	}
 }
 

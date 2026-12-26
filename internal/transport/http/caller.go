@@ -40,11 +40,12 @@ func (c Caller) Require(route string, p role.Permission, next http.Handler) http
 			return
 		}
 		id, _ := role.FromContext(ctx)
-		if !role.Allows(id, p) {
+		id, allowed := narrowed(r, id, p)
+		if !allowed {
 			plainError(w, "permission denied", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(role.NewContext(ctx, id)))
 	})
 }
 

@@ -15,10 +15,22 @@ func (s *Service) Grant(ctx context.Context, c eventlog.CustomerID, id, machine,
 	if (machine == "") == (account == "") {
 		return Lease{}, fmt.Errorf("%w: a grant holds one machine or one account", ErrInvalid)
 	}
-	return s.move(ctx, c, id, Granted, func(Lease) eventlog.Event {
-		now := s.clock()
-		return granted(c, id, machine, account, now.Add(s.lapse), now)
-	})
+	var out Lease
+	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		switch {
+		case !ok:
+			return nil, ErrNoLease
+		case !l.State.CanMoveTo(Granted):
+			return nil, fmt.Errorf("%w: lease %s is %s, not to be %s", ErrMove, id, l.State, Granted)
+		}
+		now, d := s.clock(), decision{machine: machine, account: account, room: v.size(l)}
+		return []eventlog.Event{granted(c, id, d, now.Add(s.lapse), now)}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, fmt.Errorf("lease: %s: %w", Granted, err)
+	}
+	return out, nil
 }
 
 // Start moves customer c's granted lease id to running, by actor: its
@@ -46,7 +58,7 @@ func (s *Service) StartOn(ctx context.Context, c eventlog.CustomerID, machine, i
 		if !l.State.CanMoveTo(Running) {
 			return nil, fmt.Errorf("%w: lease %s is %s, not to be %s", ErrMove, id, l.State, Running)
 		}
-		limit = v.policy.size(l.Step.Kind, l.Estimate)
+		limit = Amounts{MemoryBytes: l.Room.MemoryBytes, DiskBytes: l.Room.DiskBytes}
 		return []eventlog.Event{started(c, "machine:"+machine, id, s.clock())}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
@@ -63,7 +75,7 @@ func (s *Service) Measured(ctx context.Context, c eventlog.CustomerID, machine, 
 	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		l, ok := v.Lease(id)
 		switch {
-		case !ok || machine == "" || l.Machine != machine:
+		case !ok || !l.on(machine):
 			return nil, ErrNoLease
 		case l.Peak != nil:
 			return nil, fmt.Errorf("%w: lease %s is measured already", ErrMove, id)
@@ -95,12 +107,48 @@ func (s *Service) Release(ctx context.Context, h Holder, id string, used Amounts
 		now, actor := s.clock(), "agent:"+h.Agent
 		events := []eventlog.Event{released(h.Customer, actor, id, ReasonReleased, used, now)}
 		if change.Known() {
-			events = append(events, changeClaimed(h.Customer, actor, id, change, now))
+			events = append(events, changeClaimed(h.Customer, actor, id, change, v.overUsual(l, change), now))
 		}
 		return events, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
 		return Lease{}, fmt.Errorf("lease: release: %w", err)
+	}
+	return out, nil
+}
+
+// Outcome records whether the step of h's own lease id did what it was for,
+// Succeeded or Failed, as its agent says, while it is held or once it is
+// released. A lease whose step never started, or that has an outcome, gives
+// ErrMove; one that is not h's agent's, ErrNoLease.
+func (s *Service) Outcome(ctx context.Context, h Holder, id, outcome string) (Lease, error) {
+	return s.outcome(ctx, h.Customer, "agent:"+h.Agent, id, outcome, func(l Lease) bool { return h.Agent != "" && l.Agent == h.Agent })
+}
+
+// OutcomeOn records as Outcome does how the step of customer c's lease id
+// went on machine, as the runner that ran it there saw it end.
+func (s *Service) OutcomeOn(ctx context.Context, c eventlog.CustomerID, runner, machine, id, outcome string) error {
+	_, err := s.outcome(ctx, c, "runner:"+runner, id, outcome, func(l Lease) bool { return machine != "" && l.Machine == machine })
+	return err
+}
+
+func (s *Service) outcome(ctx context.Context, c eventlog.CustomerID, actor, id, outcome string, theirs func(Lease) bool) (Lease, error) {
+	if outcome != Succeeded && outcome != Failed {
+		return Lease{}, fmt.Errorf("%w: outcome %q, want %s or %s", ErrInvalid, outcome, Succeeded, Failed)
+	}
+	var out Lease
+	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		switch {
+		case !ok || !theirs(l):
+			return nil, ErrNoLease
+		case !l.takesOutcome():
+			return nil, fmt.Errorf("%w: lease %s has its outcome, or its step never started", ErrMove, id)
+		}
+		return []eventlog.Event{outcomeOf(c, actor, id, outcome, s.clock())}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, fmt.Errorf("lease: outcome: %w", err)
 	}
 	return out, nil
 }
@@ -163,7 +211,7 @@ func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, machine, 
 		case l.State != Granted:
 			return nil, fmt.Errorf("%w: lease %s is %s, not granted", ErrMove, id, l.State)
 		}
-		limit = v.policy.size(l.Step.Kind, l.Estimate)
+		limit = Amounts{MemoryBytes: l.Room.MemoryBytes, DiskBytes: l.Room.DiskBytes}
 		return []eventlog.Event{started(h.Customer, "runner:"+runner, id, s.clock())}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {

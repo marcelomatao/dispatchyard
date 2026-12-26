@@ -51,6 +51,9 @@ type config struct {
 	// nodes are the nodes steps may run on, by name. A node named
 	// customer/name is that customer's alone.
 	nodes map[string]bool
+	// queues are Kueue's local queues that steps may go to, by the name a
+	// lease holds each by; one named customer/name is that customer's alone.
+	queues map[string]string
 	// steps checks that an agent signed each step.
 	steps *stepsign.Checker
 	// floor is the least a step is held at.
@@ -65,7 +68,10 @@ const (
 	clientBurst = 100
 )
 
-// configure checks the grants, api, namespace, image, nodes, step_keys and
+// noNodes is the nodes grant when steps go to queues alone.
+const noNodes = "none"
+
+// configure checks the grants, api, namespace, image, nodes, queues, step_keys and
 // min_caps, and makes a client with the service account in saDir. It is rest.InClusterConfig
 // with the API server's address granted, since the plugin starts with no
 // environment to find it in.
@@ -82,6 +88,9 @@ func configure(g map[string]string, saDir string) (*config, error) {
 	}
 	nodes := map[string]bool{}
 	for _, n := range strings.Fields(g["nodes"]) {
+		if n == noNodes {
+			continue
+		}
 		_, name, ok := plugins.GrantName(n)
 		if !ok {
 			return nil, fmt.Errorf("kuberunner: node %q is not a node's name, or customer/name", n)
@@ -91,8 +100,12 @@ func configure(g map[string]string, saDir string) (*config, error) {
 		}
 		nodes[n] = true
 	}
-	if len(nodes) == 0 {
-		return nil, errors.New("kuberunner: nodes names no node steps may run on")
+	queues, err := parseQueues(g["queues"], nodes)
+	if err != nil {
+		return nil, err
+	}
+	if len(nodes)+len(queues) == 0 {
+		return nil, errors.New("kuberunner: nodes and queues name nowhere steps may run")
 	}
 	steps, err := stepsign.NewChecker(g["step_keys"], nil)
 	if err != nil {
@@ -119,7 +132,26 @@ func configure(g map[string]string, saDir string) (*config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kuberunner: %w", err)
 	}
-	return &config{client: client, namespace: g["namespace"], image: g["image"], nodes: nodes, steps: steps, floor: floor}, nil
+	return &config{client: client, namespace: g["namespace"], image: g["image"], nodes: nodes, queues: queues, steps: steps, floor: floor}, nil
+}
+
+// parseQueues reads the queues grant: NAME=LOCALQUEUE or
+// CUSTOMER/NAME=LOCALQUEUE, separated by spaces or lines. A name is a node's
+// or a queue's, never both.
+func parseQueues(grant string, nodes map[string]bool) (map[string]string, error) {
+	queues := map[string]string{}
+	for _, f := range strings.Fields(grant) {
+		as, queue, _ := strings.Cut(f, "=")
+		_, name, ok := plugins.GrantName(as)
+		switch {
+		case !ok || len(validation.IsDNS1123Subdomain(name)) > 0 || len(validation.IsDNS1123Label(queue)) > 0:
+			return nil, fmt.Errorf("kuberunner: queue %q is not NAME=LOCALQUEUE, or customer/NAME=LOCALQUEUE", f)
+		case queues[as] != "" || nodes[as]:
+			return nil, fmt.Errorf("kuberunner: %q is granted twice, as a queue or a node", as)
+		}
+		queues[as] = queue
+	}
+	return queues, nil
 }
 
 // enforceLabel is the label by which a namespace enforces a Pod Security

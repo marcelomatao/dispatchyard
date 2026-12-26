@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package node
 
@@ -9,10 +9,10 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
-// Measure measures on Linux only, for now.
+// Measure measures on Linux and macOS only, for now.
 func (m *Meter) Measure(context.Context) (resource.Machine, error) {
 	_ = m.state
-	return resource.Machine{}, errors.New("node: the node agent measures on Linux only, for now")
+	return resource.Machine{}, errors.New("node: the node agent measures on Linux and macOS only, for now")
 }
 
 // meterState is what the meter keeps between measurements: nothing yet
