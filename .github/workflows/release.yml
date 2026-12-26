@@ -2,7 +2,7 @@
 # a manual run (workflow_dispatch) builds the same as a snapshot, with nothing
 # signed or published, so the pipeline can be tried safely.
 #   release    tag: GoReleaser (.goreleaser.yaml) builds the binaries for
-#              linux and darwin on amd64 and arm64, the four plugins for
+#              linux and darwin on amd64 and arm64, the five plugins for
 #              linux, signed with the plugin key, their archives and Syft
 #              SBOMs, and the multi-arch image; signs checksums.txt and the
 #              image with keyless cosign; attests SLSA v1 provenance for both;
@@ -176,6 +176,9 @@ jobs:
           name: snapshot
           path: |
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/*.sbom.json
             dist/checksums.txt
           if-no-files-found: error
@@ -248,7 +251,7 @@ jobs:
             d="plugins-$(basename "$a" .tar.gz)"
             mkdir "$d"
             tar -xzf "$a" -C "$d"
-            for p in slack openbao ssh-runner kubernetes-runner; do
+            for p in slack openbao model-accounts ssh-runner kubernetes-runner; do
               dy/dispatchyard plugins verify --publisher-key ../src/deploy/plugins/dispatchyard.pub \
                 "$d/dispatchyard-$p" || status=1
             done

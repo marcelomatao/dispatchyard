@@ -57,7 +57,7 @@
 <tr id="lease-{{.ID}}">
 <td>{{.Agent}}</td><td>{{.Kind}}</td><td>{{.Holds}}</td>
 <td>{{with .Moved}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
-<td>{{.Why}}</td><td>{{.Change}}</td>
+<td>{{.Why}}</td><td>{{.Change}}{{with .Review}} <strong class="large-change">{{.}}</strong>{{end}}</td>
 </tr>
 {{- end}}
 </tbody>
@@ -68,7 +68,7 @@
 {{with .Older}}<p>{{.}} leases released longer ago are not shown.</p>{{end}}
 {{with .Changes}}
 <h2>Size of changes</h2>
-<p>Lines added and removed per commit, as the agents said at release.</p>
+<p>Lines added and removed per commit, as the agents said at release, of the releases the broker still holds in memory.</p>
 <table id="changes">
 <thead><tr><th>Step</th><th>Releases</th><th>Commits</th><th>Mean</th><th>Median</th></tr></thead>
 <tbody>

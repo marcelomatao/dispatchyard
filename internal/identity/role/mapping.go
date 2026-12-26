@@ -25,6 +25,9 @@ type Grant struct {
 	// as operators. It is required with the Operator role and refused
 	// without it.
 	MaxLevel Level
+	// Customers are the ids of the customers the roles are held for. Empty
+	// means every customer, and what belongs to none, such as creating one.
+	Customers []string
 }
 
 // Mapping turns a signed-in person's groups into their roles. The zero
@@ -39,7 +42,8 @@ type Mapping struct {
 // named once, by printable text of at most 256 bytes with no surrounding
 // white space, with at least one role, each role once; an operator group has
 // a valid MaxLevel and no other group has one; and no group is both admin
-// and operator, since admins never answer.
+// and operator, since admins never answer. The customers it names are named
+// once each.
 func NewMapping(grants []Grant) (Mapping, error) {
 	if len(grants) == 0 {
 		return Mapping{}, fmt.Errorf("%w: it maps no groups", ErrInvalidMapping)
@@ -55,7 +59,7 @@ func NewMapping(grants []Grant) (Mapping, error) {
 			problems = append(problems,
 				fmt.Errorf("%w: %s: %q is already mapped", ErrInvalidMapping, where, g.Group))
 		}
-		g.Roles = slices.Clone(g.Roles)
+		g.Roles, g.Customers = slices.Clone(g.Roles), slices.Clone(g.Customers)
 		byGroup[g.Group] = g
 	}
 	if len(problems) > 0 {
@@ -66,20 +70,32 @@ func NewMapping(grants []Grant) (Mapping, error) {
 
 // Identity returns the identity called name of a person in groups: every
 // role any of their mapped groups gives, and as the highest level they may
-// answer the highest any of their operator groups gives. Groups the mapping
-// does not name give nothing.
+// answer the highest any of their operator groups gives. What a group gives
+// for some customers counts for those alone (see For). Groups the mapping does
+// not name give nothing.
 func (m Mapping) Identity(name string, groups []string) Identity {
 	var roles []Role
 	var maxLevel Level
+	some := scopes{}
 	for _, group := range groups {
 		g, ok := m.byGroup[group]
 		if !ok {
 			continue
 		}
-		roles = append(roles, g.Roles...)
-		maxLevel = max(maxLevel, g.MaxLevel)
+		if len(g.Customers) == 0 {
+			roles = append(roles, g.Roles...)
+			maxLevel = max(maxLevel, g.MaxLevel)
+		}
+		for _, c := range g.Customers {
+			s := some[c]
+			some[c] = scope{roles: append(s.roles, g.Roles...), maxLevel: max(s.maxLevel, g.MaxLevel)}
+		}
 	}
-	return NewIdentity(name, maxLevel, roles...)
+	id := NewIdentity(name, maxLevel, roles...)
+	if len(some) > 0 {
+		id.scoped = &some
+	}
+	return id
 }
 
 // checkGrant says what is wrong with g, one message per problem.
@@ -97,6 +113,13 @@ func checkGrant(g Grant) []string {
 	}
 	if len(g.Roles) == 0 {
 		msgs = append(msgs, "no role is given")
+	}
+	named := make(map[string]bool, len(g.Customers))
+	for _, c := range g.Customers {
+		if c == "" || named[c] {
+			msgs = append(msgs, fmt.Sprintf("customer %q is empty or named twice", c))
+		}
+		named[c] = true
 	}
 	seen := make(map[Role]bool, len(g.Roles))
 	for _, r := range g.Roles {

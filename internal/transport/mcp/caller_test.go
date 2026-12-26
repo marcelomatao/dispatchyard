@@ -67,7 +67,10 @@ func TestCallerOfWithoutACheckedCaller(t *testing.T) {
 // all in the local customer; over HTTPS, the registered agent the guard
 // checked.
 func TestCallersOfEachTransport(t *testing.T) {
-	if got, want := localCaller(1000), (Caller{Customer: LocalCustomer, Agent: LocalAgent, Owner: "uid=1000"}); got != want {
+	if got, want := localCaller("shop", 1000), (Caller{Customer: "shop", Agent: LocalAgent, Owner: "uid=1000"}); got != want {
+		t.Errorf("localCaller of a named customer = %+v, want %+v", got, want)
+	}
+	if got, want := localCaller("", 1000), (Caller{Customer: LocalCustomer, Agent: LocalAgent, Owner: "uid=1000"}); got != want {
 		t.Errorf("local caller %+v, want %+v", got, want)
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://dy.example.test/mcp", nil)
@@ -116,7 +119,7 @@ func TestToolsSeeTheCheckedAgentToken(t *testing.T) {
 		r.Header.Set(callerHeader, forged)
 		h.ServeHTTP(httptest.NewRecorder(), r)
 	}
-	seen(func(*http.Request) (Caller, bool) { return localCaller(1000), true })
+	seen(func(*http.Request) (Caller, bool) { return localCaller("", 1000), true })
 	if got != nil {
 		t.Errorf("a socket caller has token %+v", got)
 	}

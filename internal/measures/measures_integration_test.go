@@ -91,6 +91,10 @@ func measuresOnASeededLog(t *testing.T, store eventlog.Store) {
 				if m.HasValue != (tc.count > 0) || m.Count != tc.count || m.Value != tc.reversed {
 					t.Errorf("%s over %v: reversed %+v, want %v of %d", tc.customer, tc.window, m, tc.reversed, tc.count)
 				}
+			case measures.CoordinationCalls:
+				if m.HasValue || m.FedBy != "" || m.Count != 0 {
+					t.Errorf("%s over %v: model calls %+v, want none made", tc.customer, tc.window, m)
+				}
 			default:
 				if m.HasValue || m.FedBy == "" {
 					t.Errorf("%s: %+v, want no data yet", m.Key, m)

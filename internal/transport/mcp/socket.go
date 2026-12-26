@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 )
 
@@ -21,6 +22,8 @@ type SocketOptions struct {
 	// Logger receives the SDK's log lines and every refused request. Nil
 	// discards them.
 	Logger *slog.Logger
+	// Customer is the customer of every caller, LocalCustomer when empty.
+	Customer eventlog.CustomerID
 	// AnswerKeys are the public keys the broker signs answers with, served
 	// at AnswerKeysPath with the same checks as Path. None serves nothing
 	// there.
@@ -34,6 +37,9 @@ type SocketOptions struct {
 	Starter Starter
 	// Stepper, when set, runs steps sent to LeaseRunPath through runners.
 	Stepper Stepper
+	// Here, when set, starts at StartHerePath the leases on the broker's
+	// own computer, in a runner's place.
+	Here *HereOptions
 }
 
 type peerKey struct{}
@@ -61,7 +67,7 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	mcpHandler := newStreamableHandler(s, log, func(r *http.Request) (Caller, *AgentToken, bool) {
 		// The handler below has checked the peer is the owner.
 		peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-		return localCaller(peer.UID), nil, ok
+		return localCaller(opts.Customer, peer.UID), nil, ok
 	})
 	ownerOnly := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,16 +98,26 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	case keys != nil:
 		mux.Handle(AnswerKeysPath, ownerOnly(keys))
 	}
-	if opts.Starter != nil {
-		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, opts.Stepper != nil, log, func(r *http.Request) (Caller, bool) {
+	if opts.Here != nil {
+		mux.Handle("POST "+StartHerePath, ownerOnly(startHereHandler(opts.Here, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-			return localCaller(peer.UID), ok
+			return localCaller(opts.Customer, peer.UID), ok
+		})))
+	}
+	if opts.Starter != nil {
+		holds := holdsMachine(opts.Stepper != nil)
+		if opts.Here != nil {
+			holds = HoldsHere
+		}
+		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, holds, log, func(r *http.Request) (Caller, bool) {
+			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
+			return localCaller(opts.Customer, peer.UID), ok
 		})))
 	}
 	if opts.Stepper != nil {
 		mux.Handle("POST "+LeaseRunPath, ownerOnly(leaseRunHandler(opts.Stepper, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-			return localCaller(peer.UID), ok
+			return localCaller(opts.Customer, peer.UID), ok
 		})))
 	}
 	for pattern, h := range opts.Routes {

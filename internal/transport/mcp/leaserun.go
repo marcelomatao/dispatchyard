@@ -30,6 +30,14 @@ const LeaseRunPath = "/leases/v1/run"
 // holds: "machine" sends its step to LeaseRunPath instead.
 const HoldsHeader = "Dispatchyard-Lease-Holds"
 
+// holdsMachine is HoldsHeader's word where a runner runs steps, or empty.
+func holdsMachine(runs bool) string {
+	if runs {
+		return "machine"
+	}
+	return ""
+}
+
 // MachineHeader is the header that, on a 409 answer to LeaseRunPath, names the
 // machine the lease holds, for a signed step whose signature must name it.
 const MachineHeader = "Dispatchyard-Lease-Machine"

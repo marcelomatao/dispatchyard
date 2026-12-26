@@ -100,7 +100,7 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 		{"GET", "/v1/customers/acme/agents", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers/acme/blockers", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers/globex/blockers", viewer, "", http.StatusNotFound},
-		{"GET", "/v1/customers", viewer, "", http.StatusForbidden},
+		{"GET", "/v1/customers", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers", admin, "", http.StatusOK},
 		{"POST", "/v1/customers", admin, `{"customer_id": "globex"}`, http.StatusOK},
 		{"GET", "/v1/customers/globex/blockers", viewer, "", http.StatusOK},
@@ -118,9 +118,38 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 	if n := len(got.GetCustomers()); n != 2 || got.GetCustomers()[0].GetId() != "acme" {
 		t.Errorf("ListCustomers = %v, want acme then globex", got.GetCustomers())
 	}
-	_, err = client.ListCustomers(withBearer(t, viewer), &adminv1.ListCustomersRequest{})
-	if status.Code(err) != codes.PermissionDenied {
-		t.Errorf("ListCustomers as a viewer = %v, want PermissionDenied", err)
+	if _, err = client.ListCustomers(withBearer(t, viewer), &adminv1.ListCustomersRequest{}); err != nil {
+		t.Errorf("ListCustomers as a viewer = %v; a viewer may read every customer", err)
+	}
+}
+
+// A person whose roles count for one customer reaches that one alone through
+// the served API, and creates none.
+func TestIntegrationClusterKeepsAPersonToTheirCustomer(t *testing.T) {
+	c := startClusterWith(t, AgentSessions{Store: memory.New(), Keys: testKeys(t)})
+	admin, theirs := c.idToken(t, []string{"dy-admins"}, nil), c.idToken(t, []string{"globex-people"}, nil)
+	if got := c.call(t, "POST", "/v1/customers", admin, `{"customer_id": "globex"}`); got != http.StatusOK {
+		t.Fatalf("create globex = %d", got)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", "/v1/customers", "", http.StatusOK},
+		{"GET", "/v1/version", "", http.StatusOK},
+		{"GET", "/v1/customers/globex/blockers", "", http.StatusOK},
+		{"GET", "/v1/customers/acme/blockers", "", http.StatusForbidden},
+		{"GET", "/v1/customers/acme/blockers?customer_id=globex", "", http.StatusForbidden},
+		{"GET", "/v1/customers/nobody/blockers", "", http.StatusForbidden},
+		{"POST", "/v1/customers", `{"customer_id": "globex-2"}`, http.StatusForbidden},
+	} {
+		if got := c.call(t, tc.method, tc.path, theirs, tc.body); got != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, got, tc.want)
+		}
+	}
+	all, err := c.grpcAdmin(t).ListCustomers(withBearer(t, theirs), &adminv1.ListCustomersRequest{})
+	if err != nil || len(all.GetCustomers()) != 1 || all.GetCustomers()[0].GetId() != "globex" {
+		t.Errorf("the customers they see = %v, %v, want globex alone", all.GetCustomers(), err)
 	}
 }
 

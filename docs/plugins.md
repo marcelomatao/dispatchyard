@@ -66,10 +66,10 @@ dispatchyard plugins verify --publisher-key acme.pub /usr/lib/dispatchyard/plugi
 
 ## The plugins in a release
 
-Each release has, beside the `dispatchyard` archives, one archive of the four
+Each release has, beside the `dispatchyard` archives, one archive of the five
 plugins for each Linux platform, `dispatchyard-plugins_VERSION_linux_ARCH.tar.gz`:
-`dispatchyard-slack`, `dispatchyard-openbao`, `dispatchyard-ssh-runner` and
-`dispatchyard-kubernetes-runner`, each with its manifest and its signature
+`dispatchyard-slack`, `dispatchyard-openbao`, `dispatchyard-model-accounts`,
+`dispatchyard-ssh-runner` and `dispatchyard-kubernetes-runner`, each with its manifest and its signature
 beside it. Like every file of the release, the archive is in `checksums.txt`,
 which is signed with Sigstore, and has its own SBOM.
 
@@ -234,9 +234,8 @@ from sending UDP. Run plugins whose publishers you trust.
 ## The contract tests
 
 Every plugin of a kind must pass its kind's contract tests, in
-`internal/plugins/contract`: `Vault`, `Notifier` and `Runner`. Each starts
-from a plugin the host has started and configured, and checks the promises
-its kind's protocol makes, such as the codes it refuses with, that a
-runner's stream ends with how its step ended, and that a stopped step ends
-by a signal. A plugin's integration tests call the suite of its kind, and a
-plugin written elsewhere can do the same.
+`sdk/go/plugin/contract`, which check the promises its kind's protocol makes:
+such as the codes it refuses with, that a runner's stream ends with how its
+step ended, and that a stopped step ends by a signal. The broker's own
+plugins and those written elsewhere call the same ones:
+[Write a plugin](plugin-kit.md) shows how.

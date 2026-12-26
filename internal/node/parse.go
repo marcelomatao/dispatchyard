@@ -7,6 +7,7 @@ package node
 
 import (
 	"bufio"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -119,4 +120,27 @@ func parseNvidiaSMI(out string) ([]resource.GPU, error) {
 		})
 	}
 	return gpus, nil
+}
+
+// memoryAtLevel is a Mac's memory of total bytes, of which macOS says that
+// level percent could be had: what is free and what it gives up when asked.
+func memoryAtLevel(total uint64, level uint32) resource.Amount {
+	return resource.Amount{Total: total, Free: total / 100 * uint64(min(level, 100))}
+}
+
+// parseLoadAvg reads macOS's vm.loadavg, three fixed-point averages of the
+// steps running at once and the scale they are in: the processor's room, in
+// thousandths of a core of cores, is what the last minute's leave.
+func parseLoadAvg(raw []byte, cores int) (resource.Amount, error) {
+	// struct loadavg { fixpt_t ldavg[3]; long fscale; }, whose long is
+	// aligned to 8 bytes.
+	if len(raw) < 24 {
+		return resource.Amount{}, errors.New("node: vm.loadavg is too short")
+	}
+	load, scale := uint64(binary.LittleEndian.Uint32(raw)), binary.LittleEndian.Uint64(raw[16:])
+	if scale == 0 {
+		return resource.Amount{}, errors.New("node: vm.loadavg has no scale")
+	}
+	total := uint64(cores) * 1000 //nolint:gosec // runtime.NumCPU is positive
+	return resource.Amount{Total: total, Free: total - min(total, load*1000/scale)}, nil
 }

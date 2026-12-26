@@ -151,7 +151,7 @@ func (h *EventStream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !ok:
 		plainError(w, "sign-in required", http.StatusUnauthorized)
 		return
-	case !role.Allows(id, role.Events):
+	case !role.AllowsSome(id, role.Events):
 		plainError(w, "permission denied", http.StatusForbidden)
 		return
 	case h.opts.Log == nil || h.opts.Customers == nil:
@@ -216,8 +216,11 @@ func (h *EventStream) customers(ctx context.Context, named []string) ([]eventlog
 		return nil, http.StatusInternalServerError, fmt.Errorf("list the customers: %w", err)
 	}
 	visible := make([]eventlog.CustomerID, 0, len(known))
+	id, _ := role.FromContext(ctx)
 	for _, c := range known {
-		visible = append(visible, c.ID)
+		if role.Allows(id.For(string(c.ID)), role.Events) {
+			visible = append(visible, c.ID)
+		}
 	}
 	if len(named) == 0 {
 		named = make([]string, 0, len(visible))

@@ -1,0 +1,21 @@
+{{define "content"}}
+{{with .Page}}
+<p>The judgment agent reads these notes before every blocker it judges. Say what the team wants, in plain words: which option to choose when, and what to leave to people. What looks like a secret is masked.</p>
+{{with .Error}}<p id="form-error" class="error">{{.}}</p>{{end}}
+{{if .Action}}
+<form method="post" action="{{.Action}}" class="once">
+<input type="hidden" name="token" value="{{.Token}}">
+<input type="hidden" name="version" value="{{.Version}}">
+<p><label for="notes">Notes</label><br>
+<textarea name="notes" id="notes" rows="20" maxlength="{{.Max}}">
+{{.Text}}</textarea></p>
+<p><button type="submit">Save the notes</button></p>
+</form>
+{{else if .Text}}
+<div id="notes" class="agent-text">{{.Text}}</div>
+{{else}}
+<p id="notes">There are none yet.</p>
+{{end}}
+{{with .At}}<p id="notes-by">Version {{$.Page.Version}}, by {{$.Page.By}} on <time datetime="{{.ISO}}">{{.Text}}</time>.</p>{{end}}
+{{end}}
+{{end}}
