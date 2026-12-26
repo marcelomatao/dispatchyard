@@ -13,9 +13,12 @@
 <a href="/board">Dispatchyard</a>
 {{- with .Customer}}
 <a href="/board/blockers?customer={{.}}">Blockers</a>
+<a href="/board/rules?customer={{.}}">Rules</a>
+<a href="/board/notes?customer={{.}}">Notes</a>
 <a href="/board/agents?customer={{.}}">Agents</a>
 <a href="/board/leases?customer={{.}}">Leases</a>
 <a href="/board/machines?customer={{.}}">Machines</a>
+<a href="/board/learned?customer={{.}}">Learned</a>
 <a href="/board/events?customer={{.}}">Events</a>
 <a href="/board/measures?customer={{.}}">How it's doing</a>
 <span class="customer">customer <code>{{.}}</code></span>

@@ -6,6 +6,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -60,6 +61,9 @@ type Config struct {
 	MCPSocketPath string
 	// Version is the running binary's version.
 	Version string
+	// Customer is the install's one customer, mcptransport.LocalCustomer
+	// when empty.
+	Customer eventlog.CustomerID
 	// Sessions configures agents' sessions on the MCP socket: the log they
 	// are recorded in, in the local customer, and their sweeper.
 	Sessions AgentSessions
@@ -74,6 +78,9 @@ type Config struct {
 	// TracerProvider makes the request spans. Nil means an OpenTelemetry SDK
 	// provider with no exporter, which Run logs at start.
 	TracerProvider trace.TracerProvider
+	// Machine is the computer the broker runs on, when its room is to be
+	// reported and leases on it started here, with no node agent.
+	Machine *ThisMachine
 	// Ready, when set, is called with the bound addresses once both
 	// listeners are open.
 	Ready func(Addrs)
@@ -137,7 +144,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	backend, err := cfg.Sessions.adminBackend([]eventlog.CustomerID{mcptransport.LocalCustomer}, nil)
+	backend, err := cfg.Sessions.adminBackend([]eventlog.CustomerID{cfg.customer()}, nil)
 	if err != nil {
 		return err
 	}
@@ -183,12 +190,16 @@ func Run(ctx context.Context, cfg Config) error {
 	httpSrvs := []*http.Server{httptransport.NewServer(gateway)}
 	httpLis := []net.Listener{lis.http}
 	if lis.mcpSocket != nil {
+		cfg.Sessions.Policy = cfg.Machine.only(cfg.Sessions.Policy)
 		mcpSrv, err := mcptransport.NewServer(cfg.Sessions.mcpOptions(cfg.Version, log))
 		if err != nil {
 			return errors.Join(err, conn.Close(), lis.close())
 		}
-		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{mcptransport.LocalCustomer}, log)
+		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{cfg.customer()}, log)
 		defer stopSweeper()
+		here := cfg.Sessions.here(cfg.Machine)
+		stopReports := cfg.Machine.report(ctx, cfg.customer(), cfg.Sessions, log)
+		defer stopReports()
 		// The event stream is served on the MCP socket, the one HTTP
 		// listener that knows who is calling: the admin API's
 		// authenticator names its callers by the socket's peer.
@@ -199,9 +210,9 @@ func Run(ctx context.Context, cfg Config) error {
 			Auth: cfg.Authenticator, Peer: mcptransport.SocketPeer,
 		}, events)
 		sock := mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
-			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
-			Stepper: cfg.Sessions.stepper(log),
-			Routes:  map[string]http.Handler{"GET " + httptransport.EventsPath: api},
+			Customer: cfg.customer(), Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
+			Stepper: cfg.Sessions.stepper(log), Here: here,
+			Routes: map[string]http.Handler{"GET " + httptransport.EventsPath: api},
 		})
 		sock.RegisterOnShutdown(events.Close)
 		httpSrvs = append(httpSrvs, sock)
@@ -336,6 +347,10 @@ func (l *listeners) addrs() Addrs {
 		a.MCPSocket = l.mcpSocket.Addr().String()
 	}
 	return a
+}
+
+func (cfg Config) customer() eventlog.CustomerID {
+	return cmp.Or(cfg.Customer, mcptransport.LocalCustomer)
 }
 
 func check(cfg Config) error {

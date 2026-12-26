@@ -54,9 +54,9 @@ type PodHeld struct {
 func (s *Service) PodsOn(ctx context.Context, c eventlog.CustomerID, machine string) ([]PodHeld, error) {
 	var out []PodHeld
 	err := s.Read(ctx, c, func(v *View) {
-		for _, l := range v.Leases() {
+		for _, l := range v.Open() {
 			if l.State == Running && l.Machine == machine && machine != "" && l.Pod != "" {
-				out = append(out, PodHeld{LeaseID: l.ID, PodUID: l.Pod, MemoryBytes: v.policy.size(l.Step.Kind, l.Estimate).MemoryBytes})
+				out = append(out, PodHeld{LeaseID: l.ID, PodUID: l.Pod, MemoryBytes: l.Room.MemoryBytes})
 			}
 		}
 	})

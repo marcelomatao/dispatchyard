@@ -22,9 +22,9 @@ import (
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
-	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 	"github.com/marcelomatao/dispatchyard/internal/stepsign"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 // runnerWorld is a runner served on a socket, configured to reach a test

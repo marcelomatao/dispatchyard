@@ -35,19 +35,22 @@ type Rule struct {
 	// Options are what the blocker must offer: these and no others, in any
 	// order.
 	Options []string `json:"options"`
-	// Answer is the option the rule chooses.
-	Answer string `json:"answer"`
+	// Answer is the option the rule chooses, and Policy what chooses it for
+	// each blocker instead. A rule has one of them.
+	Answer string  `json:"answer,omitempty"`
+	Policy *Policy `json:"policy,omitempty"`
 	// Reason is shown with the answer. It may be empty.
 	Reason string `json:"reason,omitempty"`
 }
 
 var (
 	fileKeys = []string{"rules"}
-	ruleKeys = []string{"kind", "repo", "options", "answer", "reason"}
+	ruleKeys = []string{"kind", "repo", "options", "answer", "policy", "reason"}
 )
 
 // ParseFile reads a rule file: a JSON object with one key, "rules", that
-// lists objects with the keys of Rule, all required but "reason". Keys
+// lists objects with the keys of Rule, all required but "reason", and one of
+// "answer" and "policy". Keys
 // match exactly, an unknown one is an error, and no two rules are for the
 // same kind and repository. On error, which matches ErrInvalid and names
 // every problem, it returns no rule.
@@ -144,7 +147,14 @@ func (r Rule) Check() error {
 	if n := len(r.Options); n < blocker.MinOptions || n > blocker.MaxOptions {
 		bad("it lists %d options, want %d to %d", n, blocker.MinOptions, blocker.MaxOptions)
 	}
-	if !slices.Contains(r.Options, r.Answer) {
+	switch {
+	case r.Policy != nil && r.Answer != "":
+		bad("it has both an answer and a policy")
+	case r.Policy != nil:
+		if msg := r.Policy.Check(); msg != "" {
+			bad("its policy %s", msg)
+		}
+	case !slices.Contains(r.Options, r.Answer):
 		bad("answer is not one of its options")
 	}
 	return errors.Join(probs...)
@@ -158,7 +168,8 @@ func (r Rule) Covers(b blocker.Blocker) bool {
 
 // Equal reports whether r and o say the same, whatever their options' order.
 func (r Rule) Equal(o Rule) bool {
-	return r.sameScope(o) && r.Answer == o.Answer && r.Reason == o.Reason && sameSet(r.Options, o.Options)
+	samePolicy := r.Policy == o.Policy || r.Policy != nil && o.Policy != nil && *r.Policy == *o.Policy
+	return r.sameScope(o) && r.Answer == o.Answer && samePolicy && r.Reason == o.Reason && sameSet(r.Options, o.Options)
 }
 
 func (r Rule) sameScope(o Rule) bool { return r.Kind == o.Kind && r.Repo == o.Repo }

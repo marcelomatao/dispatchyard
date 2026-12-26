@@ -63,7 +63,7 @@ func TestAdmit(t *testing.T) {
 				}
 			},
 			lease: leaseOf("l", "a", "test", Amounts{}),
-			want:  decision{machine: "big"},
+			want:  decision{machine: "big", room: Room{MemoryBytes: 4 * gib, DiskBytes: 5 * gib}},
 		},
 		{
 			name: "a tight machine is never used",
@@ -74,7 +74,7 @@ func TestAdmit(t *testing.T) {
 				}
 			},
 			lease: leaseOf("l", "a", "test", Amounts{}),
-			want:  decision{machine: "ok"},
+			want:  decision{machine: "ok", room: Room{MemoryBytes: 4 * gib, DiskBytes: 5 * gib}},
 		},
 		{
 			name: "every machine tight",
@@ -167,7 +167,7 @@ func TestAdmitKeepsThePerAgentAndPerCustomerLimits(t *testing.T) {
 	if got := v.admit(leaseOf("new", "docs-bot", "test", Amounts{}), time.Time{}); got.machine != "builder-1" {
 		t.Errorf("docs-bot's first lease: %+v, want builder-1", got)
 	}
-	v.leases["l4"] = &Lease{ID: "l4", Agent: "docs-bot", State: Granted, Machine: "builder-1", Step: testStep()}
+	v.hold(&Lease{ID: "l4", Agent: "docs-bot", State: Granted, Machine: "builder-1", Step: testStep()})
 	if got := v.admit(leaseOf("new", "lead-bot", "test", Amounts{}), time.Time{}); !strings.Contains(got.reason, "customer holds 3 leases") {
 		t.Errorf("a fourth lease of the customer: %+v, want it to wait on the customer's limit", got)
 	}
@@ -192,7 +192,7 @@ func TestAdmitNeverPassesABand(t *testing.T) {
 			id := "g" + string(rune('a'+k))
 			applyAll(t, v, []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, "", t0.Add(time.Second))})
 			if d := v.admit(Lease{ID: id, Agent: "x", Step: testStep(), State: Requested}, time.Time{}); d.machine != "" {
-				applyAll(t, v, []eventlog.Event{granted(acme, id, d.machine, "", t0.Add(time.Hour), t0.Add(2*time.Second))})
+				applyAll(t, v, []eventlog.Event{granted(acme, id, d, t0.Add(time.Hour), t0.Add(2*time.Second))})
 			}
 		}
 		l := leaseOf("new", "y", []string{"build", "test", "render"}[r.IntN(3)], Amounts{MemoryBytes: uint64(r.IntN(16)) * gib})
@@ -238,5 +238,49 @@ func TestAStaleMachineGetsNoGrant(t *testing.T) {
 	report()
 	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
 		t.Fatalf("Admit after a fresh report = %d, %v; want 1", n, err)
+	}
+}
+
+// A computer whose name changed is still in the log by its old one, with a
+// report that is fresh: only the policy's machine gets steps.
+func TestOnlyThePolicysMachineGetsSteps(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	p := DefaultPolicy()
+	p.OnlyMachine = "new-name"
+	svc := NewService(store, Options{Clock: clock.Now, Policy: p})
+	report := func(name string) {
+		t.Helper()
+		if err := resource.NewService(store, clock.Now).ReportMachine(t.Context(), acme, "machine:"+name, resource.Machine{
+			Name: name, Memory: resource.Amount{Total: 64 * gib, Free: 40 * gib}, Disk: resource.Amount{Total: 500 * gib, Free: 300 * gib}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("old-name")
+	h := session(t, store, clock, "build-bot")
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil || l.State != Queued {
+		t.Fatalf("with only the old name's report: %+v, %v", l, err)
+	}
+	report("new-name")
+	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
+		t.Fatalf("Admit = %d, %v; want 1", n, err)
+	}
+	if err := svc.Read(t.Context(), acme, func(v *View) { l, _ = v.Lease(l.ID) }); err != nil || l.Machine != "new-name" {
+		t.Errorf("the step went to %q, %v", l.Machine, err)
+	}
+}
+
+// A quota that has reset since its last report is all there: an account that
+// ran out is used again without another report.
+func TestAdmitUsesAQuotaThatHasReset(t *testing.T) {
+	v := NewView()
+	applyAll(t, v, []eventlog.Event{accountReport(t, "a1", 100, 10)}) // it resets an hour after t0
+	call := leaseOf("l", "a", "model_call", Amounts{})
+	if got := v.admit(call, t0.Add(59*time.Minute)); got.account != "" {
+		t.Errorf("before the reset: %+v", got)
+	}
+	if got := v.admit(call, t0.Add(time.Hour)); got.account != "a1" {
+		t.Errorf("after the reset: %+v, want a1", got)
 	}
 }

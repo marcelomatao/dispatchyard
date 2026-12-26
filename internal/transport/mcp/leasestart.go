@@ -51,12 +51,14 @@ func (r LeaseStartRequest) key() (*lease.Key, bool) {
 var keyIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
 
 // LeaseStarted is the answer to a POST to LeaseStartPath: the lease, now
-// running, the model account it holds, and the wrap of the step's key
+// running, the model account it holds, the model the broker chose, empty
+// when the agent chooses, and the wrap of the step's key
 // with the vault's address to trade it at, both empty with no vault.
 type LeaseStarted struct {
 	LeaseID      string `json:"lease_id"`
 	State        string `json:"state"`
 	Account      string `json:"account"`
+	Model        string `json:"model,omitempty"`
 	Wrapped      string `json:"wrapped,omitempty"`
 	VaultAddress string `json:"vault_address,omitempty"`
 }
@@ -65,9 +67,9 @@ var leaseIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // leaseStartHandler starts the lease a request names for the caller
 // callerOf finds, which a wrapping handler has checked.
-// runs says that LeaseRunPath is served, so a machine lease's start
-// answers with HoldsHeader.
-func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*http.Request) (Caller, bool)) http.Handler {
+// holds is what a machine lease's start answers in HoldsHeader: "machine"
+// where LeaseRunPath is served, HoldsHere where StartHerePath is, or empty.
+func leaseStartHandler(s Starter, holds string, log *slog.Logger, callerOf func(*http.Request) (Caller, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, ok := callerOf(r)
 		if !ok {
@@ -96,9 +98,9 @@ func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*ht
 			// The id matched the pattern, so it is safe to echo.
 			http.Error(w, "no lease "+in.LeaseID+" of this agent", http.StatusNotFound)
 			return
-		case errors.Is(err, lease.ErrHoldsMachine) && runs:
+		case errors.Is(err, lease.ErrHoldsMachine) && holds != "":
 			// Its step runs on its machine, or goes to LeaseRunPath.
-			w.Header().Set(HoldsHeader, "machine")
+			w.Header().Set(HoldsHeader, holds)
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		case errors.Is(err, lease.ErrMove):
@@ -117,7 +119,7 @@ func leaseStartHandler(s Starter, runs bool, log *slog.Logger, callerOf func(*ht
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(LeaseStarted{
-			LeaseID: st.Lease.ID, State: string(st.Lease.State), Account: st.Lease.Account,
+			LeaseID: st.Lease.ID, State: string(st.Lease.State), Account: st.Lease.Account, Model: st.Lease.Model,
 			Wrapped: st.Wrapped, VaultAddress: st.VaultAddress,
 		})
 	})

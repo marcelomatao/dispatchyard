@@ -16,6 +16,9 @@ var (
 	ErrNoKey = errors.New("sealing: customer has no key")
 	// ErrKeyExists is returned by Put for a customer that already has a key.
 	ErrKeyExists = errors.New("sealing: customer already has a key")
+	// ErrKeyChanged is returned by Replace when the key is not the one to
+	// replace.
+	ErrKeyChanged = errors.New("sealing: the customer's key changed")
 	// ErrKeyDestroyed is returned for a customer whose key was destroyed:
 	// their sealed fields no longer open and they get no new key.
 	ErrKeyDestroyed = errors.New("sealing: customer key was destroyed")
@@ -32,6 +35,11 @@ type KeyStore interface {
 	// race to create a customer's first key end up sharing the winner's.
 	// After Destroy it returns an error matching ErrKeyDestroyed.
 	Put(ctx context.Context, customer eventlog.CustomerID, wrapped []byte) error
+	// Replace puts next in the place of was, the customer's wrapped key, with
+	// no copy of was kept, or returns an error matching ErrKeyChanged when the
+	// customer has another by now. Writers in several processes may still
+	// replace each other's: the last one stands.
+	Replace(ctx context.Context, customer eventlog.CustomerID, was, next []byte) error
 	// Destroy deletes the customer's wrapped key, with no copy kept, and leaves
 	// a tombstone so the customer is never given a new key. Destroying a
 	// customer with no key, or one already destroyed, leaves the tombstone too.
@@ -81,6 +89,21 @@ func (s *MemoryKeyStore) Put(_ context.Context, customer eventlog.CustomerID, wr
 		return fmt.Errorf("%w: %q", ErrKeyExists, customer)
 	}
 	s.keys[customer] = bytes.Clone(wrapped)
+	return nil
+}
+
+// Replace puts a copy of next in the place of was, and overwrites it.
+func (s *MemoryKeyStore) Replace(_ context.Context, customer eventlog.CustomerID, was, next []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.destroyed[customer] {
+		return fmt.Errorf("%w: %q", ErrKeyDestroyed, customer)
+	}
+	if !bytes.Equal(s.keys[customer], was) {
+		return fmt.Errorf("%w: %q", ErrKeyChanged, customer)
+	}
+	clear(s.keys[customer])
+	s.keys[customer] = bytes.Clone(next)
 	return nil
 }
 

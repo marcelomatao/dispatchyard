@@ -59,8 +59,9 @@ func (b *board) agents(w http.ResponseWriter, r *http.Request) {
 func (b *board) listAgents(ctx context.Context, c eventlog.CustomerID) (agentsPage, error) {
 	var out agentsPage
 	var sessions []agentsession.Session
+	forgotten := 0
 	err := b.Sessions.Read(ctx, c, func(v *agentsession.View) {
-		out.Agents, sessions = v.Agents(), v.Sessions()
+		out.Agents, sessions, forgotten = v.Agents(), v.Sessions(), v.Forgotten()
 	})
 	if err != nil {
 		return agentsPage{}, err
@@ -71,6 +72,7 @@ func (b *board) listAgents(ctx context.Context, c eventlog.CustomerID) (agentsPa
 	if len(sessions) > sessionsShown {
 		out.Older, sessions = len(sessions)-sessionsShown, sessions[:sessionsShown]
 	}
+	out.Older += forgotten
 	for _, s := range sessions {
 		out.Sessions = append(out.Sessions, sessionRow{
 			ID: s.ID, Agent: s.Agent, Label: s.Label, Doing: s.Doing, Stale: s.Stale,

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -8,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,9 +21,12 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/checkpoint"
 	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/agent"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
 	"github.com/marcelomatao/dispatchyard/internal/leader"
+	"github.com/marcelomatao/dispatchyard/internal/node"
 	"github.com/marcelomatao/dispatchyard/internal/observe"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/server"
@@ -57,13 +63,20 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"takes; made on the first start for this user only; made with mode 0700 when "+
 			"missing (empty: register, heartbeat, raise_blocker and wait_for_answer are not available). "+
 			"Settings with data_dir set it too")
+	customerID := fs.String("customer", "",
+		"the `id` of this install's one customer, fixed once the log has events: choose one "+
+			"that no other install uses if the log may move to a cluster one day (default local). "+
+			"Settings with customer set it too")
 	configPath := fs.String("config", "",
 		"`path` of a JSON settings file; with it, or with DISPATCHYARD_MODE set, the "+
 			"settings (and their DISPATCHYARD_ variables) decide the mode. Cluster mode "+
 			"serves on its listen address, over TLS, with sign-in for people")
+	machine := fs.String("machine", "",
+		"report this computer's room to the broker as the machine of this `name`, and let dispatchyard exec "+
+			"start the steps of leases on it (empty reports none)")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
-		var policyFile, copyFile, notifierName string
-		var at pluginPlace
+		r := localRun{GRPCAddr: *grpcAddr, HTTPAddr: *httpAddr, MetricsAddr: *metricsAddr, Socket: *socket, MCPSocket: *mcpSocket,
+			DataDir: *dataDir, Customer: *customerID, Machine: *machine}
 		if *configPath != "" || os.Getenv("DISPATCHYARD_MODE") != "" {
 			s, err := config.Load(*configPath, os.Environ())
 			if err != nil {
@@ -73,116 +86,176 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			if s.Mode == config.ModeCluster {
 				return runCluster(ctx, fs, s, version, stderr)
 			}
-			if *dataDir == "" {
-				*dataDir = s.DataDir
-			}
-			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
-			notifierName = s.NotifierPlugin
-			if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
-				printf(stderr, "dispatchyard server: %v\n", err)
-				return 2
-			}
-			if at, err = placePlugins(s); err != nil {
-				printf(stderr, "dispatchyard server: %v\n", err)
-				return 2
-			}
-		}
-		copyOpts, copying, err := config.LoadCheckpointCopy(copyFile)
-		if err != nil {
-			printf(stderr, "dispatchyard server: %v\n", err)
-			return 2
-		}
-		policy, err := config.LoadLeasePolicy(policyFile)
-		if err != nil {
-			printf(stderr, "dispatchyard server: %v\n", err)
-			return 2
-		}
-		addrs := []string{*grpcAddr, *httpAddr}
-		if *metricsAddr != "" {
-			addrs = append(addrs, *metricsAddr)
-		}
-		for _, addr := range addrs {
-			if err := server.CheckLoopback(addr); err != nil {
-				printf(stderr, "dispatchyard server: %v: until sign-in is built, "+
-					"the server listens on loopback only\n", err)
-				return 2
-			}
+			r.Settings = &s
 		}
 		// Every line, request lines included, goes through the masking.
-		log := observe.NewLogger(stderr, nil)
-		owner, ok := localOwner()
-		if !ok {
-			printf(stderr, "dispatchyard server: this system gives no user id for the local owner\n")
-			return 1
+		return r.run(ctx, "server", version, stderr, observe.NewLogger(stderr, nil))
+	}
+}
+
+// localRun is what a local-mode broker runs with.
+type localRun struct {
+	GRPCAddr, HTTPAddr, MetricsAddr, Socket, MCPSocket, DataDir, Customer string
+	// Machine is the name this computer's room is reported as, or empty.
+	Machine string
+	// Settings are the settings file's, or nil with none.
+	Settings *config.Settings
+	// Ready, when set, is called once the broker listens.
+	Ready func(server.Addrs)
+}
+
+// run runs the broker until ctx is done, for command, and returns the
+// process exit code. Usage errors go to stderr, all else to log.
+func (r localRun) run(ctx context.Context, command, version string, stderr io.Writer, log *slog.Logger) int {
+	var policyFile, copyFile, notifierName, accountsName string
+	var settings config.Settings
+	var at pluginPlace
+	if r.Settings != nil {
+		s := *r.Settings
+		if r.DataDir == "" {
+			r.DataDir = s.DataDir
 		}
-		if *socket == "" {
-			log.WarnContext(ctx, "no --socket: only Health can be called, since the loopback "+
-				"ports cannot tell who calls; the owner's calls go through the socket")
+		if r.Customer == "" {
+			r.Customer = s.Customer
 		}
-		store, err := openLocalLog(ctx, *dataDir)
-		if err != nil {
+		policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
+		notifierName, accountsName, settings = s.NotifierPlugin, s.ModelAccountsPlugin, s
+		var err error
+		if err = checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
+			printf(stderr, "dispatchyard %s: %v\n", command, err)
+			return 2
+		}
+		if at, err = placePlugins(s); err != nil {
+			printf(stderr, "dispatchyard %s: %v\n", command, err)
+			return 2
+		}
+	}
+	local := cmp.Or(eventlog.CustomerID(r.Customer), localCustomer)
+	if !customer.ValidID(local) {
+		printf(stderr, "dispatchyard %s: --customer %q is not an id: 1 to 63 lower-case letters, "+
+			"digits and hyphens, starting with a letter\n", command, local)
+		return 2
+	}
+	copyOpts, copying, err := config.LoadCheckpointCopy(copyFile)
+	if err != nil {
+		printf(stderr, "dispatchyard %s: %v\n", command, err)
+		return 2
+	}
+	policy, err := config.LoadLeasePolicy(policyFile)
+	if err != nil {
+		printf(stderr, "dispatchyard %s: %v\n", command, err)
+		return 2
+	}
+	addrs := []string{r.GRPCAddr, r.HTTPAddr}
+	if r.MetricsAddr != "" {
+		addrs = append(addrs, r.MetricsAddr)
+	}
+	for _, addr := range addrs {
+		if err := server.CheckLoopback(addr); err != nil {
+			printf(stderr, "dispatchyard %s: %v: until sign-in is built, "+
+				"the server listens on loopback only\n", command, err)
+			return 2
+		}
+	}
+	owner, ok := localOwner()
+	if !ok {
+		printf(stderr, "dispatchyard %s: this system gives no user id for the local owner\n", command)
+		return 1
+	}
+	if r.Socket == "" {
+		log.WarnContext(ctx, "no --socket: only Health can be called, since the loopback "+
+			"ports cannot tell who calls; the owner's calls go through the socket")
+	}
+	store, err := openLocalLog(ctx, r.DataDir)
+	if err != nil {
+		log.ErrorContext(ctx, "open the event log", "err", err)
+		return 1
+	}
+	var sessions server.AgentSessions
+	var checkpoints server.Checkpoints
+	if store == nil {
+		log.WarnContext(ctx, "no --data-dir: the broker keeps no event log, so the MCP tools "+
+			"register, heartbeat, raise_blocker and wait_for_answer are not available")
+	} else {
+		defer func() {
+			if err := store.Close(); err != nil {
+				log.ErrorContext(ctx, "close the event log", "err", err)
+			}
+		}()
+		if err := checkLocalCustomer(ctx, store, local); err != nil {
 			log.ErrorContext(ctx, "open the event log", "err", err)
 			return 1
 		}
-		var sessions server.AgentSessions
-		var checkpoints server.Checkpoints
-		if store == nil {
-			log.WarnContext(ctx, "no --data-dir: the broker keeps no event log, so the MCP tools "+
-				"register, heartbeat, raise_blocker and wait_for_answer are not available")
-		} else {
-			defer func() {
-				if err := store.Close(); err != nil {
-					log.ErrorContext(ctx, "close the event log", "err", err)
-				}
-			}()
-			sessions.Store, sessions.Policy = store, policy
-			if sessions.Keys, err = openLocalKeys(*dataDir); err != nil {
-				log.ErrorContext(ctx, "open the keys that seal blockers", "err", err)
-				return 1
-			}
-			if sessions.Signer, err = openLocalAnswerKey(*dataDir); err != nil {
-				log.ErrorContext(ctx, "open the key that signs answers", "err", err)
-				return 1
-			}
-			log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", sessions.Signer.KeyID())
-			notifier, stopNotifier, err := openNotifier(ctx, at, notifierName, "", log)
-			if err != nil {
-				log.ErrorContext(ctx, "server failed", "err", err)
-				return 1
-			}
-			defer stopNotifier()
-			if notifier != nil {
-				sessions.Raised = notifier.Raised
-			}
-			if checkpoints, err = openLocalCheckpoints(*dataDir); err != nil {
-				log.ErrorContext(ctx, "open the key that signs checkpoints of the log", "err", err)
-				return 1
-			}
-			if copying {
-				if checkpoints.Copy, err = checkpoint.NewLockedCopy(ctx, copyOpts); err != nil {
-					log.ErrorContext(ctx, "reach the bucket checkpoints are copied to", "err", err)
-					return 1
-				}
-			}
+		sessions.Store, sessions.Policy = store, policy
+		if sessions.Keys, err = openLocalKeys(r.DataDir); err != nil {
+			log.ErrorContext(ctx, "open the keys that seal blockers", "err", err)
+			return 1
 		}
-		err = server.Run(ctx, server.Config{
-			GRPCAddr:      *grpcAddr,
-			HTTPAddr:      *httpAddr,
-			MetricsAddr:   *metricsAddr,
-			SocketPath:    *socket,
-			MCPSocketPath: *mcpSocket,
-			Version:       version,
-			Sessions:      sessions,
-			Checkpoints:   checkpoints,
-			Authenticator: owner,
-			Logger:        log,
-		})
+		if sessions.Signer, err = openLocalAnswerKey(r.DataDir); err != nil {
+			log.ErrorContext(ctx, "open the key that signs answers", "err", err)
+			return 1
+		}
+		log.InfoContext(ctx, "answers are signed with the broker's key", "key_id", sessions.Signer.KeyID())
+		notifier, stopNotifier, err := openNotifier(ctx, at, notifierName, "", log)
 		if err != nil {
 			log.ErrorContext(ctx, "server failed", "err", err)
 			return 1
 		}
-		return 0
+		defer stopNotifier()
+		if notifier != nil {
+			sessions.Raised = notifier.Raised
+		}
+		stopAccounts, err := openModelAccounts(ctx, at, accountsName, &sessions, log)
+		if err != nil {
+			log.ErrorContext(ctx, "server failed", "err", err)
+			return 1
+		}
+		defer stopAccounts()
+		stopPolicies, err := openPolicies(ctx, at, settings.Policies(), &sessions, log)
+		if err != nil {
+			log.ErrorContext(ctx, "server failed", "err", err)
+			return 1
+		}
+		defer stopPolicies()
+		if err := openJudgment(settings, &sessions); err != nil {
+			log.ErrorContext(ctx, "server failed", "err", err)
+			return 1
+		}
+		if checkpoints, err = openLocalCheckpoints(r.DataDir); err != nil {
+			log.ErrorContext(ctx, "open the key that signs checkpoints of the log", "err", err)
+			return 1
+		}
+		if copying {
+			if checkpoints.Copy, err = checkpoint.NewLockedCopy(ctx, copyOpts); err != nil {
+				log.ErrorContext(ctx, "reach the bucket checkpoints are copied to", "err", err)
+				return 1
+			}
+		}
 	}
+	var here *server.ThisMachine
+	if r.Machine != "" {
+		here = &server.ThisMachine{Name: r.Machine, Meter: node.NewMeter(cmp.Or(r.DataDir, "/"), log)}
+	}
+	err = server.Run(ctx, server.Config{
+		GRPCAddr:      r.GRPCAddr,
+		HTTPAddr:      r.HTTPAddr,
+		MetricsAddr:   r.MetricsAddr,
+		SocketPath:    r.Socket,
+		MCPSocketPath: r.MCPSocket,
+		Version:       version,
+		Customer:      local,
+		Sessions:      sessions,
+		Checkpoints:   checkpoints,
+		Authenticator: owner,
+		Logger:        log,
+		Machine:       here,
+		Ready:         r.Ready,
+	})
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	return 0
 }
 
 // localOwner returns the authenticator of local mode: a call through the
@@ -210,6 +283,19 @@ func openLocalLog(ctx context.Context, dir string) (*sqlite.Store, error) {
 		return nil, fmt.Errorf("event log: %w", err)
 	}
 	return store, nil
+}
+
+// checkLocalCustomer refuses a local log that is another customer's: its
+// events, and what is sealed and signed in them, are bound to that id.
+func checkLocalCustomer(ctx context.Context, store *sqlite.Store, local eventlog.CustomerID) error {
+	has, err := store.Customers(ctx)
+	if err != nil {
+		return err
+	}
+	if len(has) == 0 || slices.Contains(has, local) {
+		return nil
+	}
+	return fmt.Errorf("the log is customer %q's, not %q's: start the broker with --customer %s", has[0], local, has[0])
 }
 
 // openLocalKeys returns the keyring of local mode, in dir: the master key
@@ -302,7 +388,7 @@ func openClusterCheckpoints(s config.Settings) (server.Checkpoints, error) {
 }
 
 // localFlags are the server flags of local mode only.
-var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket", "data-dir"}
+var localFlags = []string{"grpc-addr", "http-addr", "metrics-addr", "socket", "mcp-socket", "data-dir", "machine"}
 
 // runCluster runs a cluster-mode server with settings s, which Load checked.
 func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, version string, stderr io.Writer) int {
@@ -403,6 +489,22 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 	}
 	defer stopRunners()
 	sessions.Runners = runners
+	stopAccounts, err := openModelAccounts(ctx, at, s.ModelAccountsPlugin, &sessions, log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopAccounts()
+	stopPolicies, err := openPolicies(ctx, at, s.Policies(), &sessions, log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopPolicies()
+	if err := openJudgment(s, &sessions); err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
 	signIn.Store, sessions.Policy = people, policy
 	leading, err := clusterLeading(sessions)
 	if err != nil {

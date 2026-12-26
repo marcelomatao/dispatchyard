@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,15 @@ type Board struct {
 	// Joins makes the codes machines join with; nil when the broker
 	// serves no machines.
 	Joins Joins
+	// Rules are the customers' rules, and Notes what people write for the
+	// judgment agent.
+	Rules Rules
+	Notes Notes
+	// Learned are the values the broker learned from the customers' logs,
+	// and LearnedUsed says whether the broker uses what a loop learned of a
+	// thing. Nil means it uses none.
+	Learned     Learned
+	LearnedUsed func(loop string, of []string) bool
 	// Events is the event log, which the timeline reads.
 	Events Events
 	// FreshSignIn is how recent a person's sign-in must be to answer a
@@ -56,6 +66,7 @@ type Board struct {
 // Customers is what the pages use of *customer.Service.
 type Customers interface {
 	Exists(ctx context.Context, id eventlog.CustomerID) (bool, error)
+	List(ctx context.Context) ([]customer.Customer, error)
 }
 
 // Blockers is what the pages use of *answer.Service.
@@ -101,10 +112,23 @@ var (
 
 // pages are the board's pages by name, each the layout with the page's
 // own content.
-var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "leases", "machines", "events", "measures", "join")
+var pages = parsePages("home", "error", "blockers", "blocker", "answer", "agents", "leases", "machines", "events", "measures", "join", "rules", "notes", "learned")
+
+// decision is a form with nothing to fill in but its button: what it decides
+// about one version of something. With no Action there is none.
+type decision struct {
+	Action, Token string
+	Version       int
+	Name          string
+}
+
+func newDecision(action, token string, version int, name string) decision {
+	return decision{Action: action, Token: token, Version: version, Name: name}
+}
 
 func parsePages(names ...string) map[string]*template.Template {
-	layout := template.Must(template.ParseFS(templateFiles, "web/templates/layout.html"))
+	layout := template.Must(template.New("layout.html").Funcs(template.FuncMap{"decision": newDecision}).
+		ParseFS(templateFiles, "web/templates/layout.html"))
 	out := make(map[string]*template.Template, len(names))
 	for _, name := range names {
 		out[name] = template.Must(template.Must(layout.Clone()).ParseFS(templateFiles, "web/templates/"+name+".html"))
@@ -148,14 +172,36 @@ func (b *board) now() time.Time {
 	return time.Now()
 }
 
-// home lets a person open a customer's board.
+// maxHomeCustomers is how many customers the first page lists; whoever has
+// more names one.
+const maxHomeCustomers = 100
+
+// home lets a person open the board of a customer they may read.
 func (b *board) home(w http.ResponseWriter, r *http.Request) {
-	b.render(w, r, http.StatusOK, "home", view{Title: "Board"})
+	id, _ := role.FromContext(r.Context())
+	var theirs []customer.Customer
+	if b.Customers != nil {
+		all, err := b.Customers.List(r.Context())
+		if err != nil {
+			b.internal(w, r, "customers not read", err)
+			return
+		}
+		theirs = slices.DeleteFunc(all, func(c customer.Customer) bool { return !role.Allows(id.For(string(c.ID)), role.Read) })
+	}
+	b.render(w, r, http.StatusOK, "home", view{Title: "Board", Page: homePage{Customers: theirs[:min(len(theirs), maxHomeCustomers)],
+		More: len(theirs) > maxHomeCustomers}})
+}
+
+// homePage is what the first page shows.
+type homePage struct {
+	Customers []customer.Customer
+	More      bool // there are more than it lists
 }
 
 // customerOf returns the customer the request's "customer" parameter
-// names, once the broker knows it. Otherwise it answers the request itself
-// and returns false: with the board's first page when none is named.
+// names, once the broker knows it and the caller's roles were checked for it.
+// Otherwise it answers the request itself and returns false: with the board's
+// first page when none is named.
 func (b *board) customerOf(w http.ResponseWriter, r *http.Request) (eventlog.CustomerID, bool) {
 	id := r.URL.Query().Get("customer")
 	switch {
@@ -167,6 +213,12 @@ func (b *board) customerOf(w http.ResponseWriter, r *http.Request) (eventlog.Cus
 		return "", false
 	case len(id) > eventlog.MaxFieldSize:
 		b.fail(w, r, http.StatusNotFound, "No such customer.")
+		return "", false
+	}
+	if caller, _ := role.FromContext(r.Context()); caller.Within() != id {
+		// The roles were not checked for this customer, such as when the
+		// request names two.
+		b.fail(w, r, http.StatusForbidden, "Name one customer.")
 		return "", false
 	}
 	c := eventlog.CustomerID(id)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,8 +42,9 @@ func NewAnswers(rules *Service, blockers *answer.Service) *Answers {
 
 // Answer answers b from the rule in force that covers it, and reports
 // whether it did. It leaves alone, with no error, a blocker of another level
-// or that no rule covers, and one that got its answer or passed its deadline
-// meanwhile.
+// or that no rule covers, one that a rule's policy chooses nothing for, and
+// one that got its answer or passed its deadline meanwhile. A policy that
+// fails on b answers nothing either, with an error to log.
 func (a *Answers) Answer(ctx context.Context, b blocker.Blocker) (bool, error) {
 	if b.Level != blocker.LevelA || b.Kind == "" || b.Repo == "" {
 		return false, nil
@@ -60,11 +62,29 @@ func (a *Answers) Answer(ctx context.Context, b blocker.Blocker) (bool, error) {
 	return false, nil
 }
 
+// Covers reports whether a rule in force is for b, whatever it chooses. When
+// Answer did not answer such a b, its policy chose nothing, and only people
+// should.
+func (a *Answers) Covers(ctx context.Context, b blocker.Blocker) (bool, error) {
+	if b.Level != blocker.LevelA {
+		return false, nil
+	}
+	have, err := a.rules.List(ctx, b.Customer)
+	return slices.ContainsFunc(have, func(st Stored) bool { return st.InForce != nil && st.InForce.Rule.Covers(b) }), err
+}
+
 // record answers b with version v of rule id, if v is still in force when
 // the answer is recorded.
 func (a *Answers) record(ctx context.Context, b blocker.Blocker, id string, v Version) (bool, error) {
+	option := v.Rule.Answer
+	if v.Rule.Policy != nil {
+		var err error
+		if option, err = a.rules.policies.decide(ctx, *v.Rule.Policy, b); option == "" {
+			return false, err
+		}
+	}
 	_, err := a.blockers.Answer(ctx, answer.Given{
-		Customer: b.Customer, BlockerID: b.ID, Option: v.Rule.Answer, Reason: v.Rule.Reason,
+		Customer: b.Customer, BlockerID: b.ID, Option: option, Reason: v.Rule.Reason,
 		SignIn: answer.SignIn{Method: answer.ConfirmedRule, At: v.ConfirmedAt},
 		// The answer is appended only if nothing was recorded since this
 		// looked, so a rule that a person has just removed answers nothing.
@@ -159,5 +179,9 @@ func (a *Answers) open(ctx context.Context, c eventlog.CustomerID, id string) (b
 	if err != nil {
 		return false, err
 	}
-	return a.Answer(ctx, b)
+	ok, err := a.Answer(ctx, b)
+	if errors.Is(err, errPolicy) {
+		return false, nil // it would fail again; it was logged when b was raised
+	}
+	return ok, err
 }
