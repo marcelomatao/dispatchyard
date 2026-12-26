@@ -39,6 +39,9 @@ type entry struct {
 	Last    int      `json:"last"`
 	InForce *version `json:"in_force,omitempty"`
 	Waiting *version `json:"waiting,omitempty"`
+	// Before was in force until the last one was confirmed in its place. A
+	// person can put it back.
+	Before *version `json:"before,omitempty"`
 	// Dropped was in force until ReversalsToDrop of its answers were
 	// reversed. It stays, so that people see why the rule stopped, until
 	// another version is confirmed or the rule is removed.
@@ -48,7 +51,7 @@ type entry struct {
 	// answers, what a person has decided against.
 	Ended *version `json:"ended,omitempty"`
 	// Since is the seq of the last event that decided against it: a
-	// rejection, a removal or the reversal that dropped it.
+	// rejection, a removal, a rollback or the reversal that dropped it.
 	Since uint64 `json:"since,omitempty"`
 }
 
@@ -74,7 +77,7 @@ func NewView() *View { return &View{byID: make(map[string]entry)} }
 // type of event leaves the view as it was.
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
-	case ProposedType, ConfirmedType, RejectedType, RemovedType:
+	case ProposedType, ConfirmedType, RejectedType, RemovedType, RolledBackType:
 	case answer.ReversedType:
 		return v.reversed(e)
 	default:
@@ -102,6 +105,16 @@ func (v *View) Apply(e eventlog.Event) error {
 	if !known || r.Ended != nil {
 		return malformedf(e, "there is no rule %s", d.ID)
 	}
+	if e.Type == RolledBackType {
+		if r.Before == nil || r.Before.N != d.Version {
+			return malformedf(e, "version %d of %s was not in force before", d.Version, d.ID)
+		}
+		x := *r.Before
+		x.ConfirmedBy, x.ConfirmedAt, x.Reversed = by, e.Time.UTC(), 0
+		r.InForce, r.Before, r.Dropped, r.Since = &x, nil, nil, e.Seq
+		v.byID[d.ID] = r
+		return nil
+	}
 	if e.Type != RemovedType && (r.Waiting == nil || r.Waiting.N != d.Version) {
 		return malformedf(e, "version %d of %s does not wait", d.Version, d.ID)
 	}
@@ -109,13 +122,16 @@ func (v *View) Apply(e eventlog.Event) error {
 	case ConfirmedType:
 		w := *r.Waiting
 		w.ConfirmedBy, w.ConfirmedAt = by, e.Time.UTC()
+		if r.InForce != nil {
+			r.Before = r.InForce
+		}
 		r.InForce, r.Waiting, r.Dropped = &w, nil, nil
 	case RejectedType:
 		r.end(e.Seq, r.Waiting)
 		r.Waiting = nil
 	case RemovedType:
 		r.end(e.Seq, r.InForce, r.Dropped, r.Waiting)
-		r.InForce, r.Waiting, r.Dropped = nil, nil, nil
+		r.InForce, r.Waiting, r.Dropped, r.Before = nil, nil, nil, nil
 	}
 	if r.live() {
 		r.Ended = nil

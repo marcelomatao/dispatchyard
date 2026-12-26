@@ -25,6 +25,9 @@ var (
 	// ErrNotWaiting is returned when the version named does not wait to be
 	// confirmed: it was decided already, or a newer one took its place.
 	ErrNotWaiting = errors.New("rules: that version of the rule does not wait to be confirmed")
+	// ErrNotBefore is returned when the version named was not in force right
+	// before the one that is.
+	ErrNotBefore = errors.New("rules: that version of the rule was not in force before this one")
 )
 
 // Options configure NewService.
@@ -75,6 +78,9 @@ type Stored struct {
 	InForce *Version
 	Waiting *Version
 	Dropped *Version
+	// Before is the version that was in force before the last one confirmed,
+	// which Rollback puts back, or nil.
+	Before *Version
 	// ended is set instead for a rule that List leaves out, and since is the
 	// seq of the last decision against it.
 	ended *Version
@@ -173,10 +179,29 @@ func place(have []Stored, v *View, r Rule) (id string, next int, same bool) {
 // must be the version that waits (ErrNotWaiting), so nobody confirms
 // something other than what they read.
 func (s *Service) Confirm(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error {
-	if _, _, err := answer.ForPerson(by, blocker.LevelA, s.clock(), 0); err != nil {
-		return fmt.Errorf("%w: only a person who may answer level A confirms a rule: %w", ErrForbidden, err)
+	if err := s.mayConfirm(by); err != nil {
+		return err
 	}
 	return s.decide(ctx, ConfirmedType, by, c, id, n)
+}
+
+// Rollback puts version n of customer c's rule id, the one that was in force
+// before the last one confirmed (ErrNotBefore for any other), back in force
+// in that one's place, by a person who may confirm it.
+func (s *Service) Rollback(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error {
+	if err := s.mayConfirm(by); err != nil {
+		return err
+	}
+	return s.decide(ctx, RolledBackType, by, c, id, n)
+}
+
+// mayConfirm returns ErrForbidden unless by is a person who may answer the
+// blockers a rule answers.
+func (s *Service) mayConfirm(by role.Identity) error {
+	if _, _, err := answer.ForPerson(by, blocker.LevelA, s.clock(), 0); err != nil {
+		return fmt.Errorf("%w: only a person who may answer level A puts a rule in force: %w", ErrForbidden, err)
+	}
+	return nil
 }
 
 // Reject drops version n of customer c's rule id, which must be the one
@@ -203,6 +228,10 @@ func (s *Service) decide(ctx context.Context, typ string, by role.Identity, c ev
 		switch {
 		case !ok || !r.live():
 			return nil, views.Refusal(ErrNotFound)
+		case typ == RolledBackType:
+			if r.Before == nil || r.Before.N != n {
+				return nil, views.Refusal(ErrNotBefore)
+			}
 		case typ != RemovedType && (r.Waiting == nil || r.Waiting.N != n):
 			return nil, views.Refusal(ErrNotWaiting)
 		}
@@ -252,6 +281,9 @@ func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]S
 			return nil, err
 		}
 		if st.Dropped, err = s.openVersion(ctx, c, r.ID, r.Dropped); err != nil {
+			return nil, err
+		}
+		if st.Before, err = s.openVersion(ctx, c, r.ID, r.Before); err != nil {
 			return nil, err
 		}
 		if st.ended, err = s.openVersion(ctx, c, r.ID, r.Ended); err != nil {
@@ -305,7 +337,7 @@ func mayPropose(id role.Identity) bool {
 
 // wrap says what failed, but leaves this package's own errors as they are.
 func wrap(what string, err error) error {
-	for _, own := range []error{ErrInvalid, ErrNotFound, ErrNotWaiting, ErrMalformed} {
+	for _, own := range []error{ErrInvalid, ErrNotFound, ErrNotWaiting, ErrNotBefore, ErrMalformed} {
 		if errors.Is(err, own) {
 			return err
 		}
