@@ -289,3 +289,28 @@ func TestASealedRuleOpensOnlyAsItself(t *testing.T) {
 		t.Errorf("the moved rule opened: %+v", got)
 	}
 }
+
+// A person's proposal of a rule that ended is taken at once, and an ended
+// rule can be neither confirmed nor removed again.
+func TestAnEndedRule(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.rules.Remove(t.Context(), admin, "acme", id); err == nil {
+		t.Error("removed twice")
+	}
+	if err := b.rules.Confirm(t.Context(), operator, "acme", id, 1); err == nil {
+		t.Error("confirmed after it was removed")
+	}
+	if n, err := b.rules.Propose(t.Context(), role.Identity{}, "acme", []rules.Rule{retry}); err == nil {
+		t.Errorf("nobody proposed %d", n)
+	}
+	if again := b.confirm(t, "acme", retry); again != id {
+		t.Errorf("proposed again as %s, want another version of %s", again, id)
+	}
+	if ok, err := b.byRule.Answer(t.Context(), b.raise(t, "acme", nil)); !ok || err != nil {
+		t.Errorf("confirmed again: %v, %v", ok, err)
+	}
+}
