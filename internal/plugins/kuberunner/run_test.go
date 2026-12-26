@@ -34,6 +34,7 @@ import (
 
 // kubeWorld is a runner served on a socket over a fake cluster.
 type kubeWorld struct {
+	server *Runner
 	client *fake.Clientset
 	runner runnerv1.RunnerClient
 	made   map[string]bool
@@ -51,7 +52,8 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 	client := fake.NewClientset()
 	r := New()
 	r.pollEvery, r.startTimeout = 10*time.Millisecond, 5*time.Second
-	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true}, steps: steps,
+	r.cfg = &config{client: client, namespace: "steps", image: testImage, nodes: map[string]bool{"builder-1": true, "globex/globex-1": true},
+		queues: map[string]string{"builders": "team-a", "globex/fast": "globex"}, steps: steps,
 		floor: runner.Floor{MemoryBytes: runner.DefaultMinMemory, CPUMillis: runner.DefaultMinCPUMillis}}
 	dir, err := os.MkdirTemp("", "dyk") // short, for a unix socket's path
 	if err != nil {
@@ -77,13 +79,14 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &kubeWorld{client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}}
+	return &kubeWorld{client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}, server: r}
 }
 
 // ran is what a Run streamed.
 type ran struct {
 	unit   string
 	pod    string
+	node   string
 	out    strings.Builder
 	exited *runnerv1.Exited
 	err    error
@@ -93,8 +96,14 @@ type ran struct {
 // once the run ends.
 func (w *kubeWorld) start(t *testing.T, lease string, argv ...string) <-chan *ran {
 	t.Helper()
+	return w.startOn(t, "builder-1", lease, argv...)
+}
+
+// startOn is start on another machine or queue.
+func (w *kubeWorld) startOn(t *testing.T, machine, lease string, argv ...string) <-chan *ran {
+	t.Helper()
 	done := make(chan *ran, 1)
-	s, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: lease, Machine: "builder-1", Argv: argv,
+	s, err := w.runner.Run(t.Context(), &runnerv1.RunRequest{LeaseId: lease, Machine: machine, Argv: argv,
 		Caps: &runnerv1.Caps{MemoryHighBytes: 64 << 20, CpuMillis: 500}})
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +121,7 @@ func (w *kubeWorld) start(t *testing.T, lease string, argv ...string) <-chan *ra
 			}
 			out.unit += e.GetStarted().GetUnit()
 			out.pod += e.GetStarted().GetPodUid()
+			out.node += e.GetStarted().GetNode()
 			out.out.Write(e.GetOutput().GetData())
 			if e.GetExited() != nil {
 				out.exited = e.GetExited()

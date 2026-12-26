@@ -71,6 +71,25 @@ func MetricsHandler(g prometheus.Gatherer) http.Handler {
 	return promhttp.HandlerFor(g, promhttp.HandlerOpts{Timeout: scrapeTimeout})
 }
 
+// NewLeading registers a gauge on reg that is 1 while this broker is the one
+// that schedules, and returns what sets it. Across a cluster its sum is one.
+func NewLeading(reg prometheus.Registerer) (set func(leading bool), _ error) {
+	g := prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "dispatchyard_leading",
+		Help: "1 while this broker is the one of its cluster that schedules and takes the checkpoints, else 0.",
+	})
+	if err := reg.Register(g); err != nil {
+		return nil, fmt.Errorf("register the leader metric: %w", err)
+	}
+	return func(leading bool) {
+		if leading {
+			g.Set(1)
+		} else {
+			g.Set(0)
+		}
+	}, nil
+}
+
 // Checkpoints counts the signed checkpoints a broker takes of its logs, and
 // those it could not take. A nil *Checkpoints counts nothing.
 type Checkpoints struct {

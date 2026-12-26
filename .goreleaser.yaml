@@ -29,7 +29,7 @@ builds:
       - -s -w -X main.version=v{{ .Version }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
-  # The four plugin programs (plan item B4), for Linux only, where plugins
+  # The five plugin programs (plan item B4), for Linux only, where plugins
   # run. Each is signed with its manifest after it is built, by
   # scripts/sign-plugin.sh, with the key PLUGIN_SIGNING_KEY_FILE names.
   - id: plugin-slack
@@ -64,6 +64,22 @@ builds:
       post:
         - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/openbao/manifest.json "{{ .Os }}" "{{ .Arch }}"
           output: true
+  - id: plugin-model-accounts
+    main: ./cmd/dispatchyard-model-accounts
+    binary: dispatchyard-model-accounts
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/modelaccount/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
   - id: plugin-ssh-runner
     main: ./cmd/dispatchyard-ssh-runner
     binary: dispatchyard-ssh-runner
@@ -96,6 +112,22 @@ builds:
       post:
         - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/kuberunner/manifest.json "{{ .Os }}" "{{ .Arch }}"
           output: true
+  - id: plugin-a2a
+    main: ./cmd/dispatchyard-a2a
+    binary: dispatchyard-a2a
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/a2a/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
 
 archives:
   - id: dispatchyard
@@ -112,10 +144,10 @@ archives:
         info:
           mtime: "{{ .CommitDate }}"
 
-  # The four plugins for one platform, each with its manifest and its
+  # The six plugins for one platform, each with its manifest and its
   # signature beside it, under the names the broker reads.
   - id: plugins
-    ids: [plugin-slack, plugin-openbao, plugin-ssh-runner, plugin-kubernetes-runner]
+    ids: [plugin-slack, plugin-openbao, plugin-model-accounts, plugin-ssh-runner, plugin-kubernetes-runner, plugin-a2a]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-plugins_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     builds_info:
@@ -132,6 +164,10 @@ archives:
         dst: dispatchyard-openbao.manifest.json
         info:
           mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/modelaccount/manifest.json
+        dst: dispatchyard-model-accounts.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
       - src: internal/plugins/sshrunner/manifest.json
         dst: dispatchyard-ssh-runner.manifest.json
         info:
@@ -140,9 +176,40 @@ archives:
         dst: dispatchyard-kubernetes-runner.manifest.json
         info:
           mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/a2a/manifest.json
+        dst: dispatchyard-a2a.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
       - src: "dist/plugin-sigs/{{ .Os }}_{{ .Arch }}/*.sig"
         strip_parent: true
         info:
+          mtime: "{{ .CommitDate }}"
+
+# Packages of the broker alone for Linux's package managers. Each brings a
+# service that a person turns on for themselves; none starts by itself.
+nfpms:
+  - id: packages
+    ids: [dispatchyard]
+    package_name: dispatchyard
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    vendor: Dispatchyard
+    homepage: https://github.com/marcelomatao/dispatchyard
+    maintainer: The Dispatchyard authors <marcelomatao@users.noreply.github.com>
+    description: Broker between AI agents and the machines and people they depend on
+    license: Apache-2.0
+    formats: [deb, rpm, archlinux]
+    bindir: /usr/bin
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: deploy/local/dispatchyard.service
+        dst: /usr/lib/systemd/user/dispatchyard.service
+        file_info:
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: LICENSE
+        dst: /usr/share/doc/dispatchyard/LICENSE
+        file_info:
+          mode: 0644
           mtime: "{{ .CommitDate }}"
 
 # One SPDX components list per archive, made by Syft.

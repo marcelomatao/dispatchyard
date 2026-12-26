@@ -163,3 +163,37 @@ func TestGatewayJoinsCallersTrace(t *testing.T) {
 		t.Errorf("gateway span trace %s, want the caller's %s", got, traceID)
 	}
 }
+
+// Requests to a mux are counted by the pattern they matched, never by their
+// path, which can hold anything.
+func TestObservedNamesRequestsByTheirPattern(t *testing.T) {
+	reg := observe.NewRegistry()
+	rec, err := observe.NewRequests(observe.Options{Registerer: reg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/board/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	mux.HandleFunc("GET /only", func(http.ResponseWriter, *http.Request) {})
+	h := Observed(rec, mux)
+	for _, r := range [][2]string{{"GET", "/board/" + fakeKey}, {"BREW", "/board/x"}, {"GET", "/only"}, {"GET", "/nowhere/" + fakeKey}} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), r[0], r[1], http.NoBody))
+	}
+	w := httptest.NewRecorder()
+	observe.MetricsHandler(reg).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+	page := w.Body.String()
+	for _, want := range []string{
+		`dispatchyard_requests_total{code="418",method="GET /board/",transport="http"} 1`,
+		`dispatchyard_requests_total{code="418",method="OTHER /board/",transport="http"} 1`,
+		`dispatchyard_requests_total{code="200",method="GET GET /only",transport="http"} 1`,
+		`dispatchyard_requests_total{code="404",method="GET unmatched",transport="http"} 1`,
+	} {
+		if !strings.Contains(page, want+"\n") {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if strings.Contains(page, fakeKey) {
+		t.Error("the page holds a path")
+	}
+	Observed(nil, mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/only", http.NoBody))
+}

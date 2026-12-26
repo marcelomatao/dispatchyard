@@ -1,0 +1,5 @@
+# The metrics page on a port of its own, which only the monitoring reaches.
+metrics:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}

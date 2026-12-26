@@ -1,0 +1,85 @@
+{{define "content"}}
+{{with .Page}}
+<p>A rule in force answers every blocker of level A of its kind and repository that offers exactly its options. It answers nothing until a person confirms it, and stops when people overrule two of its answers.</p>
+
+<h2>Waiting to be confirmed</h2>
+<div id="rules-waiting">
+{{- range .Waiting}}
+<section class="rule" id="waiting-{{.ID}}">
+{{template "rule" .}}
+{{with .Now}}<p class="now">The rule in force now answers <span class="agent-text">{{.}}</span>. Confirming this one takes its place.</p>{{end}}
+{{if .From}}
+<p>Proposed by the broker: people gave this answer {{len .From}} times in a row, to
+{{- range $i, $b := .From}}{{if $i}},{{end}} <a href="{{$b.Href}}">{{$b.ID}}</a>{{end}}.</p>
+{{else}}<p>Proposed by {{.By}} on {{template "when" .Proposed}}.</p>{{end}}
+{{template "decide" (decision .Confirm $.FormToken .N "Confirm")}}
+{{template "decide" (decision .Reject $.FormToken .N "Reject")}}
+</section>
+{{- else}}
+<p>None.</p>
+{{- end}}
+</div>
+
+<h2>In force</h2>
+<div id="rules-in-force">
+{{- range .InForce}}
+<section class="rule" id="rule-{{.ID}}">
+{{template "rule" .}}
+<p>Version {{.N}}, confirmed by {{.ConfirmedBy}} on {{template "when" .Confirmed}}.
+{{- with .Overruled}} People overruled {{.}} of its answers.{{end}}</p>
+{{template "earlier" .}}
+{{template "decide" (decision .Rollback $.FormToken .BeforeN "Roll back")}}
+{{template "decide" (decision .Remove $.FormToken .N "Remove")}}
+</section>
+{{- else}}
+<p>None.</p>
+{{- end}}
+</div>
+
+{{if .Dropped}}
+<h2>Stopped</h2>
+<div id="rules-dropped">
+{{- range .Dropped}}
+<section class="rule" id="dropped-{{.ID}}">
+{{template "rule" .}}
+<p>It answers nothing any more: people overruled {{.Overruled}} of its answers. To use it again, add it below and confirm it.</p>
+{{template "earlier" .}}
+{{template "decide" (decision .Rollback $.FormToken .BeforeN "Roll back")}}
+{{template "decide" (decision .Remove $.FormToken .N "Remove")}}
+</section>
+{{- end}}
+</div>
+{{end}}
+
+{{if .Add}}
+<h2>Add rules</h2>
+{{with .Error}}<p id="form-error" class="error agent-text">{{.}}</p>{{end}}
+<form method="post" action="{{.Add}}" class="once" id="add-rules">
+<input type="hidden" name="token" value="{{.Token}}">
+<p><label for="file">A rule file, as JSON</label><br>
+<textarea name="file" id="file" rows="12" required placeholder='{"rules": [{"kind": "retry-flaky-test", "repo": "acme/shop", "options": ["retry", "stop"], "answer": "retry", "reason": "One more run is cheap."}]}'>
+{{.File}}</textarea></p>
+<p><button type="submit">Propose these rules</button></p>
+</form>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "when"}}{{with .}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}{{end}}
+
+{{define "earlier"}}{{with .Before}}<p class="before">The version before it answers <span class="agent-text">{{.}}</span>.</p>{{end}}{{end}}
+
+{{define "rule"}}<dl>
+<dt>Kind</dt><dd><code>{{.Kind}}</code></dd>
+<dt>Repository</dt><dd class="agent-text">{{.Repo}}</dd>
+<dt>Options</dt><dd><ul>{{range .Options}}<li class="agent-text">{{.}}</li>{{end}}</ul></dd>
+{{if .Policy}}<dt>Policy ({{.Language}})</dt><dd><pre class="answer agent-text">{{.Policy}}</pre></dd>
+{{else}}<dt>Answer</dt><dd class="answer agent-text">{{.Answer}}</dd>{{end}}
+{{with .Reason}}<dt>Reason</dt><dd class="agent-text">{{.}}</dd>{{end}}
+</dl>{{end}}
+
+{{define "decide"}}{{if .Action}}<form method="post" action="{{.Action}}" class="once inline">
+<input type="hidden" name="token" value="{{.Token}}">
+<input type="hidden" name="version" value="{{.Version}}">
+<button type="submit">{{.Name}}</button>
+</form>{{end}}{{end}}

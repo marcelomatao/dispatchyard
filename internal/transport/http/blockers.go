@@ -159,7 +159,7 @@ func (b *board) listBlockers(ctx context.Context, c eventlog.CustomerID, state s
 		bl, _, err := b.Blockers.Blocker(ctx, c, s.ID)
 		switch {
 		case errors.Is(err, sealing.ErrKeyDestroyed):
-			row.Question = "(its text can no longer be opened: the customer's key is destroyed)"
+			row.Question = "(its text was removed)"
 		case err != nil:
 			return blockerListing{}, fmt.Errorf("open blocker %s: %w", s.ID, err)
 		default:

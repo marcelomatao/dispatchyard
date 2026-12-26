@@ -210,6 +210,7 @@ func viewersMapping(t *testing.T) role.Mapping {
 	t.Helper()
 	m, err := role.NewMapping([]role.Grant{
 		{Group: "dy-viewers", Roles: []role.Role{role.Viewer}},
+		{Group: "globex-people", Roles: []role.Role{role.Viewer, role.Admin}, Customers: []string{"globex"}},
 		{Group: "dy-operators", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelD},
 		{Group: "dy-admins", Roles: []role.Role{role.Admin}},
 	})

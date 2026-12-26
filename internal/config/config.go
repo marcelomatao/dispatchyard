@@ -21,6 +21,9 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // Mode is how a broker runs: alone on one machine or as part of a cluster.
@@ -48,6 +51,11 @@ type Settings struct {
 	Mode Mode `json:"mode"`
 	// DataDir is the folder that holds the SQLite log in local mode.
 	DataDir string `json:"data_dir"`
+	// Customer is the id of the one customer of local mode, "local" when
+	// empty. It is fixed once the log has events: everything in the log is
+	// bound to it. Choose one no other install uses if the log may move to
+	// a cluster one day.
+	Customer string `json:"customer"`
 	// PostgresDSN is the Postgres connection string in cluster mode, of the
 	// app role: the role that may only read and append to the log, bound by
 	// its row-level security. The broker refuses to run as the role that
@@ -100,6 +108,12 @@ type Settings struct {
 	// certificate and its private key.
 	TLSCertFile string `json:"tls_cert_file"`
 	TLSKeyFile  string `json:"tls_key_file"`
+	// MetricsListen is the host:port to serve the Prometheus metrics page on
+	// in cluster mode, /metrics, over plain HTTP, such as ":9090". The page
+	// names no customer, agent or person, and asks for no sign-in, so let
+	// only your monitoring reach the port. Empty serves none. Local mode has
+	// a page of its own, on this machine alone.
+	MetricsListen string `json:"metrics_listen"`
 	// OIDCIssuer is the https URL of the OpenID Connect provider people sign
 	// in with in cluster mode, and OIDCClientID the broker's client id there.
 	OIDCIssuer   string `json:"oidc_issuer"`
@@ -189,6 +203,32 @@ type Settings struct {
 	// that tells people of each blocker only a person may answer, in
 	// either mode; empty tells no one but the board.
 	NotifierPlugin string `json:"notifier_plugin"`
+	// ModelAccountsPlugin is the name, in plugins_file, of the model-account
+	// plugin that calls models for the broker, in either mode, and says what
+	// is left of its accounts' quotas; empty calls none.
+	ModelAccountsPlugin string `json:"model_accounts_plugin"`
+	// JudgmentModel turns on the judgment agent, in either mode: the model
+	// that answers the blockers of levels A and B that no rule covers, as
+	// "account/model", with an account and a model of the model-account
+	// plugin. JudgmentTopModel, written the same way, is asked what the first
+	// is not sure of; empty asks no second one. JudgmentCallsAnHour is the
+	// most model calls it makes for a customer in an hour, 2 to 10000; empty
+	// means 60.
+	JudgmentModel       string `json:"judgment_model"`
+	JudgmentTopModel    string `json:"judgment_top_model"`
+	JudgmentCallsAnHour string `json:"judgment_calls_an_hour"`
+	// PolicyPlugins names, in either mode, the plugin that decides by the
+	// policies of each language: "language=plugin" pairs, by commas, such as
+	// "cedar=cedar", each plugin one that plugins_file approves, of kind
+	// policy. Without a language's, no rule with such a policy can be put
+	// in, and none answers.
+	PolicyPlugins string `json:"policy_plugins"`
+	// AgentProtocols names, in either mode, the agents that do not speak MCP
+	// and the plugin that speaks for each: "customer/agent=plugin" pairs, by
+	// commas, each plugin one that plugins_file approves, of kind
+	// agent_protocol. What such an agent waits for a person to answer is raised
+	// as its blocker. A plugin speaks for no agent that is not named here.
+	AgentProtocols string `json:"agent_protocols"`
 	// Runners names, in cluster mode, the machines whose steps a runner
 	// plugin runs, with no node agent there: "customer/machine=plugin"
 	// pairs, by commas, each plugin one that plugins_file approves, of
@@ -257,6 +297,9 @@ func (s Settings) checkLocal(p *problems) {
 	if s.DataDir == "" {
 		p.invalidf("data_dir is not set: local mode keeps its log there")
 	}
+	if s.Customer != "" && !customer.ValidID(eventlog.CustomerID(s.Customer)) {
+		p.invalidf("customer %q is not an id: 1 to 63 lower-case letters, digits and hyphens, starting with a letter", s.Customer)
+	}
 	if s.Listen != "" {
 		p.unsafef("listen is set in local mode: local mode opens no network port; " +
 			"use cluster mode, with TLS and sign-in, to serve over the network")
@@ -286,6 +329,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"oidc_client_secret_file", s.OIDCClientSecretFile},
 		{"oidc_client_secret", string(s.OIDCClientSecret)},
 		{"roles_file", s.RolesFile},
+		{"metrics_listen", s.MetricsListen},
 		{"machine_listen", s.MachineListen}, {"machine_ca_cert_file", s.MachineCACertFile},
 		{"machine_ca_key_file", s.MachineCAKeyFile}, {"machine_clusters_file", s.MachineClustersFile},
 		{"runners", s.Runners},
@@ -356,12 +400,23 @@ func (s Settings) checkCluster(p *problems) {
 	} else if _, _, err := net.SplitHostPort(s.Listen); err != nil {
 		p.invalidf("listen %q is not a host:port, such as \":8443\"", s.Listen)
 	}
+	if s.Customer != "" {
+		p.invalidf("customer is set in cluster mode: it names local mode's one customer; " +
+			"agents_file names a cluster's")
+	}
 	if s.DataDir != "" {
 		p.invalidf("data_dir is set in cluster mode: it is for local mode; " +
 			"cluster mode keeps its log in Postgres")
 	}
 	s.checkAgents(p)
 	s.checkMachines(p)
+	if s.MetricsListen != "" {
+		if _, _, err := net.SplitHostPort(s.MetricsListen); err != nil {
+			p.invalidf("metrics_listen %q is not a host:port, such as \":9090\"", s.MetricsListen)
+		} else if s.MetricsListen == s.Listen || s.MetricsListen == s.MachineListen {
+			p.invalidf("metrics_listen is taken: the metrics page is served on a port of its own")
+		}
+	}
 	s.checkPlugins(p)
 }
 
@@ -410,6 +465,22 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.NotifierPlugin != "" && s.PluginsFile == "" {
 		p.invalidf("notifier_plugin is set without plugins_file, which approves it")
+	}
+	if s.ModelAccountsPlugin != "" && s.PluginsFile == "" {
+		p.invalidf("model_accounts_plugin is set without plugins_file, which approves it")
+	}
+	s.checkJudgment(p)
+	if _, err := parsePolicies(s.PolicyPlugins); err != nil {
+		p.invalidf("policy_plugins: %v; write it as language=plugin pairs, by commas", err)
+	}
+	if s.PolicyPlugins != "" && s.PluginsFile == "" {
+		p.invalidf("policy_plugins is set without plugins_file, which approves them")
+	}
+	if _, err := parseSpoken(s.AgentProtocols); err != nil {
+		p.invalidf("agent_protocols: %v; write it as customer/agent=plugin pairs, by commas", err)
+	}
+	if s.AgentProtocols != "" && s.PluginsFile == "" {
+		p.invalidf("agent_protocols is set without plugins_file, which approves them")
 	}
 	if _, err := parseRunners(s.Runners); err != nil {
 		p.invalidf("runners: %v; write it as customer/machine=plugin pairs, by commas", err)

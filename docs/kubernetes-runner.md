@@ -91,6 +91,7 @@ Approve it in the plugins file (see [Plugins](plugins.md)):
 - `min_caps`, which may be left out, is the least a step is held at, as
   `memory_bytes=N` and `cpu_millis=N`: 64 MiB and a tenth of a core unless
   you say otherwise. A cap below it is raised to it.
+- `queues`, which may be left out, are the queues of Kueue that steps may wait in ([below](#let-kueue-decide-when-steps-start)).
 - `cluster` is the API server's host and port. The plugin's sandbox lets it
   connect to that port only.
 
@@ -125,6 +126,48 @@ plugins:
 
 Give `step_keys` your agents' keys here, not `none`: the broker cannot
 change them.
+
+## Let Kueue decide when steps start
+
+If your cluster runs [Kueue](https://kueue.sigs.k8s.io), leased steps can wait in its queues with your other
+jobs, in place of going to a node that the broker picked. Kueue then decides when a step starts and on which
+nodes. The broker still gives the lease, keeps each agent and customer to their limits, asks people about
+blockers and learns the step's size.
+
+Make a LocalQueue in the steps' namespace, on a ClusterQueue that covers `cpu` and `memory`:
+
+```yaml
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata: {name: team-a, namespace: steps}
+spec: {clusterQueue: builders}
+```
+
+Give it a name for leases in the runner's grants, beside `nodes`, which is `none` when every step goes to a queue:
+
+```json
+"queues": "builders=team-a"
+```
+
+Name the runner that serves it, as for a machine, and say in the lease policy which kinds of step go there
+(`leasePolicy` in the chart, or the file that `lease_policy_file` names):
+
+```json
+{"queues": {"builders": {"kinds": ["build", "test"], "customers": ["acme"]}}}
+```
+
+- A step of those kinds gets its lease at once, unless its agent or customer holds as many as it may, or other
+  steps are ahead of it. Leave `customers` out for everyone's steps. With several queues for a kind, a step goes
+  to the one that holds the fewest.
+- `customer/NAME=LOCALQUEUE` in the grants keeps a queue to one customer, as for nodes.
+- The step's job is made suspended, with its lease's memory and processor time as its requests, so nothing but
+  Kueue starts it. A step waits for up to a day, and stopping it or releasing its lease takes it out of the queue.
+- A step runs once. When Kueue takes its room back for another job, the run ends with an error and the step does
+  not wait again: its agent asks for a new lease.
+- Run the [node agents](kubernetes-nodes.md) on the queue's nodes too: the one on the step's node holds the step at
+  its lease's memory, and measures it. Name machines and queues differently.
+- The runner needs no more rights than above.
+- Upgrade every broker before you turn this on: an older one can't read the leases it makes.
 
 ## What a step's job looks like
 

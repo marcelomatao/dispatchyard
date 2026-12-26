@@ -1,0 +1,17 @@
+# The broker of one person on their own computer, as a service of theirs:
+#
+#   systemctl --user enable --now dispatchyard
+#
+# The Linux packages install it; no one's is started until they ask.
+[Unit]
+Description=Dispatchyard, the broker of this user's AI agents
+Documentation=https://github.com/marcelomatao/dispatchyard/blob/main/docs/local.md
+
+[Service]
+ExecStart=/usr/bin/dispatchyard up
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

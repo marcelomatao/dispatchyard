@@ -57,6 +57,10 @@ type ClusterConfig struct {
 	// Machines configures the port machines join on. The zero Machines
 	// serves none.
 	Machines Machines
+	// Metrics is the host:port to serve the Prometheus metrics page on,
+	// /metrics, over plain HTTP. It names no customer, agent or person. Empty
+	// serves none.
+	Metrics string
 	// Version is the running binary's version.
 	Version string
 	// Logger receives the server's log lines. Nil discards them. Build it
@@ -128,7 +132,12 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if err != nil {
 		return fmt.Errorf("server: set up the admin API: %w", err)
 	}
-	admin, err := newClusterAdmin(ctx, cfg, auth, backend, log)
+	metrics, err := startClusterMetrics(ctx, cfg.Metrics, log)
+	if err != nil {
+		return err
+	}
+	defer metrics.stop()
+	admin, err := newClusterAdmin(ctx, cfg, auth, backend, metrics.requests, log)
 	if err != nil {
 		return fmt.Errorf("server: set up the admin API: %w", err)
 	}
@@ -155,7 +164,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		defer cancel()
 		return errors.Join(machines.stop(stopCtx), stopAdmin())
 	}
-	board := boardOf(backend, cfg.Sessions.Store, log)
+	board := boardOf(backend, cfg.Sessions, log)
 	if machines.joins != nil {
 		board.Joins = machines.joins
 	}
@@ -165,7 +174,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	for _, p := range mcpHandler.Paths() {
 		mux.Handle(p, mcpHandler)
 	}
-	srv := httptransport.NewServer(admin.route(mux))
+	srv := httptransport.NewServer(admin.route(mux, metrics.requests))
 	srv.RegisterOnShutdown(func() { mcptransport.CloseSessions(mcpSrv) })
 	srv.RegisterOnShutdown(events.Close)
 	srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
@@ -177,10 +186,12 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	// The leader runs the sweeper and takes the checkpoints. Stopped once
 	// the listener closes, so the final checkpoints cover every event.
 	stopLeading, err := cfg.Leading.start(ctx, cfg.Sessions.Store, log, func(ctx context.Context, store eventlog.Store) {
+		metrics.leading(true)
+		defer metrics.leading(false)
 		sessions := cfg.Sessions
 		sessions.Store = store
 		stopCheckpoints, err := cfg.Checkpoints.start(ctx, checkpointDeps{
-			log: store, clock: cfg.Sessions.Clock, customers: backend.Customers, logger: log,
+			log: store, clock: cfg.Sessions.Clock, customers: backend.Customers, metrics: metrics.checkpoints, logger: log,
 		})
 		if err != nil {
 			log.ErrorContext(ctx, "start the checkpoints", "err", err)

@@ -151,7 +151,7 @@ var endpoints = []endpoint{
 			_, err := c.ListCustomers(ctx, &adminv1.ListCustomersRequest{})
 			return err
 		},
-		allowed: admins,
+		allowed: readers,
 	},
 	{
 		method: adminv1.AdminService_ListAgents_FullMethodName, route: "GET /v1/customers/{customerId}/agents",

@@ -15,8 +15,8 @@ spec:
       {{- include "dispatchyard.selectorLabels" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
 ---
-# The broker: in, only the HTTPS port and the machines' port, each from its
-# listed sources; out, only DNS, Postgres, the token issuers and, when set,
+# The broker: in, only the HTTPS port, the machines' port and the metrics
+# page, each from its listed sources; out, only DNS, Postgres, the token issuers and, when set,
 # the object store and what the plugins were let reach.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -33,7 +33,8 @@ spec:
       app.kubernetes.io/component: server
   policyTypes: [Ingress, Egress]
   {{- $m := .Values.machines }}
-  {{- if or $n.ingressFrom (and $m.enabled $m.ingressFrom) }}
+  {{- $p := .Values.metrics }}
+  {{- if or $n.ingressFrom (and $m.enabled $m.ingressFrom) (and $p.enabled $p.ingressFrom) }}
   ingress:
     {{- if $n.ingressFrom }}
     - from:
@@ -46,6 +47,12 @@ spec:
         {{- toYaml $m.ingressFrom | nindent 8 }}
       ports:
         - {port: machines, protocol: TCP}
+    {{- end }}
+    {{- if and $p.enabled $p.ingressFrom }}
+    - from:
+        {{- toYaml $p.ingressFrom | nindent 8 }}
+      ports:
+        - {port: metrics, protocol: TCP}
     {{- end }}
   {{- else }}
   ingress: []

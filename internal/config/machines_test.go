@@ -6,6 +6,22 @@ import (
 	"testing"
 )
 
+// The metrics page has a port of its own, in cluster mode only.
+func TestValidateMetricsListen(t *testing.T) {
+	metrics := func(v string) func(*Settings) { return func(s *Settings) { s.MetricsListen = v } }
+	if err := with(goodCluster(), metrics(":9090")).Validate(); err != nil {
+		t.Error(err)
+	}
+	for v, says := range map[string]string{"9090": "not a host:port", goodCluster().Listen: "is taken"} {
+		if err := with(goodCluster(), metrics(v)).Validate(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), says) {
+			t.Errorf("%q: %v, want %q", v, err, says)
+		}
+	}
+	if err := with(goodLocal(), metrics(":9090")).Validate(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "metrics_listen has no effect in local mode") {
+		t.Errorf("in local mode: %v", err)
+	}
+}
+
 // The machines' settings go together, in cluster mode only, on a port of
 // their own.
 func TestValidateMachines(t *testing.T) {

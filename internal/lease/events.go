@@ -18,9 +18,13 @@ const (
 	TypeRequested = "dev.dispatchyard.lease.requested"
 	// TypeQueued: {"lease_id", "reason"}, why there is no room yet.
 	TypeQueued = "dev.dispatchyard.lease.queued"
-	// TypeGranted: {"lease_id", "machine", "account", "lapses_at"}, the
-	// machine or model account held (one of them is empty), and when the
-	// grant lapses unless the step starts.
+	// TypeGranted: {"lease_id", "machine", "account", "lapses_at", "room":
+	// {"memory_bytes", "disk_bytes"}}, the machine or model account held
+	// (one of them is empty), when the grant lapses unless the step starts,
+	// and, on a machine, the room held for the step, its memory being the
+	// step's cap. For a model call whose model the broker chose, "model" is
+	// it, and "explored" is true when it is another than the best, to learn
+	// how it does.
 	TypeGranted = "dev.dispatchyard.lease.granted"
 	// TypeStarted: {"lease_id"}, the step started under the grant.
 	TypeStarted = "dev.dispatchyard.lease.started"
@@ -42,17 +46,28 @@ const (
 	// TypeChangeClaimed: {"lease_id", "change": {"commits",
 	// "lines_added", "lines_removed", "files"}}, the size of the change
 	// the step made, as its agent says at release. A count left out is
-	// unknown.
+	// unknown. "over_usual" is the lines that 95% of its class's changes
+	// stay within, when this one is far above what is usual.
 	TypeChangeClaimed = "dev.dispatchyard.lease.change_claimed"
 	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes"}, the most
 	// memory the step used, as the node agent of the machine the lease
 	// holds measured it, once the step ended.
 	TypeMeasured = "dev.dispatchyard.lease.measured"
+	// TypeOutcome: {"lease_id", "outcome"}, whether the step did what it was
+	// for, "succeeded" or "failed": by the runner that ran it, from its
+	// exit code, or else as its agent claims.
+	TypeOutcome = "dev.dispatchyard.lease.outcome"
 	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
 	// running lease's step runs in on its machine, by the uid the cluster
 	// gave it, as the runner that made it says: the pod its node agent
 	// holds at the lease's memory.
 	TypePlaced = "dev.dispatchyard.lease.placed"
+)
+
+// The outcomes of a step.
+const (
+	Succeeded = "succeeded"
+	Failed    = "failed"
 )
 
 // The reasons a lease is released.
@@ -84,6 +99,14 @@ type Step struct {
 	// Urgency is how soon the step needs room: high, normal or low; empty
 	// is normal. It orders the queue.
 	Urgency string `json:"urgency,omitempty"`
+	// TaskClass is what kind of task a model call is for, by which its model
+	// is chosen, and Level the highest level of decision the task touches,
+	// A to D; empty is not known.
+	TaskClass string `json:"task_class,omitempty"`
+	Level     string `json:"level,omitempty"`
+	// CanWait marks a model call as able to wait for quota that would
+	// otherwise go unused.
+	CanWait bool `json:"can_wait,omitempty"`
 }
 
 // Change is the size of the change a step made, from the commits made
@@ -108,6 +131,12 @@ type Amounts struct {
 	DiskBytes   uint64 `json:"disk_bytes"`
 	CPUMillis   uint64 `json:"cpu_millis"`
 	Tokens      uint64 `json:"tokens"`
+}
+
+// Room is the memory and disk held on a machine for a step.
+type Room struct {
+	MemoryBytes uint64 `json:"memory_bytes"`
+	DiskBytes   uint64 `json:"disk_bytes"`
 }
 
 // Holder is the agent session a lease is for, and the person it belongs
@@ -141,6 +170,9 @@ type grantedData struct {
 	Machine  string    `json:"machine"`
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
+	Room     *Room     `json:"room,omitempty"`
+	Model    string    `json:"model,omitempty"`
+	Explored bool      `json:"explored,omitempty"`
 }
 
 type startedData struct {
@@ -164,10 +196,12 @@ func queued(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Eve
 	return newEvent(c, brokerActor, TypeQueued, id, at, reasonData{LeaseID: id, Reason: reason})
 }
 
-func granted(c eventlog.CustomerID, id, machine, account string, lapsesAt, at time.Time) eventlog.Event {
-	return newEvent(c, brokerActor, TypeGranted, id, at, grantedData{
-		LeaseID: id, Machine: machine, Account: account, LapsesAt: lapsesAt.UTC(),
-	})
+func granted(c eventlog.CustomerID, id string, d decision, lapsesAt, at time.Time) eventlog.Event {
+	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC(), Model: d.model, Explored: d.explored}
+	if d.room != (Room{}) {
+		g.Room = &d.room
+	}
+	return newEvent(c, brokerActor, TypeGranted, id, at, g)
 }
 
 func started(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event {
@@ -193,6 +227,17 @@ func kept(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event 
 type changeData struct {
 	LeaseID string `json:"lease_id"`
 	Change  Change `json:"change"`
+	// OverUsual is Lease.OverUsual.
+	OverUsual uint64 `json:"over_usual,omitempty"`
+}
+
+type outcomeData struct {
+	LeaseID string `json:"lease_id"`
+	Outcome string `json:"outcome"`
+}
+
+func outcomeOf(c eventlog.CustomerID, actor, id, outcome string, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeOutcome, id, at, outcomeData{LeaseID: id, Outcome: outcome})
 }
 
 type measuredData struct {
@@ -205,10 +250,16 @@ type placedData struct {
 	LeaseID string `json:"lease_id"`
 	Machine string `json:"machine"`
 	PodUID  string `json:"pod_uid"`
+	// Node is the machine the pod is on, when it is not the lease's.
+	Node string `json:"node,omitempty"`
 }
 
-func placed(c eventlog.CustomerID, runner, machine, id, pod string, at time.Time) eventlog.Event {
-	return newEvent(c, "runner:"+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
+func placed(c eventlog.CustomerID, runner, machine, id string, pod Pod, at time.Time) eventlog.Event {
+	d := placedData{LeaseID: id, Machine: machine, PodUID: pod.UID, Node: pod.Node}
+	if d.Node == machine {
+		d.Node = ""
+	}
+	return newEvent(c, "runner:"+runner, TypePlaced, id, at, d)
 }
 
 func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Time) eventlog.Event {
@@ -216,8 +267,8 @@ func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Ti
 		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak})
 }
 
-func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, at time.Time) eventlog.Event {
-	return newEvent(c, actor, TypeChangeClaimed, id, at, changeData{LeaseID: id, Change: ch})
+func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, over uint64, at time.Time) eventlog.Event {
+	return newEvent(c, actor, TypeChangeClaimed, id, at, changeData{LeaseID: id, Change: ch, OverUsual: over})
 }
 
 func newEvent(c eventlog.CustomerID, actor, typ, subject string, at time.Time, data any) eventlog.Event {

@@ -20,6 +20,8 @@ const (
 	labelJob     = "batch.kubernetes.io/job-name"
 	// labelJobUID names the one job, of all of a name, that made a pod.
 	labelJobUID = "batch.kubernetes.io/controller-uid"
+	// labelQueue names the local queue of Kueue that a job waits in.
+	labelQueue = "kueue.x-k8s.io/queue-name"
 	// container is the step's container in its pod.
 	container = "step"
 )
@@ -45,7 +47,11 @@ func jobName(lease string) string {
 // privileges and the runtime's default seccomp profile, and runs as
 // stepUser. A finished job is deleted by the cluster after ten minutes,
 // should the runner not be there to delete it.
-func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
+//
+// A job for queue, a local queue of Kueue, names no node and is made
+// suspended: Kueue lets it start once the queue has room, on the nodes that the
+// queue's flavor says, and nothing else does, even where Kueue is not running.
+func jobFor(cfg *config, r *runnerv1.RunRequest, queue string) *batchv1.Job {
 	name := jobName(r.GetLeaseId())
 	labels := map[string]string{labelManaged: "dispatchyard", labelLease: name}
 	res := corev1.ResourceRequirements{Requests: corev1.ResourceList{}, Limits: corev1.ResourceList{}}
@@ -59,7 +65,7 @@ func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
 	no, yes := false, true
 	none, ttl := int32(0), int32(600)
 	user := int64(stepUser)
-	return &batchv1.Job{
+	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:            &none,
@@ -100,4 +106,9 @@ func jobFor(cfg *config, r *runnerv1.RunRequest) *batchv1.Job {
 			},
 		},
 	}
+	if queue != "" {
+		job.Labels = map[string]string{labelManaged: "dispatchyard", labelLease: name, labelQueue: queue}
+		job.Spec.Suspend, job.Spec.Template.Spec.Affinity = &yes, nil
+	}
+	return job
 }

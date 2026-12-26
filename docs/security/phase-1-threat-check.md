@@ -162,8 +162,11 @@ Severity is for a cluster broker that one team uses, as phase 1 deploys it.
     blockers, delegations and customers never drop an entry; stale sessions and
     answered blockers stay for the life of the process, and every admin list call
     copies the whole list before paging. With item 5, one agent can grow the
-    broker's memory and start-up time. Not planned; the load tests (P5-09) would
-    show it.
+    broker's memory and start-up time. The load tests (P5-09) showed it. *Fixed
+    since this check for sessions and leases:* a view keeps the live ones and the
+    latest of the others (`internal/agentsession/view.go`, `internal/lease/forget.go`).
+    Blockers, delegations and customers are still kept, and a broker still reads
+    the whole log when it starts.
 11. **People's roles are broker-wide.** **Medium on a shared broker, none for one
     team.** A role from the roles file applies to every customer: any viewer reads
     every customer's board and event stream (unsealed parts), any admin manages

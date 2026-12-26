@@ -14,7 +14,7 @@ It runs as one Go binary: on a laptop with a single data file, or on a cluster w
 
 ![Dispatchyard in the middle, connected to agents, people and other tools on one side, and to machines, model providers, a secrets vault and a sign-in provider on the other](docs/images/overview.png)
 
-*The full design. The rules, and learning from the log, are planned; [Status](#status) lists what exists today.*
+*The full design. [Status](#status) lists what exists today, and [the docs](docs/README.md) say how to use it.*
 
 ## Status
 
@@ -26,17 +26,25 @@ What exists today:
 
 - **The event log:** its hash chain and signed checkpoints, on SQLite (local mode) and Postgres (cluster mode).
 - **The blockers board:** the MCP tools, the live board with sign-in for people, and signed answers.
+- **Rules:** answers to routine questions that a [person confirmed](docs/rules.md), and a [small model](docs/judgment.md) for what no rule covers, both off until you turn them on.
+- **Learning:** [step sizes, machines, quotas and models](docs/learning.md) from the broker's own log, each used only where you say so.
 - **Leases:** room on [machines](docs/machines.md) and model accounts, granted and taken back by the broker, with a node agent on each machine that reports its room and holds each step at its memory.
-- **Plugins:** a [vault](docs/vault.md) that steps get model keys from, [runners](docs/runners.md) over ssh and on Kubernetes, and [Slack](docs/slack.md) messages. Each is a signed program of its own, run in a sandbox on Linux.
+- **Plugins:** a [vault](docs/vault.md) that steps get model keys from, [runners](docs/runners.md) over ssh and on Kubernetes, [Slack](docs/slack.md) messages, and [agents that speak A2A](docs/a2a.md). Each is a signed program of its own, run in a sandbox on Linux.
 - **Ways in:** the admin API, the command line, the [event stream](docs/events.md), the Go SDK and the Python and TypeScript clients.
 - **Helm charts:** one for the brokers, with a standby that takes over, and one for the [node agents](docs/kubernetes-nodes.md).
 
-Still to come: rules that answer routine blockers, and learning.
+Still to come: an outside security review, and the first release.
+
+## Try it
 
 ```bash
 go build ./cmd/dispatchyard
-./dispatchyard version
+./dispatchyard up
 ```
+
+`up` sets up a broker for you in `~/.dispatchyard`, runs it, and says how to connect an agent. [Start on your own computer](docs/local.md) has the rest, and [Install a cluster](docs/cluster.md) is for a team.
+
+All of [the docs](docs/README.md) are also a site: `go run ./scripts/docsite -out site` makes it.
 
 To work on the code, read [AGENTS.md](AGENTS.md) and run `make hooks` once per clone.
 
@@ -56,11 +64,10 @@ Or in two commands: `make setup` (the hooks and the Postgres), then
 including one per test layer. The static layer also runs golangci-lint and govulncheck
 when they are installed; CI installs the versions pinned in
 [.github/workflows/harness.yml](.github/workflows/harness.yml).
-There is no seed data yet: nothing in the code reads stored data so far.
 
 ## Releases
 
-No version has been released yet. Once one is, each version tag publishes archives for Linux and macOS on amd64 and arm64, an SPDX
+No version has been released yet. Once one is, each version tag publishes archives for Linux and macOS on amd64 and arm64, Debian, RPM and Arch packages, an SPDX
 components list (SBOM) per archive, the admin API's OpenAPI file, and a multi-arch image
 at `ghcr.io/marcelomatao/dispatchyard`. `checksums.txt` lists every file and is signed
 with [Sigstore](https://www.sigstore.dev/) by the release workflow; the image is signed

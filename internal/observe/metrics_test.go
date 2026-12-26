@@ -119,3 +119,24 @@ func TestCheckpointMetrics(t *testing.T) {
 	none.Taken() // a nil *Checkpoints counts nothing, and does not panic
 	none.Failed()
 }
+
+// The page says whether this broker leads, from the start.
+func TestLeadingMetric(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	set, err := NewLeading(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		do   func()
+		want string
+	}{{func() {}, "dispatchyard_leading 0\n"}, {func() { set(true) }, "dispatchyard_leading 1\n"}, {func() { set(false) }, "dispatchyard_leading 0\n"}} {
+		step.do()
+		if page := scrape(t, reg); !strings.Contains(page, step.want) {
+			t.Errorf("the metrics page lacks %q:\n%s", step.want, page)
+		}
+	}
+	if _, err := NewLeading(reg); err == nil {
+		t.Error("registering the leader metric twice: no error")
+	}
+}

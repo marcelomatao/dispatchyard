@@ -18,7 +18,7 @@ type ChangeSize struct {
 }
 
 // ChangeSizes returns the change size of each kind of step with any
-// counted release, by kind. A claim that leaves out the commits or either
+// counted release that the view holds, by kind. A claim that leaves out the commits or either
 // count of lines, or gives no commits, is not counted: unknown is never
 // taken as zero.
 func (v *View) ChangeSizes() []ChangeSize {

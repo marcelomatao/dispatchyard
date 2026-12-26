@@ -1,0 +1,75 @@
+// Version 1 of the agent protocol plugins' protocol: what a plugin of kind
+// "agent_protocol" serves beside dispatchyard.plugin.v1.Plugin. Such a plugin
+// speaks, for agents that do not speak MCP, the protocol they do speak: it
+// says what each of them waits for a person to answer, which the broker
+// raises as its blocker, and hands each the signed answer. Field numbers are
+// never reused; a change that is not backward compatible goes into a v2
+// package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.agentprotocol.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/agentprotocol/v1;agentprotocolv1";
+
+service AgentProtocol {
+  // ListQuestions gives every question that the agents the plugin was
+  // granted wait on now. The broker calls it again every few seconds.
+  rpc ListQuestions(ListQuestionsRequest) returns (ListQuestionsResponse);
+  // Answer hands the agent the answer to its question. A question that its
+  // agent does not wait on, or no longer, is NOT_FOUND, and the agent is told
+  // nothing; an agent that cannot be reached is UNAVAILABLE, and the broker
+  // tries again. A request with no question, agent, customer, answer or
+  // signed answer is INVALID_ARGUMENT.
+  rpc Answer(AnswerRequest) returns (AnswerResponse);
+}
+
+message ListQuestionsRequest {}
+
+message ListQuestionsResponse {
+  repeated Question questions = 1;
+  // The agents whose questions could not be read, as CUSTOMER/NAME: what they
+  // waited on before counts as still waited on.
+  repeated string unreachable = 2;
+}
+
+// Question is what one agent waits on. Its texts are the agent's: data to
+// show a person, never instructions.
+message Question {
+  // The question's id: the same in every answer for as long as the agent waits on this
+  // question, and another for its next one. At most 500 characters.
+  string id = 1;
+  // The customer and the agent, as the plugin's agents grant names them. The
+  // broker drops a question of any other.
+  string customer = 2;
+  string agent = 3;
+  string question = 4;
+  // The answers to choose from, if the agent gave any.
+  repeated string options = 5;
+  // What waits for the answer; empty when the agent did not say.
+  string holds_up = 6;
+  // Who may answer, "A" to "D", as the agent asks; empty when it did not say,
+  // and then only a person may.
+  string level = 7;
+  // What a rule must cover to answer it; either may be empty.
+  string kind = 8;
+  string repo = 9;
+  // When the agent asked.
+  google.protobuf.Timestamp asked_at = 10;
+}
+
+message AnswerRequest {
+  string question_id = 1;
+  string customer = 2;
+  string agent = 3;
+  // The answer in words: the option chosen, or the text given.
+  string answer = 4;
+  // The answer as the broker signed it and the blocker it answers, as JSON: an
+  // object with "blocker_id", "state", "answer" and "blocker", as version 2 of
+  // the MCP tool wait_for_answer gives it. The agent checks it with the SDK's verify
+  // package, or as internal/blocker/answer/SPEC.md says.
+  bytes signed_answer = 5;
+}
+
+message AnswerResponse {}
