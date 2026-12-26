@@ -34,7 +34,7 @@ func TestACustomersOwnLimits(t *testing.T) {
 	if got := v.admit(leaseOf("new", "docs-bot", "test", Amounts{}), time.Time{}); !strings.Contains(got.reason, "customer holds 2 leases") {
 		t.Errorf("acme's third lease: %+v, want it to wait on acme's limit", got)
 	}
-	v.leases["q"] = &Lease{ID: "q", Agent: "build-bot", State: Queued}
+	v.hold(&Lease{ID: "q", Agent: "build-bot", State: Queued})
 	if err := v.roomToQueue("build-bot"); err == nil {
 		t.Error("a second queued lease of build-bot: want the policy's limit, which acme keeps")
 	}

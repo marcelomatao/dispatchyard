@@ -44,7 +44,7 @@ func queueOrder(a, b Lease) int {
 // urgent first, and the oldest first among the equally urgent.
 func (v *View) Queue() []Lease {
 	var out []Lease
-	for _, l := range v.leases {
+	for _, l := range v.open {
 		if l.State == Queued {
 			out = append(out, *l)
 		}
@@ -69,7 +69,7 @@ func (v *View) Place(id string) int {
 // older, but for those held back as able to wait, which nobody waits behind.
 func (v *View) ahead(u string, now time.Time) int {
 	n := 0
-	for _, l := range v.leases {
+	for _, l := range v.open {
 		if l.State == Queued && !v.waits(*l, now) && urgencyRank(l.Step.Urgency) <= urgencyRank(u) {
 			n++
 		}
@@ -81,7 +81,7 @@ func (v *View) ahead(u string, now time.Time) int {
 // its customer already has the policy's most waiting.
 func (v *View) roomToQueue(agent string) error {
 	mine, all := 0, 0
-	for _, l := range v.leases {
+	for _, l := range v.open {
 		if l.State == Queued {
 			all++
 			if l.Agent == agent {

@@ -167,7 +167,7 @@ func TestAdmitKeepsThePerAgentAndPerCustomerLimits(t *testing.T) {
 	if got := v.admit(leaseOf("new", "docs-bot", "test", Amounts{}), time.Time{}); got.machine != "builder-1" {
 		t.Errorf("docs-bot's first lease: %+v, want builder-1", got)
 	}
-	v.leases["l4"] = &Lease{ID: "l4", Agent: "docs-bot", State: Granted, Machine: "builder-1", Step: testStep()}
+	v.hold(&Lease{ID: "l4", Agent: "docs-bot", State: Granted, Machine: "builder-1", Step: testStep()})
 	if got := v.admit(leaseOf("new", "lead-bot", "test", Amounts{}), time.Time{}); !strings.Contains(got.reason, "customer holds 3 leases") {
 		t.Errorf("a fourth lease of the customer: %+v, want it to wait on the customer's limit", got)
 	}

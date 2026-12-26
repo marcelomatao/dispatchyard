@@ -29,7 +29,7 @@ type decision struct {
 // calls a model.
 func (v *View) admit(l Lease, now time.Time) decision {
 	agent, customer := 0, 0
-	for _, o := range v.leases {
+	for _, o := range v.open {
 		if o.ID != l.ID && o.State.HoldsRoom() {
 			customer++
 			if o.Agent == l.Agent {
@@ -149,7 +149,7 @@ func (v *View) admitStep(kind string, size Room, now time.Time) decision {
 // the report.
 func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
 	mem, disk = m.Memory.Free, m.Disk.Free
-	for _, l := range v.leases {
+	for _, l := range v.open {
 		if l.Machine != m.Name || !l.State.HoldsRoom() || (l.State != Granted && !l.GrantedAt.After(m.ReportedAt)) {
 			continue
 		}
