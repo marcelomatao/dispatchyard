@@ -251,6 +251,7 @@
           "additionalProperties": false
         },
         "notifier": {"type": "string"},
+        "modelAccounts": {"type": "string"},
         "runners": {
           "type": "object",
           "propertyNames": {"pattern": "^[^/=,\\s]+/[^/=,\\s]+$"},
