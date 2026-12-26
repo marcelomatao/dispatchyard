@@ -11,10 +11,10 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
-	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/server"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 const onlyBuildBot = `[{"agent":"build-bot","kind":"retry-flaky-test","option":"retry"}]`
