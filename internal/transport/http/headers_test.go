@@ -89,6 +89,7 @@ func TestEveryWebResponseCarriesTheSecurityHeaders(t *testing.T) {
 		{name: "events", who: aViewerNow, method: http.MethodGet, target: "/board/events" + q, status: http.StatusOK},
 		{name: "measures", who: aViewerNow, method: http.MethodGet, target: "/board/measures" + q, status: http.StatusOK},
 		{name: "rules", who: aViewerNow, method: http.MethodGet, target: "/board/rules" + q, status: http.StatusOK},
+		{name: "learned", who: aViewerNow, method: http.MethodGet, target: "/board/learned" + q, status: http.StatusOK},
 		{name: "notes", who: aViewerNow, method: http.MethodGet, target: "/board/notes" + q, status: http.StatusOK},
 		{name: "the live route, not live", who: aViewerNow, method: http.MethodGet, target: livePath + q + "&view=agents", status: http.StatusServiceUnavailable},
 		{name: "the event stream, no token", method: http.MethodGet, target: EventsPath, status: http.StatusUnauthorized},

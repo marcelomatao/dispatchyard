@@ -35,8 +35,13 @@ With the Helm chart, it is `leasePolicy.learned_sizes`. A step whose agent asks 
 more than the learned size gets what it asks for, within the same limits. A step
 keeps the room it was granted with, whatever is learned while it runs.
 
-## Going back a version
+## See it, and go back a version
 
-An admin can put any learned value back to the version before it, and further back,
-until nothing is learned and the floor applies again. The broker then learns that
-value anew, only from runs after the rollback.
+The board's **Learned** page shows every value, how many runs stand behind it, why
+it is so and whether the broker uses it. A value from fewer than 30 runs is marked
+**weak**.
+
+An admin can press **Roll back** there to put back the version before it, and go
+further back, until nothing is learned and the floor applies again. The broker
+keeps the last 10 versions. It then learns that value anew, only from runs after the
+rollback.
