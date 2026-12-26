@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
@@ -92,6 +94,14 @@ func (a *Answers) record(ctx context.Context, b blocker.Blocker, id string, v Ve
 func answerer(id string, n int) answer.Answerer {
 	return answer.Answerer{Kind: answer.Rule, Name: fmt.Sprintf("rule %s, version %d", id, n),
 		Issuer: answer.BrokerIssuer, Subject: fmt.Sprintf("%s/%d", id, n), MaxLevel: blocker.LevelA}
+}
+
+// ofAnswerer returns the rule and version that answerer made was from, or
+// false for anyone else's.
+func ofAnswerer(was answer.Reversed) (id string, n int, ok bool) {
+	id, version, found := strings.Cut(was.Subject, "/")
+	n, err := strconv.Atoi(version)
+	return id, n, was.Kind == answer.Rule.String() && found && err == nil
 }
 
 // Sweep answers customer c's open blockers of level A that a rule in force

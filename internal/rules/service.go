@@ -59,21 +59,26 @@ type Version struct {
 	ProposedAt  time.Time
 	ConfirmedBy string
 	ConfirmedAt time.Time
+	// Reversed is how many of its answers people have reversed.
+	Reversed int
 }
 
 // Stored is a rule as the log has it: the version in force, which answers,
-// and the one that waits to be confirmed, which does not. At least one is
-// set.
+// the one that waits to be confirmed, and the one that was in force until
+// people reversed ReversalsToDrop of its answers, which do not. At least one
+// is set.
 type Stored struct {
 	ID      string
 	InForce *Version
 	Waiting *Version
+	Dropped *Version
 }
 
 // Propose records each of rs that customer c does not have already, by an
 // admin or a person who may answer level A. Each waits to be confirmed: a
 // new rule, or a new version of the rule for its kind and repository. A
-// rule that is in force or waits as it is given is left alone, and so is
+// rule that is in force or waits as it is given is left alone (one that was
+// dropped waits again), and so is
 // every rule c has that rs does not name. It records all or, on an error,
 // none, and returns how many wait because of it: ErrForbidden,
 // or ErrInvalid for a rule that breaks the format, two for one kind and
@@ -130,10 +135,10 @@ func (s *Service) Propose(ctx context.Context, by role.Identity, c eventlog.Cust
 // rule's id and 1 when there is none, and whether r is there already.
 func place(have []Stored, v *View, r Rule) (id string, next int, same bool) {
 	for _, h := range have {
-		for _, x := range []*Version{h.InForce, h.Waiting} {
+		for _, x := range []*Version{h.InForce, h.Waiting, h.Dropped} {
 			if x != nil && x.Rule.sameScope(r) {
 				id = h.ID
-				same = same || x.Rule.Equal(r)
+				same = same || x != h.Dropped && x.Rule.Equal(r)
 			}
 		}
 	}
@@ -225,6 +230,9 @@ func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]S
 		if st.Waiting, err = s.openVersion(ctx, c, r.ID, r.Waiting); err != nil {
 			return nil, err
 		}
+		if st.Dropped, err = s.openVersion(ctx, c, r.ID, r.Dropped); err != nil {
+			return nil, err
+		}
 		out = append(out, st)
 	}
 	return out, nil
@@ -240,7 +248,7 @@ func (s *Service) openVersion(ctx context.Context, c eventlog.CustomerID, id str
 	}
 	defer clear(plain)
 	out := &Version{N: x.N, ProposedBy: x.ProposedBy, ProposedAt: x.ProposedAt,
-		ConfirmedBy: x.ConfirmedBy, ConfirmedAt: x.ConfirmedAt}
+		ConfirmedBy: x.ConfirmedBy, ConfirmedAt: x.ConfirmedAt, Reversed: x.Reversed}
 	if err := json.Unmarshal(plain, &out.Rule); err != nil {
 		return nil, fmt.Errorf("%w: version %d of %s does not decode", ErrMalformed, x.N, id)
 	}

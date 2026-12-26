@@ -38,7 +38,7 @@ func TestMeasuresPage(t *testing.T) {
 		measures.BlockedTime: {"Median time an agent sits blocked", "20m", "2 blockers answered",
 			"2026-11-18 09:31 UTC", "2026-12-18 09:31 UTC", "down"},
 		measures.AnsweredWithoutPerson: {"answered without a person", "0%", "2 answers", "up"},
-		measures.AnswersReversed:       {"no data yet", "answer-reversed events", "down"},
+		measures.AnswersReversed:       {"answers later reversed", "0%", "2 answers", "down"},
 		measures.SessionsKilledForMemory: {"killed for memory", "no data yet", "session-ended events",
 			"zero"},
 		measures.CoordinationCalls: {"Model calls an hour", "no data yet", "model calls recorded"},

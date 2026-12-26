@@ -3,6 +3,7 @@ package rules_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -241,5 +242,139 @@ func TestSweepAnswersWhatWaited(t *testing.T) {
 	sweep(1)
 	if _, ok := b.answered(t, site); !ok {
 		t.Error("a blocker raised before its rule was missed")
+	}
+}
+
+// overrule records ana's answer "stop" in place of bl's.
+func (b *broker) overrule(t *testing.T, bl blocker.Blocker) {
+	t.Helper()
+	_, st, err := b.answers.Blocker(t.Context(), bl.Customer, bl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.answers.Reverse(t.Context(), answer.Given{
+		Customer: bl.Customer, BlockerID: bl.ID, Option: "stop", Reason: "it fails each time",
+		By:     answer.PersonAnswerer(operator, "https://id.example.com", "ana"),
+		SignIn: answer.SignIn{Method: answer.OIDC, At: now},
+	}, st.AnswerSeq); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The second of a rule's answers that a person reverses drops the rule: it
+// answers nothing more until a person confirms it again.
+func TestTwoReversalsDropARule(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	byRule := func() (blocker.Blocker, bool) {
+		t.Helper()
+		bl := b.raise(t, "acme", nil)
+		ok, err := b.byRule.Answer(t.Context(), bl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bl, ok
+	}
+	stored := func() rules.Stored {
+		t.Helper()
+		all, err := b.rules.List(t.Context(), "acme")
+		if err != nil || len(all) != 1 || all[0].ID != id {
+			t.Fatalf("List = %+v, %v", all, err)
+		}
+		return all[0]
+	}
+	first, _ := byRule()
+	second, _ := byRule()
+	third, _ := byRule()
+	b.overrule(t, first)
+	if st := stored(); st.InForce == nil || st.InForce.Reversed != 1 {
+		t.Fatalf("after one reversal: %+v", st)
+	}
+	b.overrule(t, second)
+	if st := stored(); st.InForce != nil || st.Dropped == nil || st.Dropped.Reversed != rules.ReversalsToDrop {
+		t.Fatalf("after two reversals: %+v", st)
+	}
+	open, ok := byRule()
+	if ok {
+		t.Error("a dropped rule answers")
+	}
+	b.overrule(t, third) // counts against nothing
+
+	// The same rule can be proposed again, and only a person's yes to it
+	// puts it back, counting from none.
+	if n, err := b.rules.Propose(t.Context(), admin, "acme", []rules.Rule{retry}); err != nil || n != 1 {
+		t.Fatalf("Propose = %d, %v", n, err)
+	}
+	st := stored()
+	if st.Waiting == nil || st.Waiting.N != 2 || st.Dropped == nil {
+		t.Fatalf("proposed again: %+v", st)
+	}
+	if ok, err := b.byRule.Answer(t.Context(), open); ok || err != nil {
+		t.Errorf("a rule that waits answers: %v, %v", ok, err)
+	}
+	if err := b.rules.Confirm(t.Context(), operator, "acme", id, 2); err != nil {
+		t.Fatal(err)
+	}
+	if st := stored(); st.InForce == nil || st.InForce.Reversed != 0 || st.Dropped != nil {
+		t.Errorf("confirmed again: %+v", st)
+	}
+	if ok, err := b.byRule.Answer(t.Context(), open); !ok || err != nil {
+		t.Errorf("the rule in force again: %v, %v", ok, err)
+	}
+}
+
+// Reversing a person's answer counts against no rule, and a view restored
+// from its snapshot counts on from where it was.
+func TestReversalsCountOnlyAgainstTheRulesOwnAnswers(t *testing.T) {
+	b := newBroker(t)
+	b.confirm(t, "acme", retry)
+	for range 3 {
+		bl := b.raise(t, "acme", nil)
+		if _, err := b.answers.Answer(t.Context(), answer.Given{
+			Customer: "acme", BlockerID: bl.ID, Option: "retry",
+			By:     answer.PersonAnswerer(operator, "https://id.example.com", "ana"),
+			SignIn: answer.SignIn{Method: answer.OIDC, At: now},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		b.overrule(t, bl)
+	}
+	all, err := b.rules.List(t.Context(), "acme")
+	if err != nil || all[0].InForce == nil || all[0].InForce.Reversed != 0 {
+		t.Fatalf("List = %+v, %v", all, err)
+	}
+	for i := range 2 {
+		bl := b.raise(t, "acme", nil)
+		if ok, err := b.byRule.Answer(t.Context(), bl); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		b.overrule(t, bl)
+		events, err := b.store.Read(t.Context(), "acme", 1, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// One view reads every event, the other starts from a snapshot
+		// halfway.
+		whole, half := rules.NewView(), rules.NewView()
+		for n, e := range events {
+			if n == len(events)-2 {
+				snap, err := half.Snapshot()
+				if err != nil {
+					t.Fatal(err)
+				}
+				half = rules.NewView()
+				if err := half.Restore(snap); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := errors.Join(whole.Apply(e), half.Apply(e)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		x, _ := whole.Snapshot()
+		y, _ := half.Snapshot()
+		if !bytes.Equal(x, y) {
+			t.Errorf("after %d reversals the restored view is %s, want %s", i+1, y, x)
+		}
 	}
 }

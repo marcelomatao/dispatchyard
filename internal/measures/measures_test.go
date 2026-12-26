@@ -90,7 +90,7 @@ func TestComputeOnAnEmptyLog(t *testing.T) {
 		CoordinationCalls: Down, BlockedTime: Down, AnsweredWithoutPerson: Up, AnswersReversed: Down,
 		SessionsKilledForMemory: Zero, QuotaUnused: Down, MachineUseQueued: Up,
 	}
-	recorded := []string{BlockedTime, AnsweredWithoutPerson}
+	recorded := []string{BlockedTime, AnsweredWithoutPerson, AnswersReversed}
 	for key, m := range ms {
 		if m.Name == "" || m.Of == "" || m.Direction != wantDir[key] || m.Window != window {
 			t.Errorf("%s = %+v, want a name, what it counts, direction %v and the window", key, m, wantDir[key])
@@ -123,6 +123,10 @@ func TestComputeBlockers(t *testing.T) {
 	l.add("acme", agentsession.TypeStale, "s1", "broker", t0.Add(5*h))      // carries no reason
 	l.blocked("acme", "b-late", window.To.Add(-h), h, "agent:lead-bot")     // answered at To: after it
 	l.blocked("acme", "b-edge", window.From.Add(-h), h, "agent:lead-bot")   // answered at From: in it
+	l.add("acme", blocker.ReversedType, "b1", "person:ana", t0.Add(6*h))
+	l.add("acme", blocker.ReversedType, "b1", "person:bo", t0.Add(7*h))          // the same answer, once
+	l.add("acme", blocker.ReversedType, "b-before", "person:ana", t0.Add(6*h))   // answered before the window
+	l.add("acme", blocker.ReversedType, "b2", "person:ana", window.To.Add(24*h)) // reversed since
 
 	ms := compute(t, l, "acme", window)
 	// 1h (b-edge), 10m, 20m, 30m, 3h: the median is 30m.
@@ -132,6 +136,10 @@ func TestComputeBlockers(t *testing.T) {
 	// b1, b3 and b-edge without a person, b-across and b2 by one.
 	if m := ms[AnsweredWithoutPerson]; !m.HasValue || m.Count != 5 || m.Unit != Share || m.Value != 0.6 {
 		t.Errorf("answered without a person = %+v, want 0.6 over 5 answers", m)
+	}
+	// b1 and b2.
+	if m := ms[AnswersReversed]; !m.HasValue || m.Count != 5 || m.Unit != Share || m.Value != 0.4 {
+		t.Errorf("answers reversed = %+v, want 0.4 of 5 answers", m)
 	}
 	if m := ms[SessionsKilledForMemory]; m.HasValue || m.FedBy == "" {
 		t.Errorf("sessions killed for memory = %+v, want no data yet: a stale session gives no reason", m)

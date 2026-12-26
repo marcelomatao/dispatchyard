@@ -8,12 +8,17 @@ import (
 	"slices"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
-// View is one customer's rules that are in force or wait to be confirmed,
-// built from the log. What each says stays sealed in it. Make one with
+// ReversalsToDrop is how many answers of one version of a rule people
+// reverse before it answers nothing more.
+const ReversalsToDrop = 2
+
+// View is one customer's rules that are in force, wait to be confirmed or
+// were dropped, built from the log. What each says stays sealed in it. Make one with
 // NewView. It is a views.View: it changes only by Apply.
 type View struct {
 	byID map[string]entry
@@ -24,7 +29,7 @@ type View struct {
 var _ views.View = (*View)(nil)
 
 // entry is one rule as the view and its snapshot keep it. At least one of
-// InForce and Waiting is set.
+// InForce, Waiting and Dropped is set, and never both InForce and Dropped.
 type entry struct {
 	ID string `json:"id"`
 	// Seq is where the rule was first proposed, which orders the rules.
@@ -33,6 +38,10 @@ type entry struct {
 	Last    int      `json:"last"`
 	InForce *version `json:"in_force,omitempty"`
 	Waiting *version `json:"waiting,omitempty"`
+	// Dropped was in force until ReversalsToDrop of its answers were
+	// reversed. It stays, so that people see why the rule stopped, until
+	// another version is confirmed or the rule is removed.
+	Dropped *version `json:"dropped,omitempty"`
 }
 
 // version is one version of a rule.
@@ -43,6 +52,8 @@ type version struct {
 	ProposedAt  time.Time `json:"proposed_at"`
 	ConfirmedBy string    `json:"confirmed_by,omitempty"`
 	ConfirmedAt time.Time `json:"confirmed_at,omitzero"`
+	// Reversed is how many of its answers people have reversed.
+	Reversed int `json:"reversed,omitempty"`
 }
 
 // NewView returns an empty view.
@@ -54,6 +65,8 @@ func NewView() *View { return &View{byID: make(map[string]entry)} }
 func (v *View) Apply(e eventlog.Event) error {
 	switch e.Type {
 	case ProposedType, ConfirmedType, RejectedType, RemovedType:
+	case answer.ReversedType:
+		return v.reversed(e)
 	default:
 		return nil
 	}
@@ -85,19 +98,44 @@ func (v *View) Apply(e eventlog.Event) error {
 	case ConfirmedType:
 		w := *r.Waiting
 		w.ConfirmedBy, w.ConfirmedAt = by, e.Time.UTC()
-		r.InForce, r.Waiting = &w, nil
+		r.InForce, r.Waiting, r.Dropped = &w, nil, nil
 	case RejectedType:
 		r.Waiting = nil
 	case RemovedType:
-		r.InForce, r.Waiting = nil, nil
+		r.InForce, r.Waiting, r.Dropped = nil, nil, nil
 	}
-	if r.InForce == nil && r.Waiting == nil {
+	if r.empty() {
 		delete(v.byID, d.ID)
 		return nil
 	}
 	v.byID[d.ID] = r
 	return nil
 }
+
+// reversed counts a person's reversal against the rule version whose answer
+// it replaces, and drops that version at ReversalsToDrop. A reversal of
+// anyone else's answer, or of a version no longer in force, changes nothing.
+func (v *View) reversed(e eventlog.Event) error {
+	was, err := answer.ReversedOf(e)
+	if err != nil {
+		return malformedf(e, "%v", err)
+	}
+	id, n, ok := ofAnswerer(was)
+	r := v.byID[id]
+	if !ok || r.InForce == nil || r.InForce.N != n {
+		return nil
+	}
+	x := *r.InForce
+	x.Reversed++
+	r.InForce = &x
+	if x.Reversed >= ReversalsToDrop {
+		r.InForce, r.Dropped = nil, &x
+	}
+	v.byID[id], v.changed = r, e.Seq
+	return nil
+}
+
+func (r entry) empty() bool { return r.InForce == nil && r.Waiting == nil && r.Dropped == nil }
 
 // entries returns the rules in the order they were first proposed.
 func (v *View) entries() []entry {
@@ -122,7 +160,7 @@ func (v *View) Restore(b []byte) error {
 	}
 	byID := make(map[string]entry, len(snap.Rules))
 	for _, r := range snap.Rules {
-		if _, ok := byID[r.ID]; ok || r.InForce == nil && r.Waiting == nil {
+		if _, ok := byID[r.ID]; ok || r.empty() {
 			return fmt.Errorf("rules: restore: %s is in the snapshot twice or has no version", r.ID)
 		}
 		byID[r.ID] = r
