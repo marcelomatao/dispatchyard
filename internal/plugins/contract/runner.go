@@ -93,8 +93,8 @@ func Runner(t *testing.T, conn grpc.ClientConnInterface, machine string) {
 
 // SignedOnce checks that a step that an agent of customer signed with key runs
 // once on machine, though two runners are sent it: first and second, each one
-// broker's, both granted the key.
-func SignedOnce(t *testing.T, first, second grpc.ClientConnInterface, customer, machine string, key ed25519.PrivateKey) {
+// broker's, both granted the key. It returns the signature's mark.
+func SignedOnce(t *testing.T, first, second grpc.ClientConnInterface, customer, machine string, key ed25519.PrivateKey) (mark string) {
 	t.Helper()
 	step := stepsign.Step{Lease: "lse_ONCE_" + rand.Text()[:8], Machine: machine, Argv: []string{"true"}}
 	s := stepsign.Sign(key, step, time.Now())
@@ -113,6 +113,7 @@ func SignedOnce(t *testing.T, first, second grpc.ClientConnInterface, customer, 
 		t.Fatalf("a signed step: %v", err)
 	}
 	refused(t, "a signed step sent to the machine's other runner", send(second), codes.PermissionDenied)
+	return s.Mark()
 }
 
 // startLong starts a step under lease that runs until it is stopped, and

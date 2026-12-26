@@ -8,13 +8,11 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/types/known/durationpb"
-	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -60,17 +58,15 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.Plugins[0].Grants["step_keys"] = "acme=" + plugins.PublicKeyText(pub)
-		contract.SignedOnce(t, plugintest.Start(t, a).Conn, plugintest.Start(t, a).Conn, "acme", node, key)
+		mark := contract.SignedOnce(t, plugintest.Start(t, a).Conn, plugintest.Start(t, a).Conn, "acme", node, key)
 		// The mark's job is finished at once, so the cluster deletes it in time.
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
-			jobs, err := cfg.client.BatchV1().Jobs(ns).List(t.Context(), metav1.ListOptions{LabelSelector: labelManaged + "=dispatchyard"})
-			if err == nil && slices.ContainsFunc(jobs.Items, func(j batchv1.Job) bool {
-				return strings.HasPrefix(j.Name, "dy-used-") && j.Status.CompletionTime != nil
-			}) {
+			j, err := cfg.client.BatchV1().Jobs(ns).Get(t.Context(), "dy-used-"+mark, metav1.GetOptions{})
+			if err == nil && j.Status.CompletionTime != nil {
 				return
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("no mark's job finished: %v", err)
+				t.Fatalf("the mark's job did not finish: %+v, %v", j.Status, err)
 			}
 		}
 	})
