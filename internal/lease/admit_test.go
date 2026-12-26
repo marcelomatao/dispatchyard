@@ -240,3 +240,17 @@ func TestAStaleMachineGetsNoGrant(t *testing.T) {
 		t.Fatalf("Admit after a fresh report = %d, %v; want 1", n, err)
 	}
 }
+
+// A quota that has reset since its last report is all there: an account that
+// ran out is used again without another report.
+func TestAdmitUsesAQuotaThatHasReset(t *testing.T) {
+	v := NewView()
+	applyAll(t, v, []eventlog.Event{accountReport(t, "a1", 100, 10)}) // it resets an hour after t0
+	call := leaseOf("l", "a", "model_call", Amounts{})
+	if got := v.admit(call, t0.Add(59*time.Minute)); got.account != "" {
+		t.Errorf("before the reset: %+v", got)
+	}
+	if got := v.admit(call, t0.Add(time.Hour)); got.account != "a1" {
+		t.Errorf("after the reset: %+v, want a1", got)
+	}
+}
