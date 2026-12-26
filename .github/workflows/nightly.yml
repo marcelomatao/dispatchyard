@@ -3,6 +3,8 @@
 #                 with a Postgres for the target that damages stored events
 #                 (scripts/fuzz.sh finds them, so a new one needs no change
 #                 here); a failing input is printed in the log
+#   nightly-load  the load test (test/load), two brokers and one local one; a
+#                 missed target fails the job, and the report is in the log
 name: nightly
 
 on:
@@ -12,6 +14,9 @@ on:
     inputs:
       fuzztime:
         description: "time per fuzz target, any go test -fuzztime value (default 5m)"
+        required: false
+      loadtime:
+        description: "how long the load test runs on two brokers, such as 5h (default 45m)"
         required: false
 
 permissions:
@@ -49,3 +54,35 @@ jobs:
           FUZZTIME: ${{ inputs.fuzztime }}
           DISPATCHYARD_TEST_POSTGRES_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
         run: scripts/fuzz.sh "${FUZZTIME:-5m}"
+
+  # The load test, for longer than a pull request can wait and shorter than
+  # the day it runs before a release: enough to see a call that fails, one that
+  # is slow, or a broker that holds too much. A run this short is not judged by
+  # how its memory grows, but its report has it.
+  nightly-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    services:
+      postgres:
+        # Pinned by its image index's digest; the same Postgres harness.yml uses.
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Two brokers on Postgres
+        env:
+          LOADTIME: ${{ inputs.loadtime }}
+          DISPATCHYARD_TEST_POSTGRES_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+        run: go run ./test/load -duration "${LOADTIME:-45m}"
+      - name: One local broker
+        run: go run ./test/load -local -duration 10m
