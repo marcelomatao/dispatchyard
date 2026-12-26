@@ -73,6 +73,7 @@ func configured(t *testing.T, f *fakeBao) *Vault {
 	_, err := v.Configure(t.Context(), &pluginv1.ConfigureRequest{Grants: []*pluginv1.Grant{
 		{Need: "address", Value: srv.URL}, {Need: "token", Value: "plugin-token"},
 		{Need: "accounts", Value: string(accounts)}, {Need: "secrets", Value: "secret/dispatchyard"},
+		{Need: "keys_through_broker", Value: "yes"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +105,25 @@ func TestIssueKeyWrapsTheKey(t *testing.T) {
 
 // Each customer's account has its own engine, and one with none of its own
 // has the engine every customer shares.
+func TestIssueKeyIsRefusedUnlessGranted(t *testing.T) {
+	for _, grant := range []string{"", "no"} {
+		f := &fakeBao{}
+		v := configured(t, f)
+		cfg, err := configure(map[string]string{"address": v.cfg.bao.base.String(), "token": "plugin-token",
+			"accounts": `{"openai":"openai/creds/step"}`, "secrets": "secret/dispatchyard", "keys_through_broker": grant})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.cfg = cfg
+		if _, err := v.IssueKey(t.Context(), &vaultv1.IssueKeyRequest{Account: "openai"}); code(err) != codes.PermissionDenied || f.log() != "" {
+			t.Errorf("granted %q: %v, and OpenBao was asked %q; want PermissionDenied and nothing", grant, err, f.log())
+		}
+		if _, err := v.RevokeKey(t.Context(), &vaultv1.RevokeKeyRequest{KeyId: "openai/creds/step/L1"}); err != nil {
+			t.Errorf("granted %q: a step's own key is not revoked: %v", grant, err)
+		}
+	}
+}
+
 func TestIssueKeyUsesTheCustomersEngine(t *testing.T) {
 	f := &fakeBao{}
 	v := configured(t, f)
@@ -216,15 +236,16 @@ func TestConfigureRefuses(t *testing.T) {
 		t.Fatalf("configure(good) = %v", err)
 	}
 	for name, change := range map[string]func(map[string]string){
-		"http off loopback":    func(g map[string]string) { g["address"] = "http://bao.example.com:8200" },
-		"a path in address":    func(g map[string]string) { g["address"] = "https://bao.example.com/v1" },
-		"no token":             func(g map[string]string) { g["token"] = "" },
-		"accounts not JSON":    func(g map[string]string) { g["accounts"] = "openai" },
-		"an engine under sys":  func(g map[string]string) { g["accounts"] = `{"openai":"sys/wrapping/unwrap"}` },
-		"an engine with ..":    func(g map[string]string) { g["accounts"] = `{"openai":"openai/../sys/x"}` },
-		"an account's name":    func(g map[string]string) { g["accounts"] = `{"Open AI":"openai/creds/step"}` },
-		"an account of no one": func(g map[string]string) { g["accounts"] = `{"/openai":"openai/creds/step"}` },
-		"secrets with no path": func(g map[string]string) { g["secrets"] = "secret" },
+		"http off loopback":                func(g map[string]string) { g["address"] = "http://bao.example.com:8200" },
+		"a path in address":                func(g map[string]string) { g["address"] = "https://bao.example.com/v1" },
+		"no token":                         func(g map[string]string) { g["token"] = "" },
+		"accounts not JSON":                func(g map[string]string) { g["accounts"] = "openai" },
+		"an engine under sys":              func(g map[string]string) { g["accounts"] = `{"openai":"sys/wrapping/unwrap"}` },
+		"an engine with ..":                func(g map[string]string) { g["accounts"] = `{"openai":"openai/../sys/x"}` },
+		"an account's name":                func(g map[string]string) { g["accounts"] = `{"Open AI":"openai/creds/step"}` },
+		"an account of no one":             func(g map[string]string) { g["accounts"] = `{"/openai":"openai/creds/step"}` },
+		"keys through the broker, perhaps": func(g map[string]string) { g["keys_through_broker"] = "true" },
+		"secrets with no path":             func(g map[string]string) { g["secrets"] = "secret" },
 	} {
 		g := map[string]string{}
 		for k, v := range good {

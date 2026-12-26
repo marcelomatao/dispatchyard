@@ -182,7 +182,8 @@ type Settings struct {
 	// VaultAddress is the vault's address as steps reach it, where
 	// dispatchyard exec trades a model call's wrapped key for the key:
 	// https, or http on a loopback address only. With vault_plugin set
-	// and no vault_address, model calls start with no key.
+	// and no vault_address, the broker asks for no keys: a step gets its
+	// own from the vault, or starts with none.
 	VaultAddress string `json:"vault_address"`
 	// NotifierPlugin is the name, in plugins_file, of the notifier plugin
 	// that tells people of each blocker only a person may answer, in

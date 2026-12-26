@@ -6,12 +6,11 @@ It gives the broker two things:
 - **The broker's own secrets.** In cluster mode, the key the broker signs
   answers with and its database password can come from OpenBao instead of
   files and settings on the broker's machine.
-- **Keys for model accounts, one per lease.** For each model account, an
+- **An end to each model key with its lease.** For each model account, an
   OpenBao secrets engine makes a new key on demand, with a lease of its own.
-  The plugin reads a new key for a lease and wraps it at once in a
-  single-use token, so only the wrap leaves the plugin. The step trades the
-  wrap at OpenBao for the key, and the key is revoked when its lease ends.
-  An engine whose keys never expire is refused.
+  Each step signs in to OpenBao as its agent and reads its own key there, so
+  the broker never has one to give away. The plugin revokes the key when its
+  lease ends. A key that never expires is refused.
 
 ## Set up OpenBao
 
@@ -37,14 +36,13 @@ Give the plugin a token with this policy and no other, changing the paths to
 yours:
 
 ```hcl
-path "openai/creds/step"                     { capabilities = ["read"] }
 path "secret/data/dispatchyard/*"            { capabilities = ["read"] }
-path "sys/wrapping/wrap"                     { capabilities = ["update"] }
 path "sys/leases/revoke/openai/creds/step/*" { capabilities = ["update"] }
 ```
 
 The last line lets the plugin revoke the keys of that engine and no other
-lease: give one for each model account's engine.
+lease: give one for each model account's engine. The plugin's token cannot
+make a key.
 
 ## Approve the plugin
 
@@ -81,6 +79,10 @@ The broker tells the plugin whose lease a key is for. A customer's own
 entry wins over one with no customer, and an account that only another
 customer has is refused.
 
+The grant `keys_through_broker` is not set here, so the plugin refuses to
+make a key for the broker. [Keys through the broker](#keys-through-the-broker)
+says when to set it.
+
 Then name the plugin in the broker's settings, and leave out what it
 provides:
 
@@ -99,58 +101,8 @@ It starts the plugin before anything else and stops it when it stops.
 
 ## Keys for model calls
 
-Name the address where steps reach OpenBao in the broker's settings too:
-
-```json
-{
-  "vault_plugin": "openbao",
-  "vault_address": "https://bao.example.com:8200"
-}
-```
-
-`vault_address` is https, or http on a loopback address only. Without it,
-model calls start with no key.
-
-An agent runs a model call's step with `dispatchyard exec`, naming its
-lease and the broker. On a cluster's broker it signs in with its own access
-token, the one it uses for the MCP tools, from a file:
-
-```sh
-dispatchyard exec --lease "$LEASE_ID" \
-  --broker https://dispatchyard.example.com --token-file /run/agent/token \
-  --key-env OPENAI_API_KEY=api_key -- python eval.py
-```
-
-On a local broker it gives the MCP socket instead, with
-`--broker-socket PATH`. `exec` asks the broker to start the lease, which
-only the agent that holds it may do. The broker asks the plugin for a new
-key for the lease's model account and passes on its wrap, a single-use token
-that is good for two minutes. `exec` trades the wrap at `vault_address` for
-the key and runs the command with the key in its environment: each of the
-key's text fields as `DISPATCHYARD_KEY_` and the field's name in capitals,
-or under the names `--key-env NAME=FIELD` gives. If the key cannot be had,
-the command does not run.
-
-`--key-env` takes no name that decides what the command runs, such as
-`PATH` or `LD_PRELOAD`, and the command gets no other key's
-`DISPATCHYARD_KEY_` variables.
-
-The broker records the key's id at OpenBao, never the key or its wrap, and
-revokes the key once the lease is released, whether by its agent, by its
-owner or because its grant lapsed. A key OpenBao does not revoke is tried
-again, waiting longer each time, up to an hour; the broker's log names it.
-The model never sees the key: it is not in any MCP tool's result, and the
-wrap reaches only `exec`.
-
-The wrap passes through the broker on its way to `exec`, so a broker that
-was taken over could trade it first. `exec` would then fail to trade it,
-and says so: treat that as a sign the broker was tampered with. To leave the
-broker no key to take, let steps get their keys themselves, below.
-
-### Steps that get their keys themselves
-
-A step can sign in to OpenBao as its agent and read its key there. The
-broker is told only the key's id, which is no secret, to record it and to
+A model call's step signs in to OpenBao as its agent and reads its key there.
+The broker is told only the key's id, which is no secret, to record it and to
 revoke the key once the lease is released.
 
 1. Let OpenBao check your agents' tokens, with the issuer that signs them:
@@ -174,11 +126,7 @@ revoke the key once the lease is released.
 
    A key ends with the sign-in it was made under, so `token_ttl` is the
    longest a step's key works.
-3. Take the lines `path "ENGINE/creds/..." { capabilities = ["read"] }` and
-   `sys/wrapping/wrap` out of the plugin's policy. Keep the ones that revoke.
-   From then on the broker can issue no key, and a step that asks it for one
-   gets none and does not run.
-4. Run the step with a token whose audience is OpenBao's:
+3. Run the step with a token whose audience is OpenBao's:
 
    ```sh
    dispatchyard exec --lease "$LEASE_ID" \
@@ -187,6 +135,14 @@ revoke the key once the lease is released.
      --vault-token-file /run/agent/vault-token --vault-role acme-step \
      --key-env OPENAI_API_KEY=api_key -- python eval.py
    ```
+
+The command gets the key in its environment: each of the key's text fields
+as `DISPATCHYARD_KEY_` and the field's name in capitals, or under the names
+`--key-env NAME=FIELD` gives. If the key cannot be had, the command does not
+run. `--key-env` takes no name that decides what the command runs, such as
+`PATH` or `LD_PRELOAD`, and the command gets no other key's
+`DISPATCHYARD_KEY_` variables. The model never sees the key: it is not in any
+MCP tool's result.
 
 `exec` gets the key first and then starts the lease. If the lease does not
 start, it gives up its sign-in, which revokes the key, and the command does
@@ -197,10 +153,57 @@ OpenBao does not know about leases: an agent that signs in without `exec` can
 make keys with no lease. Compare its audit log with the broker's log, which
 records each lease's key id, to find such keys.
 
-### When a start goes wrong
+The broker records the key's id at OpenBao, never the key, and revokes the
+key once the lease is released, whether by its agent, by its owner or because
+its grant lapsed. A key OpenBao does not revoke is tried again, waiting longer
+each time, up to an hour; the broker's log names it.
 
-A lease starts once. If its start's answer is lost on the way, its wrap is
-lost with it: release the lease and ask for a new one.
+## Keys through the broker
+
+A broker can instead ask the plugin for each step's key. This suits one
+person's own machine, where nothing signs the agent in to OpenBao. **The
+broker can then get a key of any account the plugin has,** so whoever takes
+over the broker can too. Do not use it on a cluster.
+
+1. Grant the plugin `"keys_through_broker": "yes"`.
+2. Add to the plugin's policy, for each account's engine:
+
+   ```hcl
+   path "openai/creds/step" { capabilities = ["read"] }
+   path "sys/wrapping/wrap" { capabilities = ["update"] }
+   ```
+
+3. Name the address where steps reach OpenBao in the broker's settings, which
+   is https, or http on a loopback address only:
+
+   ```json
+   {
+     "vault_plugin": "openbao",
+     "vault_address": "https://bao.example.com:8200"
+   }
+   ```
+
+`exec` then asks the broker to start the lease, which only the agent that
+holds it may do. The broker asks the plugin for a new key, and the plugin
+reads one and wraps it at once in a single-use token, good for two minutes.
+`exec` trades the wrap at `vault_address` for the key:
+
+```sh
+dispatchyard exec --lease "$LEASE_ID" --key-from-broker \
+  --broker https://dispatchyard.example.com --token-file /run/agent/token \
+  --key-env OPENAI_API_KEY=api_key -- python eval.py
+```
+
+From a cluster's broker, `exec` takes a key only with `--key-from-broker`. On
+a local broker, give the MCP socket instead, with `--broker-socket PATH`;
+that flag is then not needed. When a wrap cannot be traded, `exec` says so:
+someone may have traded it first, so treat it as a sign that the broker was
+tampered with.
+
+## When a start goes wrong
+
+A lease starts once. If its start's answer is lost on the way, release
+the lease and ask for a new one.
 
 A model call's lease is granted only once its model account has reported
 the room it has left.

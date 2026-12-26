@@ -134,8 +134,13 @@ func TestExecStartsAtAClustersBroker(t *testing.T) {
 	if err := os.WriteFile(tok, []byte("agent-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, code := execInAProcess(t, "--lease", "lse_ok", "--broker", srv.URL, "--token-file", tok, "--ca-file", ca, "--", "env")
+	out, code := execInAProcess(t, "--lease", "lse_ok", "--broker", srv.URL, "--token-file", tok, "--ca-file", ca, "--key-from-broker", "--", "env")
 	if code != 0 || !strings.Contains(out, "DISPATCHYARD_KEY_PASSWORD=pw-of-the-step\n") || strings.Contains(out, "agent-token") {
 		t.Fatalf("exec: exit %d:\n%s", code, out)
+	}
+	// It takes the broker's key only when it is told to.
+	out, code = execInAProcess(t, "--lease", "lse_ok", "--broker", srv.URL, "--token-file", tok, "--ca-file", ca, "--", "env")
+	if code != 1 || !strings.Contains(out, "--key-from-broker") || strings.Contains(out, "pw-of-the-step") {
+		t.Errorf("exec with no --key-from-broker: exit %d:\n%s", code, out)
 	}
 }
