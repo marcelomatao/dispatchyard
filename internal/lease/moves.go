@@ -15,10 +15,22 @@ func (s *Service) Grant(ctx context.Context, c eventlog.CustomerID, id, machine,
 	if (machine == "") == (account == "") {
 		return Lease{}, fmt.Errorf("%w: a grant holds one machine or one account", ErrInvalid)
 	}
-	return s.move(ctx, c, id, Granted, func(Lease) eventlog.Event {
-		now := s.clock()
-		return granted(c, id, machine, account, now.Add(s.lapse), now)
-	})
+	var out Lease
+	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
+		l, ok := v.Lease(id)
+		switch {
+		case !ok:
+			return nil, ErrNoLease
+		case !l.State.CanMoveTo(Granted):
+			return nil, fmt.Errorf("%w: lease %s is %s, not to be %s", ErrMove, id, l.State, Granted)
+		}
+		now, d := s.clock(), decision{machine: machine, account: account, room: v.size(l)}
+		return []eventlog.Event{granted(c, id, d, now.Add(s.lapse), now)}, nil
+	}, func(v *View) { out, _ = v.Lease(id) })
+	if err != nil {
+		return Lease{}, fmt.Errorf("lease: %s: %w", Granted, err)
+	}
+	return out, nil
 }
 
 // Start moves customer c's granted lease id to running, by actor: its
@@ -46,7 +58,7 @@ func (s *Service) StartOn(ctx context.Context, c eventlog.CustomerID, machine, i
 		if !l.State.CanMoveTo(Running) {
 			return nil, fmt.Errorf("%w: lease %s is %s, not to be %s", ErrMove, id, l.State, Running)
 		}
-		limit = v.policy.size(l.Step.Kind, l.Estimate)
+		limit = Amounts{MemoryBytes: l.Room.MemoryBytes, DiskBytes: l.Room.DiskBytes}
 		return []eventlog.Event{started(c, "machine:"+machine, id, s.clock())}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
@@ -163,7 +175,7 @@ func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, machine, 
 		case l.State != Granted:
 			return nil, fmt.Errorf("%w: lease %s is %s, not granted", ErrMove, id, l.State)
 		}
-		limit = v.policy.size(l.Step.Kind, l.Estimate)
+		limit = Amounts{MemoryBytes: l.Room.MemoryBytes, DiskBytes: l.Room.DiskBytes}
 		return []eventlog.Event{started(h.Customer, "runner:"+runner, id, s.clock())}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {

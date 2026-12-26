@@ -12,6 +12,8 @@ import (
 // to grant it on, or, when neither is set, why it waits.
 type decision struct {
 	machine, account, reason string
+	// room is what is held on the machine for the step.
+	room Room
 }
 
 // admit decides, in code alone, whether lease l can be granted now and
@@ -40,7 +42,7 @@ func (v *View) admit(l Lease, now time.Time) decision {
 	if l.Step.Kind == "model_call" {
 		return v.admitCall(now)
 	}
-	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate), now)
+	return v.admitStep(v.size(l), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
@@ -71,7 +73,7 @@ func (v *View) admitCall(now time.Time) decision {
 // among those not tight that have size free and stay below the tight line
 // with it. A machine whose last report is older than the policy's
 // StaleAfter is passed over: its agent may have stopped.
-func (v *View) admitStep(size Amounts, now time.Time) decision {
+func (v *View) admitStep(size Room, now time.Time) decision {
 	machines := v.resources.Machines()
 	if len(machines) == 0 {
 		return decision{reason: "no machine has reported its room"}
@@ -101,7 +103,7 @@ func (v *View) admitStep(size Amounts, now time.Time) decision {
 	}
 	switch {
 	case best != "":
-		return decision{machine: best}
+		return decision{machine: best, room: size}
 	case !anyFresh:
 		return decision{reason: fmt.Sprintf("no machine has reported its room in the last %s", v.policy.StaleAfter)}
 	case !anyEased:
@@ -121,9 +123,8 @@ func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
 		if l.Machine != m.Name || !l.State.HoldsRoom() || (l.State != Granted && !l.GrantedAt.After(m.ReportedAt)) {
 			continue
 		}
-		s := v.policy.size(l.Step.Kind, l.Estimate)
-		mem -= min(mem, s.MemoryBytes)
-		disk -= min(disk, s.DiskBytes)
+		mem -= min(mem, l.Room.MemoryBytes)
+		disk -= min(disk, l.Room.DiskBytes)
 	}
 	return mem, disk
 }

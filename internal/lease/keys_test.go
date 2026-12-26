@@ -142,7 +142,7 @@ func TestViewRefusesKeyEventsThatDisagree(t *testing.T) {
 	step.Kind = "model_call"
 	for _, e := range []eventlog.Event{
 		requested(h, "lse_1", step, Amounts{}, "", at),
-		granted(acme, "lse_1", "", "anthropic-main", at.Add(time.Minute), at),
+		granted(acme, "lse_1", decision{account: "anthropic-main"}, at.Add(time.Minute), at),
 	} {
 		if err := v.Apply(e); err != nil {
 			t.Fatal(err)

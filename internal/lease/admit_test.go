@@ -63,7 +63,7 @@ func TestAdmit(t *testing.T) {
 				}
 			},
 			lease: leaseOf("l", "a", "test", Amounts{}),
-			want:  decision{machine: "big"},
+			want:  decision{machine: "big", room: Room{MemoryBytes: 4 * gib, DiskBytes: 5 * gib}},
 		},
 		{
 			name: "a tight machine is never used",
@@ -74,7 +74,7 @@ func TestAdmit(t *testing.T) {
 				}
 			},
 			lease: leaseOf("l", "a", "test", Amounts{}),
-			want:  decision{machine: "ok"},
+			want:  decision{machine: "ok", room: Room{MemoryBytes: 4 * gib, DiskBytes: 5 * gib}},
 		},
 		{
 			name: "every machine tight",
@@ -192,7 +192,7 @@ func TestAdmitNeverPassesABand(t *testing.T) {
 			id := "g" + string(rune('a'+k))
 			applyAll(t, v, []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, "", t0.Add(time.Second))})
 			if d := v.admit(Lease{ID: id, Agent: "x", Step: testStep(), State: Requested}, time.Time{}); d.machine != "" {
-				applyAll(t, v, []eventlog.Event{granted(acme, id, d.machine, "", t0.Add(time.Hour), t0.Add(2*time.Second))})
+				applyAll(t, v, []eventlog.Event{granted(acme, id, d, t0.Add(time.Hour), t0.Add(2*time.Second))})
 			}
 		}
 		l := leaseOf("new", "y", []string{"build", "test", "render"}[r.IntN(3)], Amounts{MemoryBytes: uint64(r.IntN(16)) * gib})
