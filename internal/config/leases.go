@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
@@ -57,6 +59,39 @@ type leasePolicyFile struct {
 	LearnedPlacement  []string               `json:"learned_placement"`
 	LearnedQuota      bool                   `json:"learned_quota"`
 	Models            map[string]modelsEntry `json:"models"`
+	Customers         map[string]limitsEntry `json:"customers"`
+}
+
+// limitsEntry is one customer's own limits in the lease policy file.
+type limitsEntry struct {
+	LeasesPerAgent    *int `json:"leases_per_agent"`
+	LeasesPerCustomer *int `json:"leases_per_customer"`
+	QueuedPerAgent    *int `json:"queued_per_agent"`
+	QueuedPerCustomer *int `json:"queued_per_customer"`
+}
+
+// limits checks customer c's entry and returns its limits.
+func (e limitsEntry) limits(probs *problems, where, c string) lease.Limits {
+	if !customer.ValidID(eventlog.CustomerID(c)) {
+		probs.invalidf("%s: customers: %q is not a customer's id", where, c)
+	}
+	var out lease.Limits
+	for name, set := range map[string]struct {
+		from *int
+		to   *int
+	}{
+		"leases_per_agent": {e.LeasesPerAgent, &out.PerAgent}, "leases_per_customer": {e.LeasesPerCustomer, &out.PerCustomer},
+		"queued_per_agent": {e.QueuedPerAgent, &out.QueuedPerAgent}, "queued_per_customer": {e.QueuedPerCustomer, &out.QueuedPerCustomer},
+	} {
+		switch {
+		case set.from == nil:
+		case *set.from < 1: // a zero would read as the limit for everyone
+			probs.invalidf("%s: customers: %s: %s is %d; want 1 or more", where, c, name, *set.from)
+		default:
+			*set.to = *set.from
+		}
+	}
+	return out
 }
 
 // LoadLeasePolicy reads what admission decides by from the JSON file at
@@ -76,7 +111,9 @@ type leasePolicyFile struct {
 // are held back for quota that would go unused, false by default), and
 // "models" (by class of task, the models the broker chooses from for its
 // model calls: an object with "options", each with "account", "model",
-// "succeeded", "failed", "cost" and "unsafe", and "learn" and "explore").
+// "succeeded", "failed", "cost" and "unsafe", and "learn" and "explore"), and "customers" (by customer, an
+// object with those of the four limits, on leases and on those queued, that
+// differ for it).
 // A key left out keeps its default. Keys and kinds
 // match exactly, and anything unknown is an error, which wraps ErrInvalid.
 func LoadLeasePolicy(path string) (lease.Policy, error) {
@@ -96,7 +133,7 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 	var probs problems
 	checkKeys(&probs, where, top, []string{"floors", "tight_at_percent", "eased_at_percent",
 		"leases_per_agent", "leases_per_customer", "estimate_times", "queued_per_agent", "queued_per_customer",
-		"stale_after_seconds", "learned_sizes", "learned_placement", "learned_quota", "models"})
+		"stale_after_seconds", "learned_sizes", "learned_placement", "learned_quota", "models", "customers"})
 	if len(probs) > 0 {
 		return lease.Policy{}, errors.Join(probs...)
 	}
@@ -142,6 +179,12 @@ func LoadLeasePolicy(path string) (lease.Policy, error) {
 			p.Models = map[string]lease.ModelChoice{}
 		}
 		p.Models[class] = e.choice()
+	}
+	for c, e := range f.Customers {
+		if p.Customers == nil {
+			p.Customers = map[eventlog.CustomerID]lease.Limits{}
+		}
+		p.Customers[eventlog.CustomerID(c)] = e.limits(&probs, where, c)
 	}
 	p.LearnedSizes, p.LearnedPlacement, p.LearnedQuota = f.LearnedSizes, f.LearnedPlacement, f.LearnedQuota
 	if len(probs) > 0 {

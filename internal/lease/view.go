@@ -86,6 +86,7 @@ type Lease struct {
 // It is a views.View: it changes only by Apply.
 type View struct {
 	policy    Policy
+	customer  eventlog.CustomerID
 	leases    map[string]*Lease
 	sessions  *agentsession.View
 	resources *resource.View
@@ -111,6 +112,7 @@ func newView(p Policy) *View {
 // that moves a lease in a way a lease cannot move, is an error: the log
 // disagrees with itself.
 func (v *View) Apply(e eventlog.Event) error {
+	v.customer = e.Customer // a view is of one customer's log
 	switch e.Type {
 	case resource.TypeMachineReported, resource.TypeAccountReported:
 		if err := v.resources.Apply(e); err != nil {

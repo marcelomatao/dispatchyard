@@ -39,7 +39,8 @@ oidc:
 
 roles:
   # Maps the provider's groups to roles: viewer, operator (with max_level),
-  # admin, auditor. At least one entry is required, or no one signed in can do
+  # admin, auditor. With "customers", a list of customers' ids, an entry's
+  # roles count for those alone (see docs/customers.md). At least one entry is required, or no one signed in can do
   # anything. For example:
   #   - group: dy-admins
   #     roles: [admin]
@@ -202,7 +203,8 @@ migrate:
 # sizes are used, the kinds that go to the machines where they ran best, and
 # whether model calls that can wait are held back for spare quota) and
 # "models" (the models the broker chooses from, by class of task); none by
-# default; see docs/learning.md. A key left out keeps the broker's default, and an empty
+# default; see docs/learning.md, and "customers" (by customer, those of the
+# four limits on leases that differ for it; see docs/customers.md). A key left out keeps the broker's default, and an empty
 # object keeps them all. For example:
 #   floors:
 #     build: {memory_bytes: 8589934592, disk_bytes: 21474836480}

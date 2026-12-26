@@ -6,6 +6,8 @@ import (
 	"math/bits"
 	"slices"
 	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // Policy is what admission decides by: the least room each kind of step
@@ -48,6 +50,8 @@ type Policy struct {
 	// in the queue at once for one agent and for one customer; a request
 	// that would queue past either is refused.
 	QueuedPerAgent, QueuedPerCustomer int
+	// Customers are the customers whose limits differ from the four above.
+	Customers map[eventlog.CustomerID]Limits
 	// StaleAfter is how old a machine's last report may be for admission
 	// to grant on it: an older one may be from an agent that stopped.
 	StaleAfter time.Duration
@@ -107,16 +111,17 @@ func (p Policy) Check() error {
 		return fmt.Errorf("lease: the bands are %.2f to leave and %.2f to enter tight; want 0 < leave < enter <= 1",
 			p.LeaveTight, p.EnterTight)
 	}
-	if p.PerAgent < 1 || p.PerCustomer < p.PerAgent {
-		return fmt.Errorf("lease: %d leases per agent and %d per customer; want 1 or more, and no fewer per customer",
-			p.PerAgent, p.PerCustomer)
+	if err := p.limits("").check(); err != nil {
+		return err
+	}
+	for c := range p.Customers {
+		l := p.limits(c)
+		if err := l.check(); err != nil {
+			return fmt.Errorf("%w, for customer %s", err, c)
+		}
 	}
 	if p.StaleAfter < time.Second {
 		return fmt.Errorf("lease: a machine's report is stale after %s; want 1s or more", p.StaleAfter)
-	}
-	if p.QueuedPerAgent < 1 || p.QueuedPerCustomer < p.QueuedPerAgent {
-		return fmt.Errorf("lease: %d queued leases per agent and %d per customer; want 1 or more, and no fewer "+
-			"per customer", p.QueuedPerAgent, p.QueuedPerCustomer)
 	}
 	return nil
 }

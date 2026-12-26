@@ -37,10 +37,11 @@ func (v *View) admit(l Lease, now time.Time) decision {
 			}
 		}
 	}
+	most := v.policy.limits(v.customer)
 	switch {
-	case agent >= v.policy.PerAgent:
+	case agent >= most.PerAgent:
 		return decision{reason: fmt.Sprintf("%s holds %d leases, its most at once", l.Agent, agent)}
-	case customer >= v.policy.PerCustomer:
+	case customer >= most.PerCustomer:
 		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
 	}
 	if c, ok := v.policy.Models[l.Step.TaskClass]; ok && l.Step.Kind == "model_call" {

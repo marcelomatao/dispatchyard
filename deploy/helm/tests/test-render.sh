@@ -87,7 +87,8 @@ expect_json values-good-lease-policy.yaml \
 lease_policy="$(render "$good" "$policy" |
 	awk '/^  lease-policy.json: \|-$/ && !done { getline; sub(/^ +/, ""); print; done = 1 }')"
 if jq -e '.floors.build == {memory_bytes: 8589934592, disk_bytes: 21474836480} and
-	.tight_at_percent == 85 and .leases_per_customer == 40' <<<"$lease_policy" >/dev/null &&
+	.tight_at_percent == 85 and .leases_per_customer == 40 and
+	.customers == {acme: {leases_per_customer: 80}}' <<<"$lease_policy" >/dev/null &&
 	! grep -qE '[0-9]e[+]?[0-9]' <<<"$lease_policy"; then
 	pass "values-good-lease-policy.yaml: lease-policy.json holds the policy, in whole numbers"
 else

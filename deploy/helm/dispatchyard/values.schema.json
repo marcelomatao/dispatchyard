@@ -70,7 +70,12 @@
                 "items": {"enum": ["viewer", "operator", "admin", "auditor"]},
                 "minItems": 1
               },
-              "max_level": {"type": "string"}
+              "max_level": {"type": "string"},
+              "customers": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"},
+                "minItems": 1
+              }
             },
             "additionalProperties": false,
             "required": ["group", "roles"]
@@ -171,6 +176,20 @@
         "estimate_times": {"type": "integer", "minimum": 1},
         "learned_sizes": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
         "learned_quota": {"type": "boolean"},
+        "customers": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "leases_per_agent": {"type": "integer", "minimum": 1},
+              "leases_per_customer": {"type": "integer", "minimum": 1},
+              "queued_per_agent": {"type": "integer", "minimum": 1},
+              "queued_per_customer": {"type": "integer", "minimum": 1}
+            },
+            "additionalProperties": false
+          }
+        },
         "models": {
           "type": "object",
           "propertyNames": {"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64},
