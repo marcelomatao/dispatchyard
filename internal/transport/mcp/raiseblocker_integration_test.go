@@ -56,6 +56,7 @@ func TestIntegrationSocketAgentRaisesABlocker(t *testing.T) {
 		"evidence": []map[string]any{{
 			"seen_at": timestamp(t0.Add(-time.Minute)), "text": evidence, "source": "reports/q4.csv",
 		}},
+		"kind": "close-books", "repo": "acme/finance",
 	}
 	var out raiseBlockerOut
 	call(t, cs, "raise_blocker", args, &out)
@@ -76,7 +77,8 @@ func TestIntegrationSocketAgentRaisesABlocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.Question != question+"[masked:github-token]?" || b.HoldsUp != holdsUp || b.Level != blocker.LevelD ||
-		b.SessionID != reg.SessionID || len(b.Evidence) != 1 || b.Evidence[0].Text != evidence {
+		b.SessionID != reg.SessionID || len(b.Evidence) != 1 || b.Evidence[0].Text != evidence ||
+		b.Kind != "close-books" || b.Repo != "acme/finance" {
 		t.Errorf("read back %+v", b)
 	}
 
@@ -92,7 +94,8 @@ func TestIntegrationSocketAgentRaisesABlocker(t *testing.T) {
 
 	// No stored byte holds the text or the secret: not the event, not any
 	// file of the log, its journal or the key store.
-	plain := []string{secret, "quarterly ledger", "reconciliation report", "wait for finance", "reports/q4.csv"}
+	plain := []string{secret, "quarterly ledger", "reconciliation report", "wait for finance", "reports/q4.csv",
+		"close-books", "acme/finance"}
 	forms := map[string][]byte{"the canonical event": stored.MarshalCanonical(), "the event data": stored.Data}
 	if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

@@ -25,6 +25,9 @@ type Blocker struct {
 	Options   []string // nil when none were given
 	HoldsUp   string
 	Evidence  []Evidence
+	// Kind and Repo are what a rule is matched on; empty when the agent
+	// gave none.
+	Kind, Repo string
 }
 
 // Evidence is one piece of a blocker's evidence. Source is empty when none
@@ -53,6 +56,8 @@ type sealedFields struct {
 	Options  []string         `json:"options,omitempty"`
 	HoldsUp  string           `json:"holds_up"`
 	Evidence []sealedEvidence `json:"evidence,omitempty"`
+	Kind     string           `json:"kind,omitempty"`
+	Repo     string           `json:"repo,omitempty"`
 }
 
 // sealedEvidence is the sealed part of one piece of evidence; its time is in
@@ -63,7 +68,7 @@ type sealedEvidence struct {
 }
 
 func sealedOf(b Blocker) sealedFields {
-	s := sealedFields{Question: b.Question, Options: b.Options, HoldsUp: b.HoldsUp}
+	s := sealedFields{Question: b.Question, Options: b.Options, HoldsUp: b.HoldsUp, Kind: b.Kind, Repo: b.Repo}
 	for _, ev := range b.Evidence {
 		s.Evidence = append(s.Evidence, sealedEvidence{Text: ev.Text, Source: ev.Source})
 	}
@@ -93,6 +98,7 @@ func blockerOf(e eventlog.Event, c clearFields, s sealedFields) (Blocker, error)
 	b := Blocker{
 		ID: c.BlockerID, Customer: e.Customer, Agent: c.Agent, SessionID: c.SessionID,
 		Level: level, RaisedAt: e.Time.UTC(), Question: s.Question, Options: s.Options, HoldsUp: s.HoldsUp,
+		Kind: s.Kind, Repo: s.Repo,
 	}
 	if c.Deadline != nil {
 		b.Deadline = c.Deadline.UTC()

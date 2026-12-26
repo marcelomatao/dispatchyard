@@ -68,7 +68,7 @@ await c.withLease({ sessionId: s.sessionId, kind: "test", repo: "app", command: 
   () => runTests());                          // room for one heavy step
 ```
 
-- **`raiseBlocker`** reads the broker's copy of the blocker at once and checks it is what was raised, apart from secrets the broker masks (`[masked:<kind>]`). Every answer is checked against that copy. A `Blocker` is plain data (`id`, `raised`, `copy`): keep it, as JSON, to wait again after a restart.
+- **`raiseBlocker`** reads the broker's copy of the blocker at once and checks it is what was raised, apart from secrets the broker masks (`[masked:<kind>]`). Every answer is checked against that copy. A `Blocker` is plain data (`id`, `raised`, `copy`): keep it, as JSON, to wait again after a restart. Give `kind`, a short name for this kind of question, and `repo` too, so that a rule can answer it; they need a broker with version 3 of the tool.
 - **`waitForAnswer`** resolves to a `Verified` answer: the option or text, who answered and how they signed in, and `signature`, the same for every delivery of the one answer; remember it to act on an answer at most once. A refused answer rejects with `AnswerRefused`, whose `verdict` names the check: `malformed`, `unknown_key`, `other_blocker`, `changed_blocker`, `bad_signature`, `not_allowed`, `invalid`, `not_yet_valid` or `expired`. `BlockerExpired` means the deadline passed with no answer.
 - **Every call** takes `{ signal }`, an `AbortSignal` that stops it, a reconnect or a wait. `AbortSignal.timeout(ms)` does not keep Node running on its own; a call in flight does.
 - **Evidence times** and deadlines are `Date`s, or RFC 3339 strings kept as given, to the nanosecond.

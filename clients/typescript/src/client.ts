@@ -86,6 +86,13 @@ export interface RaiseBlockerInput {
   options?: string[];
   evidence?: Evidence[];
   deadline?: Date | string;
+  /** A short name for this kind of question, in lower-case letters, digits
+   * and -, the same each time it comes up. A rule answers only a blocker
+   * that has both kind and repo; they need a broker with version 3 of
+   * raise_blocker. */
+  kind?: string;
+  /** The repository the question is about, as a lease has it. */
+  repo?: string;
 }
 
 /** A blocker the agent raised: its id, what it raised, and the broker's copy
@@ -381,6 +388,8 @@ export class Client {
     }
     const args: Message = { ...raised, session_id: input.sessionId };
     if (input.deadline !== undefined) args.deadline = rfc3339(input.deadline);
+    if (input.kind !== undefined) args.kind = input.kind;
+    if (input.repo !== undefined) args.repo = input.repo;
     const b: Blocker = { id: str(await this.call("raise_blocker", args, false, opts), "blocker_id"), raised, copy: null };
     try {
       await this.#readCopy(b, opts);

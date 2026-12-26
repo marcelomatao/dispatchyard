@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	mcpv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v1"
+	mcpv3 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v3"
 )
 
 // schemaNode is the part of a JSON schema the limits live in.
@@ -30,7 +30,7 @@ type schemaNode struct {
 
 func raiseBlockerSchema(t *testing.T) schemaNode {
 	t.Helper()
-	tools, err := mcpv1.Tools()
+	tools, err := mcpv3.Tools()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +78,8 @@ func TestLimitsMatchThePublishedSchema(t *testing.T) {
 		{"text maxLength", intOf(t, "text maxLength", ev.Properties["text"].MaxLength), MaxEvidenceTextLen},
 		{"source maxLength", intOf(t, "source maxLength", ev.Properties["source"].MaxLength), MaxSourceLen},
 		{"deadline maxLength", intOf(t, "deadline maxLength", p["deadline"].MaxLength), MaxDeadlineLen},
+		{"kind maxLength", intOf(t, "kind maxLength", p["kind"].MaxLength), MaxKindLen},
+		{"repo maxLength", intOf(t, "repo maxLength", p["repo"].MaxLength), MaxRepoLen},
 	}
 	for _, tc := range cases {
 		if tc.schema != tc.g {
@@ -88,6 +90,7 @@ func TestLimitsMatchThePublishedSchema(t *testing.T) {
 	for name, n := range map[string]schemaNode{
 		"session_id": p["session_id"], "question": p["question"], "holds_up": p["holds_up"],
 		"option": *p["options"].Items, "text": ev.Properties["text"], "source": ev.Properties["source"],
+		"kind": p["kind"], "repo": p["repo"],
 	} {
 		if got := intOf(t, name+" minLength", n.MinLength); got != 1 {
 			t.Errorf("%s minLength: schema %d, Go 1", name, got)
@@ -146,6 +149,19 @@ func TestSessionIDCheckMatchesThePublishedPattern(t *testing.T) {
 	for _, id := range []string{"a", "Z9", "a_b-c", "a b", "a/b", "é", "a.b", "a\n", "ab:", "-_", "x\x00"} {
 		if got, want := validSessionID(id), re.MatchString(id); got != want {
 			t.Errorf("session id %q: Go %v, schema %v", id, got, want)
+		}
+	}
+}
+
+// The Go kind check accepts what the schema's pattern accepts.
+func TestKindCheckMatchesThePublishedPattern(t *testing.T) {
+	re, err := regexp.Compile(raiseBlockerSchema(t).Properties["kind"].Pattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"a", "retry-flaky-test", "0", "-", "A", "a_b", "a b", "é", "a\n", "", "a.b"} {
+		if got, want := ValidKind(k), re.MatchString(k); got != want {
+			t.Errorf("kind %q: Go %v, schema %v", k, got, want)
 		}
 	}
 }

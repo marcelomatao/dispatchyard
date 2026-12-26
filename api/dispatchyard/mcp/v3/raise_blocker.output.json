@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dispatchyard:mcp:raise_blocker:output:v3",
+  "type": "object",
+  "description": "The blocker the broker recorded.",
+  "properties": {
+    "blocker_id": {
+      "type": "string",
+      "description": "The blocker's id, for wait_for_answer.",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "blocker_id"
+  ]
+}

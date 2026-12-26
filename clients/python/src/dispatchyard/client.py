@@ -318,12 +318,16 @@ class Client:
 
     def raise_blocker(self, session_id: str, question: str, holds_up: str, level: str, *,
                       options: list[str] | None = None, evidence: list[Evidence] | None = None,
-                      deadline: datetime.datetime | str | None = None) -> Blocker:
+                      deadline: datetime.datetime | str | None = None,
+                      kind: str | None = None, repo: str | None = None) -> Blocker:
         """Raise a blocker, then read the broker's copy of it and check that
         the copy is what was raised (AnswerRefused otherwise, whose blocker
         attribute still holds the id). It is not made again after a dropped
         connection, which raises ConnectionLost: calling again raises
-        another blocker."""
+        another blocker. kind is a short name for this kind of question, in
+        lower-case letters, digits and -, and repo the repository it is
+        about, as lease has it: a rule answers only a blocker that has both,
+        and they need a broker with version 3 of raise_blocker."""
         raised = {"question": question, "holds_up": holds_up, "level": level}
         if options:
             raised["options"] = list(options)
@@ -332,6 +336,10 @@ class Client:
         args = dict(raised, session_id=session_id)
         if deadline is not None:
             args["deadline"] = _rfc3339(deadline)
+        if kind is not None:
+            args["kind"] = kind
+        if repo is not None:
+            args["repo"] = repo
         b = Blocker(id=_s(self._call("raise_blocker", args, repeat=False), "blocker_id"), raised=raised)
         try:
             self._read_copy(b)

@@ -79,6 +79,12 @@ func (in *Intake) Raise(ctx context.Context, caller Caller, input Input) (Blocke
 		SessionID: input.SessionID, Level: c.level, RaisedAt: now, Deadline: c.deadline,
 		Question: mask.Mask(input.Question), HoldsUp: mask.Mask(input.HoldsUp),
 	}
+	if input.Kind != nil {
+		b.Kind = mask.Mask(*input.Kind)
+	}
+	if input.Repo != nil {
+		b.Repo = mask.Mask(*input.Repo)
+	}
 	for _, o := range input.Options {
 		b.Options = append(b.Options, mask.Mask(o))
 	}

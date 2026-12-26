@@ -140,6 +140,32 @@ func TestRaiseWithOnlyTheRequiredFields(t *testing.T) {
 	}
 }
 
+// A blocker's kind and repository read back, sealed: the event's clear part
+// holds neither.
+func TestRaiseSealsTheKindAndRepo(t *testing.T) {
+	in, k := newIntake(t)
+	inp := input()
+	inp.Kind, inp.Repo = ptr("retry-flaky-test"), ptr("acme/shop")
+	_, e := raise(t, in, inp)
+	back, err := blocker.Open(t.Context(), k, alice, e)
+	if err != nil || back.Kind != "retry-flaky-test" || back.Repo != "acme/shop" {
+		t.Errorf("read back kind %q, repo %q, %v", back.Kind, back.Repo, err)
+	}
+	if s := string(e.Data); strings.Contains(s, "retry-flaky") || strings.Contains(s, "acme/shop") || strings.Contains(s, `"kind"`) {
+		t.Errorf("the event holds the kind or repo in clear: %s", s)
+	}
+	for name, bad := range map[string][2]*string{
+		"an empty kind": {ptr(""), nil}, "a kind with a space": {ptr("a b"), nil}, "an upper-case kind": {ptr("Retry"), nil},
+		"a long kind":   {ptr(strings.Repeat("a", blocker.MaxKindLen+1)), nil},
+		"an empty repo": {nil, ptr("")}, "a long repo": {nil, ptr(strings.Repeat("a", blocker.MaxRepoLen+1))},
+	} {
+		inp.Kind, inp.Repo = bad[0], bad[1]
+		if _, _, err := in.Raise(t.Context(), caller, inp); !errors.Is(err, blocker.ErrInvalid) {
+			t.Errorf("%s: %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
 func TestRaiseGivesEachBlockerItsOwnID(t *testing.T) {
 	in, _ := newIntake(t)
 	a, ea := raise(t, in, input())
