@@ -1,7 +1,6 @@
 package lease
 
 import (
-	"encoding/json"
 	"math"
 	"time"
 
@@ -55,13 +54,11 @@ func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
 				spare = 0
 				break
 			}
-			known, _ := v.learned.Of(QuotaLoop, RateOf(a.Name, q.Name)...)
-			last, ok := known.Now()
-			var r Rate
-			if !ok || json.Unmarshal(last.Data, &r) != nil {
+			left, ok := v.Forecast(a.Name, q, now)
+			if !ok {
 				return decision{}, false
 			}
-			spare = min(spare, forecastSpare(q, r, now))
+			spare = min(spare, left)
 		}
 		if spare > most {
 			best, most = a.Name, spare

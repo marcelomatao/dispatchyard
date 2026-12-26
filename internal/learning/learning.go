@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 const (
@@ -29,6 +30,11 @@ type Loop interface {
 	// Learn puts in force what customer c's log teaches, if it is new, and
 	// returns how many values changed.
 	Learn(ctx context.Context, c eventlog.CustomerID) (int, error)
+}
+
+// All returns every loop on store, for brokers whose lease policy is policy.
+func All(store eventlog.Store, clock func() time.Time, policy lease.Policy) []Loop {
+	return []Loop{NewSizes(store, clock, policy), NewPlacement(store, clock), NewQuota(store, clock), NewModels(store, clock), NewChanges(store, clock)}
 }
 
 // Options configure Start.

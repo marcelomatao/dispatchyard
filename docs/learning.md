@@ -130,6 +130,28 @@ page for a person to review. An agent that sends an `outcome` with the release g
 This is a signal for people. A large change gives no step more room and raises no
 level. Agents give the counts themselves, so a small number proves nothing.
 
+## Compare it with the fixed values first
+
+Before you let the broker use what it learned, replay a copy of its log:
+
+```
+dispatchyard log replay --sqlite copy-of-the-log.db --customer acme --lease-policy lease-policy.json
+```
+
+The replay learns from the log anew, as if the loops had run while it was written,
+and never uses a run to judge what was learned from it. For each kind of step, class
+of task and quota, it prints the fixed values and the learned ones side by side:
+
+- **Step sizes:** the memory held for each run, and how many runs needed more.
+- **Machines and models:** how the runs went that happened to go where each would
+  have sent them. With `explore` above 0, more calls can be compared.
+- **Quota:** how much went unused, and how far off the forecasts of that were.
+- **Change sizes:** whether the marked changes failed more often, and whether a
+  change's size says anything about the memory of the next step in its session.
+
+A comparison of fewer than 30 runs is marked **weak**: let the log grow first. For
+Postgres, name the schema with `--postgres-schema`, as for `log verify`.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why

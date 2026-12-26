@@ -159,6 +159,9 @@ func pickModel(may []odds, likely func(odds) float64) odds {
 // mayExplore reports whether one more call of class to another model than
 // the best stays within share of its last calls.
 func (v *View) mayExplore(class string, share float64) bool {
+	if share == 0 {
+		return false
+	}
 	var last []Lease
 	for _, l := range v.leases {
 		if l.Step.TaskClass == class && l.Model != "" {
