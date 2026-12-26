@@ -114,7 +114,7 @@ func (s *Service) Admit(ctx context.Context, c eventlog.CustomerID) (int, error)
 			now := s.clock()
 			for _, l := range v.Queue() {
 				if d := v.admit(l, now); d.reason == "" {
-					return []eventlog.Event{granted(c, l.ID, d.machine, d.account, now.Add(s.lapse), now)}, nil
+					return []eventlog.Event{granted(c, l.ID, d, now.Add(s.lapse), now)}, nil
 				}
 			}
 			return nil, nil

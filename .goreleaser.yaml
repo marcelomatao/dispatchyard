@@ -29,7 +29,7 @@ builds:
       - -s -w -X main.version=v{{ .Version }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
-  # The four plugin programs (plan item B4), for Linux only, where plugins
+  # The five plugin programs (plan item B4), for Linux only, where plugins
   # run. Each is signed with its manifest after it is built, by
   # scripts/sign-plugin.sh, with the key PLUGIN_SIGNING_KEY_FILE names.
   - id: plugin-slack
@@ -63,6 +63,22 @@ builds:
     hooks:
       post:
         - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/openbao/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
+  - id: plugin-model-accounts
+    main: ./cmd/dispatchyard-model-accounts
+    binary: dispatchyard-model-accounts
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/modelaccount/manifest.json "{{ .Os }}" "{{ .Arch }}"
           output: true
   - id: plugin-ssh-runner
     main: ./cmd/dispatchyard-ssh-runner
@@ -112,10 +128,10 @@ archives:
         info:
           mtime: "{{ .CommitDate }}"
 
-  # The four plugins for one platform, each with its manifest and its
+  # The five plugins for one platform, each with its manifest and its
   # signature beside it, under the names the broker reads.
   - id: plugins
-    ids: [plugin-slack, plugin-openbao, plugin-ssh-runner, plugin-kubernetes-runner]
+    ids: [plugin-slack, plugin-openbao, plugin-model-accounts, plugin-ssh-runner, plugin-kubernetes-runner]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-plugins_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     builds_info:
@@ -130,6 +146,10 @@ archives:
           mtime: "{{ .CommitDate }}"
       - src: internal/plugins/openbao/manifest.json
         dst: dispatchyard-openbao.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: internal/plugins/modelaccount/manifest.json
+        dst: dispatchyard-model-accounts.manifest.json
         info:
           mtime: "{{ .CommitDate }}"
       - src: internal/plugins/sshrunner/manifest.json

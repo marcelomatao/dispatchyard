@@ -169,6 +169,8 @@
         "leases_per_agent": {"type": "integer", "minimum": 1},
         "leases_per_customer": {"type": "integer", "minimum": 1},
         "estimate_times": {"type": "integer", "minimum": 1},
+        "learned_sizes": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
+        "learned_placement": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
         "queued_per_agent": {"type": "integer", "minimum": 1},
         "queued_per_customer": {"type": "integer", "minimum": 1},
         "stale_after_seconds": {"type": "integer", "minimum": 1}
@@ -251,6 +253,21 @@
           "additionalProperties": false
         },
         "notifier": {"type": "string"},
+        "modelAccounts": {"type": "string"},
+        "judgment": {
+          "type": "object",
+          "properties": {
+            "model": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
+            "topModel": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
+            "callsAnHour": {"type": "integer", "minimum": 0, "maximum": 10000}
+          },
+          "additionalProperties": false
+        },
+        "policies": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z0-9-]+$"},
+          "additionalProperties": {"type": "string", "minLength": 1}
+        },
         "runners": {
           "type": "object",
           "propertyNames": {"pattern": "^[^/=,\\s]+/[^/=,\\s]+$"},

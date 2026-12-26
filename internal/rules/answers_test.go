@@ -31,7 +31,10 @@ type broker struct {
 	raised   int
 }
 
-func newBroker(t *testing.T) *broker {
+func newBroker(t *testing.T) *broker { t.Helper(); return newBrokerWith(t, nil) }
+
+// newBrokerWith is newBroker with policy plugins.
+func newBrokerWith(t *testing.T, ps rules.Policies) *broker {
 	t.Helper()
 	clock := func() time.Time { return now }
 	b := &broker{store: memory.New(), keys: newKeys(t), sessions: map[eventlog.CustomerID]string{}}
@@ -39,7 +42,7 @@ func newBroker(t *testing.T) *broker {
 	if b.signer, err = answer.NewSigner(bytes.Repeat([]byte{7}, 32)); err != nil {
 		t.Fatal(err)
 	}
-	b.rules = rules.NewService(b.store, b.keys, rules.Options{Clock: clock})
+	b.rules = rules.NewService(b.store, b.keys, rules.Options{Clock: clock, Policies: ps})
 	b.blockers = blocker.NewService(b.store, b.keys, blocker.Options{Clock: clock})
 	b.answers = answer.NewService(b.store, b.keys, b.signer, answer.ServiceOptions{Clock: clock})
 	b.byRule = rules.NewAnswers(b.rules, b.answers)
