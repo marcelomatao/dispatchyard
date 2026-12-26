@@ -38,19 +38,24 @@ func (v *View) admit(l Lease, now time.Time) decision {
 		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
 	}
 	if l.Step.Kind == "model_call" {
-		return v.admitCall()
+		return v.admitCall(now)
 	}
 	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
-// left, among those with every quota left.
-func (v *View) admitCall() decision {
+// left, among those with every quota left. A quota that has reset by now,
+// when now is given, is all there.
+func (v *View) admitCall(now time.Time) decision {
 	best, bestLeft := "", -1.0
 	for _, a := range v.resources.Accounts() {
 		left := math.Inf(1)
 		for _, q := range a.Quotas {
-			left = min(left, float64(q.Room())/float64(q.Limit))
+			if now.IsZero() || now.Before(q.ResetsAt) {
+				left = min(left, float64(q.Room())/float64(q.Limit))
+			} else {
+				left = min(left, 1)
+			}
 		}
 		if left > 0 && left > bestLeft {
 			best, bestLeft = a.Name, left
