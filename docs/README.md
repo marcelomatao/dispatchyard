@@ -2,6 +2,7 @@
 
 User docs, built into the docs site. Design documents and plans are kept separately.
 
+- [Start on your own computer](local.md): one command that sets up a broker for you, and how to connect an agent to it.
 - [The event stream](events.md): following the broker's events from outside tools.
 - [Agent tokens](agent-tokens.md): giving agents tokens from your own identity provider, with Keycloak as the worked example.
 - [Joining machines](machines.md): setting up the brokers for node agents, joining a machine and capping its steps.
