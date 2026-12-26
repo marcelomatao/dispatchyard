@@ -1,5 +1,6 @@
-# Two approved plugins from an image volume: a vault the broker takes its
-# secrets from, and a notifier whose token is a secret grant.
+# Three approved plugins from an image volume: a vault the broker takes its
+# secrets from, a notifier and model accounts, each with a token that is a
+# secret grant.
 plugins:
   approvals:
     publishers:
@@ -13,15 +14,22 @@ plugins:
         publisher: acme
         program: /opt/dispatchyard/plugins/dispatchyard-slack
         grants: {channel: "#blockers", token: /etc/dispatchyard/keys/plugin-slack-token, api: "https://slack.com/api", server: "slack.com:443"}
+      - name: model-accounts
+        publisher: acme
+        program: /opt/dispatchyard/plugins/dispatchyard-model-accounts
+        grants: {accounts: "{}", vault: "https://bao.example.com:8200", token: /etc/dispatchyard/keys/plugin-models-token, servers: "bao.example.com:8200,api.anthropic.com:443"}
   programs:
     image:
       reference: registry.example.com/dispatchyard-plugins@sha256:0000000000000000000000000000000000000000000000000000000000000000
   secrets:
     - {file: slack-token, secretName: dispatchyard-slack, key: token}
+    - {file: models-token, secretName: dispatchyard-models, key: token}
   vault:
     name: openbao
     address: https://bao.example.com:8200
   notifier: slack
+  modelAccounts: model-accounts
+  judgment: {model: claude/claude-haiku-5-5, topModel: claude/claude-opus-5-6, callsAnHour: 120}
   egress:
     to:
       - ipBlock:

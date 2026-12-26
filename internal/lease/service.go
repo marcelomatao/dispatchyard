@@ -177,7 +177,7 @@ func (s *Service) request(ctx context.Context, h Holder, step Step, estimate Amo
 		}
 		next := queued(h.Customer, id, d.reason, now)
 		if d.reason == "" {
-			next = granted(h.Customer, id, d.machine, d.account, now.Add(s.lapse), now)
+			next = granted(h.Customer, id, d, now.Add(s.lapse), now)
 		}
 		return []eventlog.Event{requested(h, id, step, estimate, hash, now), next}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })

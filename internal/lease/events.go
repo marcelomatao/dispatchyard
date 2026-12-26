@@ -18,9 +18,11 @@ const (
 	TypeRequested = "dev.dispatchyard.lease.requested"
 	// TypeQueued: {"lease_id", "reason"}, why there is no room yet.
 	TypeQueued = "dev.dispatchyard.lease.queued"
-	// TypeGranted: {"lease_id", "machine", "account", "lapses_at"}, the
-	// machine or model account held (one of them is empty), and when the
-	// grant lapses unless the step starts.
+	// TypeGranted: {"lease_id", "machine", "account", "lapses_at", "room":
+	// {"memory_bytes", "disk_bytes"}}, the machine or model account held
+	// (one of them is empty), when the grant lapses unless the step starts,
+	// and, on a machine, the room held for the step, its memory being the
+	// step's cap.
 	TypeGranted = "dev.dispatchyard.lease.granted"
 	// TypeStarted: {"lease_id"}, the step started under the grant.
 	TypeStarted = "dev.dispatchyard.lease.started"
@@ -110,6 +112,12 @@ type Amounts struct {
 	Tokens      uint64 `json:"tokens"`
 }
 
+// Room is the memory and disk held on a machine for a step.
+type Room struct {
+	MemoryBytes uint64 `json:"memory_bytes"`
+	DiskBytes   uint64 `json:"disk_bytes"`
+}
+
 // Holder is the agent session a lease is for, and the person it belongs
 // to.
 type Holder struct {
@@ -141,6 +149,7 @@ type grantedData struct {
 	Machine  string    `json:"machine"`
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
+	Room     *Room     `json:"room,omitempty"`
 }
 
 type startedData struct {
@@ -164,10 +173,12 @@ func queued(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Eve
 	return newEvent(c, brokerActor, TypeQueued, id, at, reasonData{LeaseID: id, Reason: reason})
 }
 
-func granted(c eventlog.CustomerID, id, machine, account string, lapsesAt, at time.Time) eventlog.Event {
-	return newEvent(c, brokerActor, TypeGranted, id, at, grantedData{
-		LeaseID: id, Machine: machine, Account: account, LapsesAt: lapsesAt.UTC(),
-	})
+func granted(c eventlog.CustomerID, id string, d decision, lapsesAt, at time.Time) eventlog.Event {
+	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC()}
+	if d.room != (Room{}) {
+		g.Room = &d.room
+	}
+	return newEvent(c, brokerActor, TypeGranted, id, at, g)
 }
 
 func started(c eventlog.CustomerID, actor, id string, at time.Time) eventlog.Event {
