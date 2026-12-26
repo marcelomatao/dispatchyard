@@ -55,7 +55,7 @@ func TestFileKeyStoreKeepsKeysAcrossReopen(t *testing.T) {
 	sealed := mustEncrypt(t, k, alice, "the plan", "evt_1/question")
 
 	again := NewKeyring(m, openTestFileKeyStore(t, dir))
-	got, err := again.Decrypt(ctx, alice, sealed, []byte("evt_1/question"))
+	got, err := again.Decrypt(ctx, alice, "r", sealed, []byte("evt_1/question"))
 	if err != nil || string(got) != "the plan" {
 		t.Fatalf("decrypt after reopen = %q, %v", got, err)
 	}
@@ -159,16 +159,16 @@ func TestFileKeyStoreSharedByTwoBrokers(t *testing.T) {
 		var sealedA, sealedB []byte
 		var errA, errB error
 		var wg sync.WaitGroup
-		wg.Go(func() { sealedA, errA = a.Encrypt(ctx, customer, []byte("from a"), []byte("evt_a")) })
-		wg.Go(func() { sealedB, errB = b.Encrypt(ctx, customer, []byte("from b"), []byte("evt_b")) })
+		wg.Go(func() { sealedA, errA = a.Encrypt(ctx, customer, "r", []byte("from a"), []byte("evt_a")) })
+		wg.Go(func() { sealedB, errB = b.Encrypt(ctx, customer, "r", []byte("from b"), []byte("evt_b")) })
 		wg.Wait()
 		if errA != nil || errB != nil {
 			t.Fatalf("round %d: encrypt: %v, %v", round, errA, errB)
 		}
-		if got, err := b.Decrypt(ctx, customer, sealedA, []byte("evt_a")); err != nil || string(got) != "from a" {
+		if got, err := b.Decrypt(ctx, customer, "r", sealedA, []byte("evt_a")); err != nil || string(got) != "from a" {
 			t.Fatalf("round %d: b opens a's field: %q, %v", round, got, err)
 		}
-		if got, err := a.Decrypt(ctx, customer, sealedB, []byte("evt_b")); err != nil || string(got) != "from b" {
+		if got, err := a.Decrypt(ctx, customer, "r", sealedB, []byte("evt_b")); err != nil || string(got) != "from b" {
 			t.Fatalf("round %d: a opens b's field: %q, %v", round, got, err)
 		}
 	}

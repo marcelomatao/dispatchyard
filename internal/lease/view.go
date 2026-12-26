@@ -11,6 +11,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
@@ -31,6 +32,13 @@ type Lease struct {
 	Machine  string    `json:"machine"`
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
+	// Model is what the broker chose for a model call, empty when its agent
+	// chooses, and Explored whether it is another than the best.
+	Model    string `json:"model,omitempty"`
+	Explored bool   `json:"explored,omitempty"`
+	// Room is what the grant holds on its machine for the step: Room's
+	// memory is the step's cap.
+	Room Room `json:"room"`
 	// Used is what the step used, as given at release.
 	Used        Amounts   `json:"used"`
 	RequestedAt time.Time `json:"requested_at"`
@@ -45,12 +53,22 @@ type Lease struct {
 	// Change is the size of the change its step made, as its agent
 	// claimed it at release; nil if it claimed none.
 	Change *Change `json:"change,omitempty"`
+	// OverUsual is set for a change far above what was usual for its class
+	// when it was claimed, to the lines that 95% of the class's stay within:
+	// a person is to review it.
+	OverUsual uint64 `json:"over_usual,omitempty"`
 	// StartHash is the SHA-256 of its start token, in hex; empty for a
 	// lease requested without one.
 	StartHash string `json:"start_hash,omitempty"`
 	// Peak is the most memory its step used, as the node agent of its
 	// machine measured it; nil until measured.
 	Peak *uint64 `json:"peak,omitempty"`
+	// StartedAt is when its step started, and EndedAt when it was measured
+	// or said how it went, or else released: zero until then.
+	StartedAt time.Time `json:"started_at,omitzero"`
+	EndedAt   time.Time `json:"ended_at,omitzero"`
+	// Outcome is Succeeded or Failed, once known.
+	Outcome string `json:"outcome,omitempty"`
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
@@ -63,15 +81,17 @@ type Lease struct {
 }
 
 // View is one customer's leases, built from the log, with the agents'
-// sessions they are for and the machines and model accounts they hold,
-// and which machines are tight under its policy. Make one with NewView.
+// sessions they are for, the machines and model accounts they hold, which
+// machines are tight under its policy, and what was learned. Make one with NewView.
 // It is a views.View: it changes only by Apply.
 type View struct {
 	policy    Policy
+	customer  eventlog.CustomerID
 	leases    map[string]*Lease
 	sessions  *agentsession.View
 	resources *resource.View
 	tight     map[string]bool
+	learned   *learned.View
 }
 
 var _ views.View = (*View)(nil)
@@ -81,7 +101,7 @@ func NewView() *View { return newView(DefaultPolicy()) }
 
 func newView(p Policy) *View {
 	return &View{policy: p, leases: make(map[string]*Lease), sessions: agentsession.NewView(),
-		resources: resource.NewView(), tight: make(map[string]bool)}
+		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView()}
 }
 
 // Apply changes the view by one event. The agent sessions' events go to
@@ -92,6 +112,7 @@ func newView(p Policy) *View {
 // that moves a lease in a way a lease cannot move, is an error: the log
 // disagrees with itself.
 func (v *View) Apply(e eventlog.Event) error {
+	v.customer = e.Customer // a view is of one customer's log
 	switch e.Type {
 	case resource.TypeMachineReported, resource.TypeAccountReported:
 		if err := v.resources.Apply(e); err != nil {
@@ -101,6 +122,8 @@ func (v *View) Apply(e eventlog.Event) error {
 			v.tight[m.Name] = v.policy.tight(v.tight[m.Name], m.Memory.Total-m.Memory.Free, m.Memory.Total,
 				m.Disk.Total-m.Disk.Free, m.Disk.Total)
 		}
+	case learned.LearnedType, learned.RolledBackType:
+		return v.learned.Apply(e)
 	case TypeRequested:
 		var d requestedData
 		if err := decode(e, &d); err != nil {
@@ -131,11 +154,20 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine, d.Account)
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
+		l.Model, l.Explored = d.Model, d.Explored
+		switch {
+		case d.Room != nil:
+			l.Room = *d.Room
+		case d.Machine != "": // granted before grants held their room
+			l.Room = v.policy.size(l.Step.Kind, l.Estimate)
+		}
 	case TypeStarted:
 		var d startedData
-		if _, err := v.move(e, &d, &d.LeaseID, Running); err != nil {
+		l, err := v.move(e, &d, &d.LeaseID, Running)
+		if err != nil {
 			return err
 		}
+		l.StartedAt = e.Time
 	case TypeReleased:
 		var d releasedData
 		l, err := v.move(e, &d, &d.LeaseID, Released)
@@ -146,6 +178,7 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: lease %q released for %q, which is no reason", d.LeaseID, d.Reason)
 		}
 		l.Reason, l.Used, l.Asked = d.Reason, d.Used, ""
+		l.ended(e.Time)
 	case TypeTakenBack:
 		var d reasonData
 		l, err := v.move(e, &d, &d.LeaseID, TakenBack)
@@ -169,7 +202,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		if !ok || l.State != Released || l.Change != nil {
 			return fmt.Errorf("lease: a change claimed for lease %q, which is not released or has one", d.LeaseID)
 		}
-		l.Change = &d.Change
+		l.Change, l.OverUsual = &d.Change, d.OverUsual
 	case TypeMeasured:
 		var d measuredData
 		if err := decode(e, &d); err != nil {
@@ -181,6 +214,18 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine)
 		}
 		l.Peak = &d.PeakMemoryBytes
+		l.ended(e.Time)
+	case TypeOutcome:
+		var d outcomeData
+		if err := decode(e, &d); err != nil {
+			return err
+		}
+		l, ok := v.leases[d.LeaseID]
+		if !ok || !l.takesOutcome() || (d.Outcome != Succeeded && d.Outcome != Failed) {
+			return fmt.Errorf("lease: an outcome %q of lease %q, whose step never started, or that has one", d.Outcome, d.LeaseID)
+		}
+		l.Outcome = d.Outcome
+		l.ended(e.Time)
 	case TypePlaced:
 		var d placedData
 		if err := decode(e, &d); err != nil {
@@ -215,6 +260,16 @@ func (v *View) Apply(e eventlog.Event) error {
 	}
 	return nil
 }
+
+// ended notes when l's step ended, by the first event that says so.
+func (l *Lease) ended(at time.Time) {
+	if l.EndedAt.IsZero() && !l.StartedAt.IsZero() {
+		l.EndedAt = at
+	}
+}
+
+// takesOutcome reports whether l's step started and nobody said how it went.
+func (l Lease) takesOutcome() bool { return !l.StartedAt.IsZero() && l.Outcome == "" }
 
 // held decodes e's data into d and returns the lease its id names, which
 // must hold room.
@@ -315,6 +370,7 @@ type snapshot struct {
 	Resources json.RawMessage `json:"resources"`
 	Tight     []string        `json:"tight"`
 	Leases    []Lease         `json:"leases"`
+	Learned   json.RawMessage `json:"learned"`
 }
 
 // Snapshot returns the whole state.
@@ -334,7 +390,11 @@ func (v *View) Snapshot() ([]byte, error) {
 		}
 	}
 	slices.Sort(tight)
-	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases()})
+	values, err := v.learned.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -351,6 +411,10 @@ func (v *View) Restore(b []byte) error {
 	if err := resources.Restore(snap.Resources); err != nil {
 		return fmt.Errorf("lease: restore: %w", err)
 	}
+	values := learned.NewView()
+	if err := values.Restore(snap.Learned); err != nil {
+		return fmt.Errorf("lease: restore: %w", err)
+	}
 	tight := make(map[string]bool, len(snap.Tight))
 	for _, name := range snap.Tight {
 		tight[name] = true
@@ -365,6 +429,6 @@ func (v *View) Restore(b []byte) error {
 		}
 		leases[l.ID] = &l
 	}
-	v.leases, v.sessions, v.resources, v.tight = leases, sessions, resources, tight
+	v.leases, v.sessions, v.resources, v.tight, v.learned = leases, sessions, resources, tight, values
 	return nil
 }

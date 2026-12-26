@@ -56,7 +56,7 @@ func TestParseFileRefuses(t *testing.T) {
 		"null":                     {`{"rules": null}`, `"rules" is not a list`},
 		"an unknown key":           {`{"rules": [], "level": "B"}`, `unknown key "level"`},
 		"another case":             {`{"Rules": []}`, `unknown key "Rules"`},
-		"a rule's unknown key":     {file(rule("level", `"B"`)), `rule 1: unknown key "level"; the keys are kind, repo, options, answer, reason`},
+		"a rule's unknown key":     {file(rule("level", `"B"`)), `rule 1: unknown key "level"; the keys are kind, repo, options, answer, policy, reason`},
 		"a rule's other case":      {file(rule("Answer", `"b"`)), `rule 1: unknown key "Answer"`},
 		"a number":                 {file(rule("repo", "7")), "rule 1: "},
 		"no kind":                  {file(rule("kind", "")), "rule 1: rules: invalid rule: kind is not"},

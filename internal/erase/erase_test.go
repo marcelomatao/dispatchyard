@@ -1,0 +1,227 @@
+package erase_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/erase"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+	"github.com/marcelomatao/dispatchyard/internal/verify"
+)
+
+var now = time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+
+func person(name string, top role.Level, r role.Role) role.Identity {
+	return role.NewIdentity(name, top, r).WithSignIn(role.SignIn{Method: role.SignInOIDC, Issuer: "https://id.example.test", Subject: name, At: now.Add(-time.Minute)})
+}
+
+// yard is a broker's log and keys with two customers, each with two answered
+// blockers, a rule and notes.
+type yard struct {
+	store    *memory.Store
+	keys     *sealing.Keyring
+	erase    *erase.Service
+	answers  *answer.Service
+	rules    *rules.Service
+	notes    *judgment.NotesService
+	blockers map[eventlog.CustomerID][]string
+	rule     map[eventlog.CustomerID]string
+}
+
+func newYard(t *testing.T) *yard {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := func() time.Time { return now }
+	master, err := sealing.GenerateMasterKey(filepath.Join(t.TempDir(), "k"))
+	must(err)
+	signer, err := answer.GenerateKeyFile(filepath.Join(t.TempDir(), "answer.key"))
+	must(err)
+	y := &yard{store: memory.New(), keys: sealing.NewKeyring(master, sealing.NewMemoryKeyStore()),
+		blockers: map[eventlog.CustomerID][]string{}, rule: map[eventlog.CustomerID]string{}}
+	y.erase = erase.NewService(y.store, y.keys, clock)
+	y.answers = answer.NewService(y.store, y.keys, signer, answer.ServiceOptions{Clock: clock})
+	y.rules = rules.NewService(y.store, y.keys, rules.Options{Clock: clock})
+	y.notes = judgment.NewNotesService(y.store, y.keys, clock)
+	raise := blocker.NewService(y.store, y.keys, blocker.Options{Clock: clock})
+	ana := person("ana@example.test", role.LevelD, role.Operator)
+	for _, c := range []eventlog.CustomerID{"acme", "globex"} {
+		s, err := agentsession.New(y.store, agentsession.Options{Clock: clock}).Register(t.Context(), agentsession.Agent{Customer: c, Name: "bot"}, "")
+		must(err)
+		for _, q := range []string{"Call Maria?", "Ship it?"} {
+			b, err := raise.Raise(t.Context(), blocker.Caller{Agent: "bot", Customer: c}, blocker.Input{SessionID: s.ID, Question: q, HoldsUp: "x", Level: "A"})
+			must(err)
+			by, signIn, err := answer.ForPerson(ana, blocker.LevelA, now, 0)
+			must(err)
+			_, err = y.answers.Answer(t.Context(), answer.Given{Customer: c, BlockerID: b.ID, Text: "yes", By: by, SignIn: signIn})
+			must(err)
+			y.blockers[c] = append(y.blockers[c], b.ID)
+		}
+		_, err = y.rules.Propose(t.Context(), ana, c, []rules.Rule{{Kind: "k", Repo: "r", Options: []string{"a", "b"}, Answer: "a", Reason: "Maria said so"}})
+		must(err)
+		rs, err := y.rules.List(t.Context(), c)
+		must(err)
+		y.rule[c] = rs[0].ID
+		must(y.notes.Write(t.Context(), ana, c, 0, "Ask Maria first."))
+	}
+	return y
+}
+
+func (y *yard) sound(t *testing.T, c eventlog.CustomerID) eventlog.Anchor {
+	t.Helper()
+	h, err := verify.Log(t.Context(), y.store, c, verify.Options{})
+	if err != nil {
+		t.Errorf("%s's log: %v", c, err)
+	}
+	return h
+}
+
+// A removed blocker, rule or version of the notes opens no more, and the
+// rest of the customer's do, and every other customer's. The log's chain
+// holds, and says who removed what. A removal repeated logs nothing new.
+func TestRecord(t *testing.T) {
+	y := newYard(t)
+	gone, kept := y.blockers["acme"][0], y.blockers["acme"][1]
+	for range 2 {
+		for _, r := range []string{gone, y.rule["acme"], "notes-1"} {
+			if err := y.erase.Record(t.Context(), "root@example.test", "acme", r); err != nil {
+				t.Fatalf("remove %s: %v", r, err)
+			}
+		}
+	}
+	if _, _, err := y.answers.Blocker(t.Context(), "acme", gone); !errors.Is(err, sealing.ErrRecordRemoved) {
+		t.Errorf("the removed blocker: %v", err)
+	}
+	if _, err := y.answers.Recorded(t.Context(), "acme", gone); !errors.Is(err, sealing.ErrRecordRemoved) {
+		t.Errorf("its answer: %v", err)
+	}
+	if b, _, err := y.answers.Blocker(t.Context(), "acme", kept); err != nil || b.Question != "Ship it?" {
+		t.Errorf("the other blocker: %q, %v", b.Question, err)
+	}
+	if rs, err := y.rules.List(t.Context(), "acme"); err != nil || len(rs) != 0 {
+		t.Errorf("the rules: %+v, %v", rs, err)
+	}
+	if n, err := y.notes.Read(t.Context(), "acme"); err != nil || n.Text != "" || n.Version != 1 {
+		t.Errorf("the notes: %+v, %v", n, err)
+	}
+	ana := person("ana@example.test", role.LevelD, role.Operator)
+	if err := y.notes.Write(t.Context(), ana, "acme", 1, "New ones."); err != nil {
+		t.Errorf("new notes: %v", err)
+	}
+	if n, err := y.rules.Propose(t.Context(), ana, "acme", []rules.Rule{{Kind: "k", Repo: "r", Options: []string{"a", "b"}, Answer: "a", Reason: "x"}}); err != nil || n != 1 {
+		t.Errorf("a new rule in its place: %d, %v", n, err)
+	}
+	y.sound(t, "acme")
+	events, err := y.store.Read(t.Context(), "acme", 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := 0
+	for _, e := range events {
+		if e.Type == sealing.RecordRemovedType {
+			removed++
+			if e.Actor != "person:root@example.test" {
+				t.Errorf("removed by %q", e.Actor)
+			}
+		}
+	}
+	if removed != 3 {
+		t.Errorf("%d removals are logged, want 3", removed)
+	}
+	for _, id := range y.blockers["globex"] {
+		if _, _, err := y.answers.Blocker(t.Context(), "globex", id); err != nil {
+			t.Errorf("another customer's blocker: %v", err)
+		}
+	}
+	for r, want := range map[string]error{"blk_none": erase.ErrNoRecord, y.blockers["globex"][0]: erase.ErrNoRecord} {
+		if err := y.erase.Record(t.Context(), "root", "acme", r); !errors.Is(err, want) {
+			t.Errorf("remove %s: %v, want %v", r, err, want)
+		}
+	}
+	if err := y.erase.Record(t.Context(), " ", "acme", kept); !errors.Is(err, erase.ErrNoName) {
+		t.Errorf("with no name: %v", err)
+	}
+	if err := y.erase.Customer(t.Context(), "root", "nobody"); !errors.Is(err, erase.ErrNoCustomer) {
+		t.Errorf("no such customer: %v", err)
+	}
+}
+
+// Everything of a removed customer opens no more, they get no new key, and
+// their log still verifies; the other customer keeps all of theirs.
+func TestCustomer(t *testing.T) {
+	y := newYard(t)
+	for range 2 {
+		if err := y.erase.Customer(t.Context(), "root", "acme"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := y.sound(t, "acme")
+	for _, id := range y.blockers["acme"] {
+		if _, _, err := y.answers.Blocker(t.Context(), "acme", id); !errors.Is(err, sealing.ErrKeyDestroyed) {
+			t.Errorf("a blocker: %v", err)
+		}
+	}
+	if err := y.keys.EnsureKey(t.Context(), "acme"); !errors.Is(err, sealing.ErrKeyDestroyed) {
+		t.Errorf("a new key: %v", err)
+	}
+	if err := y.erase.Record(t.Context(), "root", "acme", y.blockers["acme"][0]); err != nil || y.sound(t, "acme") != before {
+		t.Errorf("one more of a removed customer's: %v", err)
+	}
+	if b, _, err := y.answers.Blocker(t.Context(), "globex", y.blockers["globex"][0]); err != nil || b.Question != "Call Maria?" {
+		t.Errorf("the other customer's: %q, %v", b.Question, err)
+	}
+	if events, err := y.store.Read(t.Context(), "acme", 1, 1000); err != nil || bytes.Contains(events[len(events)-1].Data, []byte("Maria")) {
+		t.Errorf("the last event: %v", err)
+	}
+}
+
+// A removal that is in the log and whose key is still there, as after a
+// crash, is finished by the next pass.
+func TestFinish(t *testing.T) {
+	y := newYard(t)
+	broken := brokenKeys{y.keys}
+	gone := y.blockers["acme"][0]
+	if err := erase.NewService(y.store, broken, nil).Record(t.Context(), "root", "acme", gone); err == nil {
+		t.Fatal("a key store that fails went unnoticed")
+	}
+	if err := erase.NewService(y.store, broken, nil).Customer(t.Context(), "root", "globex"); err == nil {
+		t.Fatal("a key store that fails went unnoticed")
+	}
+	if _, _, err := y.answers.Blocker(t.Context(), "acme", gone); err != nil {
+		t.Fatalf("before: %v", err)
+	}
+	for _, c := range []eventlog.CustomerID{"acme", "globex", "nobody"} {
+		if err := y.erase.Finish(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := y.answers.Blocker(t.Context(), "acme", gone); !errors.Is(err, sealing.ErrRecordRemoved) {
+		t.Errorf("after: %v", err)
+	}
+	if err := y.keys.EnsureKey(t.Context(), "globex"); !errors.Is(err, sealing.ErrKeyDestroyed) {
+		t.Errorf("the customer after: %v", err)
+	}
+}
+
+type brokenKeys struct{ *sealing.Keyring }
+
+var errBroken = errors.New("no space left")
+
+func (brokenKeys) RemoveRecord(context.Context, eventlog.CustomerID, string) error { return errBroken }
+func (brokenKeys) DestroyKey(context.Context, eventlog.CustomerID) error           { return errBroken }

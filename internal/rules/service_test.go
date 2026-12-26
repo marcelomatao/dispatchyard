@@ -289,3 +289,87 @@ func TestASealedRuleOpensOnlyAsItself(t *testing.T) {
 		t.Errorf("the moved rule opened: %+v", got)
 	}
 }
+
+// A person's proposal of a rule that ended is taken at once, and an ended
+// rule can be neither confirmed nor removed again.
+func TestAnEndedRule(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.rules.Remove(t.Context(), admin, "acme", id); err == nil {
+		t.Error("removed twice")
+	}
+	if err := b.rules.Confirm(t.Context(), operator, "acme", id, 1); err == nil {
+		t.Error("confirmed after it was removed")
+	}
+	if n, err := b.rules.Propose(t.Context(), role.Identity{}, "acme", []rules.Rule{retry}); err == nil {
+		t.Errorf("nobody proposed %d", n)
+	}
+	if again := b.confirm(t, "acme", retry); again != id {
+		t.Errorf("proposed again as %s, want another version of %s", again, id)
+	}
+	if ok, err := b.byRule.Answer(t.Context(), b.raise(t, "acme", nil)); !ok || err != nil {
+		t.Errorf("confirmed again: %v, %v", ok, err)
+	}
+}
+
+// A person puts the version before the last one back in force; it answers
+// again, and what it answered wrong before does not count against it.
+func TestRollback(t *testing.T) {
+	s, store := newService(t)
+	id := propose(t, s, admin, retry)[0].ID
+	stop := retry
+	stop.Answer = "stop"
+	ctx := t.Context()
+	if err := s.Confirm(ctx, operator, "acme", id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rollback(ctx, operator, "acme", id, 1); !errors.Is(err, rules.ErrNotBefore) {
+		t.Errorf("with nothing before it: %v", err)
+	}
+	propose(t, s, admin, stop)
+	if err := s.Confirm(ctx, operator, "acme", id, 2); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, s)[0]; got.Before == nil || got.Before.N != 1 || !got.Before.Rule.Equal(retry) || !got.InForce.Rule.Equal(stop) {
+		t.Fatalf("confirmed a second: %+v", got)
+	}
+	for name, by := range map[string]role.Identity{"an admin": admin, "a viewer": viewer} {
+		if err := s.Rollback(ctx, by, "acme", id, 1); !errors.Is(err, rules.ErrForbidden) {
+			t.Errorf("%s rolled back: %v", name, err)
+		}
+	}
+	if err := s.Rollback(ctx, operator, "acme", id, 2); !errors.Is(err, rules.ErrNotBefore) {
+		t.Errorf("to the one in force: %v", err)
+	}
+	if err := s.Rollback(ctx, operator, "acme", id, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := list(t, s)[0]
+	if got.Before != nil || got.InForce == nil || got.InForce.N != 1 || !got.InForce.Rule.Equal(retry) || got.InForce.ConfirmedBy != operator.Name {
+		t.Errorf("rolled back: %+v", got)
+	}
+	// Another version still counts on from the last there was.
+	if got := propose(t, s, admin, stop)[0]; got.Waiting == nil || got.Waiting.N != 3 {
+		t.Errorf("proposed again: %+v", got.Waiting)
+	}
+	again := rules.NewView()
+	events, err := store.Read(ctx, "acme", 1, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if err := again.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bad := events[len(events)-2]
+	if bad.Type != rules.RolledBackType {
+		t.Fatalf("the last but one is %s", bad.Type)
+	}
+	if err := again.Apply(bad); !errors.Is(err, rules.ErrMalformed) {
+		t.Errorf("a second rollback to it: %v", err)
+	}
+}

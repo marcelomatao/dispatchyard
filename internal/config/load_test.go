@@ -142,6 +142,12 @@ func TestLoadAccepts(t *testing.T) {
 			want: Settings{Mode: ModeLocal, DataDir: "/var/lib/dy"},
 		},
 		{
+			name: "the command line's variables are ignored",
+			file: localJSON,
+			env:  []string{"DISPATCHYARD_HOME=/home/x/dy", "DISPATCHYARD_SOCKET=/run/dy/admin.sock"},
+			want: Settings{Mode: ModeLocal, DataDir: "/var/lib/dy"},
+		},
+		{
 			name: "a value may hold an equals sign",
 			file: clusterJSON,
 			env:  []string{secretEnv, "DISPATCHYARD_POSTGRES_DSN=host=db user=broker sslmode=verify-full"},

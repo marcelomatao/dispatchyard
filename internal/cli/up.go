@@ -1,0 +1,206 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/config"
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/observe"
+	"github.com/marcelomatao/dispatchyard/internal/server"
+)
+
+// maxLog is how large broker.log grows before the next start puts it aside.
+const maxLog = 10 << 20
+
+// upFlags adds up's flags to fs: a broker for one person on their own
+// computer, set up on the first start.
+func upFlags(fs *flag.FlagSet) runFunc {
+	dir := fs.String("home", "", "the `folder` of the broker's log, keys, settings and sockets (default $"+homeEnv+
+		", then ~/.dispatchyard)")
+	customerID := fs.String("customer", "", "on the first start, the `id` of the install's one customer, which can't change later: "+
+		"choose one of your own if you may move to a cluster one day (default local)")
+	name := fs.String("machine", "", "the `name` of this computer in the broker (default its host name)")
+	metrics := fs.String("metrics-addr", "", "loopback `host:port` for the Prometheus metrics page (default none)")
+	return func(ctx context.Context, version string, stdout, stderr io.Writer) int {
+		h, err := findHome(*dir)
+		if err == nil && *customerID != "" && !customer.ValidID(eventlog.CustomerID(*customerID)) {
+			err = fmt.Errorf("--customer %q is not an id: 1 to 63 lower-case letters, digits and hyphens, starting with a letter", *customerID)
+		}
+		if err == nil {
+			err = h.make()
+		}
+		if err != nil {
+			printf(stderr, "dispatchyard up: %v\n", err)
+			return 2
+		}
+		if answers(ctx, h.adminSocket()) {
+			printf(stdout, "Dispatchyard is running already, from %s.\n\n%s", h, connectText(h))
+			return 0
+		}
+		first, err := h.firstSettings(*customerID)
+		if err != nil {
+			printf(stderr, "dispatchyard up: %v\n", err)
+			return 2
+		}
+		s, err := config.Load(h.settings(), os.Environ())
+		if err == nil && s.Mode != config.ModeLocal {
+			err = fmt.Errorf("%s is not for local mode: run it with dispatchyard server --config", h.settings())
+		}
+		if err == nil && *customerID != "" && cmp.Or(s.Customer, localCustomer) != *customerID {
+			err = fmt.Errorf("this install's customer is %s, which can't change: leave --customer out, or name another folder with --home",
+				cmp.Or(s.Customer, localCustomer))
+		}
+		if err != nil {
+			printf(stderr, "dispatchyard up: %v\n", err)
+			return 2
+		}
+		file, err := h.openLog()
+		if err != nil {
+			printf(stderr, "dispatchyard up: %v\n", err)
+			return 1
+		}
+		defer func() { _ = file.Close() }()
+
+		r := localRun{
+			// The ports answer only Health; everything else goes through
+			// the sockets, so any free ones do.
+			GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", MetricsAddr: *metrics,
+			Socket: h.adminSocket(), MCPSocket: h.mcpSocket(), DataDir: s.DataDir, Settings: &s,
+			Machine: machineName(cmp.Or(*name, hostName())),
+		}
+		r.Ready = func(server.Addrs) {
+			printf(stdout, "%s", upText(h, r.Machine, first))
+		}
+		code := r.run(ctx, "up", version, stderr, observe.NewLogger(teeErrors{file, stderr}, nil))
+		if code != 0 {
+			printf(stderr, "dispatchyard up: the broker stopped; its log is %s\n", h.log())
+			return code
+		}
+		printf(stdout, "Dispatchyard stopped.\n")
+		return 0
+	}
+}
+
+// answers reports whether a broker answers on the socket at path.
+func answers(ctx context.Context, path string) bool {
+	d := net.Dialer{Timeout: time.Second}
+	conn, err := d.DialContext(ctx, "unix", path)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// firstSettings writes h's settings file on the first start, and reports
+// whether it did.
+func (h home) firstSettings(id string) (bool, error) {
+	f, err := os.OpenFile(h.settings(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	b, err := json.MarshalIndent(map[string]string{
+		"mode": string(config.ModeLocal), "data_dir": string(h), "customer": cmp.Or(id, localCustomer),
+	}, "", "  ")
+	if err == nil {
+		_, err = f.Write(append(b, '\n'))
+	}
+	return true, errors.Join(err, f.Close())
+}
+
+// openLog opens h's broker.log, after putting a large one aside.
+func (h home) openLog() (*os.File, error) {
+	if info, err := os.Stat(h.log()); err == nil && info.Size() > maxLog {
+		if err := os.Rename(h.log(), h.log()+".1"); err != nil {
+			return nil, err
+		}
+	}
+	return os.OpenFile(h.log(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+}
+
+// teeErrors writes every log line to all, and the errors' message to
+// people too: a broker that does not start says why where it was started.
+type teeErrors struct{ all, people io.Writer }
+
+func (t teeErrors) Write(line []byte) (int, error) {
+	var l struct {
+		Level, Msg, Err string
+	}
+	if bytes.Contains(line, []byte(`"level":"ERROR"`)) && json.Unmarshal(line, &l) == nil {
+		printf(t.people, "dispatchyard up: %s: %s\n", cleanLine(l.Msg), cleanLine(l.Err))
+	}
+	return t.all.Write(line)
+}
+
+func hostName() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	name, _, _ = strings.Cut(name, ".")
+	return name
+}
+
+// machineName is name in the letters a machine's name has everywhere:
+// lower-case letters, digits and hyphens.
+func machineName(name string) string {
+	name = strings.Trim(strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 'a' - 'A'
+		}
+		return '-'
+	}, name), "-")
+	if name = name[:min(len(name), 63)]; name == "" {
+		return "this-computer"
+	}
+	return name
+}
+
+// upText is what up says once the broker runs.
+func upText(h home, machine string, first bool) string {
+	var b strings.Builder
+	if first {
+		fmt.Fprintf(&b, "Dispatchyard is set up and running.\n\nIts log, keys and settings are in %s: keep that folder, and show it to no one.\n", h)
+	} else {
+		fmt.Fprintf(&b, "Dispatchyard is running from %s.\n", h)
+	}
+	fmt.Fprintf(&b, "It gives agents' builds and tests this computer's room, as %s.\n\n%s\nPress Ctrl-C to stop it.\n", machine, connectText(h))
+	return b.String()
+}
+
+// connectText is how agents and people reach the broker of h.
+func connectText(h home) string {
+	program, err := os.Executable()
+	if err != nil {
+		program = "dispatchyard"
+	}
+	args, prefix := []string{"mcp"}, ""
+	if usual, err := findHome(""); err != nil || usual != h {
+		args = append(args, "--socket", h.mcpSocket())
+		prefix = homeEnv + "=" + string(h) + " "
+	}
+	agent, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"dispatchyard": map[string]any{"command": program, "args": args},
+	}})
+	return fmt.Sprintf("Connect an agent that speaks MCP by adding this to its MCP settings:\n\n  %s\n\n"+
+		"See what agents wait for, and answer, in another terminal:\n\n"+
+		"  %[2]s%[3]s blockers list\n  %[2]s%[3]s blockers show ID\n  %[2]s%[3]s blockers answer --option NUMBER ID\n", agent, prefix, program)
+}

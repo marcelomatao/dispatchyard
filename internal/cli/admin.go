@@ -27,7 +27,8 @@ import (
 // broker's admin socket, for when --socket is not given.
 const socketEnv = "DISPATCHYARD_SOCKET"
 
-// localCustomer is the customer of a local-mode broker.
+// localCustomer is the customer of a local-mode broker whose owner named no
+// other.
 const localCustomer = "local"
 
 // maxPages bounds how many pages a list reads.
@@ -44,14 +45,15 @@ type connFlags struct {
 func addConnFlags(fs *flag.FlagSet, withCustomer bool) *connFlags {
 	c := new(connFlags)
 	fs.StringVar(&c.socket, "socket", "",
-		"`path` of a local broker's admin socket (default $"+socketEnv+")")
+		"`path` of a local broker's admin socket (default $"+socketEnv+", then, if you never signed in to a cluster's broker, "+
+			"the one dispatchyard up runs)")
 	fs.StringVar(&c.broker, "broker", "",
 		"a cluster broker's https `URL`, called with the sign-in of dispatchyard login "+
 			"(default: the broker login was given)")
 	fs.BoolVar(&c.json, "json", false, "print the admin API's JSON instead of text")
 	if withCustomer {
 		fs.StringVar(&c.customer, "customer", "",
-			"the customer `id` (default: "+localCustomer+" over a local socket)")
+			"the customer `id` (default: the install's own over a local socket)")
 	}
 	return c
 }
@@ -75,18 +77,30 @@ func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 		if opts.tokenPath, err = tokenPath(); err != nil {
 			return nil, err
 		}
+		if _, err := os.Stat(opts.tokenPath); opts.broker == "" && errors.Is(err, os.ErrNotExist) {
+			if path, ok := upSocket(home.adminSocket); ok {
+				opts.socket = path
+			}
+		}
 	}
 	return dialAdmin(ctx, opts)
 }
 
-// customerFor returns the customer the flags name, or the local one over a
-// local socket.
-func (c *connFlags) customerFor(conn *adminConn) (string, error) {
+// customerFor returns the customer the flags name, or, over a local socket,
+// the install's own, which its broker lists first.
+func (c *connFlags) customerFor(ctx context.Context, conn *adminConn) (string, error) {
 	switch {
 	case c.customer != "":
 		return c.customer, nil
 	case conn.local:
-		return localCustomer, nil
+		resp, err := conn.client.ListCustomers(ctx, &adminv1.ListCustomersRequest{PageSize: 1})
+		if err != nil {
+			return "", conn.describe(err)
+		}
+		if len(resp.GetCustomers()) == 0 {
+			return localCustomer, nil
+		}
+		return resp.GetCustomers()[0].GetId(), nil
 	}
 	return "", usageErrorf("name the customer with --customer")
 }
@@ -130,7 +144,7 @@ func dialAdmin(ctx context.Context, opts dialOptions) (*adminConn, error) {
 	tok, err := loadToken(opts.tokenPath)
 	switch {
 	case errors.Is(err, errNotSignedIn) && opts.broker == "":
-		return nil, fmt.Errorf("no broker to call: give --socket, or set $%s, for a local broker; "+
+		return nil, fmt.Errorf("no broker to call: start one with dispatchyard up, or give --socket, or set $%s, for another local broker; "+
 			"for a cluster's, sign in with dispatchyard login --broker URL", socketEnv)
 	case err != nil:
 		return nil, err
