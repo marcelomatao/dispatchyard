@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "needs": [
     {"name": "address", "kind": "setting", "why": "OpenBao's URL, https, or http on a loopback address"},
-    {"name": "token", "kind": "secret", "why": "an OpenBao token whose policy reads the accounts' engines and the broker's secrets, wraps, and revokes leases"},
+    {"name": "token", "kind": "secret", "why": "an OpenBao token whose policy reads the broker's secrets and revokes the accounts' keys, and, with keys_through_broker, reads the accounts' engines and wraps"},
     {"name": "accounts", "kind": "setting", "why": "a JSON object of each model account, or customer/account for one customer's own, to the path of the engine that makes its keys"},
     {"name": "secrets", "kind": "setting", "why": "the key/value store (version 2) mount and prefix of the broker's own secrets, such as secret/dispatchyard"},
+    {"name": "keys_through_broker", "kind": "setting", "optional": true, "why": "yes lets the broker ask for model accounts' keys and pass them on to steps; without it, each step gets its key from OpenBao itself and the broker never can"},
     {"name": "server", "kind": "network", "why": "OpenBao's host and port, as address names them, such as bao.example.com:8200"}
   ]
 }

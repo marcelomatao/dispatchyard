@@ -138,7 +138,7 @@ func TestIntegrationAModelCallsKeyReachesOnlyItsStep(t *testing.T) {
 	if err := os.WriteFile(tok, []byte(b.BuildBot), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, code := execInAProcess(t, "--lease", id, "--broker", b.Base, "--token-file", tok, "--ca-file", b.CA, "--", "env")
+	out, code := execInAProcess(t, "--lease", id, "--broker", b.Base, "--token-file", tok, "--ca-file", b.CA, "--key-from-broker", "--", "env")
 	user, pass := envValue(out, "DISPATCHYARD_KEY_USERNAME"), envValue(out, "DISPATCHYARD_KEY_PASSWORD")
 	if code != 0 || user == "" || len(pass) < 8 {
 		t.Fatalf("exec: exit %d:\n%s", code, out)

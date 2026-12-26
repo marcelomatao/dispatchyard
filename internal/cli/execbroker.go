@@ -28,6 +28,9 @@ type brokerOptions struct {
 	stepKey string
 	// vault is how the step gets its model call's key itself.
 	vault vaultOptions
+	// brokerKey takes a key that a cluster's broker names, which whoever
+	// took the broker over could trade first or choose.
+	brokerKey bool
 }
 
 func (o brokerOptions) set() bool { return o.socket != "" || o.broker != "" }
