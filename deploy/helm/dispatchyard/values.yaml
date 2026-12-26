@@ -282,6 +282,9 @@ plugins:
   # The policy plugin of each language that rules may hold a policy in, as
   # LANGUAGE: PLUGIN, such as {cedar: cedar}. See docs/rules.md.
   policies: {}
+  # The agents that do not speak MCP and the plugin that speaks for each, as
+  # CUSTOMER/AGENT: PLUGIN, such as {acme/planner: a2a}. See docs/a2a.md.
+  agentProtocols: {}
   # The machines whose steps a runner plugin runs, as CUSTOMER/MACHINE:
   # PLUGIN, such as {acme/builder-1: kubernetes}. See docs/runners.md.
   runners: {}

@@ -250,6 +250,13 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- $_ := set $s "policy_plugins" (join "," $pairs) -}}
 {{- end -}}
+{{- if $v.plugins.agentProtocols -}}
+{{- $pairs := list -}}
+{{- range $agent, $name := $v.plugins.agentProtocols -}}
+{{- $pairs = append $pairs (printf "%s=%s" $agent $name) -}}
+{{- end -}}
+{{- $_ := set $s "agent_protocols" (join "," $pairs) -}}
+{{- end -}}
 {{- if $v.plugins.runners -}}
 {{- $pairs := list -}}
 {{- range $machine, $name := $v.plugins.runners -}}
