@@ -241,6 +241,36 @@ func TestAStaleMachineGetsNoGrant(t *testing.T) {
 	}
 }
 
+// A computer whose name changed is still in the log by its old one, with a
+// report that is fresh: only the policy's machine gets steps.
+func TestOnlyThePolicysMachineGetsSteps(t *testing.T) {
+	store := memory.New()
+	clock := &testClock{now: t0}
+	p := DefaultPolicy()
+	p.OnlyMachine = "new-name"
+	svc := NewService(store, Options{Clock: clock.Now, Policy: p})
+	report := func(name string) {
+		t.Helper()
+		if err := resource.NewService(store, clock.Now).ReportMachine(t.Context(), acme, "machine:"+name, resource.Machine{
+			Name: name, Memory: resource.Amount{Total: 64 * gib, Free: 40 * gib}, Disk: resource.Amount{Total: 500 * gib, Free: 300 * gib}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("old-name")
+	h := session(t, store, clock, "build-bot")
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil || l.State != Queued {
+		t.Fatalf("with only the old name's report: %+v, %v", l, err)
+	}
+	report("new-name")
+	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
+		t.Fatalf("Admit = %d, %v; want 1", n, err)
+	}
+	if err := svc.Read(t.Context(), acme, func(v *View) { l, _ = v.Lease(l.ID) }); err != nil || l.Machine != "new-name" {
+		t.Errorf("the step went to %q, %v", l.Machine, err)
+	}
+}
+
 // A quota that has reset since its last report is all there: an account that
 // ran out is used again without another report.
 func TestAdmitUsesAQuotaThatHasReset(t *testing.T) {
