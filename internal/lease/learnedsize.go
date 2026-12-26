@@ -30,12 +30,18 @@ func (p Policy) Within(kind string, r Room) Room {
 		DiskBytes: min(max(r.DiskBytes, least.DiskBytes), most.DiskBytes)}
 }
 
+// UsesLearned reports whether p uses what the learning loop called loop
+// learned of a thing.
+func (p Policy) UsesLearned(loop string, of []string) bool {
+	return loop == SizesLoop && len(of) > 0 && slices.Contains(p.LearnedSizes, of[0])
+}
+
 // size is the room lease l's step is given: its learned size where the
 // policy uses those of its kind and there is one, else its kind's floor, or
 // the step's own estimate where that is larger.
 func (v *View) size(l Lease) Room {
 	fixed := v.policy.size(l.Step.Kind, l.Estimate)
-	if !slices.Contains(v.policy.LearnedSizes, l.Step.Kind) {
+	if !v.policy.UsesLearned(SizesLoop, SizeOf(l.Step)) {
 		return fixed
 	}
 	known, _ := v.learned.Of(SizesLoop, SizeOf(l.Step)...)

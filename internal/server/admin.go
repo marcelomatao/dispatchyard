@@ -9,6 +9,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/judgment"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
@@ -66,6 +67,8 @@ func boardOf(b grpctransport.Backend, a AgentSessions, log *slog.Logger) httptra
 		// The board reads the queue and answers for owners; it admits
 		// nothing, so the lease policy does not matter here.
 		board.Leases = lease.NewService(store, lease.Options{Clock: b.Clock})
+		board.Learned = learned.NewService(store, b.Clock)
+		board.LearnedUsed = a.Policy.UsesLearned
 	}
 	if store != nil && a.Keys != nil {
 		board.Rules = a.ruleService()
