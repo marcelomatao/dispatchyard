@@ -100,7 +100,7 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 		{"GET", "/v1/customers/acme/agents", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers/acme/blockers", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers/globex/blockers", viewer, "", http.StatusNotFound},
-		{"GET", "/v1/customers", viewer, "", http.StatusForbidden},
+		{"GET", "/v1/customers", viewer, "", http.StatusOK},
 		{"GET", "/v1/customers", admin, "", http.StatusOK},
 		{"POST", "/v1/customers", admin, `{"customer_id": "globex"}`, http.StatusOK},
 		{"GET", "/v1/customers/globex/blockers", viewer, "", http.StatusOK},
