@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"os/user"
@@ -38,6 +39,8 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		"whatever cap the broker answers")
 	podsRoot := fs.String("kubernetes-pods", "", "on a Kubernetes node, the cgroup v2 `folder` of the kubelet's pods, "+
 		"such as /sys/fs/cgroup/kubepods.slice, to hold the leases' pods at their memory in; empty holds none")
+	stepsNamespace := fs.String("steps-namespace", "", "the `namespace` the Kubernetes runner runs steps in, whose pods alone "+
+		"the agent holds; needed with --kubernetes-pods")
 	return func(ctx context.Context, _ string, _, stderr io.Writer) int {
 		u, err := brokerURL(*broker)
 		if err == nil && (*every < time.Second || *every > time.Hour) {
@@ -45,6 +48,10 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		}
 		if err == nil && *minCap < 1<<20 {
 			err = errors.New("--min-cap must be at least 1 MiB (1048576)")
+		}
+		var steps node.StepPods
+		if err == nil {
+			steps, err = stepPods(*podsRoot, *stepsNamespace, os.Getenv)
 		}
 		if err != nil {
 			printf(stderr, "dispatchyard node: %v\n", err)
@@ -68,7 +75,7 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 			}
 			agent.SocketGroup = &gid
 		}
-		agent.PodsRoot, agent.MinCap = *podsRoot, *minCap
+		agent.PodsRoot, agent.StepPods, agent.MinCap = *podsRoot, steps, *minCap
 		log.InfoContext(ctx, "node agent started", "broker", u.Host, "dir", *dir)
 		err = agent.Run(ctx)
 		switch {
@@ -85,6 +92,29 @@ func nodeFlags(fs *flag.FlagSet) runFunc {
 		log.InfoContext(ctx, "node agent stopped")
 		return 0
 	}
+}
+
+// serviceAccount is where the kubelet mounts a pod's service account.
+const serviceAccount = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+// stepPods reads which pods run steps, in namespace, from the cluster the
+// agent's own pod is in; nil when it holds no pods.
+func stepPods(podsRoot, namespace string, getenv func(string) string) (node.StepPods, error) {
+	if (podsRoot == "") != (namespace == "") {
+		return nil, errors.New("--kubernetes-pods and --steps-namespace go together")
+	}
+	if podsRoot == "" {
+		return nil, nil
+	}
+	if strings.Trim(namespace, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return nil, fmt.Errorf("--steps-namespace %q is not a namespace's name", namespace)
+	}
+	host, port := getenv("KUBERNETES_SERVICE_HOST"), getenv("KUBERNETES_SERVICE_PORT")
+	if host == "" || port == "" {
+		return nil, errors.New("--kubernetes-pods is for a pod of the cluster: KUBERNETES_SERVICE_HOST and _PORT are not set")
+	}
+	return &node.KubeStepPods{API: &url.URL{Scheme: "https", Host: net.JoinHostPort(host, port)}, Namespace: namespace,
+		ServiceAccount: serviceAccount}, nil
 }
 
 // defaultNodeDir is where the node's identity is kept by default.

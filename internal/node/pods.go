@@ -35,6 +35,8 @@ type podHolder struct {
 	// held are the pods held now, by lease: their cgroup and the most
 	// memory they were seen to use.
 	held map[string]*heldPod
+	// refused are the listed leases whose pods run no step, each logged once.
+	refused map[string]bool
 }
 
 type heldPod struct {
@@ -104,7 +106,7 @@ func qosClass(name string) bool {
 }
 
 // hold reads the brokers' list of its node's leases' pods, holds each one
-// not yet held at its memory, notes each held one's peak so far, and, for
+// not yet held at its memory, if StepPods says it runs a step, notes each held one's peak so far, and, for
 // a pod gone from the list or from the node, keeps the peak it saw.
 func (p *podHolder) hold(ctx context.Context) {
 	var pods Pods
@@ -115,6 +117,7 @@ func (p *podHolder) hold(ctx context.Context) {
 		return
 	}
 	listed := map[string]bool{}
+	var steps map[string]bool // the steps' pods, read once a pass, when one is new
 	for _, l := range pods.Pods {
 		if _, err := leaseName(l.LeaseID); err != nil {
 			continue
@@ -125,6 +128,19 @@ func (p *podHolder) hold(ctx context.Context) {
 			dir, err := podDir(p.root, l.PodUID)
 			if err != nil {
 				// Not on this node yet, or the kubelet has not made it.
+				continue
+			}
+			if steps == nil {
+				if steps, err = p.agent.StepPods.UIDs(ctx); err != nil {
+					p.log.WarnContext(ctx, "read which pods run steps; none more is held for now", "err", err)
+					steps = map[string]bool{}
+				}
+			}
+			if !steps[l.PodUID] {
+				if len(steps) > 0 && !p.refused[l.LeaseID] {
+					p.log.WarnContext(ctx, "the brokers name a pod that runs no step; it is not held", "lease", l.LeaseID, "pod", l.PodUID)
+					p.refused[l.LeaseID] = true
+				}
 				continue
 			}
 			h = &heldPod{dir: dir}
@@ -143,6 +159,11 @@ func (p *podHolder) hold(ctx context.Context) {
 		} else if errors.Is(err, os.ErrNotExist) {
 			// The pod is gone: its step ended.
 			delete(listed, l.LeaseID)
+		}
+	}
+	for id := range p.refused {
+		if !listed[id] {
+			delete(p.refused, id)
 		}
 	}
 	for id, h := range p.held {

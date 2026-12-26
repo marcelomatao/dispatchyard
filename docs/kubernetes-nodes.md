@@ -14,16 +14,20 @@ Kubernetes runner's pods do not hold themselves.
    once it runs. The broker records it on the lease, as the runner's word.
 2. The node agent asks the broker every two seconds which of its node's
    leases are running in a pod, and with how much memory each was granted.
-3. For each one, it finds the pod's own cgroup, which the kubelet named by
+3. It asks the cluster which pods the runner made in the steps' namespace,
+   by their label, and leaves alone any other pod the broker names.
+4. For each one of its leases' pods, it finds the pod's own cgroup, which the kubelet named by
    the pod's uid, and writes the lease's memory there as `memory.high`.
    Above it the pod is slowed and its memory reclaimed. It is never killed
    for it.
-4. Once the lease is no longer running, or the pod is gone, the agent
+5. Once the lease is no longer running, or the pod is gone, the agent
    sends the most memory the pod used, as it would a capped step's.
 
 The agent finds pods and holds them. It makes, moves and stops nothing:
-the cluster runs the pod. It never reads the Kubernetes API, and the
-broker holds no Kubernetes credentials for it.
+the cluster runs the pod. Of the Kubernetes API it may only list the pods of
+the steps' namespace, and the broker holds no Kubernetes credentials for it.
+While the API does not answer, the pods held stay held, and new ones are held
+once it does.
 
 ## Install
 
@@ -69,9 +73,12 @@ no credentials for it.
    helm install nodes deploy/helm/dispatchyard-node -n dispatchyard-nodes \
      --set broker.address=https://dispatchyard.example.com:8444 \
      --set nodeTokens.audience=dispatchyard \
+     --set stepsNamespace=steps \
      --set image.digest=sha256:...
    ```
 
+   `stepsNamespace` is the namespace the [Kubernetes
+   runner](kubernetes-runner.md) runs steps in, which must be there already.
    `service_account` is the chart's namespace and its DaemonSet's name.
 
 Each node joins as the machine of its own name, in the cluster's customer.
@@ -115,6 +122,7 @@ Then install the chart, with the broker's machines' address
 helm install nodes deploy/helm/dispatchyard-node -n dispatchyard-nodes \
   --set broker.address=https://dispatchyard.example.com:8444 \
   --set joinCodes.secretName=node-join-codes \
+  --set stepsNamespace=steps \
   --set image.digest=sha256:...
 ```
 
@@ -146,8 +154,10 @@ pods, and should hold nothing else. Its pod:
   root file system and the runtime's default seccomp profile;
 - mounts the kubelet's pods' cgroup folder (`podsCgroup`) and its
   identity folder, whose file system is the disk it reports;
-- gets no service links, and no service account token, but for the one that
-  the join reads, which the cluster's API does not accept.
+- gets no service links;
+- gets a service account token that may list pods in `stepsNamespace` and
+  nothing else, and, for the join, one that the cluster's API does not
+  accept.
 
 ## The pods' cgroup folder
 

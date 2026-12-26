@@ -15,6 +15,20 @@ import (
 
 const testPodUID = "3f6c1a2b-9d4e-4f5a-8b7c-0d1e2f3a4b5c"
 
+// onlyPods are the pods that run steps.
+type onlyPods []string
+
+func (o onlyPods) UIDs(context.Context) (map[string]bool, error) {
+	if len(o) == 0 {
+		return nil, errors.New("the API server is away")
+	}
+	uids := map[string]bool{}
+	for _, uid := range o {
+		uids[uid] = true
+	}
+	return uids, nil
+}
+
 // podCgroup makes, under root, the cgroup the kubelet's systemd driver
 // makes for a burstable pod, with the files the agent reads and writes.
 func podCgroup(t *testing.T, root, uid string) string {
@@ -75,7 +89,7 @@ func TestTheAgentHoldsItsLeasesPods(t *testing.T) {
 	a := joinedAgent(t, leases, &atomic.Bool{})
 	root := t.TempDir()
 	dir := podCgroup(t, root, testPodUID)
-	a.PodsRoot = root
+	a.PodsRoot, a.StepPods = root, onlyPods{testPodUID}
 	if err := a.Run(t.Context()); !errors.Is(err, ErrNoCgroups) {
 		t.Fatalf("a pods folder that is no cgroup: %v, want ErrNoCgroups", err)
 	}
@@ -122,7 +136,7 @@ func TestAPodOfALeaseWithNoMemoryIsOnlyMeasured(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("memory\n"), 0o644); err != nil { //nolint:gosec // a test's own folder
 		t.Fatal(err)
 	}
-	a.PodsRoot = root
+	a.PodsRoot, a.StepPods = root, onlyPods{testPodUID}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
@@ -149,7 +163,7 @@ func TestAPodIsNeverHeldBelowTheAgentsFloor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("memory\n"), 0o644); err != nil { //nolint:gosec // a test's own folder
 		t.Fatal(err)
 	}
-	a.PodsRoot = root
+	a.PodsRoot, a.StepPods = root, onlyPods{testPodUID}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
@@ -158,4 +172,45 @@ func TestAPodIsNeverHeldBelowTheAgentsFloor(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(dir, "memory.high")) //nolint:gosec // a test's own folder
 		return strings.TrimSpace(string(b)) == "33554432"
 	})
+}
+
+// The agent holds only pods that run steps, whichever the brokers name, and
+// none while it cannot tell; with no way to tell, it does not start.
+func TestTheAgentHoldsNoPodThatRunsNoStep(t *testing.T) {
+	const other = "22222222-3333-4444-8555-666666666666"
+	for name, tt := range map[string]struct {
+		steps onlyPods
+		want  string // the step's pod's memory.high
+	}{
+		"another program's pod":     {onlyPods{testPodUID}, "67108864"},
+		"when it cannot tell which": {nil, "max"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			leases := &heldLeases{pods: []lease.PodHeld{{LeaseID: "lse_0", PodUID: other, MemoryBytes: 64 << 20},
+				{LeaseID: "lse_1", PodUID: testPodUID, MemoryBytes: 64 << 20}}}
+			a := joinedAgent(t, leases, &atomic.Bool{})
+			a.PodsRoot = t.TempDir()
+			step, stranger := podCgroup(t, a.PodsRoot, testPodUID), podCgroup(t, a.PodsRoot, other)
+			if err := os.WriteFile(filepath.Join(a.PodsRoot, "cgroup.controllers"), []byte("memory\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Run(t.Context()); !errors.Is(err, ErrNoStepPods) {
+				t.Fatalf("with no StepPods: %v, want ErrNoStepPods", err)
+			}
+			a.StepPods = tt.steps
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- a.Run(ctx) }()
+			// Once it has asked three times, it has gone over the pods twice.
+			waitUntil(t, func() bool { leases.mu.Lock(); defer leases.mu.Unlock(); return leases.asked >= 3 })
+			cancel()
+			<-done
+			if got := readTrim(filepath.Join(stranger, "memory.high")); got != "max" {
+				t.Errorf("the pod that runs no step is held at %s", got)
+			}
+			if got := readTrim(filepath.Join(step, "memory.high")); got != tt.want {
+				t.Errorf("the step's pod: memory.high %s, want %s", got, tt.want)
+			}
+		})
+	}
 }

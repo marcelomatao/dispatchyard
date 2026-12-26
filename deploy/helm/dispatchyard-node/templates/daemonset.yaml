@@ -21,10 +21,9 @@ spec:
       labels:
         {{- include "dispatchyard-node.selectorLabels" . | nindent 8 }}
     spec:
+      # Only the agent's container mounts the account's token.
       automountServiceAccountToken: false
-      {{- if .Values.nodeTokens.audience }}
       serviceAccountName: {{ include "dispatchyard-node.fullname" . }}
-      {{- end }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
@@ -109,6 +108,8 @@ spec:
             - /var/lib/dispatchyard/node
             - --kubernetes-pods
             - /host/pods-cgroup
+            - --steps-namespace
+            - {{ .Values.stepsNamespace | quote }}
             {{- if .Values.broker.caConfigMap.name }}
             - --broker-ca
             - /etc/dispatchyard/broker-ca/ca.crt
@@ -121,6 +122,9 @@ spec:
             {{- include "dispatchyard-node.mounts" . | nindent 12 }}
             - name: pods-cgroup
               mountPath: /host/pods-cgroup
+            - name: api-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
       volumes:
         - name: identity
           hostPath:
@@ -142,6 +146,15 @@ spec:
             secretName: {{ .Values.joinCodes.secretName | quote }}
             defaultMode: 0400
         {{- end }}
+        # What the agent lists the steps' pods with.
+        - name: api-token
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
         - name: pods-cgroup
           hostPath:
             path: {{ .Values.podsCgroup | quote }}

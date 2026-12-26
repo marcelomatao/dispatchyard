@@ -34,6 +34,9 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- if not (or .Values.joinCodes.secretName .Values.nodeTokens.audience) -}}
 {{- fail "set nodeTokens.audience, for nodes to join with their tokens, or joinCodes.secretName, the Secret of their join codes" -}}
 {{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" .Values.stepsNamespace) -}}
+{{- fail "stepsNamespace must be the namespace the Kubernetes runner runs steps in" -}}
+{{- end -}}
 {{- if not (regexMatch "^/[^ ]+$" .Values.podsCgroup) -}}
 {{- fail "podsCgroup must be an absolute path on the node" -}}
 {{- end -}}

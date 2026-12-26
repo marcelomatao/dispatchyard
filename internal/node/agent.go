@@ -49,6 +49,9 @@ type Agent struct {
 	// kubelet runs on this Kubernetes node: the agent holds each of its
 	// leases' pods at the lease's memory there.
 	PodsRoot string
+	// StepPods, needed with PodsRoot, says which pods run steps: the agent
+	// holds no other, whatever pod a broker names.
+	StepPods StepPods
 	// MinCap is the least memory, in bytes, the agent holds a step at,
 	// whatever cap the broker answers: a lower one is raised to it, so a
 	// broker cannot hold a step at a crawl. Zero means DefaultMinCap.
@@ -149,6 +152,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		defer func() { <-served }()
 	}
 	if a.PodsRoot != "" {
+		if a.StepPods == nil {
+			return ErrNoStepPods
+		}
 		if err := podsRootOK(a.PodsRoot); err != nil {
 			return err
 		}
@@ -156,7 +162,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		pods := &podHolder{root: a.PodsRoot, agent: a, pending: kept, log: log, held: map[string]*heldPod{}}
+		pods := &podHolder{root: a.PodsRoot, agent: a, pending: kept, log: log, held: map[string]*heldPod{}, refused: map[string]bool{}}
 		held := make(chan struct{})
 		go func() {
 			pods.run(ctx)

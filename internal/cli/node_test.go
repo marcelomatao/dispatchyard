@@ -9,14 +9,17 @@ import (
 
 func TestNodeUsageErrors(t *testing.T) {
 	for name, args := range map[string][]string{
-		"no broker":          {"node"},
-		"http":               {"node", "--broker", "http://127.0.0.1:1"},
-		"a user":             {"node", "--broker", "https://ana@127.0.0.1:1"},
-		"too often":          {"node", "--broker", "https://127.0.0.1:1", "--every", "1ms"},
-		"a floor of nothing": {"node", "--broker", "https://127.0.0.1:1", "--min-cap", "0"},
-		"a floor too low":    {"node", "--broker", "https://127.0.0.1:1", "--min-cap", "4096"},
-		"no such group":      {"node", "--broker", "https://127.0.0.1:1", "--socket-group", "no-such-group-dy"},
-		"no CA file":         {"node", "--broker", "https://127.0.0.1:1", "--broker-ca", filepath.Join(t.TempDir(), "none")},
+		"no broker":               {"node"},
+		"http":                    {"node", "--broker", "http://127.0.0.1:1"},
+		"a user":                  {"node", "--broker", "https://ana@127.0.0.1:1"},
+		"too often":               {"node", "--broker", "https://127.0.0.1:1", "--every", "1ms"},
+		"pods and no namespace":   {"node", "--broker", "https://127.0.0.1:1", "--kubernetes-pods", "/sys/fs/cgroup/kubepods.slice"},
+		"a namespace and no pods": {"node", "--broker", "https://127.0.0.1:1", "--steps-namespace", "steps"},
+		"a path for a namespace":  {"node", "--broker", "https://127.0.0.1:1", "--kubernetes-pods", "/x", "--steps-namespace", "steps/../x"},
+		"a floor of nothing":      {"node", "--broker", "https://127.0.0.1:1", "--min-cap", "0"},
+		"a floor too low":         {"node", "--broker", "https://127.0.0.1:1", "--min-cap", "4096"},
+		"no such group":           {"node", "--broker", "https://127.0.0.1:1", "--socket-group", "no-such-group-dy"},
+		"no CA file":              {"node", "--broker", "https://127.0.0.1:1", "--broker-ca", filepath.Join(t.TempDir(), "none")},
 	} {
 		var stdout, stderr bytes.Buffer
 		if exit := Run(t.Context(), args, "dev", &stdout, &stderr); exit != 2 {
