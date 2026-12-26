@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,7 +56,9 @@ func TestIntegrationABrokerJudgesABlocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	b := startTestCluster(t, sessions)
+	b := startTestClusterWith(t, sessions, server.Checkpoints{}, func(c *server.ClusterConfig) {
+		c.Logger = slog.New(slog.NewTextHandler(t.Output(), nil))
+	})
 	closeAfter(t, b, func() { _ = store.Close() })
 
 	s, err := agentsession.New(store, agentsession.Options{}).Register(t.Context(), agentsession.Agent{Customer: "acme", Name: "bot"}, "")
@@ -69,7 +72,19 @@ func TestIntegrationABrokerJudgesABlocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	blockers := answer.NewService(store, keys, nil, answer.ServiceOptions{})
-	ticks <- time.Now()
+	// Each customer of the broker is judged by itself, on ticks they share.
+	judged := make(chan struct{})
+	defer close(judged)
+	go func() {
+		for {
+			select {
+			case <-judged:
+				return
+			case ticks <- time.Now():
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+	}()
 	st, err := blockers.Wait(t.Context(), blocker.Caller{Customer: "acme", Agent: "bot"}, r.ID, 20*time.Second)
 	if err != nil || st.Answer.Option == "" {
 		t.Fatalf("no answer: %+v, %v", st, err)
