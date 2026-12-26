@@ -22,7 +22,7 @@ func agentsListFlags(fs *flag.FlagSet) callFunc {
 			return err
 		}
 		defer conn.close()
-		customer, err := c.customerFor(conn)
+		customer, err := c.customerFor(ctx, conn)
 		if err != nil {
 			return err
 		}

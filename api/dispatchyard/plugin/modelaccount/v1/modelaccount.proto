@@ -1,0 +1,100 @@
+// Version 1 of the model-account plugins' protocol: what a plugin of kind
+// "model_account" serves beside dispatchyard.plugin.v1.Plugin. It calls
+// models for the broker with its accounts' keys, which it gets from the
+// vault itself and never shows, and says how much of each account's quotas
+// is left. Field numbers are never reused; a change that is not backward
+// compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.modelaccount.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1;modelaccountv1";
+
+service ModelAccount {
+  // Complete makes one call to one model and returns what it wrote: JSON
+  // of the schema asked for. The model gets no tools. NOT_FOUND is an
+  // account the plugin does not have, or not for that customer;
+  // PERMISSION_DENIED a model the account may not call; RESOURCE_EXHAUSTED
+  // the provider's quota; UNAVAILABLE a provider or vault that did not
+  // answer; and FAILED_PRECONDITION a key the provider refused.
+  rpc Complete(CompleteRequest) returns (CompleteResponse);
+  // ListAccounts lists the accounts and their quotas as last known. A
+  // provider that only says so beside an answer is known from the first
+  // call on.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+}
+
+message CompleteRequest {
+  // The customer the call is for, and the account to call with. An account
+  // of one customer's own is NOT_FOUND for any other.
+  string customer = 1;
+  string account = 2;
+  // The model, as the provider names it. The account lists those it may
+  // call.
+  string model = 3;
+  // What the model is told before the input, which stays the same from call
+  // to call, so the provider can cache it.
+  string instructions = 4;
+  // The input, which may hold text that anyone wrote.
+  string input = 5;
+  // The JSON Schema of the answer, an object's.
+  string schema = 6;
+  // The most tokens the model may write, thinking included: 1 to 32000.
+  uint32 max_output_tokens = 7;
+  // How hard the model thinks: "low", "medium" or "high", or empty for the
+  // model's own default.
+  string effort = 8;
+}
+
+message CompleteResponse {
+  // How a call ended.
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // The model finished, and text is its whole answer. Whether it is the
+    // JSON asked for is for the caller to check.
+    OUTCOME_DONE = 1;
+    // The model declined. There is no text.
+    OUTCOME_REFUSED = 2;
+    // The answer was cut off, or could not be made to match the schema.
+    // There is no text.
+    OUTCOME_UNFINISHED = 3;
+  }
+  Outcome outcome = 1;
+  string text = 2;
+  // The model that answered, as the provider names it.
+  string model = 3;
+  // What the call used. Input tokens include the cached ones.
+  uint64 input_tokens = 4;
+  uint64 cached_input_tokens = 5;
+  uint64 output_tokens = 6;
+}
+
+message ListAccountsRequest {}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message Account {
+  // The customer whose own account it is, or empty for every customer's.
+  string customer = 1;
+  string name = 2;
+  // "anthropic", "openai" or "openrouter".
+  string provider = 3;
+  // The models it may call.
+  repeated string models = 4;
+  // Empty until the provider said, or when it sets the account none.
+  repeated Quota quotas = 5;
+}
+
+// Quota is one limit of an account, as its provider last gave it.
+message Quota {
+  // Such as "requests", "tokens" or "spend-cents".
+  string name = 1;
+  uint64 limit = 2;
+  uint64 used = 3;
+  // When it is full again.
+  google.protobuf.Timestamp resets_at = 4;
+}

@@ -201,6 +201,7 @@ func (s *Settings) fields() map[string]*string {
 	return map[string]*string{
 		"mode":                 (*string)(&s.Mode),
 		"data_dir":             &s.DataDir,
+		"customer":             &s.Customer,
 		"postgres_dsn":         &s.PostgresDSN,
 		"postgres_schema":      &s.PostgresSchema,
 		"master_key_file":      &s.MasterKeyFile,
@@ -225,13 +226,19 @@ func (s *Settings) fields() map[string]*string {
 
 		"machine_clusters_file": &s.MachineClustersFile,
 
-		"plugins_file":    &s.PluginsFile,
-		"plugins_dir":     &s.PluginsDir,
-		"plugins_sandbox": &s.PluginsSandbox,
-		"vault_plugin":    &s.VaultPlugin,
-		"vault_address":   &s.VaultAddress,
-		"notifier_plugin": &s.NotifierPlugin,
-		"runners":         &s.Runners,
+		"plugins_file":          &s.PluginsFile,
+		"plugins_dir":           &s.PluginsDir,
+		"plugins_sandbox":       &s.PluginsSandbox,
+		"vault_plugin":          &s.VaultPlugin,
+		"vault_address":         &s.VaultAddress,
+		"notifier_plugin":       &s.NotifierPlugin,
+		"model_accounts_plugin": &s.ModelAccountsPlugin,
+		"policy_plugins":        &s.PolicyPlugins,
+		"runners":               &s.Runners,
+
+		"judgment_model":         &s.JudgmentModel,
+		"judgment_top_model":     &s.JudgmentTopModel,
+		"judgment_calls_an_hour": &s.JudgmentCallsAnHour,
 
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,
 		"checkpoint_key_file":     &s.CheckpointKeyFile,

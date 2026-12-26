@@ -10,6 +10,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
@@ -176,5 +177,30 @@ func TestLeasesPageAnswersForTheOwner(t *testing.T) {
 	}
 	if rec := w.serve(t, anOperatorNow, http.MethodPost, "/board/leases/lse_nope/keep?customer=local", form, same); rec.Code != http.StatusNotFound {
 		t.Errorf("no such lease: %d, want 404", rec.Code)
+	}
+}
+
+// A change far larger than usual asks for a person's review on the page.
+func TestLeasesPageMarksAnUnusuallyLargeChange(t *testing.T) {
+	w := newWorld(t)
+	step := lease.Step{Kind: "test", Repo: "shop", Command: "make check"}
+	if _, err := w.board.Learned.(*learned.Service).Put(t.Context(), "local", lease.ChangesLoop, []learned.New{{Of: lease.UsualOf(step),
+		Data: lease.ChangeUsual{Median: 10, P95: 300}, Runs: 40}}); err != nil {
+		t.Fatal(err)
+	}
+	h := lease.Holder{Customer: "local", SessionID: w.register(t, "local", "build-bot", ""), Agent: "build-bot", Owner: "ana"}
+	for lines, marked := range map[uint64]bool{200: false, 5000: true} {
+		l, err := w.leases.Request(t.Context(), h, step, lease.Amounts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		none := uint64(0)
+		if _, err := w.leases.Release(t.Context(), h, l.ID, lease.Amounts{}, lease.Change{LinesAdded: &lines, LinesRemoved: &none}); err != nil {
+			t.Fatal(err)
+		}
+		text := textOf(w.okPage(t, aViewerNow, "/board/leases?customer=local").byID("lease-" + l.ID))
+		if strings.Contains(text, "95% of its kind stay within 300 lines. A person should review it.") != marked {
+			t.Errorf("a change of %d lines: %s", lines, text)
+		}
 	}
 }

@@ -46,6 +46,7 @@ func TestValidateAcceptsSafeSettings(t *testing.T) {
 	}{
 		{name: "local", s: goodLocal()},
 		{name: "local relative data dir", s: Settings{Mode: ModeLocal, DataDir: "data"}},
+		{name: "local with its own customer", s: with(goodLocal(), func(s *Settings) { s.Customer = "shop" })},
 		{name: "cluster", s: goodCluster()},
 		{name: "cluster issuer with a path", s: with(goodCluster(), func(s *Settings) {
 			s.OIDCIssuer = "https://id.example.test/realms/main"
@@ -453,4 +454,17 @@ func TestValidatePublicURLDoesNotLeakSecrets(t *testing.T) {
 func with(s Settings, f func(*Settings)) Settings {
 	f(&s)
 	return s
+}
+
+// Only local mode names its one customer, with an id a cluster would take.
+func TestValidateCustomer(t *testing.T) {
+	for name, s := range map[string]Settings{
+		"no id":        with(goodLocal(), func(s *Settings) { s.Customer = "My Shop" }),
+		"the registry": with(goodLocal(), func(s *Settings) { s.Customer = "_customers" }),
+		"a cluster":    with(goodCluster(), func(s *Settings) { s.Customer = "shop" }),
+	} {
+		if err := s.Validate(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "customer") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
