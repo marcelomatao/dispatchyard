@@ -200,6 +200,19 @@ func (s *Service) List(ctx context.Context, c eventlog.CustomerID) ([]Stored, er
 	return out, wrap("read", err)
 }
 
+// inForce returns the seq of customer c's last change to its rules, and
+// whether any is in force.
+func (s *Service) inForce(ctx context.Context, c eventlog.CustomerID) (changed uint64, some bool, err error) {
+	err = s.logs.Read(ctx, c, func(v *View) error {
+		changed = v.changed
+		for _, r := range v.byID {
+			some = some || r.InForce != nil
+		}
+		return nil
+	})
+	return changed, some, wrap("read", err)
+}
+
 // open returns c's rules with what they say.
 func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]Stored, error) {
 	var out []Stored

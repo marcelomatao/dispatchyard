@@ -1,0 +1,245 @@
+package rules_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+)
+
+// broker is acme's and globex's log with everything a rule's answer needs.
+type broker struct {
+	store    *memory.Store
+	keys     *sealing.Keyring
+	rules    *rules.Service
+	blockers *blocker.Service
+	answers  *answer.Service
+	signer   *answer.Signer
+	byRule   *rules.Answers
+	sessions map[eventlog.CustomerID]string
+	raised   int
+}
+
+func newBroker(t *testing.T) *broker {
+	t.Helper()
+	clock := func() time.Time { return now }
+	b := &broker{store: memory.New(), keys: newKeys(t), sessions: map[eventlog.CustomerID]string{}}
+	var err error
+	if b.signer, err = answer.NewSigner(bytes.Repeat([]byte{7}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	b.rules = rules.NewService(b.store, b.keys, rules.Options{Clock: clock})
+	b.blockers = blocker.NewService(b.store, b.keys, blocker.Options{Clock: clock})
+	b.answers = answer.NewService(b.store, b.keys, b.signer, answer.ServiceOptions{Clock: clock})
+	b.byRule = rules.NewAnswers(b.rules, b.answers)
+	sessions := agentsession.New(b.store, agentsession.Options{Clock: clock})
+	for _, c := range []eventlog.CustomerID{"acme", "globex"} {
+		s, err := sessions.Register(t.Context(), agentsession.Agent{Customer: c, Name: "build-bot"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.sessions[c] = s.ID
+	}
+	return b
+}
+
+// confirm puts r in force for c.
+func (b *broker) confirm(t *testing.T, c eventlog.CustomerID, r rules.Rule) string {
+	t.Helper()
+	if _, err := b.rules.Propose(t.Context(), admin, c, []rules.Rule{r}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := b.rules.List(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range all {
+		if st.Waiting != nil && st.Waiting.Rule.Equal(r) {
+			if err := b.rules.Confirm(t.Context(), operator, c, st.ID, st.Waiting.N); err != nil {
+				t.Fatal(err)
+			}
+			return st.ID
+		}
+	}
+	t.Fatal("the rule does not wait")
+	return ""
+}
+
+// raise raises a blocker as c's agent and returns it as recorded.
+func (b *broker) raise(t *testing.T, c eventlog.CustomerID, change func(*blocker.Input)) blocker.Blocker {
+	t.Helper()
+	kind, repo := retry.Kind, retry.Repo
+	b.raised++ // each question is new, so none is taken for a repeat
+	in := blocker.Input{SessionID: b.sessions[c], Question: fmt.Sprintf("Test %d failed once. Run it again?", b.raised), HoldsUp: "the merge",
+		Options: []string{"stop", "retry"}, Level: "A", Kind: &kind, Repo: &repo}
+	if change != nil {
+		change(&in)
+	}
+	r, err := b.blockers.Raise(t.Context(), blocker.Caller{Agent: "build-bot", Customer: c}, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := b.answers.Blocker(t.Context(), c, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func (b *broker) answered(t *testing.T, bl blocker.Blocker) (answer.Recorded, bool) {
+	t.Helper()
+	rec, err := b.answers.Recorded(t.Context(), bl.Customer, bl.ID)
+	return rec, err == nil
+}
+
+// A blocker a rule covers gets the rule's answer, signed as the rule's and
+// never as a person's.
+func TestARuleAnswersItsKindOfBlocker(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	bl := b.raise(t, "acme", nil)
+	if ok, err := b.byRule.Answer(t.Context(), bl); err != nil || !ok {
+		t.Fatalf("Answer = %v, %v", ok, err)
+	}
+	rec, ok := b.answered(t, bl)
+	a := rec.Answer
+	if !ok || a.Option != "retry" || a.Text != "" || rec.Reason != retry.Reason {
+		t.Fatalf("recorded %+v", rec)
+	}
+	want := answer.Answerer{Kind: answer.Rule, Name: "rule " + id + ", version 1", Issuer: "dispatchyard",
+		Subject: id + "/1", MaxLevel: blocker.LevelA}
+	if a.By != want || a.SignIn.Method != answer.ConfirmedRule || !a.SignIn.At.Equal(now) {
+		t.Errorf("answered by %+v, %+v", a.By, a.SignIn)
+	}
+	keys, err := answer.NewKeys(b.signer.PublicKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := answer.Verify(a, bl, now, keys); err != nil {
+		t.Errorf("the agent's check: %v", err)
+	}
+	if ok, err := b.byRule.Answer(t.Context(), bl); ok || err != nil {
+		t.Errorf("answered again: %v, %v", ok, err)
+	}
+}
+
+// A rule never answers another kind, repository, set of options, level or
+// customer, and one that only waits answers nothing.
+func TestARuleAnswersNothingElse(t *testing.T) {
+	b := newBroker(t)
+	other := func(s string) *string { return &s }
+	site := retry
+	site.Repo = "acme/site"
+	if _, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{site}); err != nil {
+		t.Fatal(err)
+	}
+	b.confirm(t, "acme", retry)
+	cases := map[string]blocker.Blocker{
+		"another kind":            b.raise(t, "acme", func(in *blocker.Input) { in.Kind = other("retry-all") }),
+		"another repository":      b.raise(t, "acme", func(in *blocker.Input) { in.Repo = other("acme/shop-2") }),
+		"no kind":                 b.raise(t, "acme", func(in *blocker.Input) { in.Kind = nil }),
+		"no repository":           b.raise(t, "acme", func(in *blocker.Input) { in.Repo = nil }),
+		"other options":           b.raise(t, "acme", func(in *blocker.Input) { in.Options = []string{"retry", "stop", "skip the test"} }),
+		"level B":                 b.raise(t, "acme", func(in *blocker.Input) { in.Level = "B" }),
+		"level C":                 b.raise(t, "acme", func(in *blocker.Input) { in.Level = "C" }),
+		"level D":                 b.raise(t, "acme", func(in *blocker.Input) { in.Level = "D" }),
+		"another customer":        b.raise(t, "globex", nil),
+		"a rule nobody confirmed": b.raise(t, "acme", func(in *blocker.Input) { in.Repo = other("acme/site") }),
+	}
+	for name, bl := range cases {
+		if ok, err := b.byRule.Answer(t.Context(), bl); ok || err != nil {
+			t.Errorf("%s: Answer = %v, %v", name, ok, err)
+		}
+	}
+	for _, c := range []eventlog.CustomerID{"acme", "globex"} {
+		if n, err := b.byRule.Sweep(t.Context(), c); n != 0 || err != nil {
+			t.Errorf("Sweep(%s) = %d, %v", c, n, err)
+		}
+	}
+	for name, bl := range cases {
+		if rec, ok := b.answered(t, bl); ok {
+			t.Errorf("%s was answered: %+v", name, rec)
+		}
+	}
+}
+
+// beforeAppend is a store on which something else happens just before the
+// first append through it.
+type beforeAppend struct {
+	eventlog.Store
+	once sync.Once
+	do   func()
+}
+
+func (s *beforeAppend) Append(ctx context.Context, after eventlog.Anchor, events []eventlog.Event) error {
+	s.once.Do(s.do)
+	return s.Store.Append(ctx, after, events)
+}
+
+// A rule removed after it was matched, and before its answer is recorded,
+// answers nothing.
+func TestARemovedRuleAnswersNothing(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	bl := b.raise(t, "acme", nil)
+	store := &beforeAppend{Store: b.store, do: func() {
+		if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+			t.Error(err)
+		}
+	}}
+	racing := rules.NewAnswers(b.rules, answer.NewService(store, b.keys, b.signer,
+		answer.ServiceOptions{Clock: func() time.Time { return now }}))
+	if ok, err := racing.Answer(t.Context(), bl); ok || err != nil {
+		t.Errorf("Answer = %v, %v", ok, err)
+	}
+	if _, ok := b.answered(t, bl); ok {
+		t.Error("the removed rule answered")
+	}
+}
+
+// Sweep answers what waited when the rule was confirmed, once, and looks
+// again when the rules change.
+func TestSweepAnswersWhatWaited(t *testing.T) {
+	b := newBroker(t)
+	first := b.raise(t, "acme", nil)
+	person := b.raise(t, "acme", func(in *blocker.Input) { in.Level = "D" })
+	sweep := func(want int) {
+		t.Helper()
+		if n, err := b.byRule.Sweep(t.Context(), "acme"); err != nil || n != want {
+			t.Errorf("Sweep = %d, %v; want %d", n, err, want)
+		}
+	}
+	sweep(0)
+	b.confirm(t, "acme", retry)
+	sweep(1)
+	sweep(0)
+	if rec, ok := b.answered(t, first); !ok || rec.Answer.By.Kind != answer.Rule {
+		t.Errorf("the blocker that waited: %+v", rec)
+	}
+	if _, ok := b.answered(t, person); ok {
+		t.Error("a level D blocker was answered")
+	}
+	second := b.raise(t, "acme", nil)
+	site := b.raise(t, "acme", func(in *blocker.Input) { s := "acme/site"; in.Repo = &s })
+	sweep(1)
+	if _, ok := b.answered(t, second); !ok {
+		t.Error("a blocker raised after the first sweep was missed")
+	}
+	other := retry
+	other.Repo = "acme/site"
+	b.confirm(t, "acme", other)
+	sweep(1)
+	if _, ok := b.answered(t, site); !ok {
+		t.Error("a blocker raised before its rule was missed")
+	}
+}

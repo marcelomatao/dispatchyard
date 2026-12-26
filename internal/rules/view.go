@@ -17,6 +17,8 @@ import (
 // NewView. It is a views.View: it changes only by Apply.
 type View struct {
 	byID map[string]entry
+	// changed is the seq of the last event about a rule.
+	changed uint64
 }
 
 var _ views.View = (*View)(nil)
@@ -59,6 +61,7 @@ func (v *View) Apply(e eventlog.Event) error {
 	if err != nil {
 		return err
 	}
+	v.changed = e.Seq
 	r, known := v.byID[d.ID]
 	if e.Type == ProposedType {
 		if d.Version != r.Last+1 {
@@ -102,11 +105,14 @@ func (v *View) entries() []entry {
 }
 
 type viewSnapshot struct {
-	Rules []entry `json:"rules"`
+	Rules   []entry `json:"rules"`
+	Changed uint64  `json:"changed"`
 }
 
 // Snapshot returns the whole state.
-func (v *View) Snapshot() ([]byte, error) { return json.Marshal(viewSnapshot{Rules: v.entries()}) }
+func (v *View) Snapshot() ([]byte, error) {
+	return json.Marshal(viewSnapshot{Rules: v.entries(), Changed: v.changed})
+}
 
 // Restore replaces the state with one Snapshot returned.
 func (v *View) Restore(b []byte) error {
@@ -121,6 +127,6 @@ func (v *View) Restore(b []byte) error {
 		}
 		byID[r.ID] = r
 	}
-	v.byID = byID
+	v.byID, v.changed = byID, snap.Changed
 	return nil
 }
