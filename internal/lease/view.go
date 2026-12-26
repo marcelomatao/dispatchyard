@@ -11,6 +11,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
@@ -31,6 +32,9 @@ type Lease struct {
 	Machine  string    `json:"machine"`
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
+	// Room is what the grant holds on its machine for the step: Room's
+	// memory is the step's cap.
+	Room Room `json:"room"`
 	// Used is what the step used, as given at release.
 	Used        Amounts   `json:"used"`
 	RequestedAt time.Time `json:"requested_at"`
@@ -63,8 +67,8 @@ type Lease struct {
 }
 
 // View is one customer's leases, built from the log, with the agents'
-// sessions they are for and the machines and model accounts they hold,
-// and which machines are tight under its policy. Make one with NewView.
+// sessions they are for, the machines and model accounts they hold, which
+// machines are tight under its policy, and what was learned. Make one with NewView.
 // It is a views.View: it changes only by Apply.
 type View struct {
 	policy    Policy
@@ -72,6 +76,7 @@ type View struct {
 	sessions  *agentsession.View
 	resources *resource.View
 	tight     map[string]bool
+	learned   *learned.View
 }
 
 var _ views.View = (*View)(nil)
@@ -81,7 +86,7 @@ func NewView() *View { return newView(DefaultPolicy()) }
 
 func newView(p Policy) *View {
 	return &View{policy: p, leases: make(map[string]*Lease), sessions: agentsession.NewView(),
-		resources: resource.NewView(), tight: make(map[string]bool)}
+		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView()}
 }
 
 // Apply changes the view by one event. The agent sessions' events go to
@@ -101,6 +106,8 @@ func (v *View) Apply(e eventlog.Event) error {
 			v.tight[m.Name] = v.policy.tight(v.tight[m.Name], m.Memory.Total-m.Memory.Free, m.Memory.Total,
 				m.Disk.Total-m.Disk.Free, m.Disk.Total)
 		}
+	case learned.LearnedType, learned.RolledBackType:
+		return v.learned.Apply(e)
 	case TypeRequested:
 		var d requestedData
 		if err := decode(e, &d); err != nil {
@@ -131,6 +138,12 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine, d.Account)
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
+		switch {
+		case d.Room != nil:
+			l.Room = *d.Room
+		case d.Machine != "": // granted before grants held their room
+			l.Room = v.policy.size(l.Step.Kind, l.Estimate)
+		}
 	case TypeStarted:
 		var d startedData
 		if _, err := v.move(e, &d, &d.LeaseID, Running); err != nil {
@@ -315,6 +328,7 @@ type snapshot struct {
 	Resources json.RawMessage `json:"resources"`
 	Tight     []string        `json:"tight"`
 	Leases    []Lease         `json:"leases"`
+	Learned   json.RawMessage `json:"learned"`
 }
 
 // Snapshot returns the whole state.
@@ -334,7 +348,11 @@ func (v *View) Snapshot() ([]byte, error) {
 		}
 	}
 	slices.Sort(tight)
-	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases()})
+	values, err := v.learned.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -351,6 +369,10 @@ func (v *View) Restore(b []byte) error {
 	if err := resources.Restore(snap.Resources); err != nil {
 		return fmt.Errorf("lease: restore: %w", err)
 	}
+	values := learned.NewView()
+	if err := values.Restore(snap.Learned); err != nil {
+		return fmt.Errorf("lease: restore: %w", err)
+	}
 	tight := make(map[string]bool, len(snap.Tight))
 	for _, name := range snap.Tight {
 		tight[name] = true
@@ -365,6 +387,6 @@ func (v *View) Restore(b []byte) error {
 		}
 		leases[l.ID] = &l
 	}
-	v.leases, v.sessions, v.resources, v.tight = leases, sessions, resources, tight
+	v.leases, v.sessions, v.resources, v.tight, v.learned = leases, sessions, resources, tight, values
 	return nil
 }

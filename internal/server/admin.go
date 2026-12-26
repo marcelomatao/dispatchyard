@@ -8,6 +8,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
@@ -51,9 +52,11 @@ func (a AgentSessions) adminBackend(configured []eventlog.CustomerID,
 }
 
 // boardOf returns what the board's pages read and change: the admin
-// calls' services in b, so both see and record the same, and store, the
-// log its timeline and the machines' room are read from. log receives what goes wrong on a page.
-func boardOf(b grpctransport.Backend, store eventlog.Store, log *slog.Logger) httptransport.Board {
+// calls' services in b, so both see and record the same, and a's log, from
+// which its timeline and the machines' room are read, with the rules and notes
+// that a's keys open. log receives what goes wrong on a page.
+func boardOf(b grpctransport.Backend, a AgentSessions, log *slog.Logger) httptransport.Board {
+	store := a.Store
 	board := httptransport.Board{
 		Customers: b.Customers, Blockers: b.Blockers, Sessions: b.Sessions, Events: store,
 		FreshSignIn: b.FreshSignIn, Clock: b.Clock, Logger: log,
@@ -63,6 +66,10 @@ func boardOf(b grpctransport.Backend, store eventlog.Store, log *slog.Logger) ht
 		// The board reads the queue and answers for owners; it admits
 		// nothing, so the lease policy does not matter here.
 		board.Leases = lease.NewService(store, lease.Options{Clock: b.Clock})
+	}
+	if store != nil && a.Keys != nil {
+		board.Rules = a.ruleService()
+		board.Notes = judgment.NewNotesService(store, a.Keys, b.Clock)
 	}
 	return board
 }
