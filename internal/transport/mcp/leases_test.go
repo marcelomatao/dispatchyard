@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -202,5 +203,90 @@ func TestRequestLeaseSaysWhyItRefuses(t *testing.T) {
 	in.Estimate.MemoryBytes = 1 << 50
 	if _, err := callAs(t, ts.requestLease(), &buildBot, in); err == nil || !strings.Contains(err.Error(), "times the test floor") {
 		t.Errorf("an estimate over its bound: %v, want a refusal that says why", err)
+	}
+}
+
+// release takes how the step went, with the release or once after it, and
+// gives it back only to a caller that sent one. What a runner said stands.
+func TestReleaseTakesTheOutcome(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	ts := newTools(store, clock)
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	begin := func() string {
+		t.Helper()
+		got, err := callAs(t, ts.requestLease(), &buildBot, requestLeaseIn{SessionID: reg.SessionID, Kind: "model_call", Repo: "r", Command: "c",
+			TaskClass: "code-review", Level: "A", CanWait: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.leases.Grant(t.Context(), "acme", got.LeaseID, "", "claude"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.leases.Start(t.Context(), "acme", "agent:build-bot", got.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+		return got.LeaseID
+	}
+	release := func(id, outcome string) (leaseOut, error) {
+		return callAs(t, ts.release(), &buildBot, releaseIn{LeaseID: id, Outcome: outcome})
+	}
+	with := begin()
+	if out, err := release(with, lease.Failed); err != nil || out.Outcome != lease.Failed || out.State != string(lease.Released) {
+		t.Errorf("a release with an outcome: %+v, %v", out, err)
+	}
+	if _, err := release(with, lease.Succeeded); err == nil || !strings.Contains(err.Error(), "has its outcome") {
+		t.Errorf("a second outcome: %v", err)
+	}
+	after := begin()
+	if out, err := release(after, ""); err != nil || out.Outcome != "" {
+		t.Errorf("a release without one: %+v, %v", out, err)
+	}
+	if out, err := release(after, lease.Succeeded); err != nil || out.Outcome != lease.Succeeded {
+		t.Errorf("an outcome after the release: %+v, %v", out, err)
+	}
+	if _, err := release("lse_nope", lease.Succeeded); err == nil || !strings.Contains(err.Error(), "no lease") {
+		t.Errorf("no such lease: %v", err)
+	}
+	if _, err := release(begin(), "perhaps"); err == nil {
+		t.Error("an unknown outcome was taken")
+	}
+}
+
+// release asks for a person's review of a change far larger than usual, only
+// of a caller that sent an outcome with it.
+func TestReleaseAsksForAReview(t *testing.T) {
+	store, clock := memory.New(), &fakeClock{now: t0}
+	ts := newTools(store, clock)
+	reg, err := callAs(t, ts.register(), &buildBot, registerIn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := learned.NewService(store, clock.Now).Put(t.Context(), "acme", lease.ChangesLoop, []learned.New{{Of: []string{"r", "code-review"},
+		Data: lease.ChangeUsual{Median: 10, P95: 300}, Runs: 40}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lines   uint64
+		outcome string
+		want    string
+	}{{5000, lease.Succeeded, "person"}, {5000, "", ""}, {20, lease.Succeeded, ""}} {
+		got, err := callAs(t, ts.requestLease(), &buildBot, requestLeaseIn{SessionID: reg.SessionID, Kind: "model_call", Repo: "r", Command: "c", TaskClass: "code-review"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.leases.Grant(t.Context(), "acme", got.LeaseID, "", "claude"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.leases.Start(t.Context(), "acme", "agent:build-bot", got.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+		none := uint64(0)
+		out, err := callAs(t, ts.release(), &buildBot, releaseIn{LeaseID: got.LeaseID, Outcome: tc.outcome, Change: &lease.Change{LinesAdded: &tc.lines, LinesRemoved: &none}})
+		if err != nil || out.Review != tc.want {
+			t.Errorf("%d lines with outcome %q: review %q, %v; want %q", tc.lines, tc.outcome, out.Review, err, tc.want)
+		}
 	}
 }

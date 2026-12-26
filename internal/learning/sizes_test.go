@@ -1,0 +1,246 @@
+package learning
+
+import (
+	"encoding/json"
+	"math/rand/v2"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
+	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+)
+
+const (
+	acme = "acme"
+	mib  = 1 << 20
+	gib  = 1 << 30
+)
+
+var check = lease.Step{Kind: "test", Repo: "acme/shop", Command: "make check"}
+
+// broker runs steps on one large machine, whose learned sizes are in use
+// for tests, on a clock of its own.
+type broker struct {
+	now    time.Time
+	leases *lease.Service
+	values *learned.Service
+	sizes  *Sizes
+	holder lease.Holder
+}
+
+func newBroker(t *testing.T) *broker {
+	t.Helper()
+	b := &broker{now: time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)}
+	clock, store := func() time.Time { return b.now }, memory.New()
+	policy := lease.DefaultPolicy()
+	policy.LearnedSizes = []string{"test"}
+	policy.StaleAfter = 1000 * time.Hour
+	b.leases = lease.NewService(store, lease.Options{Clock: clock, Policy: policy})
+	b.values, b.sizes = learned.NewService(store, clock), NewSizes(store, clock, policy)
+	if err := resource.NewService(store, clock).ReportMachine(t.Context(), acme, "node:big", resource.Machine{Name: "big",
+		Memory: resource.Amount{Total: 1000 * gib, Free: 900 * gib}, Disk: resource.Amount{Total: 9000 * gib, Free: 8000 * gib}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := agentsession.New(store, agentsession.Options{Clock: clock}).Register(t.Context(), agentsession.Agent{Customer: acme, Name: "bot"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.holder = lease.Holder{Customer: acme, SessionID: s.ID, Agent: "bot", Owner: "ana"}
+	return b
+}
+
+// run runs s, which needs memory and says it used disk, and returns its
+// cap. A step that needs more than its cap is measured at it.
+func (b *broker) run(t *testing.T, s lease.Step, memory, disk uint64) uint64 {
+	t.Helper()
+	b.now = b.now.Add(time.Second)
+	l, err := b.leases.Request(t.Context(), b.holder, s, lease.Amounts{})
+	if err != nil || l.State != lease.Granted {
+		t.Fatalf("Request = %+v, %v", l, err)
+	}
+	_, limit, err := b.leases.StartOn(t.Context(), acme, "big", l.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.leases.Measured(t.Context(), acme, "big", l.ID, min(memory, limit.MemoryBytes)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.leases.Release(t.Context(), b.holder, l.ID, lease.Amounts{DiskBytes: disk}, lease.Change{}); err != nil {
+		t.Fatal(err)
+	}
+	return limit.MemoryBytes
+}
+
+func (b *broker) learn(t *testing.T) int {
+	t.Helper()
+	n, err := b.sizes.Learn(t.Context(), acme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (b *broker) size(t *testing.T, s lease.Step) (lease.Room, learned.Value) {
+	t.Helper()
+	var r lease.Room
+	var now learned.Value
+	if err := b.values.Read(t.Context(), acme, func(v *learned.View) {
+		l, _ := v.Of(lease.SizesLoop, lease.SizeOf(s)...)
+		if v, ok := l.Now(); ok {
+			now = v
+			if err := json.Unmarshal(v.Data, &r); err != nil {
+				t.Error(err)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return r, now
+}
+
+// The floor holds until there are enough runs. Then the size is the 95th
+// percentile plus a margin, which shrinks as runs pile up, and it settles.
+func TestSizesNeedEnoughRuns(t *testing.T) {
+	b := newBroker(t)
+	r := rand.New(rand.NewPCG(1, 2))
+	used := func() uint64 { return uint64(900+r.IntN(200)) * mib }
+	for i := range MinRuns - 1 {
+		if limit := b.run(t, check, used(), 0); limit != 4*gib || b.learn(t) != 0 {
+			t.Fatalf("run %d: a cap of %d, or a size, before there are enough runs", i, limit)
+		}
+	}
+	b.run(t, check, used(), 0)
+	if n := b.learn(t); n != 1 {
+		t.Fatalf("%d sizes learned from %d runs", n, MinRuns)
+	}
+	first, v := b.size(t, check)
+	if first.MemoryBytes < 1100*mib || first.MemoryBytes > 1700*mib || first.DiskBytes != 5*gib || v.Runs != MinRuns ||
+		!strings.Contains(v.Why, "95th percentile of the last 10 runs, plus 42%") {
+		t.Errorf("the first size: %+v, %+v", first, v)
+	}
+	changes := 0
+	for range 100 {
+		if limit := b.run(t, check, used(), 0); limit < 1100*mib {
+			t.Fatalf("a cap of %d MiB, under what runs need", limit/mib)
+		}
+		changes += b.learn(t)
+	}
+	last, _ := b.size(t, check)
+	if last.MemoryBytes >= first.MemoryBytes || changes > 3 {
+		t.Errorf("after 100 more runs, %d changes, %d MiB after %d MiB", changes, last.MemoryBytes/mib, first.MemoryBytes/mib)
+	}
+	if n := b.learn(t); n != 0 {
+		t.Errorf("a batch with nothing new changed %d sizes", n)
+	}
+	other := check
+	other.Command = "make race"
+	if r, _ := b.size(t, other); r != (lease.Room{}) || b.run(t, other, gib, 0) != 4*gib {
+		t.Errorf("another command got a size: %+v", r)
+	}
+}
+
+// One run at its cap raises the size at once, however few runs there are,
+// up to as much as an agent may ask for, and no further.
+func TestAHitRaisesTheSizeAtOnce(t *testing.T) {
+	b := newBroker(t)
+	for _, want := range []uint64{4, 6, 9, 14, 16, 16} { // each 1.5 times the last, to 64 MiB, at most 4 floors
+		limit := b.run(t, check, 100*gib, 0)
+		if limit/gib != want && limit != 13824*mib {
+			t.Fatalf("a cap of %d MiB, want about %d GiB", limit/mib, want)
+		}
+		if n := b.learn(t); (n == 1) != (limit < 16*gib) {
+			t.Fatalf("a hit at %d MiB changed %d sizes", limit/mib, n)
+		}
+	}
+	// With many small runs, a hit still raises at once, and wears off once
+	// enough runs did without it.
+	b = newBroker(t)
+	for range 30 {
+		b.run(t, check, gib, 0)
+	}
+	b.learn(t)
+	small, _ := b.size(t, check)
+	b.run(t, check, 100*gib, 0)
+	b.learn(t)
+	raised, v := b.size(t, check)
+	if raised.MemoryBytes < small.MemoryBytes*3/2 || !strings.Contains(v.Why, "a run hit its cap; 1 of the last 31 runs did") {
+		t.Errorf("after a hit: %+v after %+v, %q", raised, small, v.Why)
+	}
+	for i := range recentHits {
+		if r, _ := b.size(t, check); r != raised {
+			t.Fatalf("%d runs after a hit: %+v", i, r)
+		}
+		b.run(t, check, gib, 0)
+		b.learn(t)
+	}
+	if r, _ := b.size(t, check); r.MemoryBytes >= raised.MemoryBytes {
+		t.Errorf("%d runs after a hit it is still %+v", recentHits, r)
+	}
+}
+
+// What an agent says it used can raise its disk, and lowers nothing.
+func TestDiskIsNeverUnderItsFloor(t *testing.T) {
+	for used, want := range map[uint64]uint64{0: 5 * gib, gib: 5 * gib, 8 * gib: 11648 * mib, 1 << 60: 20 * gib} {
+		b := newBroker(t)
+		for range MinRuns {
+			b.run(t, check, gib, used)
+		}
+		b.learn(t)
+		if r, _ := b.size(t, check); r.DiskBytes != want {
+			t.Errorf("%d GiB used: %d MiB of disk, want %d", used/gib, r.DiskBytes/mib, want/mib)
+		}
+	}
+}
+
+// Once an admin rolls a size back, only runs after that teach a new one.
+func TestARolledBackSizeIsLearnedAnew(t *testing.T) {
+	b := newBroker(t)
+	for range MinRuns {
+		b.run(t, check, gib, 0)
+	}
+	b.learn(t)
+	admin := role.NewIdentity("root@example.test", role.LevelD, role.Admin)
+	if err := b.values.RollBack(t.Context(), admin, acme, lease.SizesLoop, lease.SizeOf(check), 1); err != nil {
+		t.Fatal(err)
+	}
+	for i := range MinRuns {
+		if n := b.learn(t); n != 0 {
+			t.Fatalf("%d runs after a rollback a size was learned", i)
+		}
+		if limit := b.run(t, check, 2*gib, 0); limit != 4*gib {
+			t.Errorf("a cap of %d after the rollback, want the floor", limit)
+		}
+	}
+	if b.learn(t) != 1 {
+		t.Fatal("no size was learned from the runs after the rollback")
+	}
+	if r, v := b.size(t, check); r.MemoryBytes < 2*gib || v.Version != 2 {
+		t.Errorf("learned %+v, %+v", r, v)
+	}
+}
+
+// Runs that no node agent measured teach nothing.
+func TestUnmeasuredRunsTeachNothing(t *testing.T) {
+	b := newBroker(t)
+	for range 2 * MinRuns {
+		b.now = b.now.Add(time.Second)
+		l, err := b.leases.Request(t.Context(), b.holder, check, lease.Amounts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := b.leases.StartOn(t.Context(), acme, "big", l.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.leases.Release(t.Context(), b.holder, l.ID, lease.Amounts{MemoryBytes: 1}, lease.Change{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := b.learn(t); n != 0 {
+		t.Errorf("%d sizes learned from what the agent said", n)
+	}
+}
