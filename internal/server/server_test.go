@@ -153,7 +153,7 @@ func TestAdminBackend(t *testing.T) {
 // TestBoardServices checks the board reads the admin calls' services, and
 // the log for its timeline: none without a log, and the same with one.
 func TestBoardServices(t *testing.T) {
-	none := boardOf(grpctransport.Backend{}, nil, nil, nil)
+	none := boardOf(grpctransport.Backend{}, AgentSessions{}, nil)
 	if none.Customers != nil || none.Sessions != nil || none.Blockers != nil || none.Events != nil || none.Resources != nil ||
 		none.Leases != nil || none.Rules != nil || none.Notes != nil {
 		t.Errorf("with no log: %+v, want no services", none)
@@ -165,10 +165,10 @@ func TestBoardServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend.FreshSignIn = time.Hour
-	if noKeys := boardOf(backend, store, nil, nil); noKeys.Rules != nil || noKeys.Notes != nil {
+	if noKeys := boardOf(backend, AgentSessions{Store: store}, nil); noKeys.Rules != nil || noKeys.Notes != nil {
 		t.Errorf("with no keys: %+v, want no rules and no notes", noKeys)
 	}
-	all := boardOf(backend, store, keys, nil)
+	all := boardOf(backend, AgentSessions{Store: store, Keys: keys}, nil)
 	if all.Customers != backend.Customers || all.Sessions != backend.Sessions || all.Blockers != backend.Blockers ||
 		all.Events != store || all.FreshSignIn != time.Hour || all.Resources == nil || all.Leases == nil ||
 		all.Rules == nil || all.Notes == nil {

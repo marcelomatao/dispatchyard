@@ -232,6 +232,7 @@ func (s *Settings) fields() map[string]*string {
 		"vault_address":         &s.VaultAddress,
 		"notifier_plugin":       &s.NotifierPlugin,
 		"model_accounts_plugin": &s.ModelAccountsPlugin,
+		"policy_plugins":        &s.PolicyPlugins,
 		"runners":               &s.Runners,
 
 		"judgment_model":         &s.JudgmentModel,

@@ -9,7 +9,6 @@ import (
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/judgment"
-	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
 // judgeEvery is how often the leader judges new blockers: long enough that
@@ -43,7 +42,7 @@ func (a AgentSessions) judge(ctx context.Context, customers []eventlog.CustomerI
 	if !a.judging() {
 		return func() {}
 	}
-	j := judgment.NewJudge(a.Store, a.Keys, rules.NewService(a.Store, a.Keys, rules.Options{Clock: a.Clock}),
+	j := judgment.NewJudge(a.Store, a.Keys, a.ruleService(),
 		blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock}), a.ModelAccounts,
 		judgment.Options{Small: a.Judgment.Small, Top: a.Judgment.Top, CallsAnHour: a.Judgment.CallsAnHour,
 			Agent: a.Judgment.Agent, Left: a.Raised, Clock: a.Clock, Logger: log})

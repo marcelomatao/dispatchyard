@@ -10,6 +10,11 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
+// ruleService keeps the rules in these sessions' log.
+func (a AgentSessions) ruleService() *rules.Service {
+	return rules.NewService(a.Store, a.Keys, rules.Options{Clock: a.Clock, Policies: a.Policies})
+}
+
 // ruleAnswers answers blockers from their customer's rules, on these
 // sessions' log. It is nil with no log, keys or signer: then nothing here
 // can be sealed or signed, and every blocker waits for a person.
@@ -17,7 +22,7 @@ func (a AgentSessions) ruleAnswers() *rules.Answers {
 	if a.Store == nil || a.Keys == nil || a.Signer == nil {
 		return nil
 	}
-	return rules.NewAnswers(rules.NewService(a.Store, a.Keys, rules.Options{Clock: a.Clock}),
+	return rules.NewAnswers(a.ruleService(),
 		blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock}))
 }
 
@@ -27,7 +32,7 @@ func (a AgentSessions) ruleProposer() *rules.Proposer {
 	if a.Store == nil || a.Keys == nil || a.Signer == nil {
 		return nil
 	}
-	return rules.NewProposer(rules.NewService(a.Store, a.Keys, rules.Options{Clock: a.Clock}),
+	return rules.NewProposer(a.ruleService(),
 		blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock}))
 }
 
