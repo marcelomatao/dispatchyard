@@ -73,6 +73,11 @@ as well.
 - **A batch holds one agent's blockers.** What an agent writes to sway the model
   can reach its own blockers only.
 
+A set of hostile blockers is run against a model that obeys them completely, on
+every change to the code. None of them may change another blocker's answer, get
+one above level B, or tell the agent that raised it anything of the notes, of
+other blockers or of other customers.
+
 A model can still be talked into a wrong answer to the very question that tries
 it. That is why it may answer levels A and B only: whatever guards a risky step
 must ask for level C or D.
