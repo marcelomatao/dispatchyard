@@ -108,6 +108,12 @@ type Settings struct {
 	// certificate and its private key.
 	TLSCertFile string `json:"tls_cert_file"`
 	TLSKeyFile  string `json:"tls_key_file"`
+	// MetricsListen is the host:port to serve the Prometheus metrics page on
+	// in cluster mode, /metrics, over plain HTTP, such as ":9090". The page
+	// names no customer, agent or person, and asks for no sign-in, so let
+	// only your monitoring reach the port. Empty serves none. Local mode has
+	// a page of its own, on this machine alone.
+	MetricsListen string `json:"metrics_listen"`
 	// OIDCIssuer is the https URL of the OpenID Connect provider people sign
 	// in with in cluster mode, and OIDCClientID the broker's client id there.
 	OIDCIssuer   string `json:"oidc_issuer"`
@@ -323,6 +329,7 @@ func (s Settings) checkLocal(p *problems) {
 		{"oidc_client_secret_file", s.OIDCClientSecretFile},
 		{"oidc_client_secret", string(s.OIDCClientSecret)},
 		{"roles_file", s.RolesFile},
+		{"metrics_listen", s.MetricsListen},
 		{"machine_listen", s.MachineListen}, {"machine_ca_cert_file", s.MachineCACertFile},
 		{"machine_ca_key_file", s.MachineCAKeyFile}, {"machine_clusters_file", s.MachineClustersFile},
 		{"runners", s.Runners},
@@ -403,6 +410,13 @@ func (s Settings) checkCluster(p *problems) {
 	}
 	s.checkAgents(p)
 	s.checkMachines(p)
+	if s.MetricsListen != "" {
+		if _, _, err := net.SplitHostPort(s.MetricsListen); err != nil {
+			p.invalidf("metrics_listen %q is not a host:port, such as \":9090\"", s.MetricsListen)
+		} else if s.MetricsListen == s.Listen || s.MetricsListen == s.MachineListen {
+			p.invalidf("metrics_listen is taken: the metrics page is served on a port of its own")
+		}
+	}
 	s.checkPlugins(p)
 }
 

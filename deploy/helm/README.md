@@ -142,6 +142,10 @@ Then set `machines.caSecret.name: dispatchyard-machine-ca` and list the node age
 `machines.ingressFrom`. Node agents join at `https://<publicURL's host>:8444` (see `docs/machines.md`), so the
 broker's TLS certificate must name that host for them too.
 
+**Metrics.** With `metrics.enabled`, each broker's pod serves Prometheus metrics at `/metrics` on
+`metrics.port` (9090), over plain HTTP. List your monitoring in `metrics.ingressFrom`, and scrape the pods: the
+Service has no such port, since each broker has numbers of its own.
+
 **A locked copy of the checkpoints.** With `checkpointCopy.enabled`, each signed checkpoint is also written to
 a bucket made with object lock, locked for `checkpointCopy.lockDays`. The secret access key comes from a Secret
 and joins the keys `copy-keys` makes owner-only. List the store in `checkpointCopy.egress.to`.

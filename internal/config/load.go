@@ -227,6 +227,7 @@ func (s *Settings) fields() map[string]*string {
 		"roles_file":           &s.RolesFile,
 		"lease_policy_file":    &s.LeasePolicyFile,
 		"checkpoint_copy_file": &s.CheckpointCopyFile,
+		"metrics_listen":       &s.MetricsListen,
 		"machine_listen":       &s.MachineListen,
 		"machine_ca_cert_file": &s.MachineCACertFile,
 		"machine_ca_key_file":  &s.MachineCAKeyFile,

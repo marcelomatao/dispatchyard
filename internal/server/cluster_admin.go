@@ -14,6 +14,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/config"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/oidc"
+	"github.com/marcelomatao/dispatchyard/internal/observe"
 	grpctransport "github.com/marcelomatao/dispatchyard/internal/transport/grpc"
 	httptransport "github.com/marcelomatao/dispatchyard/internal/transport/http"
 )
@@ -39,11 +40,11 @@ type clusterAdmin struct {
 // people named by auth's ID tokens and given roles by cfg.Roles. Stop it
 // with stop.
 func newClusterAdmin(ctx context.Context, cfg ClusterConfig, auth *oidc.Auth, backend grpctransport.Backend,
-	log *slog.Logger,
+	requests *observe.Requests, log *slog.Logger,
 ) (*clusterAdmin, error) {
 	srv, err := grpctransport.New(grpctransport.Options{
 		Version: cfg.Version, Authenticator: grpctransport.Bearer{Tokens: auth, Roles: cfg.Roles},
-		Backend: backend, Logger: log,
+		Backend: backend, Requests: requests, Logger: log,
 	})
 	if err != nil {
 		return nil, err
@@ -60,15 +61,17 @@ func newClusterAdmin(ctx context.Context, cfg ClusterConfig, auth *oidc.Auth, ba
 }
 
 // route returns next with the admin API in front: gRPC calls, which are
-// HTTP/2 with a gRPC content type, and the JSON routes under /v1/.
-func (a *clusterAdmin) route(next *http.ServeMux) http.Handler {
+// HTTP/2 with a gRPC content type, and the JSON routes under /v1/. It counts
+// the others with requests, as the gRPC server does its own.
+func (a *clusterAdmin) route(next *http.ServeMux, requests *observe.Requests) http.Handler {
 	next.Handle("/v1/", a.gateway)
+	counted := httptransport.Observed(requests, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			a.grpc.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		counted.ServeHTTP(w, r)
 	})
 }
 

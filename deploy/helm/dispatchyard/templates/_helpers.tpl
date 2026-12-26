@@ -208,6 +208,9 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- if $v.leasePolicy -}}
 {{- $_ := set $s "lease_policy_file" "/etc/dispatchyard/settings/lease-policy.json" -}}
 {{- end -}}
+{{- if $v.metrics.enabled -}}
+{{- $_ := set $s "metrics_listen" (printf ":%d" (int $v.metrics.port)) -}}
+{{- end -}}
 {{- if $v.machines.enabled -}}
 {{- $_ := set $s "machine_listen" (printf ":%d" (int $v.machines.port)) -}}
 {{- $_ := set $s "machine_ca_cert_file" "/etc/dispatchyard/keys/machine-ca.crt" -}}
