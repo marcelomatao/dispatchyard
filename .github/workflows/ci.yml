@@ -521,7 +521,7 @@ jobs:
       # Kueue, whose queues steps may wait in. Its release publishes no sum of
       # its manifests, so this is the sum they had when they were pinned.
       KUEUE_VERSION: v0.21.1
-      KUEUE_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+      KUEUE_SHA256: "e09217311e42e5c1f4383ceb9216992fc670d7f15e14f0ac80755c35c5d6e51e"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
