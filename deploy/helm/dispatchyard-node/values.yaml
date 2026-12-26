@@ -55,6 +55,12 @@ identityDir: /var/lib/dispatchyard/node
 # each lease's pod at its memory in the pod's own cgroup under it.
 podsCgroup: /sys/fs/cgroup/kubepods.slice
 
+# The namespace the Kubernetes runner runs steps in, its namespace grant,
+# which must be there when the chart is installed. The agent holds pods of
+# this namespace that the runner made, and no other, so the chart gives its
+# service account the right to list pods there. Required.
+stepsNamespace: ""
+
 # The agent's priority, so a node short of room keeps it, which reports
 # that room. Empty uses the cluster's default.
 priorityClassName: system-node-critical
