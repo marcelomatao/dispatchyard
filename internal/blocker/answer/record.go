@@ -17,6 +17,12 @@ import (
 // The blocker view reads it as blocker.AnsweredType.
 const RecordedType = blocker.AnsweredType
 
+// ReversedType is the CloudEvents type of the event that records a person's
+// answer in place of the one a blocker had. It is a RecordedType event
+// whose data also says, in reverses, what gave the answer it replaces. The
+// blocker view reads it as blocker.ReversedType.
+const ReversedType = blocker.ReversedType
+
 // MaxReasonLen is the longest reason, in characters, the answer tool's limit.
 const MaxReasonLen = 2000
 
@@ -47,6 +53,28 @@ type recordedData struct {
 	Signature  string `json:"signature"`
 	// Sealed is sealedAnswer as JSON, sealed with the customer's key.
 	Sealed []byte `json:"sealed"`
+	// Reverses is set on a ReversedType event.
+	Reverses *Reversed `json:"reverses,omitempty"`
+}
+
+// Reversed is what gave the answer that a reversal replaces: the answerer's
+// kind, and its subject, such as a rule's id and version.
+type Reversed struct {
+	Kind    string `json:"kind"`
+	Subject string `json:"subject"`
+}
+
+// ReversedOf returns what gave the answer that the ReversedType event e
+// replaces, or ErrMalformed for an event that is not one.
+func ReversedOf(e eventlog.Event) (Reversed, error) {
+	var d recordedData
+	if e.Type != ReversedType || e.SchemaVersion != recordedVersion {
+		return Reversed{}, malformedf("event type %q version %d", e.Type, e.SchemaVersion)
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil || d.BlockerID != e.Subject || d.Reverses == nil {
+		return Reversed{}, malformedf("the data does not decode or does not say what it reverses")
+	}
+	return *d.Reverses, nil
 }
 
 // sealedAnswer is what may hold anything the answerer or the agent wrote.
@@ -63,6 +91,16 @@ type sealedAnswer struct {
 // the caller seals it after its customer's head and appends it. Record does
 // not check the signature; the caller records only what its Signer returned.
 func Record(ctx context.Context, keys blocker.Sealer, a Answer, reason string) (eventlog.Event, error) {
+	return record(ctx, keys, a, reason, nil)
+}
+
+// record is Record, or, with reverses, the event that puts a in place of the
+// answer that reverses gave.
+func record(ctx context.Context, keys blocker.Sealer, a Answer, reason string, reverses *Reversed) (eventlog.Event, error) {
+	typ := RecordedType
+	if reverses != nil {
+		typ = ReversedType
+	}
 	reason = mask.Mask(reason)
 	if reason != "" && !validText(reason, MaxReasonLen) {
 		return eventlog.Event{}, invalidf("the reason is not UTF-8 or over %d characters", MaxReasonLen)
@@ -75,20 +113,20 @@ func Record(ctx context.Context, keys blocker.Sealer, a Answer, reason string) (
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: encode: %w", err)
 	}
-	sealed, err := keys.Encrypt(ctx, a.Customer, plain, binding(a))
+	sealed, err := keys.Encrypt(ctx, a.Customer, plain, binding(typ, a))
 	clear(plain)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: seal: %w", err)
 	}
 	data, err := json.Marshal(recordedData{
 		BlockerID: a.BlockerID, Level: w.Level, AnsweredBy: w.AnsweredBy,
-		AnsweredAt: w.AnsweredAt, ExpiresAt: w.ExpiresAt, Signature: w.Signature, Sealed: sealed,
+		AnsweredAt: w.AnsweredAt, ExpiresAt: w.ExpiresAt, Signature: w.Signature, Sealed: sealed, Reverses: reverses,
 	})
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: encode: %w", err)
 	}
 	e := eventlog.Event{
-		ID: "evt_" + rand.Text(), Source: eventSource, Type: RecordedType, Subject: a.BlockerID,
+		ID: "evt_" + rand.Text(), Source: eventSource, Type: typ, Subject: a.BlockerID,
 		Time: a.AnsweredAt, DataContentType: "application/json", Data: data,
 		Customer: a.Customer, Actor: a.By.Kind.String() + ":" + a.By.Name, SchemaVersion: recordedVersion,
 	}
@@ -98,7 +136,8 @@ func Record(ctx context.Context, keys blocker.Sealer, a Answer, reason string) (
 	return e, nil
 }
 
-// Open reads a recorded answer back from the event Record made, for a reader
+// Open reads a recorded answer back from the event Record made, or the one
+// that reversed another, for a reader
 // of customer reader. It returns ErrForbidden for a reader of another
 // customer, ErrMalformed for an event Record did not make, and the sealing
 // package's errors, such as sealing.ErrKeyDestroyed, when the sealed part
@@ -107,7 +146,7 @@ func Open(ctx context.Context, keys blocker.Opener, reader eventlog.CustomerID, 
 	if reader == "" || reader != e.Customer {
 		return Recorded{}, ErrForbidden
 	}
-	if e.Type != RecordedType || e.SchemaVersion != recordedVersion {
+	if e.Type != RecordedType && e.Type != ReversedType || e.SchemaVersion != recordedVersion {
 		return Recorded{}, malformedf("event type %q version %d", e.Type, e.SchemaVersion)
 	}
 	var d recordedData
@@ -121,7 +160,7 @@ func Open(ctx context.Context, keys blocker.Opener, reader eventlog.CustomerID, 
 	if signed.BlockerID != e.Subject || signed.Customer != e.Customer {
 		return Recorded{}, malformedf("the signature names another blocker or customer")
 	}
-	plain, err := keys.Decrypt(ctx, e.Customer, d.Sealed, binding(signed))
+	plain, err := keys.Decrypt(ctx, e.Customer, d.Sealed, binding(e.Type, signed))
 	if err != nil {
 		return Recorded{}, fmt.Errorf("answer: open the answer to %s: %w", e.Subject, err)
 	}
@@ -140,7 +179,8 @@ func Open(ctx context.Context, keys blocker.Opener, reader eventlog.CustomerID, 
 	return Recorded{Answer: a, Reason: s.Reason}, nil
 }
 
-// binding ties the sealed part to one answer: its blocker and its signature.
-func binding(a Answer) []byte {
-	return append([]byte(RecordedType+"/"+a.BlockerID+"/"), a.Signature...)
+// binding ties the sealed part to one answer: its event's type, its blocker
+// and its signature.
+func binding(typ string, a Answer) []byte {
+	return append([]byte(typ+"/"+a.BlockerID+"/"), a.Signature...)
 }

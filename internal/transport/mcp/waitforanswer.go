@@ -20,8 +20,9 @@ import (
 // shorter of timeout_seconds and the broker's bound (AnswerWait, 25
 // seconds by default, under the 30 seconds after which proxies and clients
 // commonly give up on a quiet request), and the agent calls again. A
-// blocker has one answer, recorded once, and every call reads it back from
-// that one event, so delivery is idempotent: an agent whose connection
+// blocker has one answer at a time, and every call reads it back from the
+// one event that records it, so delivery is idempotent until a person
+// reverses the answer, and again after: an agent whose connection
 // dropped at any point, or that lost a result, calls again, on a new
 // connection or session too, and gets the same signed answer, byte for
 // byte. Nothing is kept per connection, so nothing is lost with one.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/mask"
 )
 
 // Errors of Service.
@@ -17,9 +18,11 @@ var (
 	// raised; the two are not told apart.
 	ErrNoBlocker = errors.New("answer: no such blocker")
 	// ErrAnswered is returned for a blocker that has its answer already. A
-	// blocker gets one answer, so every agent that waits on it is given the
-	// same one.
+	// blocker has one answer at a time, which only Reverse replaces.
 	ErrAnswered = errors.New("answer: the blocker is answered already")
+	// ErrReplaced is returned by Reverse when the blocker's answer is no
+	// longer the one to replace: someone reversed it first.
+	ErrReplaced = errors.New("answer: another answer took this one's place")
 	// ErrPastDeadline is returned for a blocker whose deadline has come.
 	ErrPastDeadline = errors.New("answer: the blocker's deadline has passed")
 	// ErrNoSigner is returned by Answer on a service without a signing key.
@@ -87,6 +90,58 @@ type Given struct {
 // (ErrPastDeadline), and an answer Sign refuses (ErrInvalid,
 // ErrNotAllowed).
 func (s *Service) Answer(ctx context.Context, g Given) (Answer, error) {
+	return s.record(ctx, g, func(st blocker.Status, now time.Time, _ Answerer) (*Recorded, error) {
+		switch {
+		case st.AnswerSeq != 0:
+			return nil, refusal{ErrAnswered}
+		case !st.Deadline.IsZero() && !now.Before(st.Deadline):
+			return nil, refusal{fmt.Errorf("%w: at %s", ErrPastDeadline, formatTime(st.Deadline))}
+		}
+		return nil, nil
+	})
+}
+
+// Reverse records g, a person's answer, in place of the one the blocker has,
+// whoever gave that, and returns it signed. seq is that answer's AnswerSeq,
+// so nobody replaces an answer they have not read. From then on every
+// wait_for_answer call returns it. It also counts against what gave the
+// answer it replaces. The deadline does not matter: an answer found wrong
+// later is still worth reversing. It refuses what Answer refuses, a blocker
+// with no answer (ErrNotAnswered), one whose answer is another than seq
+// (ErrReplaced), an answerer who is not a person (ErrNotAllowed), and an answer that says what the one it replaces says
+// (ErrInvalid).
+func (s *Service) Reverse(ctx context.Context, g Given, seq uint64) (Answer, error) {
+	return s.record(ctx, g, func(st blocker.Status, _ time.Time, by Answerer) (*Recorded, error) {
+		if st.AnswerSeq == 0 {
+			return nil, refusal{ErrNotAnswered}
+		}
+		if st.AnswerSeq != seq {
+			return nil, refusal{ErrReplaced}
+		}
+		if by.Kind != Person {
+			return nil, refusal{fmt.Errorf("%w: only a person reverses an answer", ErrNotAllowed)}
+		}
+		e, err := s.logs.event(ctx, g.Customer, st.AnswerSeq)
+		if err != nil {
+			return nil, err
+		}
+		was, err := Open(ctx, s.keys, g.Customer, e)
+		if err != nil {
+			return nil, err
+		}
+		if was.Answer.Option == g.Option && was.Answer.Text == mask.Mask(g.Text) {
+			return nil, refusal{invalidf("the answer says this already")}
+		}
+		return &was, nil
+	})
+}
+
+// record signs g and records it once check allows it, from where the
+// blocker stands. check returns the answer that g's takes the place of, if
+// any.
+func (s *Service) record(ctx context.Context, g Given,
+	check func(st blocker.Status, now time.Time, by Answerer) (*Recorded, error),
+) (Answer, error) {
 	if s.signer == nil {
 		return Answer{}, ErrNoSigner
 	}
@@ -107,11 +162,9 @@ func (s *Service) Answer(ctx context.Context, g Given) (Answer, error) {
 				return nil, refusal{err}
 			}
 		}
-		switch {
-		case st.AnswerSeq != 0:
-			return nil, refusal{ErrAnswered}
-		case !st.Deadline.IsZero() && !now.Before(st.Deadline):
-			return nil, refusal{fmt.Errorf("%w: at %s", ErrPastDeadline, formatTime(st.Deadline))}
+		was, err := check(st, now, by)
+		if err != nil {
+			return nil, err
 		}
 		a, err := s.signer.Sign(Request{
 			Blocker: b, Option: g.Option, Text: g.Text, By: by, SignIn: g.SignIn, TTL: g.TTL,
@@ -119,7 +172,11 @@ func (s *Service) Answer(ctx context.Context, g Given) (Answer, error) {
 		if err != nil {
 			return nil, refusal{err}
 		}
-		e, err := Record(ctx, s.keys, a, g.Reason)
+		var reverses *Reversed
+		if was != nil {
+			reverses = &Reversed{Kind: was.Answer.By.Kind.String(), Subject: was.Answer.By.Subject}
+		}
+		e, err := record(ctx, s.keys, a, g.Reason, reverses)
 		if errors.Is(err, ErrInvalid) {
 			return nil, refusal{err}
 		}

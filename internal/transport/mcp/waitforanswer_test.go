@@ -160,6 +160,25 @@ func TestWaitForAnswerReturnsTheSameSignedAnswer(t *testing.T) {
 	if err != nil || v1.Blocker != nil || v1.Answer == nil || *v1.Answer != *first.Answer {
 		t.Errorf("v1 = %+v, %v", v1, err)
 	}
+
+	// Once a person overrules it, every call returns their answer.
+	_, st, err := b.answers.Blocker(t.Context(), buildBot.Customer, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.answers.Reverse(t.Context(), answer.Given{
+		Customer: buildBot.Customer, BlockerID: id, Option: "no",
+		By: answer.PersonAnswerer(role.NewIdentity("ana@example.com", role.LevelD, role.Operator),
+			"https://id.example.com", "user-123"),
+		SignIn: answer.SignIn{Method: answer.OIDC, At: b.clock.Now()},
+	}, st.AnswerSeq); err != nil {
+		t.Fatal(err)
+	}
+	after, err := callAs(t, b.ts.waitForAnswer(), &buildBot, waitForAnswerIn{BlockerID: id, OutputVersion: "v2"})
+	if err != nil || after.Answer == nil || after.Answer.Option != "no" {
+		t.Fatalf("after the reversal = %+v, %v", after, err)
+	}
+	b.verify(t, id, after)
 }
 
 // A call that is waiting returns the answer as soon as it is recorded.

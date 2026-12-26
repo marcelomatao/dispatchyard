@@ -33,6 +33,7 @@
 {{with .Answer}}
 <section id="answer">
 <h2>Answer</h2>
+{{with $.Page.Reversals}}<p id="overruled">A person overruled the answer before this one.</p>{{end}}
 <dl class="fields">
 {{with .Option}}<dt>Option</dt><dd class="agent-text">{{.}}</dd>{{end}}
 {{with .Text}}<dt>Text</dt><dd class="agent-text">{{.}}</dd>{{end}}
@@ -46,5 +47,6 @@
 </section>
 {{end}}
 {{with .AnswerHref}}<p><a id="answer-link" href="{{.}}">Answer this blocker</a></p>{{end}}
+{{with .ReverseHref}}<p><a id="reverse-link" href="{{.}}">Overrule this answer</a></p>{{end}}
 {{end}}
 {{end}}

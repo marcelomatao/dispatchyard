@@ -230,3 +230,30 @@ func TestViewListsBlockersWithTheirLevels(t *testing.T) {
 		t.Errorf("Blocker(%s) = %+v, %v, want level C", a.ID, st, ok)
 	}
 }
+
+// A reversal takes the place of a blocker's answer as often as it comes;
+// one of a blocker with no answer is a log that disagrees with itself, and
+// so is a second first answer.
+func TestViewFollowsReversals(t *testing.T) {
+	f := newLogFixture(t)
+	b := f.raise("builder-1", f.register("builder-1"), "q?", 0)
+	v := f.view()
+	event := func(typ string, seq uint64) eventlog.Event {
+		return eventlog.Event{Type: typ, Subject: b.ID, Seq: seq, SchemaVersion: 1, Data: []byte(`{"blocker_id":"` + b.ID + `"}`)}
+	}
+	if err := v.Apply(event(ReversedType, 10)); err == nil {
+		t.Error("a reversal of no answer was taken")
+	}
+	for i, typ := range []string{AnsweredType, ReversedType, ReversedType} {
+		seq := uint64(11 + i)
+		if err := v.Apply(event(typ, seq)); err != nil {
+			t.Fatal(err)
+		}
+		if st, _ := v.Blocker(b.ID); st.AnswerSeq != seq || st.Reversals != i {
+			t.Errorf("after %s at %d: %+v", typ, seq, st)
+		}
+	}
+	if err := v.Apply(event(AnsweredType, 14)); err == nil {
+		t.Error("a second first answer was taken")
+	}
+}

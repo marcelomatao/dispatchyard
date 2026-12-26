@@ -119,7 +119,7 @@ func Compute(ctx context.Context, log Log, c eventlog.CustomerID, w Window) ([]M
 	if err != nil {
 		return nil, fmt.Errorf("measures: read the log's head: %w", err)
 	}
-	t := tally{window: w, raised: make(map[string]time.Time)}
+	t := tally{window: w, raised: make(map[string]time.Time), inWindow: make(map[string]bool)}
 	for from := uint64(1); from <= head.Seq; {
 		n := min(head.Seq-from+1, readSize)
 		evs, err := log.Read(ctx, c, from, int(n)) //nolint:gosec // at most readSize
@@ -139,11 +139,13 @@ func Compute(ctx context.Context, log Log, c eventlog.CustomerID, w Window) ([]M
 
 // tally is what Compute keeps of the events it has read.
 type tally struct {
-	window  Window
-	raised  map[string]time.Time // when each blocker not answered yet was raised
-	blocked []time.Duration      // how long each blocker answered in the window was open
-	answers int                  // answers in the window
-	byAgent int                  // of them, answers given without a person
+	window   Window
+	raised   map[string]time.Time // when each blocker not answered yet was raised
+	blocked  []time.Duration      // how long each blocker answered in the window was open
+	answers  int                  // answers in the window
+	byAgent  int                  // of them, answers given without a person
+	inWindow map[string]bool      // the blockers those answers are for
+	reversed int                  // of the answers, those a person reversed since
 }
 
 func (t *tally) add(e eventlog.Event) {
@@ -157,11 +159,18 @@ func (t *tally) add(e eventlog.Event) {
 			return
 		}
 		t.answers++
+		t.inWindow[e.Subject] = true
 		if kind, _, _ := strings.Cut(e.Actor, ":"); kind != answer.Person.String() {
 			t.byAgent++
 		}
 		if ok {
 			t.blocked = append(t.blocked, max(e.Time.Sub(raised), 0))
+		}
+	case blocker.ReversedType:
+		// Once for each answer, however late and however many times.
+		if t.inWindow[e.Subject] {
+			t.reversed++
+			delete(t.inWindow, e.Subject)
 		}
 	}
 }
@@ -175,7 +184,7 @@ func (t *tally) measures() []Measure {
 		{Key: AnsweredWithoutPerson, Name: "Share of blockers answered without a person", Direction: Up,
 			Unit: Share, Of: "answers", OfOne: "answer"},
 		{Key: AnswersReversed, Name: "Share of answers later reversed", Direction: Down,
-			Unit: Share, Of: "answers", OfOne: "answer", FedBy: "answer-reversed events, when a person overrides an answer"},
+			Unit: Share, Of: "answers", OfOne: "answer"},
 		{Key: SessionsKilledForMemory, Name: "Agent sessions killed for memory", Direction: Zero,
 			Unit: Count, Of: "sessions ended", OfOne: "session ended", FedBy: "session-ended events with their reason, from the node agent"},
 		{Key: QuotaUnused, Name: "Model quota left unused at reset", Direction: Down,
@@ -193,6 +202,7 @@ func (t *tally) measures() []Measure {
 	}
 	if t.answers > 0 {
 		ms[2].HasValue, ms[2].Value, ms[2].Count = true, float64(t.byAgent)/float64(t.answers), t.answers
+		ms[3].HasValue, ms[3].Value, ms[3].Count = true, float64(t.reversed)/float64(t.answers), t.answers
 	}
 	return ms
 }

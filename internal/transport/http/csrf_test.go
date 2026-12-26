@@ -81,11 +81,12 @@ func TestEveryWriteRouteRefusesForgedPosts(t *testing.T) {
 	answerRoute := "/board/blockers/" + id + "/answer?customer=local"
 	token := anOperatorNow.session.FormToken
 	targets := map[string]string{
-		"POST " + oidc.LogoutPath:          oidc.LogoutPath,
-		"POST /board/blockers/{id}/answer": answerRoute,
-		"POST /board/machines/join":        "/board/machines/join?customer=local",
-		"POST /board/leases/{id}/keep":     "/board/leases/lse_x/keep?customer=local",
-		"POST /board/leases/{id}/release":  "/board/leases/lse_x/release?customer=local",
+		"POST " + oidc.LogoutPath:           oidc.LogoutPath,
+		"POST /board/blockers/{id}/answer":  answerRoute,
+		"POST /board/blockers/{id}/reverse": "/board/blockers/" + id + "/reverse?customer=local",
+		"POST /board/machines/join":         "/board/machines/join?customer=local",
+		"POST /board/leases/{id}/keep":      "/board/leases/lse_x/keep?customer=local",
+		"POST /board/leases/{id}/release":   "/board/leases/lse_x/release?customer=local",
 	}
 	for pattern := range webPermissions() {
 		if !strings.HasPrefix(pattern, "GET ") {
@@ -137,22 +138,23 @@ func TestGetRoutesChangeNothing(t *testing.T) {
 	everyone := person("root@example.test", []string{"dy-viewers", "dy-leads", "dy-admins", "dy-auditors"}, boardNow)
 	q := "?customer=local"
 	targets := map[string][]string{
-		"GET " + oidc.LoginPath:           {oidc.LoginPath},
-		"GET " + oidc.CallbackPath:        {oidc.CallbackPath},
-		"GET /{$}":                        {"/"},
-		"GET /static/":                    {"/static/board.js", "/static/board.css"},
-		"GET /board":                      {"/board"},
-		"GET /board/blockers":             {"/board/blockers" + q, "/board/blockers" + q + "&state=all"},
-		"GET /board/blockers/{id}":        {"/board/blockers/" + id + q, "/board/blockers/" + answered + q},
-		"GET /board/blockers/{id}/answer": {"/board/blockers/" + id + "/answer" + q + "&option=yes&token=" + everyone.session.FormToken},
-		"GET /board/agents":               {"/board/agents" + q},
-		"GET /board/leases":               {"/board/leases" + q},
-		"GET /board/machines":             {"/board/machines" + q},
-		"GET /board/machines/join":        {"/board/machines/join" + q},
-		"GET /board/measures":             {"/board/measures" + q},
-		"GET /board/events":               {"/board/events" + q},
-		"GET " + livePath:                 {livePath + q + "&view=blockers"},
-		"GET " + EventsPath:               {EventsPath},
+		"GET " + oidc.LoginPath:            {oidc.LoginPath},
+		"GET " + oidc.CallbackPath:         {oidc.CallbackPath},
+		"GET /{$}":                         {"/"},
+		"GET /static/":                     {"/static/board.js", "/static/board.css"},
+		"GET /board":                       {"/board"},
+		"GET /board/blockers":              {"/board/blockers" + q, "/board/blockers" + q + "&state=all"},
+		"GET /board/blockers/{id}":         {"/board/blockers/" + id + q, "/board/blockers/" + answered + q},
+		"GET /board/blockers/{id}/answer":  {"/board/blockers/" + id + "/answer" + q + "&option=yes&token=" + everyone.session.FormToken},
+		"GET /board/blockers/{id}/reverse": {"/board/blockers/" + answered + "/reverse" + q + "&option=no&token=" + everyone.session.FormToken},
+		"GET /board/agents":                {"/board/agents" + q},
+		"GET /board/leases":                {"/board/leases" + q},
+		"GET /board/machines":              {"/board/machines" + q},
+		"GET /board/machines/join":         {"/board/machines/join" + q},
+		"GET /board/measures":              {"/board/measures" + q},
+		"GET /board/events":                {"/board/events" + q},
+		"GET " + livePath:                  {livePath + q + "&view=blockers"},
+		"GET " + EventsPath:                {EventsPath},
 	}
 	for pattern := range webPermissions() {
 		if _, ok := targets[pattern]; strings.HasPrefix(pattern, "GET ") && !ok {

@@ -68,6 +68,7 @@ type Blockers interface {
 	Blocker(ctx context.Context, c eventlog.CustomerID, id string) (blocker.Blocker, blocker.Status, error)
 	Recorded(ctx context.Context, c eventlog.CustomerID, id string) (answer.Recorded, error)
 	Answer(ctx context.Context, g answer.Given) (answer.Answer, error)
+	Reverse(ctx context.Context, g answer.Given, seq uint64) (answer.Answer, error)
 }
 
 // Delegations is what the admin calls use of *delegation.Service.

@@ -33,8 +33,11 @@ type blockerPage struct {
 	Evidence           []evidenceItem
 	Answer             *answerView
 	// AnswerHref is the answer form's address, set when the person may
-	// answer the blocker now.
-	AnswerHref string
+	// answer the blocker now, and ReverseHref the address of the form that
+	// overrules its answer, set when they may do that.
+	AnswerHref, ReverseHref string
+	// Reversals is how many times a person has overruled an answer to it.
+	Reversals int
 }
 
 // blocker shows one of a customer's blockers, opened, with its answer
@@ -55,7 +58,7 @@ func (b *board) blocker(w http.ResponseWriter, r *http.Request) {
 			ID: s.ID, Agent: s.Agent, Level: s.Level.String(), Question: bl.Question, State: stateOf(s, now),
 			Raised: stampOf(s.RaisedAt), Deadline: stampOf(s.Deadline),
 		},
-		SessionID: s.SessionID, HoldsUp: bl.HoldsUp, Options: bl.Options,
+		SessionID: s.SessionID, HoldsUp: bl.HoldsUp, Options: bl.Options, Reversals: s.Reversals,
 	}
 	for _, e := range bl.Evidence {
 		out.Evidence = append(out.Evidence, evidenceItem{SeenAt: stampOf(e.SeenAt), Text: e.Text, Source: e.Source})
@@ -66,18 +69,27 @@ func (b *board) blocker(w http.ResponseWriter, r *http.Request) {
 			b.failErr(w, r, "answer not read", err)
 			return
 		}
-		a := rec.Answer
-		out.Answer = &answerView{
-			Option: a.Option, Text: a.Text, Reason: rec.Reason, By: a.By.Name, Kind: a.By.Kind.String(),
-			Method: a.SignIn.Method.String(), KeyID: a.KeyID, SignedIn: stampOf(a.SignIn.At),
-			Answered: stampOf(a.AnsweredAt), Expires: stampOf(a.ExpiresAt),
-		}
+		out.Answer = answerViewOf(rec)
 	}
 	id, _ := role.FromContext(r.Context())
-	if out.State == stateOpen && role.MayAnswer(id, role.Level(s.Level)) {
-		out.AnswerHref = answerHref(c, s.ID)
+	if role.MayAnswer(id, role.Level(s.Level)) {
+		switch out.State {
+		case stateOpen:
+			out.AnswerHref = answerHref(c, s.ID)
+		case stateAnswered:
+			out.ReverseHref = reverseHref(c, s.ID)
+		}
 	}
 	b.render(w, r, http.StatusOK, "blocker", view{Title: "Blocker " + s.ID, Customer: c, Page: out})
+}
+
+func answerViewOf(rec answer.Recorded) *answerView {
+	a := rec.Answer
+	return &answerView{
+		Option: a.Option, Text: a.Text, Reason: rec.Reason, By: a.By.Name, Kind: a.By.Kind.String(),
+		Method: a.SignIn.Method.String(), KeyID: a.KeyID, SignedIn: stampOf(a.SignIn.At),
+		Answered: stampOf(a.AnsweredAt), Expires: stampOf(a.ExpiresAt),
+	}
 }
 
 // openBlocker returns customer c's blocker id, opened, or answers the
@@ -109,4 +121,10 @@ func (b *board) failErr(w http.ResponseWriter, r *http.Request, what string, err
 // blocker id.
 func answerHref(c eventlog.CustomerID, id string) string {
 	return "/board/blockers/" + url.PathEscape(id) + "/answer?" + url.Values{"customer": {string(c)}}.Encode()
+}
+
+// reverseHref is the address of the form that overrules the answer to
+// customer c's blocker id.
+func reverseHref(c eventlog.CustomerID, id string) string {
+	return "/board/blockers/" + url.PathEscape(id) + "/reverse?" + url.Values{"customer": {string(c)}}.Encode()
 }
