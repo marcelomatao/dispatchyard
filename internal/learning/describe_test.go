@@ -12,7 +12,11 @@ func TestDescribe(t *testing.T) {
 	if got := Describe("sizes", size); got != "1.5 GiB of memory and 5.0 GiB of disk" {
 		t.Errorf("a size: %q", got)
 	}
-	for loop, data := range map[string]string{"sizes": `7`, "another": `{"n":1}`} {
+	pace := learned.Value{Data: json.RawMessage(`{"slowness":1.5,"failed":0.25}`)}
+	if got := Describe("placement", pace); got != "1.50 times the usual time, and 25% more of them fail" {
+		t.Errorf("a pace: %q", got)
+	}
+	for loop, data := range map[string]string{"sizes": `7`, "placement": `[]`, "another": `{"n":1}`} {
 		if got := Describe(loop, learned.Value{Data: json.RawMessage(data)}); got != data {
 			t.Errorf("%s: %q, want its data", loop, got)
 		}

@@ -35,6 +35,29 @@ With the Helm chart, it is `leasePolicy.learned_sizes`. A step whose agent asks 
 more than the learned size gets what it asks for, within the same limits. A step
 keeps the room it was granted with, whatever is learned while it runs.
 
+## Where steps run
+
+For each machine and kind of step, the broker learns two numbers from the steps that
+ran on that machine and on another one too:
+
+- **How long they took**, in times what is usual for the same step.
+- **How many failed** beyond what is usual for the same step. A runner tells this
+  from the exit code. On a node agent's machine the agent tells it with `release`,
+  as `outcome`.
+
+A run that is a week older counts half as much. A machine needs 10 such runs.
+
+For the kinds you name in the lease policy file, steps go to the machine that runs
+them best, among those with room:
+
+```json
+{"learned_placement": ["test"]}
+```
+
+Machines within a tenth of the best count as equal, and then the one with the most
+memory left gets the step. After a week without news, a machine counts as usual
+again, so that it gets steps and is measured anew.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why

@@ -42,7 +42,7 @@ func (v *View) admit(l Lease, now time.Time) decision {
 	if l.Step.Kind == "model_call" {
 		return v.admitCall(now)
 	}
-	return v.admitStep(v.size(l), now)
+	return v.admitStep(l.Step.Kind, v.size(l), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
@@ -71,14 +71,21 @@ func (v *View) admitCall(now time.Time) decision {
 
 // admitStep picks the machine with the most memory left after the step,
 // among those not tight that have size free and stay below the tight line
-// with it. A machine whose last report is older than the policy's
+// with it, and, where the policy goes by what was learned, among the ones of
+// them that run steps of kind best. A machine whose last report is older than the policy's
 // StaleAfter is passed over: its agent may have stopped.
-func (v *View) admitStep(size Room, now time.Time) decision {
+func (v *View) admitStep(kind string, size Room, now time.Time) decision {
 	machines := v.resources.Machines()
 	if len(machines) == 0 {
 		return decision{reason: "no machine has reported its room"}
 	}
-	best, bestLeft, anyEased, anyFresh := "", uint64(0), false, false
+	type fit struct {
+		name string
+		left uint64
+		cost float64
+	}
+	var fits []fit
+	anyEased, anyFresh, least := false, false, math.Inf(1)
 	for _, m := range machines {
 		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
 			continue
@@ -97,8 +104,13 @@ func (v *View) admitStep(size Room, now time.Time) decision {
 			fraction(m.Disk.Total-disk, m.Disk.Total) >= v.policy.EnterTight {
 			continue
 		}
-		if best == "" || mem > bestLeft {
-			best, bestLeft = m.Name, mem
+		f := fit{name: m.Name, left: mem, cost: v.paceCost(m.Name, kind, now)}
+		fits, least = append(fits, f), min(least, f.cost)
+	}
+	best, bestLeft := "", uint64(0)
+	for _, f := range fits {
+		if f.cost <= least*paceBand && (best == "" || f.left > bestLeft) {
+			best, bestLeft = f.name, f.left
 		}
 	}
 	switch {

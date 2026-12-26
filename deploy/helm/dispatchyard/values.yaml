@@ -197,8 +197,9 @@ migrate:
 # many times its floor a step's estimate may be, 4 by default),
 # "queued_per_agent" and "queued_per_customer" (leases waiting at once, 16
 # and 256 by default), "stale_after_seconds" (how old a machine's last
-# report may be for a grant on it, 300 by default), and "learned_sizes" (the
-# kinds of step whose learned sizes are used, none by default; see
+# report may be for a grant on it, 300 by default), and "learned_sizes" and
+# "learned_placement" (the kinds of step whose learned sizes are used, and
+# that go to the machines where they ran best, none by default; see
 # docs/learning.md). A key left out keeps the broker's default, and an empty
 # object keeps them all. For example:
 #   floors:

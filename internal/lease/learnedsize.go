@@ -33,7 +33,13 @@ func (p Policy) Within(kind string, r Room) Room {
 // UsesLearned reports whether p uses what the learning loop called loop
 // learned of a thing.
 func (p Policy) UsesLearned(loop string, of []string) bool {
-	return loop == SizesLoop && len(of) > 0 && slices.Contains(p.LearnedSizes, of[0])
+	switch loop {
+	case SizesLoop: // of a kind, a repository and a command
+		return len(of) == 3 && slices.Contains(p.LearnedSizes, of[0])
+	case PlacementLoop: // of a machine and a kind
+		return len(of) == 2 && slices.Contains(p.LearnedPlacement, of[1])
+	}
+	return false
 }
 
 // size is the room lease l's step is given: its learned size where the

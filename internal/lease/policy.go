@@ -21,6 +21,10 @@ type Policy struct {
 	// LearnedSizes are the kinds of step whose learned sizes are used in
 	// place of their floors; every other kind keeps its floor.
 	LearnedSizes []string
+	// LearnedPlacement are the kinds of step that go to the machines where
+	// steps of their kind ran fast and clean, among those with room; every
+	// other kind goes where the most memory is left.
+	LearnedPlacement []string
 	// EstimateTimes is how many times its kind's floor a step's own
 	// estimate of memory or disk may be; a larger estimate is refused. It
 	// bounds what an agent can claim for itself.
@@ -78,9 +82,11 @@ func (p Policy) Check() error {
 				"needs some", kind)
 		}
 	}
-	for _, kind := range p.LearnedSizes {
-		if kind == "model_call" || !slices.Contains(kinds, kind) {
-			return fmt.Errorf("lease: learned sizes for %q; want a kind of step that runs on a machine", kind)
+	for what, of := range map[string][]string{"sizes": p.LearnedSizes, "placement": p.LearnedPlacement} {
+		for _, kind := range of {
+			if kind == "model_call" || !slices.Contains(kinds, kind) {
+				return fmt.Errorf("lease: learned %s for %q; want a kind of step that runs on a machine", what, kind)
+			}
 		}
 	}
 	if p.EstimateTimes < 1 {
