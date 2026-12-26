@@ -2,6 +2,7 @@ package grpctransport
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -25,7 +26,7 @@ func (a *adminService) CreateCustomer(ctx context.Context, req *adminv1.CreateCu
 	return customerMsg(c), nil
 }
 
-// ListCustomers lists a page of the customers.
+// ListCustomers lists a page of the customers that the caller may read.
 func (a *adminService) ListCustomers(ctx context.Context, req *adminv1.ListCustomersRequest) (*adminv1.ListCustomersResponse, error) {
 	if a.backend.Customers == nil {
 		return nil, errUnavailable
@@ -34,6 +35,8 @@ func (a *adminService) ListCustomers(ctx context.Context, req *adminv1.ListCusto
 	if err != nil {
 		return nil, statusOf(ctx, a.log, err)
 	}
+	id, _ := role.FromContext(ctx)
+	all = slices.DeleteFunc(all, func(c customer.Customer) bool { return !role.Allows(id.For(string(c.ID)), role.Read) })
 	cs, next, err := page(all, req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err

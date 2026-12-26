@@ -242,7 +242,10 @@ func (g *guardedMux) HandleFunc(pattern string, f func(http.ResponseWriter, *htt
 // context, when the groups of the session RequireSignIn found give a role
 // that allows p, and otherwise answers 403. The identity carries the
 // session's sign-in: OpenID Connect, by its issuer and subject, at its
-// auth_time.
+// auth_time. A request that names a customer is allowed by the roles held for
+// that customer, and next gets the identity narrowed to it. One that names
+// none is allowed to whoever may for some customer, with the identity as it
+// signed in, which holds only what counts for every customer.
 func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, ok := oidc.SessionFrom(r.Context())
@@ -253,7 +256,8 @@ func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.
 		id := roles.Identity(displayName(s), s.Groups).WithSignIn(role.SignIn{
 			Method: role.SignInOIDC, Issuer: s.Issuer, Subject: s.Subject, At: s.AuthTime,
 		})
-		if !role.Allows(id, p) {
+		id, allowed := narrowed(r, id, p)
+		if !allowed {
 			pageHeaders(w)
 			w.WriteHeader(http.StatusForbidden)
 			// The status is sent; a failed write cannot be reported.
@@ -262,6 +266,18 @@ func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.
 		}
 		next.ServeHTTP(w, r.WithContext(role.NewContext(r.Context(), id)))
 	})
+}
+
+// narrowed is id narrowed to the customer that r names, if it names one, and
+// whether it allows what p covers there, or, with none named, for some
+// customer.
+func narrowed(r *http.Request, id role.Identity, p role.Permission) (role.Identity, bool) {
+	q := r.URL.Query()["customer"]
+	if len(q) == 1 && q[0] != "" {
+		id = id.For(q[0])
+		return id, role.Allows(id, p)
+	}
+	return id, role.AllowsSome(id, p)
 }
 
 // displayName is the person's verified email, or else their subject.

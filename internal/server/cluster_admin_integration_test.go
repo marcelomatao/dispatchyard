@@ -123,6 +123,36 @@ func TestIntegrationClusterServesTheAdminAPI(t *testing.T) {
 	}
 }
 
+// A person whose roles count for one customer reaches that one alone through
+// the served API, and creates none.
+func TestIntegrationClusterKeepsAPersonToTheirCustomer(t *testing.T) {
+	c := startClusterWith(t, AgentSessions{Store: memory.New(), Keys: testKeys(t)})
+	admin, theirs := c.idToken(t, []string{"dy-admins"}, nil), c.idToken(t, []string{"globex-people"}, nil)
+	if got := c.call(t, "POST", "/v1/customers", admin, `{"customer_id": "globex"}`); got != http.StatusOK {
+		t.Fatalf("create globex = %d", got)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", "/v1/customers", "", http.StatusOK},
+		{"GET", "/v1/version", "", http.StatusOK},
+		{"GET", "/v1/customers/globex/blockers", "", http.StatusOK},
+		{"GET", "/v1/customers/acme/blockers", "", http.StatusForbidden},
+		{"GET", "/v1/customers/acme/blockers?customer_id=globex", "", http.StatusForbidden},
+		{"GET", "/v1/customers/nobody/blockers", "", http.StatusForbidden},
+		{"POST", "/v1/customers", `{"customer_id": "globex-2"}`, http.StatusForbidden},
+	} {
+		if got := c.call(t, tc.method, tc.path, theirs, tc.body); got != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, got, tc.want)
+		}
+	}
+	all, err := c.grpcAdmin(t).ListCustomers(withBearer(t, theirs), &adminv1.ListCustomersRequest{})
+	if err != nil || len(all.GetCustomers()) != 1 || all.GetCustomers()[0].GetId() != "globex" {
+		t.Errorf("the customers they see = %v, %v, want globex alone", all.GetCustomers(), err)
+	}
+}
+
 // TestIntegrationClusterAdminAPIRefusesBadTokens refuses, over JSON and
 // gRPC, a call with no token or with one the provider did not issue for
 // the broker or that is no longer good.
