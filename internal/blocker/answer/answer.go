@@ -36,20 +36,23 @@ const (
 // level.
 var ErrNotAllowed = errors.New("answer: the answerer may not answer this level")
 
-// Kind is what answered: a person or a manager agent.
+// Kind is what answered: a person, a manager agent, a rule or the judgment
+// agent.
 type Kind uint8
 
 // The kinds of answerer.
 const (
 	Person       Kind = iota + 1 // a person, signed in with OIDC or on the local socket
 	ManagerAgent                 // a manager agent, within a level an admin delegated to it
+	Rule                         // a rule that a person confirmed
+	Judgment                     // the broker's judgment agent, a model
 )
 
-var kindNames = [...]string{Person: "person", ManagerAgent: "agent"}
+var kindNames = [...]string{Person: "person", ManagerAgent: "agent", Rule: "rule", Judgment: "judgment"}
 
 // String returns the kind's name as SPEC.md encodes it, or "" for no kind.
 func (k Kind) String() string {
-	if k < Person || k > ManagerAgent {
+	if k < Person || k > Judgment {
 		return ""
 	}
 	return kindNames[k]
@@ -60,24 +63,32 @@ type Method uint8
 
 // The sign-in methods.
 const (
-	OIDC        Method = iota + 1 // OpenID Connect; At is the provider's auth_time
-	LocalSocket                   // the owner of a local broker's socket; At is when the connection was checked
-	AgentToken                    // an agent's OAuth access token; At is when the token was issued
+	OIDC            Method = iota + 1 // OpenID Connect; At is the provider's auth_time
+	LocalSocket                       // the owner of a local broker's socket; At is when the connection was checked
+	AgentToken                        // an agent's OAuth access token; At is when the token was issued
+	ConfirmedRule                     // no sign-in: a person confirmed the rule; At is when
+	CheckedProposal                   // no sign-in: the broker checked the judgment agent's proposal; At is when it came
 )
 
-var methodNames = [...]string{OIDC: "oidc", LocalSocket: "local-socket", AgentToken: "agent-token"}
+var methodNames = [...]string{OIDC: "oidc", LocalSocket: "local-socket", AgentToken: "agent-token",
+	ConfirmedRule: "confirmed-rule", CheckedProposal: "checked-proposal"}
 
 // String returns the method's name as SPEC.md encodes it, or "" for none.
 func (m Method) String() string {
-	if m < OIDC || m > AgentToken {
+	if m < OIDC || m > CheckedProposal {
 		return ""
 	}
 	return methodNames[m]
 }
 
+// BrokerIssuer is the Issuer of a rule and of the judgment agent.
+const BrokerIssuer = "dispatchyard"
+
 // Answerer is who answered. Issuer and Subject identify them: an OpenID
 // Connect issuer and subject, "local" and the user id for the local socket's
-// owner, or an agent token's issuer and client id. Name is how they are shown,
+// owner, an agent token's issuer and client id, or, for what the broker
+// itself answers with, BrokerIssuer and the rule's id and version or the
+// model. Name is how they are shown,
 // the answered_by of the wait_for_answer tool. MaxLevel is the highest level
 // they may answer when they answer.
 type Answerer struct {

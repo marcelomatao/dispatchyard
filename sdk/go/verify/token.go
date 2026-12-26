@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"time"
 )
@@ -28,10 +29,28 @@ const (
 const (
 	kindPerson  = "person"
 	kindAgent   = "agent"
+	kindRule    = "rule"
+	kindModel   = "judgment"
 	methodOIDC  = "oidc"
 	methodLocal = "local-socket"
 	methodAgent = "agent-token"
+	methodRule  = "confirmed-rule"
+	methodModel = "checked-proposal"
 )
+
+// ways are the sign-in methods of each answerer kind.
+var ways = map[string][]string{
+	kindPerson: {methodOIDC, methodLocal}, kindAgent: {methodAgent}, kindRule: {methodRule}, kindModel: {methodModel},
+}
+
+func knownMethod(m string) bool {
+	for _, w := range ways {
+		if slices.Contains(w, m) {
+			return true
+		}
+	}
+	return false
+}
 
 // token is an answer's fields as read from the wire, its token's included.
 type token struct {
@@ -97,8 +116,7 @@ func parse(a Answer) (token, error) {
 		return tk, refuse(Malformed, "blocker id or customer")
 	case len(f[3]) != sha256.Size || len(tk.signature) != ed25519.SignatureSize:
 		return tk, refuse(Malformed, "fingerprint or signature size")
-	case tk.kind != kindPerson && tk.kind != kindAgent, !validLevel(tk.maxLevel),
-		tk.method != methodOIDC && tk.method != methodLocal && tk.method != methodAgent:
+	case ways[tk.kind] == nil, !validLevel(tk.maxLevel), !knownMethod(tk.method):
 		return tk, refuse(Malformed, "answerer kind, level or sign-in method")
 	case !validText(tk.issuer, maxIssuerSize) || len(tk.issuer) > maxIssuerSize,
 		!validText(tk.subject, maxSubject) || len(tk.subject) > maxSubject:

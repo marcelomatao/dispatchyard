@@ -47,9 +47,10 @@ A client runs a case in this order, and the first step that fails gives the verd
    `not_allowed`, `invalid`, `not_yet_valid`, `expired`.
 5. Otherwise the verdict is `accept`.
 
-The level limits are those of phase 1, fixed in code: a person may answer every level,
-a manager agent level C only, and the answerer's highest level must be at least the
-blocker's level and no higher than its kind may answer. An admin answers nothing: a
+The level limits are fixed in code: a person may answer every level, a manager agent
+level C only, a rule level A only and the broker's judgment agent levels A and B, and the
+answerer's highest level must be at least the blocker's level and no higher than its kind
+may answer. An admin answers nothing: a
 token for one names no level, so it is `malformed`.
 
 ### `raised_cases`

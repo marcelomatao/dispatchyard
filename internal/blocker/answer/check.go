@@ -25,7 +25,8 @@ func (a Answerer) check(in SignIn, now time.Time) error {
 	case !validText(a.Subject, MaxSubjectSize) || len(a.Subject) > MaxSubjectSize:
 		return invalidf("the answerer's subject is empty, not UTF-8 or over %d bytes", MaxSubjectSize)
 	}
-	ways := map[Kind][]Method{Person: {OIDC, LocalSocket}, ManagerAgent: {AgentToken}}
+	ways := map[Kind][]Method{Person: {OIDC, LocalSocket}, ManagerAgent: {AgentToken},
+		Rule: {ConfirmedRule}, Judgment: {CheckedProposal}}
 	if !slices.Contains(ways[a.Kind], in.Method) {
 		return invalidf("a %s may not sign in by %q", a.Kind, in.Method)
 	}

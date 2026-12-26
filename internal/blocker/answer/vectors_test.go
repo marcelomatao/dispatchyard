@@ -246,7 +246,7 @@ func buildVectors(t *testing.T) vectors {
 	add("level: signed for a manager agent at level D, which only a person may answer", agentD, agentDWire,
 		vnow, "not_allowed")
 	agentB, agentBWire := asAgent("B", blocker.LevelC)
-	add("level: signed for a manager agent delegated C at level B, which only a person may answer in phase 1",
+	add("level: signed for a manager agent delegated C at level B, which a manager agent may not answer",
 		agentB, agentBWire, vnow, "not_allowed")
 	add("invalid: signed for a manager agent that signed in with OpenID Connect", base,
 		resign(s, func() Answer {

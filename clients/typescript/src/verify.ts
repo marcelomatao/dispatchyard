@@ -267,8 +267,13 @@ const MAX_TOKEN = 4096;
 const TOKEN_PREFIX = "dya1.";
 const ANSWER_FIELDS = new Set(["option", "text", "level", "answered_by", "answered_at", "expires_at", "signature"]);
 const KEY_ID = /^ak_[0-9a-f]{24}$/;
-const KINDS = new Set(["person", "agent"]);
-const METHODS = new Set(["oidc", "local-socket", "agent-token"]);
+/** The ways each kind of answerer signs in. */
+const SIGN_IN = new Map([["person", ["oidc", "local-socket"]], ["agent", ["agent-token"]],
+  ["rule", ["confirmed-rule"]], ["judgment", ["checked-proposal"]]]);
+const METHODS = new Set([...SIGN_IN.values()].flat());
+/** The levels each kind may answer, fixed in the broker's code; the last is
+ * the highest it may hold. */
+const MAY = new Map([["person", "ABCD"], ["agent", "C"], ["rule", "A"], ["judgment", "AB"]]);
 const TOKEN_FIELDS = ["keyId", "blockerId", "customer", "fingerprint", "kind", "issuer", "subject",
   "maxLevel", "method", "signInRaw", "signature"] as const;
 
@@ -344,7 +349,7 @@ export function readAnswer(answer: unknown): ReadAnswer {
   if (tk.fingerprint.length !== 32 || tk.signature.length !== 64) {
     throw refuse("malformed", "fingerprint or signature size");
   }
-  if (!KINDS.has(latin1(tk.kind)) || !LEVELS.has(latin1(tk.maxLevel)) || !METHODS.has(latin1(tk.method))) {
+  if (!SIGN_IN.has(latin1(tk.kind)) || !LEVELS.has(latin1(tk.maxLevel)) || !METHODS.has(latin1(tk.method))) {
     throw refuse("malformed", "answerer kind, level or sign-in method");
   }
   for (const [field, most] of [["issuer", MAX_ISSUER], ["subject", MAX_SUBJECT]] as const) {
@@ -361,13 +366,11 @@ export function readAnswer(answer: unknown): ReadAnswer {
 const MAX_SKEW = 60n * SECOND;
 const MAX_TTL = 7n * 86400n * SECOND;
 const ZERO_TIME = parseRfc3339("0001-01-01T00:00:00Z"); // Go's zero time, never a sign-in
-const SIGN_IN = new Map([["person", ["oidc", "local-socket"]], ["agent", ["agent-token"]]]);
-const CEILING = new Map([["person", "D"], ["agent", "C"]]);
 
 /** Who answered, as the broker signed it. */
 export interface Answerer {
-  kind: string; // "person" or "agent"
-  issuer: string; // an OpenID Connect issuer, "local", or an agent token's issuer
+  kind: string; // "person", "agent", "rule" or "judgment", the broker's model
+  issuer: string; // an OpenID Connect issuer, "local", an agent token's issuer, or "dispatchyard"
   subject: string; // their subject there
   maxLevel: string; // the highest level they could answer, "A" to "D"
 }
@@ -447,14 +450,12 @@ export function checkAnswer(blockerId: string, copy: unknown, answer: unknown, n
   };
 }
 
-/** The level limits of phase 1, fixed in the broker's code: level D is only
- * a person's, level C a person's or a manager agent's, and levels A and B a
- * person's until the broker's rules and judgment model answer them. The
- * answerer's highest level must be no higher than its kind may hold, and at
- * least the level. Levels compare as letters. */
+/** Whether an answerer of kind whose highest level is upTo may answer level:
+ * its kind may, and upTo is no higher than its kind may hold and at least
+ * the level. Levels compare as letters. */
 function mayAnswer(kind: string, upTo: string, level: string): boolean {
-  const kindMay = kind === "person" || (kind === "agent" && level === "C");
-  return kindMay && upTo <= CEILING.get(kind)! && level <= upTo;
+  const may = MAY.get(kind)!;
+  return may.includes(level) && upTo <= may[may.length - 1]! && level <= upTo;
 }
 
 /** The rules the broker signs by, so an answer it should never have signed

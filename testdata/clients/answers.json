@@ -1024,7 +1024,7 @@
       "verdict": "not_allowed"
     },
     {
-      "name": "level: signed for a manager agent delegated C at level B, which only a person may answer in phase 1",
+      "name": "level: signed for a manager agent delegated C at level B, which a manager agent may not answer",
       "from": "vectors.json",
       "blocker_id": "blk_VECTOR1",
       "blocker": {
@@ -1673,6 +1673,490 @@
         "answered_at": "2026-12-18T10:00:00Z",
         "expires_at": "2026-12-19T10:00:00Z",
         "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDZ5J0fztQDL3tKYjfsQPX-fwZrGQUJiO8QHqNospWNfAAAABnBlcnNvbgAAABZodHRwczovL2lkLmV4YW1wbGUuY29tAAAABnVzZXItNwAAAAFBAAAABG9pZGMAAAAUMjAyNi0xMi0xOFQwOTo1MDowMFoAAABAe7QRYa3EU0CYfGZqCn0vGDMthqgH9EGJaYPdkNVOsY0NywtRq5A4ywHR_OQYJULZygBThWV-4vB0wR0ZZO0VCg"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: a rule, at A",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "rule rul_1, version 2",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAABHJ1bGUAAAAMZGlzcGF0Y2h5YXJkAAAAB3J1bF8xLzIAAAABQQAAAA5jb25maXJtZWQtcnVsZQAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAECZigglg2Pfit2fhwjQU2ha0btVWQX6ePwxKSRNCG4sPRvBC6sEVZny84YmRxGgxBBUnohXC1grUBem9GQuuu8P"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "accept"
+    },
+    {
+      "name": "level limit: a rule, at B",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "B",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "36792747f3b500cbded2988dfb103d7f9fc19ac64142623bc407a8da2ca5635f"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "B",
+        "answered_by": "rule rul_1, version 2",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDZ5J0fztQDL3tKYjfsQPX-fwZrGQUJiO8QHqNospWNfAAAABHJ1bGUAAAAMZGlzcGF0Y2h5YXJkAAAAB3J1bF8xLzIAAAABQQAAAA5jb25maXJtZWQtcnVsZQAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEDFv-7CdoCBWvLlqDTCzHCEaz0yb_B7jblkdoWJJ702L4yV64wAt-oyt9QylIpjmCGdN4uTSCcjMtGrbvih0B4K"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: a rule claiming B, at A",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "rule rul_1, version 2",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAABHJ1bGUAAAAMZGlzcGF0Y2h5YXJkAAAAB3J1bF8xLzIAAAABQgAAAA5jb25maXJtZWQtcnVsZQAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEBRFSDtQUqNE5zRbQCEOr-W0iwu5ZwCddkLrn5aBCKhVzl1yyMqAmv2W3bv7icmRCwGM_hme7MZOa2TCDV2nlQC"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: a rule claiming B, at B",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "B",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "36792747f3b500cbded2988dfb103d7f9fc19ac64142623bc407a8da2ca5635f"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "B",
+        "answered_by": "rule rul_1, version 2",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDZ5J0fztQDL3tKYjfsQPX-fwZrGQUJiO8QHqNospWNfAAAABHJ1bGUAAAAMZGlzcGF0Y2h5YXJkAAAAB3J1bF8xLzIAAAABQgAAAA5jb25maXJtZWQtcnVsZQAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAECAsUzm8aWbE9uvJq7o0HLbvXdobeglK6u9mgG0jBwi_2tTQ4MwYSzBBwtu5QnP2A7Ap-7nGU240nIkrinHQGAM"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: a rule claiming D, at D",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "D",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "34881ea91663392c01d131efef8f01b7c0de9f52f4c175c43ede51bb49a3cba4"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "D",
+        "answered_by": "rule rul_1, version 2",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDSIHqkWYzksAdEx7--PAbfA3p9S9MF1xD7eUbtJo8ukAAAABHJ1bGUAAAAMZGlzcGF0Y2h5YXJkAAAAB3J1bF8xLzIAAAABRAAAAA5jb25maXJtZWQtcnVsZQAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEA5AMC61O1YCjPCSW91endXtA_LC1sMyaAVT8Et49KAnTJYptX0d0p1B8_Rt5V_VYoq6O_Rz9jDdLE5Lm2b2kIP"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: the judgment agent, at A",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUIAAAAQY2hlY2tlZC1wcm9wb3NhbAAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEA-XC1YpVrVDltLxzV-Azn62DG_JFTyLOagUfG01y-VogUUH9H1qFhtNAlqJ2ioOOmzEtv16TWkZsZab6aqD_8A"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "accept"
+    },
+    {
+      "name": "level limit: the judgment agent, at B",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "B",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "36792747f3b500cbded2988dfb103d7f9fc19ac64142623bc407a8da2ca5635f"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "B",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDZ5J0fztQDL3tKYjfsQPX-fwZrGQUJiO8QHqNospWNfAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUIAAAAQY2hlY2tlZC1wcm9wb3NhbAAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEBES6IcwQuRgkw7rUUehcH9j1c0V5czC8uq0pfz8YfAGbDW0NjqPC_ymyNcIBQTrf-va9tPhL-AktbCcShCV1QC"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "accept"
+    },
+    {
+      "name": "level limit: the judgment agent held to A, at B",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "B",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "36792747f3b500cbded2988dfb103d7f9fc19ac64142623bc407a8da2ca5635f"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "B",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIDZ5J0fztQDL3tKYjfsQPX-fwZrGQUJiO8QHqNospWNfAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUEAAAAQY2hlY2tlZC1wcm9wb3NhbAAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAED4Iblq7rjR2o_0Arld4Jrkpb-E4-mnjNFBlMGgPl6MSTEJC9vqNrK_3KrsNE82PqIm_T5WhiB3DvB2bEsGRXwK"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: the judgment agent, at C",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "C",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "51ce9d39c3d09a7c425fd3196cdeb3e77e3167dc082af98a5b44c2d57644c071"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "C",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIFHOnTnD0Jp8Ql_TGWzes-d-MWfcCCr5iltEwtV2RMBxAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUIAAAAQY2hlY2tlZC1wcm9wb3NhbAAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEDVFQci-RRmcDkt6wEY_yUBALMKodq_rIRIg7V4zW53fSvEsJ9Yr0RqT4ZLFO4eGIjWd5JVc4xx3UbCsUCZWUEL"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: the judgment agent claiming C, at C",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "C",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "51ce9d39c3d09a7c425fd3196cdeb3e77e3167dc082af98a5b44c2d57644c071"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "C",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIFHOnTnD0Jp8Ql_TGWzes-d-MWfcCCr5iltEwtV2RMBxAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUMAAAAQY2hlY2tlZC1wcm9wb3NhbAAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEClqKT7ZW2EJgwnDOUpLeuVurq6lXbfbKrIK2DYu-odo7-VqMTW651paHiC4o0h0bFLPlazmTp_Qw81CqtCF-oO"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "not_allowed"
+    },
+    {
+      "name": "level limit: the judgment agent claiming D, at A",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUQAAAAQY2hlY2tlZC1wcm9wb3NhbAAAABQyMDI2LTEyLTE4VDA5OjUwOjAwWgAAAEB7GxUYdv4o7YCLSP_hEynw42UAVhnl9hNL2N9w44MthgZ2HrrPJy5v4-KhFfOwNMb0izkncOvdr5GHq68GxOII"
       },
       "trusted_keys": [
         {
@@ -2464,6 +2948,138 @@
         "answered_at": "2026-12-18T10:00:00Z",
         "expires_at": "2026-12-19T10:00:00Z",
         "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIFHOnTnD0Jp8Ql_TGWzes-d-MWfcCCr5iltEwtV2RMBxAAAABWFnZW50AAAAGGh0dHBzOi8vYXV0aC5leGFtcGxlLmNvbQAAABZjbGllbnQtcmVsZWFzZS1tYW5hZ2VyAAAAAUMAAAAMbG9jYWwtc29ja2V0AAAAFDIwMjYtMTItMThUMDk6NTA6MDBaAAAAQDvX2mHzaEScTlXr4q-m0ZR4A8sDnoF8WXml3dKglDtIUaVObgaPBsl4zGI6Uwfb7MKdruHr285DZCDArM8QQAM"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "invalid"
+    },
+    {
+      "name": "invalid: a rule that signed in as a person does",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "rule rul_1, version 2",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAABHJ1bGUAAAAMZGlzcGF0Y2h5YXJkAAAAB3J1bF8xLzIAAAABQQAAAARvaWRjAAAAFDIwMjYtMTItMThUMDk6NTA6MDBaAAAAQLXERzoIsZjuPj_xcG7_nh6LVZnEwdSlC-1lEordDvJNvtpRvLAD-HoYefnG3j1U5Q8wwyGo73VXw3paJUxg0w4"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "invalid"
+    },
+    {
+      "name": "invalid: a person signed in as a confirmed rule",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "op@example.com",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAABnBlcnNvbgAAABZodHRwczovL2lkLmV4YW1wbGUuY29tAAAABnVzZXItNwAAAAFEAAAADmNvbmZpcm1lZC1ydWxlAAAAFDIwMjYtMTItMThUMDk6NTA6MDBaAAAAQA1uS1RuSS1rakQiBR8E0A2k26GO0iV4odkdmxuqMF4_ULV6Tdb62YrOgLZn3zcNn_0SsqlZNtVvpQ2s5EFJkQs"
+      },
+      "trusted_keys": [
+        {
+          "id": "ak_56a7e600f940cfb7535fa8fc",
+          "public_key": "PvXS/DX69s1bRUeJFd1n5gjA/kiWt6PPWujkMgy7c5A="
+        }
+      ],
+      "now": "2026-12-18T10:01:00Z",
+      "verdict": "invalid"
+    },
+    {
+      "name": "invalid: the judgment agent signed in as a confirmed rule",
+      "from": "clients",
+      "blocker_id": "blk_VECTOR1",
+      "blocker": {
+        "customer": "acme",
+        "level": "A",
+        "question": "Déployer la version 2.3 en staging ? 🚀",
+        "options": [
+          "deploy",
+          "wait"
+        ],
+        "holds_up": "the 2.3 release",
+        "evidence": [
+          {
+            "seen_at": "2026-12-18T09:00:00.123456789+01:00",
+            "text": "all 412 tests pass",
+            "source": "ci run 88"
+          },
+          {
+            "seen_at": "2026-12-18T08:30:00Z",
+            "text": "staging is idle"
+          }
+        ],
+        "fingerprint": "74d699395b00a871e6c75d66a05e3ba17c1c280604bc462f9f2e26add90e5e16"
+      },
+      "answer": {
+        "option": "deploy",
+        "text": "go ahead, watch the error rate",
+        "level": "A",
+        "answered_by": "judgment agent",
+        "answered_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-19T10:00:00Z",
+        "signature": "dya1.AAAAG2FrXzU2YTdlNjAwZjk0MGNmYjc1MzVmYThmYwAAAAtibGtfVkVDVE9SMQAAAARhY21lAAAAIHTWmTlbAKhx5sddZqBeO6F8HCgGBLxGL58uJq3ZDl4WAAAACGp1ZGdtZW50AAAADGRpc3BhdGNoeWFyZAAAAA1zbWFsbC1tb2RlbC0xAAAAAUIAAAAOY29uZmlybWVkLXJ1bGUAAAAUMjAyNi0xMi0xOFQwOTo1MDowMFoAAABA2lVkJVXn4ymkUCuOQOuPW_mnukyqdTCepM5fwBxrxyzkWIri74MzqSKHdaQ0vYk9nNgXYsopfZugvJrwK0RCBA"
       },
       "trusted_keys": [
         {

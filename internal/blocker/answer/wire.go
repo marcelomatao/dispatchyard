@@ -154,7 +154,7 @@ func parseTime(s string) (time.Time, error) {
 }
 
 func parseKind(s string) Kind {
-	for k := Person; k <= ManagerAgent; k++ {
+	for k := Person; k <= Judgment; k++ {
 		if k.String() == s {
 			return k
 		}
@@ -163,7 +163,7 @@ func parseKind(s string) Kind {
 }
 
 func parseMethod(s string) Method {
-	for m := OIDC; m <= AgentToken; m++ {
+	for m := OIDC; m <= CheckedProposal; m++ {
 		if m.String() == s {
 			return m
 		}

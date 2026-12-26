@@ -36,7 +36,7 @@ func TestPersonAnswerer(t *testing.T) {
 // mayAnswer is role.MayAnswer for an operator holding the answerer's level,
 // within the levels the answerer's kind may answer (KindMayAnswer).
 func TestMayAnswer(t *testing.T) {
-	for _, k := range []Kind{Person, ManagerAgent} {
+	for _, k := range []Kind{Person, ManagerAgent, Rule, Judgment} {
 		for upTo := blocker.Level(0); upTo <= blocker.LevelD; upTo++ {
 			a := Answerer{Kind: k, Name: "a", MaxLevel: upTo}
 			for l := blocker.LevelA; l <= blocker.LevelD; l++ {
@@ -74,8 +74,9 @@ func TestRoleLevelMatchesBlockerLevel(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	for v, want := range map[interface{ String() string }]string{
-		Person: "person", ManagerAgent: "agent", Kind(0): "", Kind(3): "",
-		OIDC: "oidc", LocalSocket: "local-socket", AgentToken: "agent-token", Method(0): "", Method(4): "",
+		Person: "person", ManagerAgent: "agent", Rule: "rule", Judgment: "judgment", Kind(0): "", Kind(5): "",
+		OIDC: "oidc", LocalSocket: "local-socket", AgentToken: "agent-token", ConfirmedRule: "confirmed-rule",
+		CheckedProposal: "checked-proposal", Method(0): "", Method(6): "",
 	} {
 		if got := v.String(); got != want {
 			t.Errorf("%#v.String() = %q, want %q", v, got, want)

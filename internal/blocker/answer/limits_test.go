@@ -9,16 +9,17 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
-// TestKindMayAnswerIsFixed is the whole table of who may answer each level
-// in phase 1: D only a person, C a person or a manager agent, A and B only a
-// person. It changes only with the code.
+// TestKindMayAnswerIsFixed is the whole table of who may answer each level.
+// It changes only with the code.
 func TestKindMayAnswerIsFixed(t *testing.T) {
 	type row struct{ a, b, c, d bool }
 	want := map[Kind]row{
 		Person:       {a: true, b: true, c: true, d: true},
 		ManagerAgent: {c: true},
+		Rule:         {a: true},
+		Judgment:     {a: true, b: true},
 		Kind(0):      {},
-		Kind(3):      {},
+		Kind(5):      {},
 	}
 	for k, w := range want {
 		got := row{
@@ -40,6 +41,16 @@ func TestKindMayAnswerIsFixed(t *testing.T) {
 func agentAnswerer(upTo blocker.Level) Answerer {
 	return Answerer{Kind: ManagerAgent, Name: "release-manager", Issuer: "https://auth.example.com",
 		Subject: "client-release-manager", MaxLevel: upTo}
+}
+
+// ruleAnswerer and modelAnswerer are a rule and the judgment agent that claim
+// upTo as their highest level.
+func ruleAnswerer(upTo blocker.Level) Answerer {
+	return Answerer{Kind: Rule, Name: "rule rul_1, version 1", Issuer: BrokerIssuer, Subject: "rul_1/1", MaxLevel: upTo}
+}
+
+func modelAnswerer(upTo blocker.Level) Answerer {
+	return Answerer{Kind: Judgment, Name: "judgment agent", Issuer: BrokerIssuer, Subject: "m", MaxLevel: upTo}
 }
 
 func personOf(id role.Identity) Answerer {
@@ -69,6 +80,16 @@ func TestNoWayToAnswerAboveTheAllowedLevel(t *testing.T) {
 		{"a manager agent claiming B, at B", agentAnswerer(blocker.LevelB), atLevel(blocker.LevelB)},
 		{"a manager agent claiming A, at A", agentAnswerer(blocker.LevelA), atLevel(blocker.LevelA)},
 		{"a manager agent with no level, at C", agentAnswerer(0), atLevel(blocker.LevelC)},
+		{"a rule, at B", ruleAnswerer(blocker.LevelA), atLevel(blocker.LevelB)},
+		{"a rule, at D", ruleAnswerer(blocker.LevelA), atLevel(blocker.LevelD)},
+		{"a rule claiming B, at B", ruleAnswerer(blocker.LevelB), atLevel(blocker.LevelB)},
+		{"a rule claiming B, at A", ruleAnswerer(blocker.LevelB), atLevel(blocker.LevelA)},
+		{"a rule claiming D, at D", ruleAnswerer(blocker.LevelD), atLevel(blocker.LevelD)},
+		{"a rule with no level, at A", ruleAnswerer(0), atLevel(blocker.LevelA)},
+		{"the judgment agent, at C", modelAnswerer(blocker.LevelB), atLevel(blocker.LevelC)},
+		{"the judgment agent, at D", modelAnswerer(blocker.LevelB), atLevel(blocker.LevelD)},
+		{"the judgment agent claiming C, at C", modelAnswerer(blocker.LevelC), atLevel(blocker.LevelC)},
+		{"the judgment agent claiming D, at B", modelAnswerer(blocker.LevelD), atLevel(blocker.LevelB)},
 		{"an admin, at C", personOf(role.NewIdentity("root@example.com", 0, role.Admin)), atLevel(blocker.LevelC)},
 		{"an admin who is an operator up to D, at D",
 			personOf(role.NewIdentity("root@example.com", role.LevelD, role.Admin, role.Operator)), atLevel(blocker.LevelD)},
@@ -85,8 +106,8 @@ func TestNoWayToAnswerAboveTheAllowedLevel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := testRequest()
 			req.Blocker, req.By = tc.blocker, tc.by
-			if tc.by.Kind == ManagerAgent {
-				req.SignIn.Method = AgentToken
+			if m := map[Kind]Method{ManagerAgent: AgentToken, Rule: ConfirmedRule, Judgment: CheckedProposal}[tc.by.Kind]; m != 0 {
+				req.SignIn.Method = m
 			}
 			if _, err := s.Sign(req, testNow); !errors.Is(err, ErrNotAllowed) {
 				t.Errorf("Sign: %v, want ErrNotAllowed", err)

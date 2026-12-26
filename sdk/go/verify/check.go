@@ -15,8 +15,8 @@ const (
 
 // Answerer is who answered, as the broker signed it.
 type Answerer struct {
-	Kind     string // "person" or "agent"
-	Issuer   string // an OpenID Connect issuer, "local", or an agent token's issuer
+	Kind     string // "person", "agent", "rule" or "judgment", the broker's model
+	Issuer   string // an OpenID Connect issuer, "local", an agent token's issuer, or "dispatchyard"
 	Subject  string // their subject there
 	MaxLevel string // the highest level they could answer, "A" to "D"
 }
@@ -108,15 +108,18 @@ func signedBytes(id, customer string, fp [32]byte, a Answer, tk token) []byte {
 }
 
 // kindMayAnswer reports whether an answerer of kind may answer level at
-// all: the level limits of phase 1, fixed in the broker's code. Level D is
-// only a person's, level C a person's or a manager agent's, and levels A and
-// B go to a person until the broker's rules and judgment model answer them.
+// all: the level limits, fixed in the broker's code. A person may answer
+// every level, a manager agent C, a rule A, and the broker's model A and B.
 func kindMayAnswer(kind, level string) bool {
 	switch level {
-	case "A", "B", "D":
-		return kind == kindPerson
+	case "A":
+		return kind == kindPerson || kind == kindModel || kind == kindRule
+	case "B":
+		return kind == kindPerson || kind == kindModel
 	case "C":
 		return kind == kindPerson || kind == kindAgent
+	case "D":
+		return kind == kindPerson
 	}
 	return false
 }
@@ -125,14 +128,13 @@ func kindMayAnswer(kind, level string) bool {
 // may answer level: its kind may, upTo is no higher than its kind may hold,
 // and level is no higher than upTo. Levels compare as letters.
 func mayAnswer(kind, upTo, level string) bool {
-	ceiling := map[string]string{kindPerson: "D", kindAgent: "C"}[kind]
+	ceiling := map[string]string{kindPerson: "D", kindAgent: "C", kindRule: "A", kindModel: "B"}[kind]
 	return kindMayAnswer(kind, level) && upTo <= ceiling && level <= upTo
 }
 
 // checkRules applies the rules the broker signs by to a signed answer, so
 // one it should never have signed is refused all the same.
 func checkRules(b Blocker, a Answer, tk token) error {
-	ways := map[string][]string{kindPerson: {methodOIDC, methodLocal}, kindAgent: {methodAgent}}
 	switch {
 	case !slices.Contains(ways[tk.kind], tk.method):
 		return refuse(Invalid, "a "+tk.kind+" may not sign in by "+tk.method)
