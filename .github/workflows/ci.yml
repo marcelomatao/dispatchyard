@@ -571,7 +571,7 @@ jobs:
           kubectl apply -f - <<'EOF'
           apiVersion: v1
           kind: Pod
-          metadata: {name: hog, namespace: held}
+          metadata: {name: hog, namespace: held, labels: {app.kubernetes.io/managed-by: dispatchyard}}
           spec:
             restartPolicy: Never
             containers:
@@ -579,15 +579,38 @@ jobs:
                 image: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
                 command: [sh, -c, 'while true; do x=$(head -c 104857600 /dev/zero | tr "\0" a); sleep 1; done']
                 resources: {requests: {memory: 64Mi, cpu: 100m}}
+          ---
+          # A pod the runner did not make, which the agent must leave alone.
+          apiVersion: v1
+          kind: Pod
+          metadata: {name: other, namespace: held}
+          spec:
+            restartPolicy: Never
+            containers:
+              - name: other
+                image: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                command: [sleep, "600"]
+                resources: {requests: {memory: 64Mi, cpu: 100m}}
           EOF
-          kubectl -n held wait --for=condition=Ready pod/hog --timeout=180s
+          # The right the node agents' chart gives their service account.
+          kubectl -n held create serviceaccount agent
+          kubectl -n held create role agent --verb=list --resource=pods
+          kubectl -n held create rolebinding agent --role=agent --serviceaccount=held:agent
+          account="$RUNNER_TEMP/agent-account"
+          mkdir -m 700 "$account"
+          (umask 077; kubectl -n held create token agent --duration=1h > "$account/token")
+          cp /var/run/secrets/kubernetes.io/serviceaccount/ca.crt "$account/ca.crt"
+          kubectl -n held wait --for=condition=Ready pod/hog pod/other --timeout=180s
           uid=$(kubectl -n held get pod hog -o jsonpath='{.metadata.uid}')
+          other=$(kubectl -n held get pod other -o jsonpath='{.metadata.uid}')
           dir=$(sudo find /sys/fs/cgroup -type d \( -name "*pod${uid//-/_}.slice" -o -name "pod${uid}" \) | head -1)
           test -n "$dir"
           root=$(dirname "$(dirname "$dir")")
           echo "the kubelet's pods: $root"
           go test -c -tags integration -o node.test ./internal/node/
           sudo env DISPATCHYARD_TEST_KUBE_PODS_ROOT="$root" DISPATCHYARD_TEST_KUBE_POD_UID="$uid" \
+            DISPATCHYARD_TEST_KUBE_OTHER_POD_UID="$other" DISPATCHYARD_TEST_KUBE_API="$DISPATCHYARD_TEST_KUBE_API" \
+            DISPATCHYARD_TEST_KUBE_NAMESPACE=held DISPATCHYARD_TEST_KUBE_ACCOUNT="$account" \
             ./node.test -test.count=1 -test.v -test.run 'TestIntegrationTheAgentHoldsARealPod' | tee pods.log
           if grep -q -- '--- SKIP' pods.log; then
             echo "the pod test skipped, though the pod is set"
