@@ -232,6 +232,6 @@ func (b *board) failRules(w http.ResponseWriter, r *http.Request, c eventlog.Cus
 	case errors.Is(err, sealing.ErrKeyDestroyed):
 		b.fail(w, r, http.StatusGone, "This customer's rules can no longer be read: their key was destroyed.")
 	default:
-		b.internal(w, r, "rules of "+string(c), err)
+		b.internal(w, r, "rules not read or changed", err)
 	}
 }
