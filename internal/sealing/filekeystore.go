@@ -1,6 +1,7 @@
 package sealing
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,8 +17,9 @@ import (
 )
 
 // maxWrappedKey bounds what Get reads from a key file: a wrapped key is a
-// version byte, a nonce, the key and a tag, well under this.
-const maxWrappedKey = 1024
+// version byte, a nonce, the customer's kept keys and a tag. Each removed
+// record adds about 1.5 KB, so this has room for some 2,500 of them.
+const maxWrappedKey = 4 << 20
 
 // FileKeyStore is a KeyStore in a directory of its own, for local mode. Each
 // customer's wrapped key is a file named after the SHA-256 of the customer id,
@@ -89,11 +91,28 @@ func (s *FileKeyStore) Put(_ context.Context, customer eventlog.CustomerID, wrap
 	if _, err := os.Lstat(tombstone); err == nil {
 		return fmt.Errorf("%w: %q", ErrKeyDestroyed, customer)
 	}
-	tmp, err := os.CreateTemp(s.dir, ".put-*") // mode 0600
+	tmp, err := s.write(customer, wrapped)
 	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp) //nolint:errcheck // gone already once linked; a leftover holds only a wrapped key
+	if err := os.Link(tmp, keyPath); errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%w: %q", ErrKeyExists, customer)
+	} else if err != nil {
 		return fmt.Errorf("sealing: key store: %w", err)
 	}
-	defer os.Remove(tmp.Name()) //nolint:errcheck // gone already once linked; a leftover holds only a wrapped key
+	return s.syncDir()
+}
+
+// write writes wrapped to a new temporary file, synced, and returns its path.
+func (s *FileKeyStore) write(customer eventlog.CustomerID, wrapped []byte) (string, error) {
+	if len(wrapped) > maxWrappedKey {
+		return "", fmt.Errorf("sealing: key store: the key of %q is over %d bytes", customer, maxWrappedKey)
+	}
+	tmp, err := os.CreateTemp(s.dir, ".put-*") // mode 0600
+	if err != nil {
+		return "", fmt.Errorf("sealing: key store: %w", err)
+	}
 	_, err = tmp.Write(wrapped)
 	if err == nil {
 		err = tmp.Sync()
@@ -102,12 +121,31 @@ func (s *FileKeyStore) Put(_ context.Context, customer eventlog.CustomerID, wrap
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("sealing: key store: write the key of %q: %w", customer, err)
+		return "", errors.Join(fmt.Errorf("sealing: key store: write the key of %q: %w", customer, err), os.Remove(tmp.Name()))
 	}
-	if err := os.Link(tmp.Name(), keyPath); errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("%w: %q", ErrKeyExists, customer)
-	} else if err != nil {
-		return fmt.Errorf("sealing: key store: %w", err)
+	return tmp.Name(), nil
+}
+
+// Replace writes next to a temporary file, syncs it and renames it over the
+// customer's key file, so a reader finds the one or the other. The disk may
+// keep the old file's blocks until it uses them again.
+func (s *FileKeyStore) Replace(ctx context.Context, customer eventlog.CustomerID, was, next []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now, err := s.Get(ctx, customer)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, was) {
+		return fmt.Errorf("%w: %q", ErrKeyChanged, customer)
+	}
+	tmp, err := s.write(customer, next)
+	if err != nil {
+		return err
+	}
+	keyPath, _ := s.paths(customer)
+	if err := os.Rename(tmp, keyPath); err != nil {
+		return errors.Join(fmt.Errorf("sealing: key store: %w", err), os.Remove(tmp))
 	}
 	return s.syncDir()
 }

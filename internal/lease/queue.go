@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
@@ -64,11 +65,12 @@ func (v *View) Place(id string) int {
 }
 
 // ahead returns how many queued leases come before a new request of
-// urgency u: those as urgent or more, since every one of them is older.
-func (v *View) ahead(u string) int {
+// urgency u at now: those as urgent or more, since every one of them is
+// older, but for those held back as able to wait, which nobody waits behind.
+func (v *View) ahead(u string, now time.Time) int {
 	n := 0
 	for _, l := range v.leases {
-		if l.State == Queued && urgencyRank(l.Step.Urgency) <= urgencyRank(u) {
+		if l.State == Queued && !v.waits(*l, now) && urgencyRank(l.Step.Urgency) <= urgencyRank(u) {
 			n++
 		}
 	}
@@ -87,10 +89,11 @@ func (v *View) roomToQueue(agent string) error {
 			}
 		}
 	}
+	most := v.policy.limits(v.customer)
 	switch {
-	case mine >= v.policy.QueuedPerAgent:
+	case mine >= most.QueuedPerAgent:
 		return fmt.Errorf("%w: %s has %d waiting, its most", ErrQueueFull, agent, mine)
-	case all >= v.policy.QueuedPerCustomer:
+	case all >= most.QueuedPerCustomer:
 		return fmt.Errorf("%w: the customer has %d waiting, its most", ErrQueueFull, all)
 	}
 	return nil
@@ -114,7 +117,7 @@ func (s *Service) Admit(ctx context.Context, c eventlog.CustomerID) (int, error)
 			now := s.clock()
 			for _, l := range v.Queue() {
 				if d := v.admit(l, now); d.reason == "" {
-					return []eventlog.Event{granted(c, l.ID, d.machine, d.account, now.Add(s.lapse), now)}, nil
+					return []eventlog.Event{granted(c, l.ID, d, now.Add(s.lapse), now)}, nil
 				}
 			}
 			return nil, nil

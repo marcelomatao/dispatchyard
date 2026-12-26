@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // Policy is what admission decides by: the least room each kind of step
@@ -12,11 +15,24 @@ import (
 // room at once.
 type Policy struct {
 	// Floors is the least room a step of each kind is given, until
-	// learned sizes replace them. A step whose own estimate is larger is
+	// a learned size replaces it. A step whose own estimate is larger is
 	// given its estimate, so the estimate does set its cap and the room
 	// it holds, up to EstimateTimes its floor. Every kind of step that
 	// runs on a machine has a memory floor above zero.
 	Floors map[string]Amounts
+	// LearnedSizes are the kinds of step whose learned sizes are used in
+	// place of their floors; every other kind keeps its floor.
+	LearnedSizes []string
+	// LearnedPlacement are the kinds of step that go to the machines where
+	// steps of their kind ran fast and clean, among those with room; every
+	// other kind goes where the most memory is left.
+	LearnedPlacement []string
+	// LearnedQuota holds back the model calls that their owner marked as
+	// able to wait, for quota that its learned use says will go unused.
+	LearnedQuota bool
+	// Models chooses the model of a model call, by its class of task. A
+	// call of any other class gets an account, and its agent chooses.
+	Models map[string]ModelChoice
 	// EstimateTimes is how many times its kind's floor a step's own
 	// estimate of memory or disk may be; a larger estimate is refused. It
 	// bounds what an agent can claim for itself.
@@ -34,6 +50,8 @@ type Policy struct {
 	// in the queue at once for one agent and for one customer; a request
 	// that would queue past either is refused.
 	QueuedPerAgent, QueuedPerCustomer int
+	// Customers are the customers whose limits differ from the four above.
+	Customers map[eventlog.CustomerID]Limits
 	// StaleAfter is how old a machine's last report may be for admission
 	// to grant on it: an older one may be from an agent that stopped.
 	StaleAfter time.Duration
@@ -74,6 +92,18 @@ func (p Policy) Check() error {
 				"needs some", kind)
 		}
 	}
+	for what, of := range map[string][]string{"sizes": p.LearnedSizes, "placement": p.LearnedPlacement} {
+		for _, kind := range of {
+			if kind == "model_call" || !slices.Contains(kinds, kind) {
+				return fmt.Errorf("lease: learned %s for %q; want a kind of step that runs on a machine", what, kind)
+			}
+		}
+	}
+	for class, c := range p.Models {
+		if err := c.check(class); err != nil {
+			return err
+		}
+	}
 	if p.EstimateTimes < 1 {
 		return fmt.Errorf("lease: an estimate may be %d times its floor; want 1 or more", p.EstimateTimes)
 	}
@@ -81,16 +111,17 @@ func (p Policy) Check() error {
 		return fmt.Errorf("lease: the bands are %.2f to leave and %.2f to enter tight; want 0 < leave < enter <= 1",
 			p.LeaveTight, p.EnterTight)
 	}
-	if p.PerAgent < 1 || p.PerCustomer < p.PerAgent {
-		return fmt.Errorf("lease: %d leases per agent and %d per customer; want 1 or more, and no fewer per customer",
-			p.PerAgent, p.PerCustomer)
+	if err := p.limits("").check(); err != nil {
+		return err
+	}
+	for c := range p.Customers {
+		l := p.limits(c)
+		if err := l.check(); err != nil {
+			return fmt.Errorf("%w, for customer %s", err, c)
+		}
 	}
 	if p.StaleAfter < time.Second {
 		return fmt.Errorf("lease: a machine's report is stale after %s; want 1s or more", p.StaleAfter)
-	}
-	if p.QueuedPerAgent < 1 || p.QueuedPerCustomer < p.QueuedPerAgent {
-		return fmt.Errorf("lease: %d queued leases per agent and %d per customer; want 1 or more, and no fewer "+
-			"per customer", p.QueuedPerAgent, p.QueuedPerCustomer)
 	}
 	return nil
 }
@@ -122,11 +153,9 @@ func timesUpTo(a, b uint64) uint64 {
 
 // size is the room a step of kind is given: its floor, or the step's own
 // estimate where that is larger, for each of memory and disk.
-func (p Policy) size(kind string, estimate Amounts) Amounts {
-	s := p.Floors[kind]
-	s.MemoryBytes = max(s.MemoryBytes, estimate.MemoryBytes)
-	s.DiskBytes = max(s.DiskBytes, estimate.DiskBytes)
-	return s
+func (p Policy) size(kind string, estimate Amounts) Room {
+	f := p.Floors[kind]
+	return Room{MemoryBytes: max(f.MemoryBytes, estimate.MemoryBytes), DiskBytes: max(f.DiskBytes, estimate.DiskBytes)}
 }
 
 // tight reports whether a machine is tight after a report of used of

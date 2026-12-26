@@ -27,7 +27,8 @@ import (
 // broker's admin socket, for when --socket is not given.
 const socketEnv = "DISPATCHYARD_SOCKET"
 
-// localCustomer is the customer of a local-mode broker.
+// localCustomer is the customer of a local-mode broker whose owner named no
+// other.
 const localCustomer = "local"
 
 // maxPages bounds how many pages a list reads.
@@ -51,7 +52,7 @@ func addConnFlags(fs *flag.FlagSet, withCustomer bool) *connFlags {
 	fs.BoolVar(&c.json, "json", false, "print the admin API's JSON instead of text")
 	if withCustomer {
 		fs.StringVar(&c.customer, "customer", "",
-			"the customer `id` (default: "+localCustomer+" over a local socket)")
+			"the customer `id` (default: the install's own over a local socket)")
 	}
 	return c
 }
@@ -79,14 +80,21 @@ func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 	return dialAdmin(ctx, opts)
 }
 
-// customerFor returns the customer the flags name, or the local one over a
-// local socket.
-func (c *connFlags) customerFor(conn *adminConn) (string, error) {
+// customerFor returns the customer the flags name, or, over a local socket,
+// the install's own, which its broker lists first.
+func (c *connFlags) customerFor(ctx context.Context, conn *adminConn) (string, error) {
 	switch {
 	case c.customer != "":
 		return c.customer, nil
 	case conn.local:
-		return localCustomer, nil
+		resp, err := conn.client.ListCustomers(ctx, &adminv1.ListCustomersRequest{PageSize: 1})
+		if err != nil {
+			return "", conn.describe(err)
+		}
+		if len(resp.GetCustomers()) == 0 {
+			return localCustomer, nil
+		}
+		return resp.GetCustomers()[0].GetId(), nil
 	}
 	return "", usageErrorf("name the customer with --customer")
 }

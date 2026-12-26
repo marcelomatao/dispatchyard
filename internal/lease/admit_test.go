@@ -63,7 +63,7 @@ func TestAdmit(t *testing.T) {
 				}
 			},
 			lease: leaseOf("l", "a", "test", Amounts{}),
-			want:  decision{machine: "big"},
+			want:  decision{machine: "big", room: Room{MemoryBytes: 4 * gib, DiskBytes: 5 * gib}},
 		},
 		{
 			name: "a tight machine is never used",
@@ -74,7 +74,7 @@ func TestAdmit(t *testing.T) {
 				}
 			},
 			lease: leaseOf("l", "a", "test", Amounts{}),
-			want:  decision{machine: "ok"},
+			want:  decision{machine: "ok", room: Room{MemoryBytes: 4 * gib, DiskBytes: 5 * gib}},
 		},
 		{
 			name: "every machine tight",
@@ -192,7 +192,7 @@ func TestAdmitNeverPassesABand(t *testing.T) {
 			id := "g" + string(rune('a'+k))
 			applyAll(t, v, []eventlog.Event{requested(buildBot(), id, testStep(), Amounts{}, "", t0.Add(time.Second))})
 			if d := v.admit(Lease{ID: id, Agent: "x", Step: testStep(), State: Requested}, time.Time{}); d.machine != "" {
-				applyAll(t, v, []eventlog.Event{granted(acme, id, d.machine, "", t0.Add(time.Hour), t0.Add(2*time.Second))})
+				applyAll(t, v, []eventlog.Event{granted(acme, id, d, t0.Add(time.Hour), t0.Add(2*time.Second))})
 			}
 		}
 		l := leaseOf("new", "y", []string{"build", "test", "render"}[r.IntN(3)], Amounts{MemoryBytes: uint64(r.IntN(16)) * gib})
@@ -238,5 +238,19 @@ func TestAStaleMachineGetsNoGrant(t *testing.T) {
 	report()
 	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
 		t.Fatalf("Admit after a fresh report = %d, %v; want 1", n, err)
+	}
+}
+
+// A quota that has reset since its last report is all there: an account that
+// ran out is used again without another report.
+func TestAdmitUsesAQuotaThatHasReset(t *testing.T) {
+	v := NewView()
+	applyAll(t, v, []eventlog.Event{accountReport(t, "a1", 100, 10)}) // it resets an hour after t0
+	call := leaseOf("l", "a", "model_call", Amounts{})
+	if got := v.admit(call, t0.Add(59*time.Minute)); got.account != "" {
+		t.Errorf("before the reset: %+v", got)
+	}
+	if got := v.admit(call, t0.Add(time.Hour)); got.account != "a1" {
+		t.Errorf("after the reset: %+v, want a1", got)
 	}
 }

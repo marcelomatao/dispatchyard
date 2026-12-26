@@ -1,0 +1,232 @@
+// Package erase removes what a customer, or one record of theirs, says: the
+// text of blockers, answers, rules and notes, which the log holds sealed. The
+// log itself is never changed. The key that opens the text is destroyed, so
+// the hash chain still holds over bytes that nobody can read.
+//
+// A removal is an event first, with who removed what, and the key goes after
+// it. Finish repeats every removal of a log, so one that a crash cut in two,
+// or that another broker's removal undid in the shared key store, is done in
+// the end.
+package erase
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
+	"github.com/marcelomatao/dispatchyard/internal/views"
+)
+
+var (
+	// ErrNoRecord is returned for a record the customer's log does not have.
+	ErrNoRecord = errors.New("erase: the customer has no such record")
+	// ErrNoCustomer is returned for a customer with no log.
+	ErrNoCustomer = errors.New("erase: no such customer")
+	// ErrNoName is returned when nobody is named as the one who removes.
+	ErrNoName = errors.New("erase: name who removes it")
+)
+
+const (
+	schemaVersion = 1
+	eventSource   = "/erase"
+	maxName       = 256
+)
+
+// Keys destroys the keys of what is removed; a *sealing.Keyring does.
+type Keys interface {
+	RemoveRecord(ctx context.Context, c eventlog.CustomerID, record string) error
+	StillOpen(ctx context.Context, c eventlog.CustomerID, records []string) ([]string, error)
+	DestroyKey(ctx context.Context, c eventlog.CustomerID) error
+}
+
+// Service removes texts and logs that it did. It is safe for concurrent use.
+type Service struct {
+	logs  *views.Logs[*view]
+	keys  Keys
+	clock func() time.Time
+
+	mu        sync.Mutex
+	destroyed map[eventlog.CustomerID]bool // destroyed again by this process
+}
+
+// NewService returns a Service on store. A nil clock means time.Now.
+func NewService(store eventlog.Store, keys Keys, clock func() time.Time) *Service {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &Service{logs: views.NewLogs(store, newView), keys: keys, clock: clock, destroyed: make(map[eventlog.CustomerID]bool)}
+}
+
+// Record removes the text of customer c's record, for by: a blocker with its
+// answers, a rule with its versions, or one version of the notes for the
+// judgment agent ("notes-N"). It may be repeated.
+func (s *Service) Record(ctx context.Context, by string, c eventlog.CustomerID, record string) error {
+	err := s.log(ctx, by, c, func(v *view) (string, any, error) {
+		switch {
+		case v.Destroyed || slices.Contains(v.Removed, record):
+			return "", nil, nil
+		case !v.Records[record]:
+			return "", nil, ErrNoRecord
+		}
+		return sealing.RecordRemovedType, removedData{Record: record}, nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.Finish(ctx, c)
+}
+
+// Customer removes every text of customer c, for by. It may be repeated. The
+// customer never gets a new key, so nothing can be recorded for them that has
+// a text.
+func (s *Service) Customer(ctx context.Context, by string, c eventlog.CustomerID) error {
+	err := s.log(ctx, by, c, func(v *view) (string, any, error) {
+		if v.Destroyed {
+			return "", nil, nil
+		}
+		return sealing.KeyDestroyedType, nil, nil
+	})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.destroyed, c)
+	s.mu.Unlock()
+	return s.Finish(ctx, c)
+}
+
+// log appends the event that what decides on, if any.
+func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, what func(*view) (typ string, data any, err error)) error {
+	if by = strings.TrimSpace(by); by == "" || len(by) > maxName {
+		return ErrNoName
+	}
+	err := s.logs.Append(ctx, c, func(v *view) ([]eventlog.Event, error) {
+		if !v.Any {
+			return nil, views.Refusal(ErrNoCustomer)
+		}
+		typ, data, err := what(v)
+		if err != nil {
+			return nil, views.Refusal(err)
+		}
+		if typ == "" {
+			return nil, nil
+		}
+		e := eventlog.Event{ID: "evt_" + rand.Text(), Source: eventSource, Type: typ, Subject: string(c), Time: s.clock().UTC().Truncate(time.Second),
+			Customer: c, Actor: "person:" + by, SchemaVersion: schemaVersion}
+		if data != nil {
+			if e.Data, err = json.Marshal(data); err != nil {
+				return nil, err
+			}
+			e.DataContentType = "application/json"
+		}
+		return []eventlog.Event{e}, e.Validate()
+	})
+	if err != nil {
+		return fmt.Errorf("erase: record the removal: %w", err)
+	}
+	return nil
+}
+
+// Finish destroys the key of everything that customer c's log says was
+// removed and that still opens.
+func (s *Service) Finish(ctx context.Context, c eventlog.CustomerID) error {
+	var removed []string
+	var destroyed bool
+	if err := s.logs.Read(ctx, c, func(v *view) error { removed, destroyed = slices.Clone(v.Removed), v.Destroyed; return nil }); err != nil {
+		return fmt.Errorf("erase: read the log: %w", err)
+	}
+	if destroyed {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.destroyed[c] {
+			return nil
+		}
+		if err := s.keys.DestroyKey(ctx, c); err != nil {
+			return fmt.Errorf("erase: %w", err)
+		}
+		s.destroyed[c] = true
+		return nil
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	open, err := s.keys.StillOpen(ctx, c, removed)
+	if err != nil {
+		return fmt.Errorf("erase: %w", err)
+	}
+	for _, r := range open {
+		if err := s.keys.RemoveRecord(ctx, c, r); err != nil {
+			return fmt.Errorf("erase: %s: %w", r, err)
+		}
+	}
+	return nil
+}
+
+type removedData struct {
+	Record string `json:"record"`
+}
+
+// view is which records a customer's log has, and which were removed. It is
+// a views.View.
+type view struct {
+	Any       bool            `json:"any"`
+	Records   map[string]bool `json:"records"`
+	Removed   []string        `json:"removed"`
+	Destroyed bool            `json:"destroyed"`
+}
+
+func newView() *view { return &view{Records: map[string]bool{}} }
+
+// Apply is views.View's.
+func (v *view) Apply(e eventlog.Event) error {
+	v.Any = true
+	var d struct {
+		BlockerID string `json:"blocker_id"`
+		RuleID    string `json:"rule_id"`
+		Version   int    `json:"version"`
+		removedData
+	}
+	switch e.Type {
+	case blocker.RaisedType, rules.ProposedType, judgment.NotesType, sealing.RecordRemovedType:
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return fmt.Errorf("erase: %s at %d: %w", e.Type, e.Seq, err)
+		}
+	}
+	switch e.Type {
+	case blocker.RaisedType:
+		v.Records[d.BlockerID] = true
+	case rules.ProposedType:
+		v.Records[d.RuleID] = true
+	case judgment.NotesType:
+		v.Records[fmt.Sprintf("notes-%d", d.Version)] = true
+	case sealing.RecordRemovedType:
+		v.Removed = append(v.Removed, d.Record)
+	case sealing.KeyDestroyedType:
+		v.Destroyed = true
+	}
+	return nil
+}
+
+// Snapshot is views.View's.
+func (v *view) Snapshot() ([]byte, error) { return json.Marshal(v) }
+
+// Restore is views.View's.
+func (v *view) Restore(b []byte) error {
+	next := newView()
+	if err := json.Unmarshal(b, next); err != nil {
+		return fmt.Errorf("erase: restore: %w", err)
+	}
+	*v = *next
+	return nil
+}

@@ -39,7 +39,8 @@ oidc:
 
 roles:
   # Maps the provider's groups to roles: viewer, operator (with max_level),
-  # admin, auditor. At least one entry is required, or no one signed in can do
+  # admin, auditor. With "customers", a list of customers' ids, an entry's
+  # roles count for those alone (see docs/customers.md). At least one entry is required, or no one signed in can do
   # anything. For example:
   #   - group: dy-admins
   #     roles: [admin]
@@ -196,9 +197,15 @@ migrate:
 # "leases_per_customer" (leases holding room at once), "estimate_times" (how
 # many times its floor a step's estimate may be, 4 by default),
 # "queued_per_agent" and "queued_per_customer" (leases waiting at once, 16
-# and 256 by default), and "stale_after_seconds" (how old a machine's last
-# report may be for a grant on it, 300 by default). A key left out keeps the
-# broker's default, and an empty object keeps them all. For example:
+# and 256 by default), "stale_after_seconds" (how old a machine's last
+# report may be for a grant on it, 300 by default), and "learned_sizes",
+# "learned_placement" and "learned_quota" (the kinds of step whose learned
+# sizes are used, the kinds that go to the machines where they ran best, and
+# whether model calls that can wait are held back for spare quota) and
+# "models" (the models the broker chooses from, by class of task); none by
+# default; see docs/learning.md, and "customers" (by customer, those of the
+# four limits on leases that differ for it; see docs/customers.md). A key left out keeps the broker's default, and an empty
+# object keeps them all. For example:
 #   floors:
 #     build: {memory_bytes: 8589934592, disk_bytes: 21474836480}
 #   tight_at_percent: 85
@@ -257,6 +264,22 @@ plugins:
   # The notifier plugin that tells people of blockers only they may answer.
   # Optional.
   notifier: ""
+  # The model-account plugin that calls models for the broker. Optional. See
+  # docs/model-accounts.md.
+  modelAccounts: ""
+  # The judgment agent, a model that answers the blockers of levels A and B
+  # that no rule covers, through modelAccounts. Off until model is set, as
+  # ACCOUNT/MODEL. See docs/judgment.md.
+  judgment:
+    model: ""
+    # A better model for what the first is not sure of. Optional.
+    topModel: ""
+    # The most model calls for each customer in an hour; 0 is the broker's
+    # default, 60.
+    callsAnHour: 0
+  # The policy plugin of each language that rules may hold a policy in, as
+  # LANGUAGE: PLUGIN, such as {cedar: cedar}. See docs/rules.md.
+  policies: {}
   # The machines whose steps a runner plugin runs, as CUSTOMER/MACHINE:
   # PLUGIN, such as {acme/builder-1: kubernetes}. See docs/runners.md.
   runners: {}

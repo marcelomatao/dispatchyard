@@ -1,0 +1,95 @@
+# The model accounts plugin
+
+`dispatchyard-model-accounts` lets the broker call models with accounts at
+[Anthropic](https://platform.claude.com/docs), [OpenAI](https://developers.openai.com)
+and [OpenRouter](https://openrouter.ai/docs), and tells it how much of each
+account's quotas is left. The plugin gets each account's key from
+[OpenBao](https://openbao.org) itself, so the broker never holds one, and it
+calls only the models you list for an account.
+
+This is for the broker's own calls. Agents' steps get their keys from OpenBao
+on their own; see [The OpenBao vault plugin](vault.md).
+
+## Set up OpenBao
+
+An account's key can come from an engine that makes keys on demand, or from a
+key/value store of version 2:
+
+```sh
+bao kv put secret/models/anthropic value='...'
+```
+
+The plugin ends a key that an engine made when it is done with it. It reads a
+stored key again every five minutes, and at once when the provider refuses it,
+so you can change it there at any time.
+
+Give the plugin a token with a policy for its accounts' keys and nothing
+else, changing the paths to yours:
+
+```hcl
+path "secret/data/models/anthropic"            { capabilities = ["read"] }
+path "openai/creds/broker"                     { capabilities = ["read"] }
+path "sys/leases/revoke/openai/creds/broker/*" { capabilities = ["update"] }
+```
+
+Set a spending limit on each key at its provider too: the plugin limits which
+models are called, not how often.
+
+## Approve the plugin
+
+Approve it in the plugins file (see [Plugins](plugins.md)) with these grants,
+and name it in the settings:
+
+```json
+{
+  "name": "model-accounts",
+  "publisher": "dispatchyard",
+  "program": "/usr/lib/dispatchyard/plugins/dispatchyard-model-accounts",
+  "grants": {
+    "accounts": "{\"claude\": {\"provider\": \"anthropic\", \"key\": \"secret/data/models/anthropic\", \"models\": [\"claude-haiku-5-5\"]}}",
+    "vault": "https://bao.example.com:8200",
+    "token": "/etc/dispatchyard/models-token",
+    "servers": "bao.example.com:8200,api.anthropic.com:443"
+  }
+}
+```
+
+```json
+{
+  "plugins_file": "/etc/dispatchyard/plugins.json",
+  "model_accounts_plugin": "model-accounts"
+}
+```
+
+In the Helm chart, name it in `plugins.modelAccounts`.
+
+`accounts` is a JSON object of each account's name to:
+
+| Field      | Meaning                                                                                 |
+|------------|-----------------------------------------------------------------------------------------|
+| `provider` | `anthropic`, `openai` or `openrouter`                                                   |
+| `key`      | the path of its key at OpenBao: an engine's, or a stored one's with `/data/` in it      |
+| `field`    | the field that holds the key there; `value` when left out                               |
+| `models`   | the models the broker may call, as the provider names them                              |
+| `address`  | used in place of the provider's own, such as a proxy's: `https`, or `http` on loopback   |
+
+An account named `acme/claude` is customer `acme`'s alone, and is used in place
+of one named `claude` for that customer.
+
+`servers` lists the host and port of OpenBao and of each provider you use:
+`api.anthropic.com:443`, `api.openai.com:443` or `openrouter.ai:443`.
+
+## What providers are sent
+
+A call has the instructions and the input the broker gives, and the JSON
+Schema of the answer. The model gets no tools. OpenAI is told to store
+nothing, and OpenRouter to use only providers that don't keep what they are
+sent. What Anthropic keeps is set by your agreement with it.
+
+## Quotas
+
+Each minute, the leading broker records what changed in the accounts' quotas,
+and the board's machines page shows them. Anthropic and OpenAI say them only
+beside an answer, so their accounts appear after the first call, and show the
+limits of that call's window. For OpenRouter, the key's own spending limit
+shows in US cents; a key with no limit has nothing to show.

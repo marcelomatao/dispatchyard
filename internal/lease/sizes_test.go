@@ -32,7 +32,7 @@ func TestChangeSizes(t *testing.T) {
 		applyAll(t, v, []eventlog.Event{
 			requested(buildBot(), id, step, Amounts{}, "", at),
 			released(acme, "agent:build-bot", id, ReasonReleased, Amounts{}, at),
-			changeClaimed(acme, "agent:build-bot", id, c.change, at),
+			changeClaimed(acme, "agent:build-bot", id, c.change, 0, at),
 		})
 	}
 	got := v.ChangeSizes()

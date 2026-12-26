@@ -181,6 +181,15 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 				s.log.WarnContext(ctx, "steprun: record a step's peak", "lease_id", id, "err", err)
 			}
 		}
+		if x := e.GetExited(); x != nil {
+			outcome := lease.Succeeded
+			if x.GetCode() != 0 {
+				outcome = lease.Failed
+			}
+			if err := s.leases.OutcomeOn(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, outcome); err != nil && !errors.Is(err, lease.ErrMove) {
+				s.log.WarnContext(ctx, "steprun: record how a step went", "lease_id", id, "err", err)
+			}
+		}
 		if err := send(e); err != nil {
 			return err
 		}
