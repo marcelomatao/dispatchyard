@@ -1,6 +1,7 @@
 package lease
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -102,5 +103,86 @@ func TestNobodyWaitsBehindACallThatCanWait(t *testing.T) {
 	clock.Advance(CanWaitFor)
 	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
 		t.Errorf("Admit after a day = %d, %v; want it granted", n, err)
+	}
+}
+
+// Calls that can wait take none of the queue's places from other steps, nor
+// the other way round, and have limits of their own for each agent and
+// customer, also once they waited a day.
+func TestCallsThatCanWaitHaveLimitsOfTheirOwn(t *testing.T) {
+	store, clock := memory.New(), &testClock{now: t0}
+	p := DefaultPolicy()
+	p.LearnedQuota, p.QueuedPerAgent, p.QueuedPerCustomer = true, 2, 3
+	svc := NewService(store, Options{Clock: clock.Now, Policy: p})
+	one, two := session(t, store, clock, "build-bot"), session(t, store, clock, "test-bot")
+	waiting := Step{Kind: "model_call", Repo: "r", Command: "c", CanWait: true}
+	ask := func(h Holder, s Step, full bool) {
+		t.Helper()
+		l, err := svc.Request(t.Context(), h, s, Amounts{})
+		if full && !errors.Is(err, ErrQueueFull) || !full && (err != nil || l.State != Queued) {
+			t.Fatalf("%s's %s: %+v, %v; want refused: %v", h.Agent, s.Kind, l, err, full)
+		}
+	}
+	ask(one, waiting, false)
+	ask(one, waiting, false)
+	ask(one, waiting, true) // its own most
+	ask(two, waiting, false)
+	ask(two, waiting, true) // the customer's most
+	clock.Advance(CanWaitFor + time.Hour)
+	one, two = session(t, store, clock, "build-bot"), session(t, store, clock, "test-bot")
+	ask(one, testStep(), false)
+	ask(one, testStep(), false)
+	ask(one, testStep(), true)
+	ask(two, testStep(), false)
+	ask(two, testStep(), true)
+	ask(two, waiting, true)
+}
+
+// An account with quota to spare, or whose quotas have reset since it
+// reported, takes one of the calls held back, and the next only once it has
+// reported again. Other calls go as ever.
+func TestOneHeldCallForEachReport(t *testing.T) {
+	store, clock := memory.New(), &testClock{now: t0}
+	p := DefaultPolicy()
+	p.LearnedQuota, p.PerAgent = true, 32
+	svc, accounts := NewService(store, Options{Clock: clock.Now, Policy: p}), resource.NewService(store, clock.Now)
+	h := session(t, store, clock, "build-bot")
+	resets := t0.Add(2 * time.Hour)
+	report := func(used uint64) {
+		t.Helper()
+		if err := accounts.ReportAccount(t.Context(), acme, "plugin:accounts", resource.Account{Name: "a", Provider: "anthropic",
+			Quotas: []resource.Quota{{Name: "tokens", Used: used, Limit: 100, ResetsAt: resets}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(90)
+	if _, err := learned.NewService(store, clock.Now).Put(t.Context(), acme, QuotaLoop, []learned.New{{Of: RateOf("a", "tokens"), Data: Rate{AnHour: 10}, Runs: 10}}); err != nil {
+		t.Fatal(err)
+	}
+	call := Step{Kind: "model_call", Repo: "r", Command: "c", CanWait: true}
+	for range 5 {
+		if l, err := svc.Request(t.Context(), h, call, Amounts{}); err != nil || l.State != Queued {
+			t.Fatalf("with nothing to spare: %+v, %v", l, err)
+		}
+	}
+	admit := func(when string, want int) {
+		t.Helper()
+		clock.Advance(time.Minute)
+		if n, err := svc.Admit(t.Context(), acme); err != nil || n != want {
+			t.Errorf("%s: %d of the calls held back went, %v; want %d", when, n, err, want)
+		}
+	}
+	report(10)
+	admit("with quota to spare", 1)
+	admit("before the next report", 0)
+	report(11)
+	admit("after it", 1)
+	clock.Advance(3 * time.Hour)
+	report(100) // of quotas that have reset
+	admit("once they have reset", 1)
+	admit("before a report since", 0)
+	call.CanWait = false
+	if l, err := svc.Request(t.Context(), h, call, Amounts{}); err != nil || l.State != Granted {
+		t.Errorf("another call: %+v, %v; want granted", l, err)
 	}
 }

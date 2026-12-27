@@ -18,7 +18,7 @@ const (
 	// halfLife is how much older a run is than another that counts twice
 	// as much.
 	halfLife = 7 * 24 * time.Hour
-	// paceRefresh is how old a pace may get before the runs since renew it,
+	// paceRefresh is how old a pace may get before a run since renews it,
 	// though it is much the same.
 	paceRefresh = 24 * time.Hour
 	// paceMoves is how much of a change in either number is worth a new
@@ -27,9 +27,9 @@ const (
 )
 
 // Placement learns how each machine runs each kind of step, from the steps
-// that ran on it and on other machines too: how long they took and how often
-// they failed, against what is usual for the same step. Older runs count
-// less.
+// that ran on it and on other machines too: how long the ones that did not
+// fail took, against what is usual for the same step, and how many more
+// failed there than elsewhere. Older runs count less.
 type Placement struct {
 	leases *lease.Service
 	values *learned.Service
@@ -47,7 +47,8 @@ func NewPlacement(store eventlog.Store, clock func() time.Time) *Placement {
 // Name is lease.PlacementLoop.
 func (*Placement) Name() string { return lease.PlacementLoop }
 
-// ran is one run of a step on a machine.
+// ran is one run of a step on a machine. seconds is 0 for a run whose time
+// says nothing: it failed, or only its agent said that it had ended.
 type ran struct {
 	machine, kind, step string
 	at                  time.Time
@@ -60,10 +61,15 @@ func (p *Placement) Learn(ctx context.Context, c eventlog.CustomerID) (int, erro
 	var runs []ran
 	if err := p.leases.Read(ctx, c, func(v *lease.View) {
 		for _, l := range v.Leases() {
-			if l.Machine != "" && !l.StartedAt.IsZero() && l.EndedAt.After(l.StartedAt) {
-				runs = append(runs, ran{machine: l.Machine, kind: l.Step.Kind, step: strings.Join(lease.SizeOf(l.Step), "\x00"),
-					at: l.EndedAt, seconds: l.EndedAt.Sub(l.StartedAt).Seconds(), failed: l.Outcome == lease.Failed})
+			if l.Machine == "" || l.EndedAt.IsZero() {
+				continue
 			}
+			r := ran{machine: l.Machine, kind: l.Step.Kind, step: strings.Join(lease.SizeOf(l.Step), "\x00"),
+				at: l.EndedAt, failed: l.Outcome == lease.Failed}
+			if l.EndSeenAt.After(l.StartedAt) && !r.failed {
+				r.seconds = l.EndSeenAt.Sub(l.StartedAt).Seconds()
+			}
+			runs = append(runs, r)
 		}
 	}); err != nil {
 		return 0, fmt.Errorf("placement: read the leases: %w", err)
@@ -79,8 +85,9 @@ func (p *Placement) Learn(ctx context.Context, c eventlog.CustomerID) (int, erro
 			l := known(pc.of)
 			if now, ok := l.Now(); ok {
 				var was lease.Pace
-				if json.Unmarshal(now.Data, &was) == nil && math.Abs(was.Slowness-pc.pace.Slowness) < paceMoves &&
-					math.Abs(was.Failed-pc.pace.Failed) < paceMoves && (p.clock().Sub(now.At) < paceRefresh || !pc.of.at.After(now.At)) {
+				if json.Unmarshal(now.Data, &was) == nil && (!pc.pace.LastRun.After(was.RanLast(now)) ||
+					math.Abs(was.Slowness-pc.pace.Slowness) < paceMoves && math.Abs(was.Failed-pc.pace.Failed) < paceMoves &&
+						p.clock().Sub(now.At) < paceRefresh) {
 					continue
 				}
 			}
@@ -97,8 +104,8 @@ func (p *Placement) Learn(ctx context.Context, c eventlog.CustomerID) (int, erro
 	return p.values.Put(ctx, c, lease.PlacementLoop, out)
 }
 
-// paced is a machine's pace for a kind of step, both named by of, whose at is
-// the latest run's, from runs runs.
+// paced is a machine's pace for a kind of step, both named by of, from runs
+// runs.
 type paced struct {
 	of   ran
 	pace lease.Pace
@@ -107,23 +114,31 @@ type paced struct {
 
 // paces works out each machine's pace for each kind of step with MinRuns
 // runs, of steps that ran on two machines or more: any other says nothing of
-// a machine, only of the step.
+// a machine, only of the step. A machine whose time is known for none of them
+// is as slow as usual.
 func paces(runs []ran) []paced {
+	type tally struct{ runs, failed int }
 	type usual struct {
+		tally
 		seconds  []float64
-		failed   int
-		machines map[string]bool
+		timed    map[string]bool // the machines that seconds are from
+		machines map[string]tally
 	}
 	steps, newest := map[string]*usual{}, time.Time{}
 	for _, r := range runs {
 		u := steps[r.step]
 		if u == nil {
-			u = &usual{machines: map[string]bool{}}
+			u = &usual{timed: map[string]bool{}, machines: map[string]tally{}}
 			steps[r.step] = u
 		}
-		u.seconds, u.machines[r.machine] = append(u.seconds, r.seconds), true
+		here := u.machines[r.machine]
+		u.runs, here.runs = u.runs+1, here.runs+1
 		if r.failed {
-			u.failed++
+			u.failed, here.failed = u.failed+1, here.failed+1
+		}
+		u.machines[r.machine] = here
+		if r.seconds > 0 {
+			u.seconds, u.timed[r.machine] = append(u.seconds, r.seconds), true
 		}
 		if r.at.After(newest) {
 			newest = r.at
@@ -131,12 +146,15 @@ func paces(runs []ran) []paced {
 	}
 	median := make(map[string]float64, len(steps))
 	for s, u := range steps {
-		slices.Sort(u.seconds)
-		median[s] = u.seconds[len(u.seconds)/2]
+		if len(u.timed) > 1 {
+			slices.Sort(u.seconds)
+			median[s] = u.seconds[len(u.seconds)/2]
+		}
 	}
 	type sums struct {
 		paced
-		weight, slow, failed float64
+		weight, failed   float64
+		timeWeight, slow float64
 	}
 	byMachine := map[[2]string]*sums{}
 	for _, r := range runs {
@@ -153,14 +171,18 @@ func paces(runs []ran) []paced {
 		w := math.Exp2(-newest.Sub(r.at).Hours() / halfLife.Hours())
 		s.runs++
 		s.weight += w
-		// In doublings, so that half as long and twice as long weigh the same.
-		s.slow += w * math.Log2(r.seconds/median[r.step])
-		s.failed -= w * float64(u.failed) / float64(len(u.seconds))
+		if m := median[r.step]; r.seconds > 0 && m > 0 {
+			s.timeWeight += w
+			// In doublings, so that half as long and twice as long weigh the same.
+			s.slow += w * math.Log2(r.seconds/m)
+		}
+		here := u.machines[r.machine]
+		s.failed -= w * float64(u.failed-here.failed) / float64(u.runs-here.runs)
 		if r.failed {
 			s.failed += w
 		}
-		if r.at.After(s.of.at) {
-			s.of.at = r.at
+		if r.at.After(s.pace.LastRun) {
+			s.pace.LastRun = r.at
 		}
 	}
 	var out []paced
@@ -168,7 +190,10 @@ func paces(runs []ran) []paced {
 		if s.runs < MinRuns {
 			continue
 		}
-		s.pace = lease.Pace{Slowness: round2(math.Exp2(s.slow / s.weight)), Failed: round2(max(0, s.failed/s.weight))}
+		s.pace.Slowness, s.pace.Failed = 1, round2(max(0, s.failed/s.weight))
+		if s.timeWeight > 0 {
+			s.pace.Slowness = round2(math.Exp2(s.slow / s.timeWeight))
+		}
 		out = append(out, s.paced)
 	}
 	return out

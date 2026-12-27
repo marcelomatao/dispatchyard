@@ -30,21 +30,27 @@ const (
 
 const reasonWaits = "held back for quota that would otherwise go unused; its owner marked it as able to wait"
 
-// waits reports whether l is one the policy may hold back at now for quota
-// that would go unused: its owner marked it, and it has not waited
-// CanWaitFor yet. No other lease is ever held back for that.
+// mayHold reports whether s is one that p holds back for quota that would go
+// unused: a model call whose owner marked it. No other step ever is.
+func (p Policy) mayHold(s Step) bool {
+	return p.LearnedQuota && s.CanWait && s.Kind == "model_call"
+}
+
+// waits reports whether l may be held back at now: its policy holds such
+// steps back, and it has not waited CanWaitFor yet.
 func (v *View) waits(l Lease, now time.Time) bool {
-	return l.Step.CanWait && l.Step.Kind == "model_call" && v.policy.LearnedQuota && !now.IsZero() &&
-		(l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
+	return v.policy.mayHold(l.Step) && !now.IsZero() && (l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
 }
 
 // admitWaiting picks for a step that can wait the account with the largest
 // share of its scarcest quota forecast to go unused before it resets, or
-// says that it waits. forecast is false when some account with quota left
+// says that it waits. An account takes one such call for each report it makes
+// of its quotas, since a report cannot hold the use of a call that went after
+// it. forecast is false when some account with quota left
 // has a quota whose use was never learned: then nothing is known to wait
 // for.
 func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
-	best, most := "", spareEnough
+	best, most, went := "", spareEnough, v.lastHeldBack()
 	for _, a := range v.resources.Accounts() {
 		spare := math.Inf(1)
 		for _, q := range a.Quotas {
@@ -63,6 +69,9 @@ func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
 			}
 			spare = min(spare, forecastSpare(q, r, now))
 		}
+		if at, ok := went[a.Name]; ok && len(a.Quotas) > 0 && !at.Before(a.ReportedAt) {
+			continue
+		}
 		if spare > most {
 			best, most = a.Name, spare
 		}
@@ -71,6 +80,18 @@ func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
 		return decision{reason: reasonWaits}, true
 	}
 	return decision{account: best}, true
+}
+
+// lastHeldBack is when each account was last granted to a call that the
+// policy may hold back.
+func (v *View) lastHeldBack() map[string]time.Time {
+	at := map[string]time.Time{}
+	for _, l := range v.leases {
+		if l.Account != "" && v.policy.mayHold(l.Step) && l.GrantedAt.After(at[l.Account]) {
+			at[l.Account] = l.GrantedAt
+		}
+	}
+	return at
 }
 
 // forecastSpare is the share of q that will be left when it resets, if its

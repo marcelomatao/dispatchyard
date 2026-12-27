@@ -52,7 +52,7 @@ func TestOutcome(t *testing.T) {
 		t.Errorf("the agent changed the runner's outcome: %v", err)
 	}
 	l, err := svc.Release(t.Context(), h, id, Amounts{}, Change{})
-	if err != nil || l.Outcome != Failed || l.EndedAt.Sub(l.StartedAt) != time.Minute {
+	if err != nil || l.Outcome != Failed || l.EndedAt.Sub(l.StartedAt) != time.Minute || !l.EndSeenAt.Equal(l.EndedAt) {
 		t.Errorf("the lease: %+v, %v; want failed after a minute", l, err)
 	}
 
@@ -63,8 +63,19 @@ func TestOutcome(t *testing.T) {
 	if _, err := svc.Release(t.Context(), h, late, Amounts{}, Change{}); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := svc.Outcome(t.Context(), h, late, Succeeded); err != nil || l.Outcome != Succeeded || l.State != Released {
-		t.Errorf("an outcome told after the release: %+v, %v", l, err)
+	if l, err := svc.Outcome(t.Context(), h, late, Succeeded); err != nil || l.Outcome != Succeeded || l.State != Released || !l.EndSeenAt.IsZero() {
+		t.Errorf("an outcome told after the release: %+v, %v; want nobody to have seen the end", l, err)
+	}
+	clock.Advance(time.Minute)
+	if err := svc.Measured(t.Context(), acme, "builder-1", late, gib); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Read(t.Context(), acme, func(v *View) {
+		if l, _ := v.Lease(late); l.EndSeenAt.Sub(l.EndedAt) != time.Minute {
+			t.Errorf("measured a minute after the release: %+v", l)
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

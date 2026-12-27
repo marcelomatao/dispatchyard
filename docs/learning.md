@@ -40,10 +40,12 @@ keeps the room it was granted with, whatever is learned while it runs.
 For each machine and kind of step, the broker learns two numbers from the steps that
 ran on that machine and on another one too:
 
-- **How long they took**, in times what is usual for the same step.
-- **How many failed** beyond what is usual for the same step. A runner tells this
-  from the exit code. On a node agent's machine the agent tells it with `release`,
-  as `outcome`.
+- **How long they took**, in times what is usual for the same step. Only runs that
+  did not fail count, and only when the node agent or the runner saw them end. A
+  machine with no such run counts as usual.
+- **How many failed** beyond the share that failed on the other machines. A runner
+  tells this from the exit code. On a node agent's machine the agent tells it with
+  `release`, as `outcome`.
 
 A run that is a week older counts half as much. A machine needs 10 such runs.
 
@@ -55,13 +57,14 @@ them best, among those with room:
 ```
 
 Machines within a tenth of the best count as equal, and then the one with the most
-memory left gets the step. After a week without news, a machine counts as usual
+memory left gets the step. A week after its last run, a machine counts as usual
 again, so that it gets steps and is measured anew.
 
 ## When model calls that can wait go
 
 For each quota of each model account, the broker learns how much is used in an hour,
-from the account's reports of the last day. It takes an hour of reports.
+from the account's reports of the last day. It takes an hour of reports. Time in which
+nothing was used counts too, and after a day of it the rate is 0.
 
 An agent marks a model call as able to wait with `can_wait` in `request_lease`. With
 `learned_quota` in the lease policy file, the broker holds such a call back until an
@@ -72,9 +75,17 @@ the account with the most to spare:
 {"learned_quota": true}
 ```
 
+One such call goes to an account for each report that the account makes of its
+quotas, so that the next one is chosen with what the last one used. Accounts whose
+quotas have all reset since their report count as having all of them to spare.
+
 A call waits a day at most and is then treated like any other. No other call waits
 for this, and none waits behind one that does. Until the use of every open quota is
 known, a call that can wait is treated like any other too.
+
+In the queue, the calls that can wait are counted apart from all other leases, each up
+to `queued_per_agent` and `queued_per_customer`, so many of them leave the others'
+places free.
 
 ## Which model a call goes to
 
