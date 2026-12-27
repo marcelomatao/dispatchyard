@@ -59,6 +59,10 @@ type run struct {
 	at           time.Time
 	memory, disk uint64
 	hit          bool
+	// caches is whether memory may count file caches, which fill whatever
+	// room a step has: then it is more than the step needs, by nobody knows
+	// how much.
+	caches bool
 }
 
 // Learn is Loop's.
@@ -95,15 +99,17 @@ func (s *Sizes) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	return s.values.Put(ctx, c, lease.SizesLoop, out)
 }
 
-// runOf is what lease l's step used, once its node agent measured it: a
-// run that nobody measured teaches nothing.
+// runOf is what lease l's step used, once its node agent or its runner
+// measured it: a run that nobody measured teaches nothing.
 func runOf(l lease.Lease) (run, bool) {
 	if l.State != lease.Released || l.Machine == "" || l.Peak == nil || *l.Peak == 0 || l.Room.MemoryBytes == 0 {
 		return run{}, false
 	}
-	r := run{at: l.MovedAt, memory: *l.Peak, disk: l.Used.DiskBytes}
-	// A step held at its cap is measured at it, or a little under.
-	if r.memory >= l.Room.MemoryBytes-l.Room.MemoryBytes/32 {
+	r := run{at: l.MovedAt, memory: *l.Peak, disk: l.Used.DiskBytes, caches: !l.PeakWithoutCaches}
+	// A step held at its cap is measured a little under it: the caches that
+	// the kernel has not taken back yet are left out. One measured with its
+	// caches may be at its cap for them alone.
+	if !r.caches && r.memory >= l.Room.MemoryBytes-l.Room.MemoryBytes/16 {
 		r.hit, r.memory = true, uint64(hitTimes*float64(l.Room.MemoryBytes))
 	}
 	return r, true
@@ -116,8 +122,11 @@ func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Ro
 	rs = slices.DeleteFunc(slices.Clone(rs), func(r run) bool { return !r.at.After(known.RolledBackAt) })
 	slices.SortStableFunc(rs, func(a, b run) int { return a.at.Compare(b.at) })
 	rs = rs[max(0, len(rs)-recentRuns):]
-	raised, hits := uint64(0), 0
+	raised, hits, caches := uint64(0), 0, 0
 	for i, r := range rs {
+		if r.caches {
+			caches++
+		}
 		if r.hit {
 			hits++
 			if i >= len(rs)-recentHits {
@@ -132,10 +141,19 @@ func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Ro
 	why := fmt.Sprintf("a run hit its cap; %d of the last %d runs did", hits, len(rs))
 	if len(rs) >= MinRuns {
 		margin := 1.1 + 1/math.Sqrt(float64(len(rs)))
-		size.MemoryBytes = uint64(margin * float64(p95(rs, func(r run) uint64 { return r.memory })))
+		size.MemoryBytes = p95(rs, func(r run) uint64 {
+			need := uint64(margin * float64(r.memory))
+			if r.caches {
+				return min(need, s.policy.Floors[of[0]].MemoryBytes)
+			}
+			return need
+		})
 		size.DiskBytes = uint64(margin * float64(p95(rs, func(r run) uint64 { return r.disk })))
 		if raised <= size.MemoryBytes {
 			why = fmt.Sprintf("the 95th percentile of the last %d runs, plus %.0f%%", len(rs), (margin-1)*100)
+			if caches > 0 {
+				why += fmt.Sprintf("; %d of them counted with their file caches, to the floor at most", caches)
+			}
 		}
 	}
 	is, inForce := s.inForce(of[0], known)

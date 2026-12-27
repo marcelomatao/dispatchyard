@@ -1,6 +1,7 @@
 package learning
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand/v2"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
@@ -65,6 +67,14 @@ func newBrokerOn(t *testing.T, memory, disk uint64) *broker {
 // cap. A step that needs more than its cap is measured at it.
 func (b *broker) run(t *testing.T, s lease.Step, memory, disk uint64) uint64 {
 	t.Helper()
+	return b.runMeasured(t, s, memory, disk, b.leases.MeasuredUse)
+}
+
+// runMeasured is run, with the memory recorded by measured.
+func (b *broker) runMeasured(t *testing.T, s lease.Step, memory, disk uint64,
+	measured func(context.Context, eventlog.CustomerID, string, string, uint64) error,
+) uint64 {
+	t.Helper()
 	b.now = b.now.Add(time.Second)
 	l, err := b.leases.Request(t.Context(), b.holder, s, lease.Amounts{})
 	if err != nil || l.State != lease.Granted {
@@ -74,7 +84,7 @@ func (b *broker) run(t *testing.T, s lease.Step, memory, disk uint64) uint64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.leases.Measured(t.Context(), acme, "big", l.ID, min(memory, limit.MemoryBytes)); err != nil {
+	if err := measured(t.Context(), acme, "big", l.ID, min(memory, limit.MemoryBytes)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.leases.Release(t.Context(), b.holder, l.ID, lease.Amounts{DiskBytes: disk}, lease.Change{}); err != nil {
@@ -187,6 +197,41 @@ func TestAHitRaisesTheSizeAtOnce(t *testing.T) {
 	}
 	if r, _ := b.size(t, check); r.MemoryBytes >= raised.MemoryBytes {
 		t.Errorf("%d runs after a hit it is still %+v", recentHits, r)
+	}
+}
+
+// A run measured with its file caches, which fill whatever room it has, never
+// counts as one that hit its cap, and teaches no size above the floor. Below
+// the floor its peak is more than the step needs, so it teaches as any other.
+func TestRunsMeasuredWithTheirCaches(t *testing.T) {
+	b := newBroker(t)
+	for range 3 * MinRuns {
+		if limit := b.runMeasured(t, check, 100*gib, 0, b.leases.Measured); limit != 4*gib {
+			t.Fatalf("a cap of %d MiB, want the floor", limit/mib)
+		}
+		b.learn(t)
+	}
+	if _, v := b.size(t, check); strings.Contains(v.Why, "hit its cap") || !strings.Contains(v.Why, "with their file caches") {
+		t.Errorf("learned because %q", v.Why)
+	}
+	b = newBroker(t)
+	for range MinRuns {
+		b.runMeasured(t, check, gib, 0, b.leases.Measured)
+	}
+	b.learn(t)
+	if r, _ := b.size(t, check); r.MemoryBytes < gib || r.MemoryBytes > 2*gib {
+		t.Errorf("from runs of 1 GiB: %+v", r)
+	}
+}
+
+// A run that comes near its cap without its caches has hit it.
+func TestARunNearItsCapHitIt(t *testing.T) {
+	for used, want := range map[uint64]int{3 * gib: 0, 3900 * mib: 1} {
+		b := newBroker(t)
+		b.run(t, check, used, 0)
+		if n := b.learn(t); n != want {
+			t.Errorf("%d MiB of 4 GiB used: %d sizes learned, want %d", used/mib, n, want)
+		}
 	}
 }
 

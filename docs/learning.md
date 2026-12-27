@@ -26,8 +26,13 @@ and disk the step needs.
   nothing on it, as after a large machine left, the step gets its kind's floor, or
   its own estimate.
 
-Memory counts only as the node agent measured it. Disk is what agents say they
-used, so it can raise a step's room and never lowers it.
+Memory counts only as the node agent or the runner measured it. The node agent
+leaves out the file caches the kernel can take back. A run whose measure counts them
+never counts as one that reached its cap, and raises no size above the floor, because
+those caches fill whatever room a step has. Such are all runs through the
+[ssh runner](ssh-runner.md), since systemd gives it only a number with the caches in
+it, and short runs under a node agent. Disk is what agents say they used, so it can
+raise a step's room and never lowers it.
 
 The broker always learns sizes, and uses them only for the kinds of step you name
 in the lease policy file:
