@@ -32,6 +32,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/mask"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
 // HeartbeatEvery is how often a question's session heartbeats: the question
@@ -128,6 +129,9 @@ type asked struct {
 	// answer; raisedAs is the id its question had then.
 	found    bool
 	raisedAs string
+	// removed says that the blocker's text was removed: raising the question
+	// again would write it down anew, so nothing more is done about it.
+	removed bool
 	// tried is the question's id when its answer was handed over last, and
 	// told whether the agent took it. While it still asks, the answer is
 	// handed over again at again, and wait later the time after.
@@ -273,6 +277,9 @@ func (r *round) follow(ctx context.Context, k key, q *agentprotocolv1.Question) 
 		}
 		r.asked[k] = a
 	}
+	if a.removed {
+		return false, nil
+	}
 	if a.blocker == "" {
 		return true, nil
 	}
@@ -284,6 +291,10 @@ func (r *round) follow(ctx context.Context, k key, q *agentprotocolv1.Question) 
 		return false, nil
 	}
 	st, err := r.Answers.Wait(ctx, k.caller(), a.blocker, 0)
+	if errors.Is(err, sealing.ErrKeyDestroyed) {
+		a.removed = true
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -388,6 +399,10 @@ func (r *round) find(ctx context.Context, k key, q *agentprotocolv1.Question) (*
 			continue
 		}
 		bl, _, err := r.Answers.Blocker(ctx, eventlog.CustomerID(k.customer), st.ID)
+		if errors.Is(err, sealing.ErrKeyDestroyed) {
+			a.blocker, a.removed = st.ID, true
+			break
+		}
 		if err != nil {
 			return nil, err
 		}

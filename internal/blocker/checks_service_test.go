@@ -45,6 +45,25 @@ func TestServiceRaiseTakesItsChecksFromTheOptions(t *testing.T) {
 	}
 }
 
+// An open blocker whose text was removed repeats nothing, and keeps its agent
+// from raising nothing.
+func TestServiceRaisesBesideARemovedBlocker(t *testing.T) {
+	b := newBroker(t)
+	id := b.register(t, caller)
+	gone, err := b.blockers.Raise(t.Context(), caller, sessionInput(b, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.keys.RemoveRecord(t.Context(), caller.Customer, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	next := sessionInput(b, id)
+	next.Question = "Which cache should it use?"
+	if r, err := b.blockers.Raise(t.Context(), caller, next); err != nil || r.Duplicate {
+		t.Errorf("another question: %+v, %v", r, err)
+	}
+}
+
 func TestServiceRaiseDropsDuplicates(t *testing.T) {
 	cases := []struct {
 		name   string
