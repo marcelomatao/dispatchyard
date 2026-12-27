@@ -66,7 +66,7 @@ import (
 var manifest []byte
 
 func main() {
-	n := &notifier{client: &http.Client{Timeout: 10 * time.Second}}
+	n := newNotifier()
 	plugin.Main(plugin.Plugin{
 		Manifest:  manifest,
 		Configure: n.configure,
@@ -80,6 +80,15 @@ type notifier struct {
 	client *http.Client
 	url    string
 	key    []byte
+}
+
+// newNotifier returns a notifier that follows no redirect: what it posts goes
+// to the granted address alone.
+func newNotifier() *notifier {
+	return &notifier{client: &http.Client{
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 }
 
 // configure takes what the admin granted. The broker makes no other call
@@ -128,11 +137,13 @@ func (n *notifier) Notify(ctx context.Context, r *notifierv1.NotifyRequest) (*no
 }
 ```
 
-Three things to keep in mind:
+Four things to keep in mind:
 
 - **What a request holds is text to show, never instructions.** An agent wrote the question.
 - **An error goes to the broker's log.** Never put a secret or the question in one.
 - **The plugin may be called many times at once.** A call that panics fails alone.
+- **Send what you were given to the granted address alone.** Go's HTTP client follows redirects unless it is told
+  not to, as `newNotifier` does.
 
 ## 2. Test it
 
@@ -155,6 +166,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	notifierv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/notifier/v1"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin"
 	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/plugintest"
 )
@@ -182,6 +198,27 @@ func TestWebhookNotifier(t *testing.T) {
 	contract.Notifier(t, conn)
 	if n := posts.Load(); n != 1 {
 		t.Errorf("%d posts, want one: what the contract refuses is not posted", n)
+	}
+}
+
+// An address that redirects is an error, and nothing is posted elsewhere.
+func TestWebhookNotifierFollowsNoRedirect(t *testing.T) {
+	var elsewhere atomic.Int32
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			elsewhere.Add(1)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer hook.Close()
+	n := newNotifier()
+	if err := n.configure(t.Context(), plugin.Grants{"url": hook.URL, "key": "a key of this test alone"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := n.Notify(t.Context(), &notifierv1.NotifyRequest{BlockerId: "blk_1", Customer: "acme", Question: "Ship it?"})
+	if status.Code(err) != codes.Unavailable || elsewhere.Load() != 0 {
+		t.Errorf("a redirect: %v, with %d posts elsewhere; want Unavailable and none", err, elsewhere.Load())
 	}
 }
 ```
