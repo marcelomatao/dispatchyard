@@ -107,6 +107,8 @@ A question is told by its task, its message and its words and options.
   replies to `ListTasks`, and a task whose id takes over 435 bytes, escaped as
   in a URL, is left out. Up to 20 of an agent's questions are open at a time, and up to 30 are
   raised in an hour. The rest wait, with a line in the broker's log.
+- A question whose blocker was [removed](removing.md) is not raised again while
+  the agent asks it in the same words in that task: that would write it down anew.
 
 A task that is canceled while its question waits leaves the blocker open on
 the board; an answer to it then reaches nobody.

@@ -284,6 +284,31 @@ func TestAQuestionsSessionLivesWithIt(t *testing.T) {
 	}
 }
 
+// A question whose blocker's text was removed is left alone while its agent
+// goes on asking, by the same broker and by one that takes over. The agent's
+// other questions go on.
+func TestAQuestionWhoseTextWasRemovedIsNotRaisedAgain(t *testing.T) {
+	w := newWorld(t)
+	w.plugin.questions = []*agentprotocolv1.Question{question("task-1:m1", "Call Ana at home?")}
+	w.sync()
+	gone := w.raised()[0]
+	if err := w.keys.RemoveRecord(t.Context(), "acme", gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.plugin.questions = append(w.plugin.questions, question("task-2:m1", "Ship it?"))
+	w.sync()
+	w.restart()
+	w.sync()
+	w.sync()
+	all, err := w.Answers.Blockers(t.Context(), "acme")
+	if err != nil || len(all) != 2 || all[0].ID != gone.ID {
+		t.Fatalf("the blockers: %+v, %v; want the removed one and the other question's", all, err)
+	}
+	if b, _, err := w.Answers.Blocker(t.Context(), "acme", all[1].ID); err != nil || b.Question != "Ship it?" {
+		t.Errorf("the other question: %+v, %v", b, err)
+	}
+}
+
 // A question whose session every view has forgotten is still found, by a broker
 // that goes on, one that starts and one that takes over: it is raised once,
 // and gets its answer.
