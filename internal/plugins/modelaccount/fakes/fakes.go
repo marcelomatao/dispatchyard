@@ -185,6 +185,10 @@ func (s *Services) ask(w http.ResponseWriter, r Request) *Answer {
 	}
 	if a.Status != 0 && a.Status != http.StatusOK {
 		w.WriteHeader(a.Status)
+		if a.Body != "" {
+			_, _ = fmt.Fprint(w, a.Body)
+			return nil
+		}
 		_, _ = fmt.Fprintf(w, `{"error":{"type":"some_error","message":"you sent: %s"}}`, "SECRET INPUT")
 		return nil
 	}

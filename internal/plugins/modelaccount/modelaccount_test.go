@@ -147,7 +147,7 @@ func TestCompleteRefuses(t *testing.T) {
 func TestCompleteErrors(t *testing.T) {
 	for st, want := range map[int]codes.Code{
 		http.StatusBadRequest: codes.InvalidArgument, http.StatusTooManyRequests: codes.ResourceExhausted,
-		http.StatusPaymentRequired: codes.ResourceExhausted, http.StatusForbidden: codes.FailedPrecondition,
+		http.StatusPaymentRequired: codes.ResourceExhausted, http.StatusForbidden: codes.PermissionDenied,
 		http.StatusRequestTimeout: codes.Unavailable, http.StatusInternalServerError: codes.Unavailable, 529: codes.Unavailable,
 		http.StatusFound: codes.Unavailable,
 	} {
@@ -170,6 +170,48 @@ func TestCompleteErrors(t *testing.T) {
 			if out, err := p.Complete(t.Context(), request(account, model)); status.Code(err) != codes.Unavailable {
 				t.Errorf("%s, an answer that is %s: %v, %v", account, name, out, err)
 			}
+		}
+	}
+}
+
+// Only a key that the provider does not know is read again: a call that it
+// refuses for another reason leaves the key as it is.
+func TestCompleteRefusedByTheProvider(t *testing.T) {
+	const moderation = `{"error":{"code":403,"message":"SECRET INPUT","metadata":{"reasons":["violence"]}}}`
+	for name, tc := range map[string]struct{ account, model, body string }{
+		"by kind":    {"claude", "claude-small", `{"type":"error","error":{"type":"permission_error","message":"SECRET INPUT"}}`},
+		"moderation": {"router", "acme/small", moderation},
+	} {
+		p, f, _ := newPlugin(t)
+		f.Answers(func(fakes.Request) fakes.Answer { return fakes.Answer{Status: http.StatusForbidden, Body: tc.body} })
+		for range 2 {
+			_, err := p.Complete(t.Context(), request(tc.account, tc.model))
+			if status.Code(err) != codes.PermissionDenied || strings.Contains(err.Error(), "SECRET") ||
+				name == "by kind" && !strings.Contains(err.Error(), "permission_error") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if issued, revoked := f.Keys(); len(issued) > 1 || len(revoked) != 0 {
+			t.Errorf("%s: made the keys %v and ended %v", name, issued, revoked)
+		}
+	}
+}
+
+// An account that reached the spending limit its owner set at Anthropic has
+// no quota left, though the status is that of a bad request.
+func TestCompleteOverTheSpendingLimit(t *testing.T) {
+	for message, want := range map[string]codes.Code{
+		"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.":           codes.ResourceExhausted,
+		"You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.": codes.ResourceExhausted,
+		"messages.0: You have reached your specified end":                                                                codes.InvalidArgument,
+	} {
+		p, f, _ := newPlugin(t)
+		f.Answers(func(fakes.Request) fakes.Answer {
+			return fakes.Answer{Status: http.StatusBadRequest, Body: `{"type":"error","error":{"type":"invalid_request_error","message":"` + message + `"}}`}
+		})
+		_, err := p.Complete(t.Context(), request("claude", "claude-small"))
+		if status.Code(err) != want || !strings.Contains(err.Error(), "invalid_request_error") || strings.Contains(err.Error(), "You have") {
+			t.Errorf("%s: %v, want %v", message, err, want)
 		}
 	}
 }

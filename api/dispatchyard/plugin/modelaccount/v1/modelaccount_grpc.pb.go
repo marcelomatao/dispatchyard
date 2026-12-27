@@ -37,8 +37,9 @@ type ModelAccountClient interface {
 	// Complete makes one call to one model and returns what it wrote: JSON
 	// of the schema asked for. The model gets no tools. NOT_FOUND is an
 	// account the plugin does not have, or not for that customer;
-	// PERMISSION_DENIED a model the account may not call; RESOURCE_EXHAUSTED
-	// the provider's quota; UNAVAILABLE a provider or vault that did not
+	// PERMISSION_DENIED a model the account may not call, or a call that the
+	// provider does not allow; RESOURCE_EXHAUSTED the provider's quota, or a
+	// spending limit; UNAVAILABLE a provider or vault that did not
 	// answer; and FAILED_PRECONDITION a key the provider refused.
 	Complete(ctx context.Context, in *CompleteRequest, opts ...grpc.CallOption) (*CompleteResponse, error)
 	// ListAccounts lists every account the plugin has, and their quotas as
@@ -83,8 +84,9 @@ type ModelAccountServer interface {
 	// Complete makes one call to one model and returns what it wrote: JSON
 	// of the schema asked for. The model gets no tools. NOT_FOUND is an
 	// account the plugin does not have, or not for that customer;
-	// PERMISSION_DENIED a model the account may not call; RESOURCE_EXHAUSTED
-	// the provider's quota; UNAVAILABLE a provider or vault that did not
+	// PERMISSION_DENIED a model the account may not call, or a call that the
+	// provider does not allow; RESOURCE_EXHAUSTED the provider's quota, or a
+	// spending limit; UNAVAILABLE a provider or vault that did not
 	// answer; and FAILED_PRECONDITION a key the provider refused.
 	Complete(context.Context, *CompleteRequest) (*CompleteResponse, error)
 	// ListAccounts lists every account the plugin has, and their quotas as

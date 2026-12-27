@@ -54,6 +54,12 @@ type asker interface {
 	readQuotas(b []byte, now time.Time) ([]quota, error)
 }
 
+// spendLimiter is a provider that has a status of its own for an account that
+// reached the spending limit its owner set.
+type spendLimiter interface {
+	overSpendLimit(status int, b []byte) bool
+}
+
 var providers = map[string]provider{
 	"anthropic": anthropic{}, "openai": openAI{}, "openrouter": openRouter{},
 }

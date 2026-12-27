@@ -190,15 +190,25 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 	}
 	code := codes.InvalidArgument
 	switch s := resp.StatusCode; {
-	case s == http.StatusUnauthorized || s == http.StatusForbidden:
+	case s == http.StatusUnauthorized:
 		a.key.refused(ctx, key)
 		code = codes.FailedPrecondition
-	case s == http.StatusTooManyRequests || s == http.StatusPaymentRequired:
+	case s == http.StatusForbidden:
+		// The key is good: it is the model or what was sent that is refused.
+		code = codes.PermissionDenied
+	case s == http.StatusTooManyRequests || s == http.StatusPaymentRequired || overSpendLimit(a.api, s, b):
 		code = codes.ResourceExhausted
 	case s < 400 || s >= 500 || s == http.StatusRequestTimeout || s == http.StatusConflict:
 		code = codes.Unavailable
 	}
 	return nil, status.Errorf(code, "modelaccount: %s answered %d%s", a.provider, resp.StatusCode, errorKind(b))
+}
+
+// overSpendLimit reports whether api answered with status and b because the
+// account reached a spending limit that its owner set.
+func overSpendLimit(api provider, status int, b []byte) bool {
+	l, ok := api.(spendLimiter)
+	return ok && l.overSpendLimit(status, b)
 }
 
 // errorKind is the kind of error a provider's answer names, such as
