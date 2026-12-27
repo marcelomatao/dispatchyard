@@ -57,7 +57,9 @@ type Options struct {
 	// Agent runs the judgment agent; required.
 	Agent Runner
 	// Left, when set, is called once with each blocker that judgment leaves
-	// to people, now or for a while: the notifier, for one.
+	// to people, now or for a while: the notifier, for one. A Judge's first
+	// sweep calls it for those left before it too, since the broker that
+	// judged them may have stopped before it said so.
 	Left func(context.Context, blocker.Blocker)
 	// Clock gives the time. Nil means time.Now.
 	Clock func() time.Time
@@ -159,7 +161,8 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 }
 
 // open returns customer c's blockers to judge, in the order they were
-// raised, and forgets those left to people that are open no more.
+// raised, and forgets those left to people that are open no more. The first
+// time, it tells Left of those that were judged and are still open.
 func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Blocker, error) {
 	all, err := j.blockers.Blockers(ctx, c)
 	if err != nil {
@@ -169,16 +172,25 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	all = slices.DeleteFunc(all, func(st blocker.Status) bool {
 		return st.Level > MaxLevel || st.AnswerSeq != 0 || !st.Deadline.IsZero() && !now.Before(st.Deadline)
 	})
+	j.mu.Lock()
+	firstTime := j.left[c] == nil
+	j.mu.Unlock()
+	judged := make(map[string]bool)
 	err = j.logs.Read(ctx, c, func(v *View) error {
-		all = slices.DeleteFunc(all, func(st blocker.Status) bool { return v.judged[st.ID] })
+		for _, st := range all {
+			judged[st.ID] = v.judged[st.ID]
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("judgment: read what was judged: %w", err)
 	}
-	var out []blocker.Blocker
+	var out, before []blocker.Blocker
 	still := make(map[string]bool)
 	for _, st := range all {
+		if judged[st.ID] && !firstTime {
+			continue
+		}
 		b, _, err := j.blockers.Blocker(ctx, c, st.ID)
 		if err != nil {
 			return nil, err
@@ -192,11 +204,14 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 		} else if byRule {
 			continue
 		}
+		if judged[b.ID] {
+			before = append(before, b)
+			continue
+		}
 		still[b.ID] = true
 		out = append(out, b)
 	}
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	kept := make(map[string]bool)
 	for id := range j.left[c] {
 		if still[id] {
@@ -204,6 +219,8 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 		}
 	}
 	j.left[c] = kept
+	j.mu.Unlock()
+	j.leave(ctx, c, before)
 	return out, nil
 }
 

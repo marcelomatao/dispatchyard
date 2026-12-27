@@ -352,10 +352,19 @@ func TestDoubtIsLeftToPeople(t *testing.T) {
 	if len(f.models.asked) != 2 || f.models.asked[1].GetModel() != "top" || !slices.Equal(f.left, []string{id}) {
 		t.Errorf("%d calls, left %v", len(f.models.asked), f.left)
 	}
-	// A broker that starts later does not judge it again.
+	// A broker that starts later does not judge it again, and says once that
+	// it is left to people, but not of one that has its answer.
+	f.models.complete = first
+	f.raises(t, "bot", blocker.LevelA, "go", "stop")
+	f.sweep(t)
 	again := NewJudge(f.store, f.notes.keys, f.rules, f.blockers, f.models, f.opts)
-	if n, err := again.Sweep(t.Context(), acme); n != 0 || err != nil || len(f.models.asked) != 2 {
-		t.Errorf("another broker: %d, %v, %d calls", n, err, len(f.models.asked))
+	for range 2 {
+		if n, err := again.Sweep(t.Context(), acme); n != 0 || err != nil || len(f.models.asked) != 3 {
+			t.Errorf("another broker: %d, %v, %d calls", n, err, len(f.models.asked))
+		}
+	}
+	if !slices.Equal(f.left, []string{id, id}) {
+		t.Errorf("another broker left %v", f.left[1:])
 	}
 }
 
