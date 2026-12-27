@@ -53,8 +53,10 @@ type Lease struct {
 	// lease requested without one.
 	StartHash string `json:"start_hash,omitempty"`
 	// Peak is the most memory its step used, as the node agent of its
-	// machine measured it; nil until measured.
-	Peak *uint64 `json:"peak,omitempty"`
+	// machine, or its runner, measured it; nil until measured. It may count
+	// file caches the kernel can take back, unless PeakWithoutCaches.
+	Peak              *uint64 `json:"peak,omitempty"`
+	PeakWithoutCaches bool    `json:"peak_without_caches,omitempty"`
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
@@ -193,7 +195,7 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: lease %q measured by machine %q, which it does not hold, or twice",
 				d.LeaseID, d.Machine)
 		}
-		l.Peak = &d.PeakMemoryBytes
+		l.Peak, l.PeakWithoutCaches = &d.PeakMemoryBytes, d.WithoutCaches
 	case TypePlaced:
 		var d placedData
 		if err := decode(e, &d); err != nil {

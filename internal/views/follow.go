@@ -21,7 +21,7 @@ func (r *Runner[V]) Run(ctx context.Context) error {
 			return r.stop(err)
 		}
 		if err := r.CatchUp(ctx); err != nil {
-			return err
+			return r.stop(err)
 		}
 		if err := r.store.Wait(ctx, r.customer, r.Anchor().Seq); err != nil {
 			return r.stop(err)
