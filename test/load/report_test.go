@@ -9,6 +9,17 @@ import (
 	"time"
 )
 
+// A run whose last broker did not start again still stops the rest.
+func TestNoBrokerHasNothingToStop(t *testing.T) {
+	b, err := startBroker(t.Context(), t.TempDir(), "none", "false", nil)
+	if b != nil || err == nil {
+		t.Fatalf("a program that ends at once is broker %v, %v", b, err)
+	}
+	if err := b.stop(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestTallyKeepsPercentilesWithinFivePercent(t *testing.T) {
 	var y tally
 	for i := 1; i <= 10000; i++ {
