@@ -68,9 +68,13 @@ blocker's id are not sent.
   500 KB of text, notes and rules included. A blocker that does not fit alone is
   left to people.
 
-A model can still be talked into a wrong answer to the very question that tries
-it. That is why it may answer levels A and B only: whatever guards a risky step
-must ask for level C or D.
+A model can still be talked into a wrong answer, to the question that tries it
+and to the same agent's other questions in that batch. That is why it may answer
+levels A and B only: whatever guards a risky step must ask for level C or D.
+
+An agent sees which option was chosen for its blocker, and the notes and rules
+are part of why. So agents may be able to work out what the notes say. Write
+nothing confidential in them.
 
 ## When something fails
 
@@ -84,5 +88,4 @@ A blocker is judged once: that is recorded before its answer, so a restart does
 not pay again for a batch that was done. A batch that a restart cuts short is
 judged again, and the calls it had made still count towards the hour's, unless
 the broker was killed, or lost its database or its lead, before it could record
-them. The page
-of measures shows the model calls an hour.
+them. The page of measures shows the model calls an hour.
