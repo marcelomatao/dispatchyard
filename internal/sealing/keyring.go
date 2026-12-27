@@ -24,14 +24,14 @@ const (
 )
 
 // KeyDestroyedType is the CloudEvents type of the event that records a
-// destroyed customer key. Its Data is empty: it holds no key material. The
-// caller appends it to the customer's log, then calls DestroyKey; DestroyKey
+// destroyed customer key. Its Data, if any, is the JSON {"by"}, a name nobody
+// checked: it holds no key material. The caller appends it to the customer's log, then calls DestroyKey; DestroyKey
 // may be repeated, so a crash between the two is repaired by calling it again
 // for every such event when the log is replayed.
 const KeyDestroyedType = "dev.dispatchyard.sealing.key_destroyed"
 
 // RecordRemovedType is the CloudEvents type of the event that records a
-// removed record, with the JSON data {"record"}. As with KeyDestroyedType,
+// removed record, with the JSON data {"record", "by"}. As with KeyDestroyedType,
 // the caller appends it first, and repeats RemoveRecord for every such event
 // when the log is replayed.
 const RecordRemovedType = "dev.dispatchyard.sealing.record_removed"

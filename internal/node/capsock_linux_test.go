@@ -31,6 +31,8 @@ type heldLeases struct {
 	mu      sync.Mutex
 	started int
 	peak    uint64
+	// withoutCaches is what the last peak said of the caches.
+	withoutCaches bool
 	// pods are the pods of builder-1's running leases, and asked how
 	// often they were read.
 	pods  []lease.PodHeld
@@ -72,10 +74,23 @@ func (h *heldLeases) Measured(_ context.Context, _ eventlog.CustomerID, _, _ str
 	return nil
 }
 
+func (h *heldLeases) MeasuredUse(_ context.Context, _ eventlog.CustomerID, _, _ string, peak uint64) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.peak, h.withoutCaches = peak, true
+	return nil
+}
+
 // joinedAgent is the agent of acme's builder-1, joined to a broker that
 // serves the routes it calls, with leases, and drops every connection
 // while down is set, as if out of reach.
 func joinedAgent(t *testing.T, leases Leases, down *atomic.Bool) *Agent {
+	t.Helper()
+	return joinedAgentTo(t, leases, down, &recorder{})
+}
+
+// joinedAgentTo is joinedAgent, with the machine's reports going to rec.
+func joinedAgentTo(t *testing.T, leases Leases, down *atomic.Bool, rec *recorder) *Agent {
 	t.Helper()
 	ca := newCA(t, td)
 	joins, err := join.NewService(memory.New(), join.Options{CA: ca})
@@ -85,7 +100,7 @@ func joinedAgent(t *testing.T, leases Leases, down *atomic.Bool) *Agent {
 	mux := http.NewServeMux()
 	mux.Handle(join.JoinPath, joins.Handler())
 	mux.Handle(join.RenewPath, joins.Handler())
-	mux.Handle(ReportPath, ReportHandler(ca, nil, &recorder{}))
+	mux.Handle(ReportPath, ReportHandler(ca, nil, rec))
 	mux.Handle(StartPath, LeasesHandler(ca, nil, leases))
 	mux.Handle(PeakPath, LeasesHandler(ca, nil, leases))
 	if pods, ok := leases.(PodLeases); ok {

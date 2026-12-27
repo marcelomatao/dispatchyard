@@ -22,6 +22,10 @@ const (
 	AnswersToPropose = 3
 	// proposeWithin is how far back the blockers it looks at were raised.
 	proposeWithin = 90 * 24 * time.Hour
+	// readsPerSweep is how many answers one Sweep reads at most. A broker
+	// that has just taken over has all of proposeWithin to read, and its
+	// other work waits meanwhile.
+	readsPerSweep = 200
 )
 
 // Proposer proposes rules from people's answers: AnswersToPropose answers in
@@ -29,8 +33,9 @@ const (
 // the same options, all choosing the same one and adding nothing to it. A
 // rule it proposes answers nothing until a person confirms it, as any other.
 // It proposes none for a kind and repository that has a rule in force or
-// waiting, and after a person decides against one, only from answers given
-// since. It is safe for concurrent use.
+// waiting, and after a person decides against one, or a rule's text is
+// removed, only from answers given since. A blocker whose text was removed
+// counts for nothing. It is safe for concurrent use.
 type Proposer struct {
 	rules    *Service
 	blockers *answer.Service
@@ -67,7 +72,9 @@ func NewProposer(rules *Service, blockers *answer.Service) *Proposer {
 
 // Sweep reads customer c's answers since the last call, and returns how many
 // rules it proposed from them. It reads an answer once, however often it is
-// called, and one it failed to read again the next time.
+// called, and one it failed to read again the next time. With more than
+// readsPerSweep of them it goes on in the next call, and proposes only once
+// it has read them all.
 func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -75,6 +82,9 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 	if h == nil {
 		h = &history{runs: make(map[scope]run), due: make(map[scope]bool)}
 		p.seen[c] = h
+	}
+	if err := p.rules.forget(ctx, c, h); err != nil {
+		return 0, err
 	}
 	all, err := p.blockers.Blockers(ctx, c)
 	if err != nil {
@@ -85,8 +95,9 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 		return st.Level != blocker.LevelA || st.AnswerSeq <= h.upTo || st.RaisedAt.Before(oldest)
 	})
 	slices.SortFunc(all, func(a, b blocker.Status) int { return cmp.Compare(a.AnswerSeq, b.AnswerSeq) })
-	for _, st := range all {
-		b, rec, err := p.read(ctx, c, st.ID)
+	more := len(all) > readsPerSweep
+	for _, st := range all[:min(len(all), readsPerSweep)] {
+		b, rec, seq, err := p.read(ctx, c, st.ID)
 		if errors.Is(err, sealing.ErrRecordRemoved) {
 			h.upTo = st.AnswerSeq // nobody can read this one again
 			continue
@@ -97,8 +108,13 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 		if err != nil {
 			return 0, fmt.Errorf("rules: read the answer to %s: %w", st.ID, err)
 		}
-		h.add(b, rec.Answer, st.AnswerSeq)
+		if seq == st.AnswerSeq { // or it was overruled since, and is read anew next time
+			h.add(b, rec.Answer, seq)
+		}
 		h.upTo = st.AnswerSeq
+	}
+	if more {
+		return 0, nil
 	}
 	n := 0
 	for s := range h.due {
@@ -116,13 +132,15 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 	return n, nil
 }
 
-func (p *Proposer) read(ctx context.Context, c eventlog.CustomerID, id string) (blocker.Blocker, answer.Recorded, error) {
-	b, _, err := p.blockers.Blocker(ctx, c, id)
-	if err != nil {
-		return b, answer.Recorded{}, err
+// read returns blocker id, the answer recorded to it, and that answer's seq.
+func (p *Proposer) read(ctx context.Context, c eventlog.CustomerID, id string) (b blocker.Blocker, rec answer.Recorded, seq uint64, err error) {
+	// The seq is read after the answer, so an answer replaced in between
+	// comes with a seq that is not its own, and Sweep sees that.
+	if rec, err = p.blockers.Recorded(ctx, c, id); err != nil {
+		return b, rec, 0, err
 	}
-	rec, err := p.blockers.Recorded(ctx, c, id)
-	return b, rec, err
+	b, st, err := p.blockers.Blocker(ctx, c, id)
+	return b, rec, st.AnswerSeq, err
 }
 
 // add counts a, the answer recorded at seq to b, in the run of its scope, if
@@ -142,6 +160,10 @@ func (h *history) add(b blocker.Blocker, a answer.Answer, seq uint64) {
 	if !r.rule.Equal(next) {
 		r = run{rule: next}
 	}
+	if i := slices.Index(r.blockers, b.ID); i >= 0 { // it was answered so before, and overruled twice since
+		r.blockers = slices.Delete(slices.Clone(r.blockers), i, i+1)
+		r.seqs = slices.Delete(slices.Clone(r.seqs), i, i+1)
+	}
 	r.blockers, r.seqs = append(r.blockers, b.ID), append(r.seqs, seq)
 	if extra := len(r.seqs) - AnswersToPropose; extra > 0 {
 		r.blockers, r.seqs = slices.Clone(r.blockers[extra:]), slices.Clone(r.seqs[extra:])
@@ -149,15 +171,42 @@ func (h *history) add(b blocker.Blocker, a answer.Answer, seq uint64) {
 	h.runs[s], h.due[s] = r, true
 }
 
+// forget takes out of h what it holds of customer c's blockers whose text
+// was removed.
+func (s *Service) forget(ctx context.Context, c eventlog.CustomerID, h *history) error {
+	return wrap("read", s.logs.Read(ctx, c, func(v *View) error {
+		for at, r := range h.runs {
+			kept := run{rule: r.rule}
+			for i, id := range r.blockers {
+				if !v.destroyed && !v.removed[id] {
+					kept.blockers, kept.seqs = append(kept.blockers, id), append(kept.seqs, r.seqs[i])
+				}
+			}
+			switch len(kept.blockers) {
+			case 0:
+				delete(h.runs, at)
+			case len(r.blockers):
+			default:
+				h.runs[at] = kept
+			}
+		}
+		return nil
+	}))
+}
+
 // suggest records the broker's proposal of r's rule, and reports whether it
 // did: not when a rule for its scope is in force or waits, when any of r's
-// answers is from before a person decided against one, or when the customer
-// has MaxRules.
+// answers is from before a person decided against one or the text of any rule
+// was removed, which may be this one's, when the text of any of r's blockers
+// was, or when the customer has MaxRules.
 func (s *Service) suggest(ctx context.Context, c eventlog.CustomerID, r run) (bool, error) {
 	proposed := false
 	err := s.logs.Append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		proposed = false
-		have, err := s.open(ctx, c, v)
+		if v.destroyed || r.seqs[0] <= v.textRemoved || slices.ContainsFunc(r.blockers, func(id string) bool { return v.removed[id] }) {
+			return nil, nil
+		}
+		have, err := s.open(ctx, c, v, true)
 		if err != nil {
 			return nil, err
 		}

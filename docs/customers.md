@@ -93,13 +93,17 @@ is so busy that it slows the others.
 
    ```
    dispatchyard log export --config shared.json --customer acme --out acme.log --key-out acme.key
-   dispatchyard log import --config acme.json --in acme.log --key acme.key
+   dispatchyard log import --config acme.json --customer acme --in acme.log --key acme.key
    ```
 
 4. Register acme's agents with the new broker, join its machines there and start them again.
 5. Take acme's agents out of the shared broker's agents file. Its copy of the log stays readable there
-   until you remove it: `dispatchyard log remove --everything` makes it unreadable for good, so do that
-   only once the new broker has run well ([Removing data](removing.md)).
+   until you remove it, which makes it unreadable for good. Do that only once the new broker has run
+   well ([Removing data](removing.md)). It asks for the customer's id once more:
+
+   ```
+   dispatchyard log remove --config shared.json --customer acme --everything --by ana
+   ```
 
 To run many small customers and a few large ones, keep the small ones together and move one out when it
 grows.

@@ -355,6 +355,12 @@ func TestServiceReverse(t *testing.T) {
 	}
 	events := b.events(t, "acme")
 	last := events[len(events)-1]
+	if id, by, err := GivenBy(last); err != nil || id != last.Subject || by.Kind != Person || by.Subject == "" {
+		t.Errorf("GivenBy = %s, %+v, %v", id, by, err)
+	}
+	if _, _, err := GivenBy(events[0]); !errors.Is(err, ErrMalformed) {
+		t.Errorf("GivenBy of another event: %v", err)
+	}
 	was, err := ReversedOf(last)
 	if err != nil || last.Type != ReversedType || was != (Reversed{Kind: "person", Subject: "user-123"}) {
 		t.Errorf("the event %s reverses %+v, %v", last.Type, was, err)

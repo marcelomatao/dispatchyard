@@ -102,7 +102,8 @@ func (e limitsEntry) limits(probs *problems, where, c string) lease.Limits {
 // machine's use, eased below tight), "leases_per_agent" and
 // "leases_per_customer" (leases holding room at once), "estimate_times"
 // (how many times its floor a step's estimate may be), and
-// "queued_per_agent" and "queued_per_customer" (leases waiting at once),
+// "queued_per_agent" and "queued_per_customer" (leases waiting at once, with
+// the calls that "learned_quota" may hold back counted apart),
 // and "stale_after_seconds" (how old a machine's last report may be for a
 // grant on it), and "learned_sizes" (the kinds of step whose learned sizes
 // are used in place of their floors, none by default),

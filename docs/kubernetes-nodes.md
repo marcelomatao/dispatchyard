@@ -181,3 +181,7 @@ memory controller.
   only.
 - A pod whose lease ended while its node's agent was restarting has no
   peak recorded.
+- The agent reads each pod's memory every two seconds, and records the most it
+  saw, without the file caches the kernel can take back. For a pod that was there
+  before the agent started, or that ended within ten seconds, it records the
+  kernel's own count, with the caches.
