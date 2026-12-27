@@ -10,6 +10,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
@@ -24,6 +25,12 @@ type View struct {
 	byID map[string]entry
 	// changed is the seq of the last event about a rule.
 	changed uint64
+	// removed are the records whose text was removed for good, blockers and
+	// rules, destroyed is whether all of the customer's was, and textRemoved
+	// is the seq of the last removal of a rule's.
+	removed     map[string]bool
+	destroyed   bool
+	textRemoved uint64
 }
 
 var _ views.View = (*View)(nil)
@@ -70,7 +77,9 @@ type version struct {
 }
 
 // NewView returns an empty view.
-func NewView() *View { return &View{byID: make(map[string]entry)} }
+func NewView() *View {
+	return &View{byID: make(map[string]entry), removed: make(map[string]bool)}
+}
 
 // Apply changes the view by one event. An event that does not fit the rule
 // as it stands is ErrMalformed: the log disagrees with itself. Any other
@@ -80,6 +89,19 @@ func (v *View) Apply(e eventlog.Event) error {
 	case ProposedType, ConfirmedType, RejectedType, RemovedType, RolledBackType:
 	case answer.ReversedType:
 		return v.reversed(e)
+	case sealing.RecordRemovedType:
+		id, err := sealing.RemovedRecord(e)
+		if err != nil {
+			return malformedf(e, "%v", err)
+		}
+		if _, ok := v.byID[id]; ok {
+			v.textRemoved = e.Seq
+		}
+		v.removed[id] = true
+		return nil
+	case sealing.KeyDestroyedType:
+		v.destroyed = true
+		return nil
 	default:
 		return nil
 	}
@@ -184,13 +206,17 @@ func (v *View) entries() []entry {
 }
 
 type viewSnapshot struct {
-	Rules   []entry `json:"rules"`
-	Changed uint64  `json:"changed"`
+	Rules       []entry  `json:"rules"`
+	Changed     uint64   `json:"changed"`
+	Removed     []string `json:"removed,omitempty"`
+	Destroyed   bool     `json:"destroyed,omitempty"`
+	TextRemoved uint64   `json:"text_removed,omitempty"`
 }
 
 // Snapshot returns the whole state.
 func (v *View) Snapshot() ([]byte, error) {
-	return json.Marshal(viewSnapshot{Rules: v.entries(), Changed: v.changed})
+	return json.Marshal(viewSnapshot{Rules: v.entries(), Changed: v.changed,
+		Removed: slices.Sorted(maps.Keys(v.removed)), Destroyed: v.destroyed, TextRemoved: v.textRemoved})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -206,6 +232,10 @@ func (v *View) Restore(b []byte) error {
 		}
 		byID[r.ID] = r
 	}
-	v.byID, v.changed = byID, snap.Changed
+	removed := make(map[string]bool, len(snap.Removed))
+	for _, id := range snap.Removed {
+		removed[id] = true
+	}
+	*v = View{byID: byID, changed: snap.Changed, removed: removed, destroyed: snap.Destroyed, textRemoved: snap.TextRemoved}
 	return nil
 }

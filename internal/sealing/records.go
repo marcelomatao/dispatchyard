@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -208,6 +209,17 @@ func (k *Keyring) without(ctx context.Context, customer eventlog.CustomerID, rec
 		return nil, nil, ErrNoRoom
 	}
 	return was, next, nil
+}
+
+// RemovedRecord returns the record that e, a RecordRemovedType event, names.
+func RemovedRecord(e eventlog.Event) (string, error) {
+	var d struct {
+		Record string `json:"record"`
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil || e.Type != RecordRemovedType || d.Record == "" {
+		return "", fmt.Errorf("sealing: event %d names no removed record", e.Seq)
+	}
+	return d.Record, nil
 }
 
 // Mark is a customer's stored key as told from every other, by a hash.

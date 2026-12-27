@@ -232,3 +232,18 @@ func TestReplace(t *testing.T) {
 		}
 	}
 }
+
+// RemovedRecord reads the event that records a removal and no other.
+func TestRemovedRecord(t *testing.T) {
+	e := eventlog.Event{Type: RecordRemovedType, Data: []byte(`{"record":"blk_1"}`)}
+	if r, err := RemovedRecord(e); err != nil || r != "blk_1" {
+		t.Errorf("RemovedRecord = %q, %v", r, err)
+	}
+	other, none := e, e
+	other.Type, none.Data = KeyDestroyedType, []byte(`{}`)
+	for _, e := range []eventlog.Event{other, none, {Type: RecordRemovedType}} {
+		if r, err := RemovedRecord(e); err == nil {
+			t.Errorf("RemovedRecord of %s %s = %q", e.Type, e.Data, r)
+		}
+	}
+}
