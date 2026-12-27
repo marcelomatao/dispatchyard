@@ -177,6 +177,44 @@ func TestARuleAnswersNothingElse(t *testing.T) {
 	}
 }
 
+// What a rule keeps from the judgment agent: one with an answer the blockers
+// it may answer, and one with a policy all of its kind and repository.
+func TestWhatRulesKeepFromAModel(t *testing.T) {
+	b := newBrokerWith(t, rules.Policies{"toy": &toy{}})
+	raise := func(change func(*blocker.Input)) blocker.Blocker { t.Helper(); return b.raise(t, "acme", change) }
+	other := "another"
+	more := []string{"retry", "stop", "skip the test"}
+	cases := map[string]struct {
+		bl                 blocker.Blocker
+		byAnswer, byPolicy bool
+	}{
+		"what it may answer":     {raise(nil), true, true},
+		"level B":                {raise(func(in *blocker.Input) { in.Level = "B" }), false, true},
+		"one more option":        {raise(func(in *blocker.Input) { in.Options = more }), false, true},
+		"level B, other options": {raise(func(in *blocker.Input) { in.Level, in.Options = "B", more }), false, true},
+		"another kind":           {raise(func(in *blocker.Input) { in.Kind = &other }), false, false},
+		"another repository":     {raise(func(in *blocker.Input) { in.Repo = &other }), false, false},
+		"no kind":                {raise(func(in *blocker.Input) { in.Kind = nil }), false, false},
+		"another customer":       {b.raise(t, "globex", nil), false, false},
+	}
+	check := func(byPolicy bool) {
+		t.Helper()
+		for name, c := range cases {
+			want := c.byAnswer
+			if byPolicy {
+				want = c.byPolicy
+			}
+			if got, err := b.byRule.Covers(t.Context(), c.bl); err != nil || got != want {
+				t.Errorf("%s: Covers = %v, %v; want %v", name, got, err, want)
+			}
+		}
+	}
+	b.confirm(t, "acme", retry)
+	check(false)
+	b.confirm(t, "acme", withPolicy("none"))
+	check(true)
+}
+
 // beforeAppend is a store on which something else happens just before the
 // first append through it.
 type beforeAppend struct {

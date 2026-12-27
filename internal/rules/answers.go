@@ -58,6 +58,13 @@ func (a *Answers) Answer(ctx context.Context, b blocker.Blocker) (bool, error) {
 	return a.answer(ctx, b, newTurn())
 }
 
+// AnswerWithoutPolicy is Answer for the rules that hold an answer: one that
+// holds a policy is not asked, and answers nothing.
+func (a *Answers) AnswerWithoutPolicy(ctx context.Context, b blocker.Blocker) (bool, error) {
+	return a.answer(ctx, b, nil)
+}
+
+// answer is Answer, asking policies within t, or none when t is nil.
 func (a *Answers) answer(ctx context.Context, b blocker.Blocker, t *turn) (bool, error) {
 	if b.Level != blocker.LevelA || b.Kind == "" || b.Repo == "" {
 		return false, nil
@@ -75,22 +82,30 @@ func (a *Answers) answer(ctx context.Context, b blocker.Blocker, t *turn) (bool,
 	return false, nil
 }
 
-// Covers reports whether a rule in force is for b, whatever it chooses. When
-// Answer did not answer such a b, its policy chose nothing, and only people
-// should.
+// Covers reports whether a rule in force keeps b from the judgment agent,
+// whatever it chooses: one with an answer keeps what it may answer, and one
+// with a policy every blocker of its kind and repository, whatever b's level
+// and options. When no rule answered such a b, only people should.
 func (a *Answers) Covers(ctx context.Context, b blocker.Blocker) (bool, error) {
-	if b.Level != blocker.LevelA {
-		return false, nil
-	}
 	have, err := a.rules.List(ctx, b.Customer)
-	return slices.ContainsFunc(have, func(st Stored) bool { return st.InForce != nil && st.InForce.Rule.Covers(b) }), err
+	return slices.ContainsFunc(have, func(st Stored) bool {
+		if st.InForce == nil {
+			return false
+		}
+		r := st.InForce.Rule
+		return r.Policy != nil && r.sameScope(Rule{Kind: b.Kind, Repo: b.Repo}) || b.Level == blocker.LevelA && r.Covers(b)
+	}), err
 }
 
 // record answers b with version v of rule id, if v is still in force when
-// the answer is recorded. It asks v's policy, if any, within t.
+// the answer is recorded. It asks v's policy, if any, within t, and answers
+// nothing by one when t is nil.
 func (a *Answers) record(ctx context.Context, b blocker.Blocker, id string, v Version, t *turn) (bool, error) {
 	option := v.Rule.Answer
 	if v.Rule.Policy != nil {
+		if t == nil {
+			return false, nil
+		}
 		var err error
 		if option, err = t.decide(ctx, a.rules.policies, *v.Rule.Policy, b); option == "" {
 			return false, err

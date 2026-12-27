@@ -73,8 +73,9 @@ decides or a person answers. The broker does not start a plugin again when its
 process has ended: restart the broker then. Rules with an answer of their own go on
 without it.
 
-The [judgment agent](judgment.md) leaves a blocker that a policy did not decide
-alone, so that a model never decides what a policy left open.
+While a rule with a policy is in force, the [judgment agent](judgment.md) is given
+no blocker of its kind and repository, whatever the blocker's level and options.
+What the policy does not decide, people do.
 
 Approve the plugin in the [plugins file](plugins.md), then name each language's
 plugin in the settings:

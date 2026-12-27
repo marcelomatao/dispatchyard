@@ -86,6 +86,9 @@ func TestAPolicyChoosesTheAnswer(t *testing.T) {
 		if covered, err := b.byRule.Covers(t.Context(), bl); err != nil || !covered {
 			t.Errorf("%q: covers %v, %v", text, covered, err)
 		}
+		if ok, err := b.byRule.AnswerWithoutPolicy(t.Context(), bl); ok || err != nil {
+			t.Errorf("%q: with no policy asked, answered %v, %v", text, ok, err)
+		}
 		if len(plugin.asked) != 1 || plugin.asked[0].GetAgent() != "build-bot" || plugin.asked[0].GetQuestion() != bl.Question ||
 			len(plugin.asked[0].GetEvidence()) != len(bl.Evidence) || !plugin.asked[0].GetRaisedAt().AsTime().Equal(bl.RaisedAt) {
 			t.Errorf("%q: the plugin was given %v", text, plugin.asked)

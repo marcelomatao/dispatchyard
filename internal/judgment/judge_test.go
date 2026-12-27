@@ -254,21 +254,28 @@ func TestARuleComesFirst(t *testing.T) {
 	}
 }
 
-// choosesNothing is a policy plugin whose policies choose no option.
-type choosesNothing struct{ policyv1.PolicyClient }
+// notAsked is a policy plugin that passes every policy, and fails the test
+// when it is asked to decide.
+type notAsked struct {
+	policyv1.PolicyClient
+	t *testing.T
+}
 
-func (choosesNothing) Check(context.Context, *policyv1.CheckRequest, ...grpc.CallOption) (*policyv1.CheckResponse, error) {
+func (notAsked) Check(context.Context, *policyv1.CheckRequest, ...grpc.CallOption) (*policyv1.CheckResponse, error) {
 	return &policyv1.CheckResponse{}, nil
 }
 
-func (choosesNothing) Decide(context.Context, *policyv1.DecideRequest, ...grpc.CallOption) (*policyv1.DecideResponse, error) {
+func (p notAsked) Decide(context.Context, *policyv1.DecideRequest, ...grpc.CallOption) (*policyv1.DecideResponse, error) {
+	p.t.Error("the judge asked a policy")
 	return &policyv1.DecideResponse{}, nil
 }
 
-// Where the team's own policy chose nothing, people choose, not a model.
+// Where the team has a policy for a kind and repository, people choose what it
+// did not, not a model, whatever the blocker's level and options. The judge
+// does not ask the policy.
 func TestAModelDoesNotOverrideAPolicy(t *testing.T) {
 	f := newFixture(t, nil)
-	rs := rules.NewService(f.store, f.notes.keys, rules.Options{Clock: f.opts.Clock, Policies: rules.Policies{"cedar": choosesNothing{}}})
+	rs := rules.NewService(f.store, f.notes.keys, rules.Options{Clock: f.opts.Clock, Policies: rules.Policies{"cedar": notAsked{t: t}}})
 	if _, err := rs.Propose(t.Context(), ana, acme, []rules.Rule{{Kind: "retry-flaky-test", Repo: "acme/shop",
 		Options: []string{"yes", "no"}, Policy: &rules.Policy{Language: "cedar", Text: "forbid(principal, action, resource);"}}}); err != nil {
 		t.Fatal(err)
@@ -281,9 +288,10 @@ func TestAModelDoesNotOverrideAPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Judge = NewJudge(f.store, f.notes.keys, rs, f.blockers, f.models, f.opts)
-	id := f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	ids := []string{f.raises(t, "bot", blocker.LevelA, "yes", "no"), f.raises(t, "bot", blocker.LevelB, "yes", "no"),
+		f.raises(t, "bot", blocker.LevelA, "yes", "no", "later")}
 	for range 2 {
-		if n := f.sweep(t); n != 0 || len(f.models.asked) != 0 || !slices.Equal(f.left, []string{id}) {
+		if n := f.sweep(t); n != 0 || len(f.models.asked) != 0 || !slices.Equal(f.left, ids) {
 			t.Fatalf("answered %d with %d calls, left %v", n, len(f.models.asked), f.left)
 		}
 	}

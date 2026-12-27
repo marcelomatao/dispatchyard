@@ -168,16 +168,17 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 		if !Judges(b) {
 			continue
 		}
-		// A rule comes first, also one confirmed a moment ago.
-		byRule, err := j.byRule.Answer(ctx, b)
+		// A rule comes first, also one confirmed a moment ago. Its policy is
+		// for the rules' own sweep to ask.
+		byRule, err := j.byRule.AnswerWithoutPolicy(ctx, b)
 		if err != nil {
-			j.opts.Logger.WarnContext(ctx, "judgment: a rule's policy did not decide", "customer", string(c), "blocker", b.ID, "err", err)
+			j.opts.Logger.WarnContext(ctx, "judgment: answer by a rule", "customer", string(c), "blocker", b.ID, "err", err)
 		}
 		if byRule {
 			continue
 		}
-		// Where the team has a rule and it chose nothing, no model chooses
-		// in its place.
+		// Where the team has a rule for the blocker, or a policy for its kind
+		// and repository, no model chooses in its place.
 		ruled, err := j.byRule.Covers(ctx, b)
 		if err != nil {
 			return nil, err
