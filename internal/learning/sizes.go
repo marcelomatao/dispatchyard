@@ -114,7 +114,9 @@ func (s *Sizes) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 }
 
 // runOf is what lease l's step used, once its node agent or its runner
-// measured it: a run that nobody measured teaches nothing.
+// measured it: a run that nobody measured teaches nothing. Nor does one that
+// failed, which may have ended before it used what it needs, unless it hit its
+// cap first.
 func runOf(l lease.Lease) (run, bool) {
 	if l.State != lease.Released || l.Machine == "" || l.Peak == nil || *l.Peak == 0 || l.Room.MemoryBytes == 0 {
 		return run{}, false
@@ -127,7 +129,7 @@ func runOf(l lease.Lease) (run, bool) {
 	if !r.caches && r.memory >= l.Room.MemoryBytes-l.Room.MemoryBytes/16 {
 		r.hit, r.memory = true, uint64(hitTimes*float64(l.Room.MemoryBytes))
 	}
-	return r, true
+	return r, r.hit || l.Outcome != lease.Failed
 }
 
 // next is the size to put in force from rs, a step's runs, given what is
