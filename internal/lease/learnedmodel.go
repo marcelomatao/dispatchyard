@@ -15,7 +15,7 @@ import (
 )
 
 // ModelsLoop is the name of the learning loop whose values are how a model
-// did at a class of task: each a Record, about the class, the account and
+// did at a class of task: each a ModelRecord, about the class, the account and
 // the model.
 const ModelsLoop = "models"
 
@@ -29,12 +29,32 @@ type Record struct {
 	Failed    float64 `json:"failed"`
 }
 
+// ModelRecord is how a model's calls of a class went: all of them, and, under
+// High, those of level C and D alone.
+type ModelRecord struct {
+	Record
+	High Record `json:"high,omitzero"`
+}
+
+// Of is the part of r that a choice for a call of level goes by.
+func (r ModelRecord) Of(level string) Record {
+	if HighLevel(level) {
+		return r.High
+	}
+	return r.Record
+}
+
+// HighLevel reports whether level is C or D, whose calls learn only from one
+// another.
+func HighLevel(level string) bool { return level == "C" || level == "D" }
+
 // ModelChoice is what the broker chooses the model of a class of task by:
 // the models that may be chosen, with how each did in the team's own
 // evaluation, which is what the choice starts from.
 type ModelChoice struct {
 	Models []ModelOption
-	// Learn adds how the models' calls went to that evaluation. Without it
+	// Learn adds how the models' calls went to that evaluation, those of
+	// level C and D alone for a call of level C or D. Without it
 	// the choice goes by the evaluation alone, and never tries another model
 	// than the best.
 	Learn bool
@@ -123,10 +143,10 @@ func (v *View) admitModel(l Lease, c ModelChoice, spare map[string]float64, now 
 		o := odds{ModelOption: m, record: m.Evaluated}
 		if c.Learn {
 			known, _ := v.learned.Of(ModelsLoop, RecordOf(l.Step.TaskClass, m.Account, m.Model)...)
-			var r Record
+			var r ModelRecord
 			if last, ok := known.Now(); ok && json.Unmarshal(last.Data, &r) == nil {
-				o.record.Succeeded += max(r.Succeeded, 0)
-				o.record.Failed += max(r.Failed, 0)
+				o.record.Succeeded += max(r.Of(l.Step.Level).Succeeded, 0)
+				o.record.Failed += max(r.Of(l.Step.Level).Failed, 0)
 			}
 		}
 		may = append(may, o)

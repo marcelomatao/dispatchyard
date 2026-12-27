@@ -114,6 +114,24 @@ func TestModelChoicesThatCannotBe(t *testing.T) {
 	}
 }
 
+// The best model for a call of level C or D goes by what was learned of the
+// calls of those levels, and for any other by all of them.
+func TestTheRecordThatACallGoesBy(t *testing.T) {
+	p := DefaultPolicy()
+	p.Models = map[string]ModelChoice{"review": {Learn: true, Models: []ModelOption{
+		{Account: "a", Model: "m1", Evaluated: Record{Succeeded: 9, Failed: 1}, Cost: 1}, {Account: "a", Model: "m2", Evaluated: Record{Succeeded: 8, Failed: 2}, Cost: 1}}}}
+	v := newView(p)
+	applyAll(t, v, []eventlog.Event{quotaReport(t, "a", 1, 100, t0.Add(time.Hour), t0),
+		learnedOf(t, ModelsLoop, RecordOf("review", "a", "m1"), ModelRecord{Record: Record{Failed: 30}, High: Record{Succeeded: 10}}, t0)})
+	for level, want := range map[string]string{"A": "m2", "B": "m2", "": "m2", "C": "m1", "D": "m1"} {
+		call := leaseOf("l", "x", "model_call", Amounts{})
+		call.Step.TaskClass, call.Step.Level = "review", level
+		if d := v.admit(call, t0); d.model != want {
+			t.Errorf("level %q: %+v, want %s", level, d, want)
+		}
+	}
+}
+
 // What the view keeps of the calls that explored says the same as all the
 // leases do, also once restored, and is no longer than what it is a share of.
 func TestExploredCallsAreCountedAsTheLeasesHaveThem(t *testing.T) {

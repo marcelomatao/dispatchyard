@@ -127,8 +127,19 @@ own safe options, and goes to the best of those that have it.
 `dispatchyard exec` gives the step the model's name in `DISPATCHYARD_MODEL`. A call of
 any other class gets an account, and its agent chooses the model.
 
-Outcomes are what agents say. An agent that calls every result good makes its model
-look good, so check them against your own reviews.
+Outcomes are what agents say, so what they can move is bounded:
+
+- **One agent's outcomes weigh a fifth at most** of all that a class goes by: your
+  evaluation and everyone's outcomes. An agent that is alone weighs a quarter of your
+  evaluation. With fewer than five agents and no evaluation, nothing is learned.
+- **A call of level C or D** goes by your evaluation and the outcomes of calls of
+  level C and D alone. Any other call goes by all outcomes.
+
+Within that, an agent that calls every result good still makes its model look better
+for everyone's calls of the class. It also says itself which level a call has, and
+each agent name counts apart, so someone who runs several has a fifth for each. For a
+class that matters, evaluate many calls, check outcomes against your own reviews, or
+leave `learn` out to go by the evaluation alone.
 
 ## See it, and go back a version
 
