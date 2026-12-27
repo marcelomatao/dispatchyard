@@ -177,6 +177,44 @@ func TestARuleAnswersNothingElse(t *testing.T) {
 	}
 }
 
+// What a rule keeps from the judgment agent: one with an answer the blockers
+// it may answer, and one with a policy all of its kind and repository.
+func TestWhatRulesKeepFromAModel(t *testing.T) {
+	b := newBrokerWith(t, rules.Policies{"toy": &toy{}})
+	raise := func(change func(*blocker.Input)) blocker.Blocker { t.Helper(); return b.raise(t, "acme", change) }
+	other := "another"
+	more := []string{"retry", "stop", "skip the test"}
+	cases := map[string]struct {
+		bl                 blocker.Blocker
+		byAnswer, byPolicy bool
+	}{
+		"what it may answer":     {raise(nil), true, true},
+		"level B":                {raise(func(in *blocker.Input) { in.Level = "B" }), false, true},
+		"one more option":        {raise(func(in *blocker.Input) { in.Options = more }), false, true},
+		"level B, other options": {raise(func(in *blocker.Input) { in.Level, in.Options = "B", more }), false, true},
+		"another kind":           {raise(func(in *blocker.Input) { in.Kind = &other }), false, false},
+		"another repository":     {raise(func(in *blocker.Input) { in.Repo = &other }), false, false},
+		"no kind":                {raise(func(in *blocker.Input) { in.Kind = nil }), false, false},
+		"another customer":       {b.raise(t, "globex", nil), false, false},
+	}
+	check := func(byPolicy bool) {
+		t.Helper()
+		for name, c := range cases {
+			want := c.byAnswer
+			if byPolicy {
+				want = c.byPolicy
+			}
+			if got, err := b.byRule.Covers(t.Context(), c.bl); err != nil || got != want {
+				t.Errorf("%s: Covers = %v, %v; want %v", name, got, err, want)
+			}
+		}
+	}
+	b.confirm(t, "acme", retry)
+	check(false)
+	b.confirm(t, "acme", withPolicy("none"))
+	check(true)
+}
+
 // beforeAppend is a store on which something else happens just before the
 // first append through it.
 type beforeAppend struct {
@@ -197,7 +235,7 @@ func TestARemovedRuleAnswersNothing(t *testing.T) {
 	id := b.confirm(t, "acme", retry)
 	bl := b.raise(t, "acme", nil)
 	store := &beforeAppend{Store: b.store, do: func() {
-		if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+		if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 			t.Error(err)
 		}
 	}}
@@ -248,15 +286,38 @@ func TestSweepAnswersWhatWaited(t *testing.T) {
 	}
 }
 
+// A blocker whose text was removed fails no sweep, and the others get their
+// answers.
+func TestSweepPassesOverRemovedBlockers(t *testing.T) {
+	b := newBroker(t)
+	gone, kept := b.raise(t, "acme", nil), b.raise(t, "acme", nil)
+	if err := b.keys.RemoveRecord(t.Context(), "acme", gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.confirm(t, "acme", retry)
+	if n, err := b.byRule.Sweep(t.Context(), "acme"); err != nil || n != 1 {
+		t.Errorf("Sweep = %d, %v; want 1", n, err)
+	}
+	if _, ok := b.answered(t, kept); !ok {
+		t.Error("the blocker beside it got no answer")
+	}
+}
+
 // overrule records ana's answer "stop" in place of bl's.
 func (b *broker) overrule(t *testing.T, bl blocker.Blocker) {
+	t.Helper()
+	b.change(t, bl, "stop")
+}
+
+// change records ana's answer option in place of bl's.
+func (b *broker) change(t *testing.T, bl blocker.Blocker, option string) {
 	t.Helper()
 	_, st, err := b.answers.Blocker(t.Context(), bl.Customer, bl.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.answers.Reverse(t.Context(), answer.Given{
-		Customer: bl.Customer, BlockerID: bl.ID, Option: "stop", Reason: "it fails each time",
+		Customer: bl.Customer, BlockerID: bl.ID, Option: option, Reason: "it fails each time",
 		By:     answer.PersonAnswerer(operator, "https://id.example.com", "ana"),
 		SignIn: answer.SignIn{Method: answer.OIDC, At: now},
 	}, st.AnswerSeq); err != nil {
@@ -296,6 +357,9 @@ func TestTwoReversalsDropARule(t *testing.T) {
 	b.overrule(t, second)
 	if st := stored(); st.InForce != nil || st.Dropped == nil || st.Dropped.Reversed != rules.ReversalsToDrop {
 		t.Fatalf("after two reversals: %+v", st)
+	}
+	if err := b.rules.Rollback(t.Context(), operator, "acme", id, 1); !errors.Is(err, rules.ErrNotBefore) {
+		t.Errorf("a dropped version with none before it: %v, want ErrNotBefore", err)
 	}
 	open, ok := byRule()
 	if ok {

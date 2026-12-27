@@ -24,7 +24,7 @@ type Rules interface {
 	Confirm(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
 	Reject(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
 	Rollback(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
-	Remove(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string) error
+	Remove(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
 }
 
 var _ Rules = (*rules.Service)(nil)
@@ -60,13 +60,13 @@ type ruleRow struct {
 	// Now is what the version in force answers, beside one that waits to
 	// take its place, and Before what the version before it answers.
 	Now, Before string
-	BeforeN     int
 	// Where the row's forms post, "" for one the reader may not use.
 	Confirm, Reject, Remove, Rollback string
 }
 
-// blockerLink is a blocker a rule comes from.
-type blockerLink struct{ ID, Href string }
+// blockerLink is a blocker a rule comes from, with its question, which is ""
+// when it cannot be read.
+type blockerLink struct{ ID, Href, Question string }
 
 func rulesHref(c eventlog.CustomerID, more ...string) string {
 	return "/board/rules" + strings.Join(more, "") + "?" + url.Values{"customer": {string(c)}}.Encode()
@@ -114,13 +114,14 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		}
 		back := func(row ruleRow) ruleRow {
 			if st.Before != nil {
-				row.Before, row.BeforeN, row.Rollback = answerOf(st.Before.Rule), st.Before.N, do("rollback", mayConfirm)
+				row.Before, row.Rollback = answerOf(st.Before.Rule), do("rollback", mayConfirm)
 			}
 			row.Remove = do("remove", mayPropose)
 			return row
 		}
 		if v := st.Waiting; v != nil {
 			row := rowOf(c, st.ID, v)
+			b.readQuestions(r.Context(), c, row.From)
 			if st.InForce != nil {
 				row.Now = answerOf(st.InForce.Rule)
 			}
@@ -135,6 +136,23 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		}
 	}
 	b.render(w, r, status, "rules", view{Title: "Rules", Customer: c, Page: p})
+}
+
+// readQuestions fills in the questions of customer c's blockers from. One it
+// cannot read is logged and stays a link alone, so that the rule can still be
+// decided.
+func (b *board) readQuestions(ctx context.Context, c eventlog.CustomerID, from []blockerLink) {
+	if b.Blockers == nil {
+		return
+	}
+	for i := range from {
+		bl, _, err := b.Blockers.Blocker(ctx, c, from[i].ID)
+		if err != nil {
+			b.log.WarnContext(ctx, "a rule's blocker not read", "blocker", from[i].ID, "err", err)
+			continue
+		}
+		from[i].Question = bl.Question
+	}
 }
 
 // answerOf says what r answers, in a few words.
@@ -192,11 +210,7 @@ func (b *board) rollbackRule(w http.ResponseWriter, r *http.Request) {
 	b.decideRule(w, r, Rules.Rollback)
 }
 
-func (b *board) removeRule(w http.ResponseWriter, r *http.Request) {
-	b.decideRule(w, r, func(rs Rules, ctx context.Context, who role.Identity, c eventlog.CustomerID, id string, _ int) error {
-		return rs.Remove(ctx, who, c, id)
-	})
-}
+func (b *board) removeRule(w http.ResponseWriter, r *http.Request) { b.decideRule(w, r, Rules.Remove) }
 
 // decideRule records what the signed-in person decided about the rule the
 // path names and the version the form posts, the one they read, and goes
@@ -210,7 +224,7 @@ func (b *board) decideRule(w http.ResponseWriter, r *http.Request, do func(Rules
 		return
 	}
 	// A number that is none names no version, so it is refused as one that
-	// no longer waits.
+	// changed.
 	n, _ := strconv.Atoi(r.PostFormValue("version"))
 	who, _ := role.FromContext(r.Context())
 	if err := do(b.Rules, r.Context(), who, c, r.PathValue("id"), n); err != nil {
@@ -227,7 +241,7 @@ func (b *board) failRules(w http.ResponseWriter, r *http.Request, c eventlog.Cus
 			"puts a rule in force; an admin may also propose, reject and remove one.")
 	case errors.Is(err, rules.ErrNotFound):
 		b.fail(w, r, http.StatusNotFound, "No such rule.")
-	case errors.Is(err, rules.ErrNotWaiting), errors.Is(err, rules.ErrNotBefore):
+	case errors.Is(err, rules.ErrNotWaiting), errors.Is(err, rules.ErrNotInForce), errors.Is(err, rules.ErrNotBefore):
 		b.fail(w, r, http.StatusConflict, "The rule changed since the page was opened: open the rules again to see it as it is now.")
 	case errors.Is(err, sealing.ErrKeyDestroyed):
 		b.fail(w, r, http.StatusGone, "This customer's rules can no longer be read: the customer's texts were removed.")

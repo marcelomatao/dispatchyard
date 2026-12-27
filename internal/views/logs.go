@@ -41,7 +41,7 @@ func (r refusal) Unwrap() error { return r.error }
 // Read catches c's view up with the log and calls fn with it. fn must not
 // keep the view or change it.
 func (l *Logs[V]) Read(ctx context.Context, c eventlog.CustomerID, fn func(V) error) error {
-	return l.with(c, func(r *Runner[V]) error {
+	return l.with(ctx, c, func(r *Runner[V]) error {
 		if err := r.CatchUp(ctx); err != nil {
 			return err
 		}
@@ -54,7 +54,7 @@ func (l *Logs[V]) Read(ctx context.Context, c eventlog.CustomerID, fn func(V) er
 // Append decides c's next events from its view and appends them, as
 // Runner.Append does.
 func (l *Logs[V]) Append(ctx context.Context, c eventlog.CustomerID, decide func(V) ([]eventlog.Event, error)) error {
-	return l.with(c, func(r *Runner[V]) error {
+	return l.with(ctx, c, func(r *Runner[V]) error {
 		_, err := r.Append(ctx, decide)
 		return err
 	})
@@ -62,8 +62,9 @@ func (l *Logs[V]) Append(ctx context.Context, c eventlog.CustomerID, decide func
 
 // with calls fn with c's runner, under its lock. A runner stays stopped
 // after any error, so one that failed other than by a Refusal is dropped,
-// and the next call starts a new one from the log.
-func (l *Logs[V]) with(c eventlog.CustomerID, fn func(*Runner[V]) error) error {
+// and the next call starts a new one from the log. One that ctx's end cut
+// short did not stop, and the next call goes on with it.
+func (l *Logs[V]) with(ctx context.Context, c eventlog.CustomerID, fn func(*Runner[V]) error) error {
 	l.mu.Lock()
 	cl, ok := l.byCustomer[c]
 	if !ok {
@@ -82,7 +83,7 @@ func (l *Logs[V]) with(c eventlog.CustomerID, fn func(*Runner[V]) error) error {
 	if errors.As(err, &ref) {
 		return ref.error
 	}
-	if err != nil {
+	if err != nil && (ctx.Err() == nil || cl.r.Err() != nil) {
 		cl.r = nil
 	}
 	return err

@@ -264,7 +264,8 @@ func TestReleaseAsksForAReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := learned.NewService(store, clock.Now).Put(t.Context(), "acme", lease.ChangesLoop, []learned.New{{Of: []string{"r", "code-review"},
+	usual := lease.UsualOf(lease.Step{Kind: "model_call", Repo: "r", TaskClass: "code-review"})
+	if _, err := learned.NewService(store, clock.Now).Put(t.Context(), "acme", lease.ChangesLoop, []learned.New{{Of: usual,
 		Data: lease.ChangeUsual{Median: 10, P95: 300}, Runs: 40}}); err != nil {
 		t.Fatal(err)
 	}

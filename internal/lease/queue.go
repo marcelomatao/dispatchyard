@@ -77,23 +77,29 @@ func (v *View) ahead(u string, now time.Time) int {
 	return n
 }
 
-// roomToQueue refuses one more queued lease for agent when the agent or
-// its customer already has the policy's most waiting.
-func (v *View) roomToQueue(agent string) error {
-	mine, all := 0, 0
+// roomToQueue refuses one more queued lease for agent's step when the agent
+// or its customer already has the policy's most waiting. The calls that may
+// be held back are counted apart from all others, up to as many again, so
+// neither takes the other's places.
+func (v *View) roomToQueue(agent string, step Step) error {
+	mine, all, held := 0, 0, v.policy.mayHold(step)
 	for _, l := range v.leases {
-		if l.State == Queued {
+		if l.State == Queued && v.policy.mayHold(l.Step) == held {
 			all++
 			if l.Agent == agent {
 				mine++
 			}
 		}
 	}
+	what := "waiting"
+	if held {
+		what = "calls that can wait"
+	}
 	switch {
 	case mine >= v.policy.QueuedPerAgent:
-		return fmt.Errorf("%w: %s has %d waiting, its most", ErrQueueFull, agent, mine)
+		return fmt.Errorf("%w: %s has %d %s, its most", ErrQueueFull, agent, mine, what)
 	case all >= v.policy.QueuedPerCustomer:
-		return fmt.Errorf("%w: the customer has %d waiting, its most", ErrQueueFull, all)
+		return fmt.Errorf("%w: the customer has %d %s, its most", ErrQueueFull, all, what)
 	}
 	return nil
 }
