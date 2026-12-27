@@ -17,10 +17,11 @@ var ErrToken = errors.New("oidc: the ID token is not valid for the broker")
 // broker's client id (and, when it has several audiences, authorized for
 // it in azp), not expired at the Auth's clock, and naming a subject. It
 // returns the person it names as a Session with only the identity fields
-// set. AuthTime is the token's auth_time, but no later than its iat, and
-// zero when it has none: nothing then says when the person signed in. The
-// nonce is not checked, since no sign-in of the broker's asked for the
-// token. Every refusal wraps ErrToken, and none holds the token.
+// and ExpiresAt, the token's exp, set. AuthTime is the token's auth_time,
+// but no later than its iat, and zero when it has none: nothing then says
+// when the person signed in. The nonce is not checked, since no sign-in of
+// the broker's asked for the token. Every refusal wraps ErrToken, and none
+// holds the token.
 func (a *Auth) VerifyIDToken(ctx context.Context, raw string) (Session, error) {
 	idt, err := a.verifier.Verify(ctx, raw)
 	if err != nil {
@@ -39,6 +40,7 @@ func (a *Auth) VerifyIDToken(ctx context.Context, raw string) (Session, error) {
 	s := Session{
 		Subject: idt.Subject, Issuer: idt.Issuer, Email: cl.Email,
 		EmailVerified: isTrue(cl.EmailVerified), Groups: slices.Clone(cl.Groups),
+		ExpiresAt: idt.Expiry.UTC(),
 	}
 	if cl.AuthTime > 0 {
 		s.AuthTime = earlier(time.Unix(int64(cl.AuthTime), 0), idt.IssuedAt).UTC()
