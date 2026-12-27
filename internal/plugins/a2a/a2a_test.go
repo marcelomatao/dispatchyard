@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -138,6 +139,10 @@ func TestEveryWaitingTaskShows(t *testing.T) {
 // same task, and an answer to the ones before is not theirs. The same words
 // said once more have another id and the same subject.
 func TestAQuestionsIdHoldsItsWords(t *testing.T) {
+	guide, err := os.ReadFile("../../../docs/a2a.md") // whose example is this one
+	if got := questionID("task-1", "m-1", []string{"Which region?", "eu", "us"}); err != nil || !strings.Contains(string(guide), "\n`"+got+"`.") {
+		t.Errorf("docs/a2a.md does not have the example's id %s, %v", got, err)
+	}
 	a := &fakes.Agent{}
 	s := serving(t, "", "", a)
 	options := func(o ...string) map[string]any {

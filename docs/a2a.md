@@ -63,7 +63,7 @@ part with the media type `application/vnd.dispatchyard.question+json`:
   "data": {
     "options": ["eu", "us"],
     "holds_up": "the rollout",
-    "level": "C",
+    "level": "A",
     "kind": "pick-region",
     "repo": "acme/shop"
   }
@@ -73,6 +73,40 @@ part with the media type `application/vnd.dispatchyard.question+json`:
 Each field may be left out, and means what it does in the `raise_blocker` tool.
 What the agent gets wrong in it is left out, with a line in the broker's log,
 and the question is raised without it.
+
+**`level` says who may answer.** At `A` a [rule](rules.md) may, and at `A` and `B`
+the [judgment agent](judgment.md), if the broker has one: with no person in
+between. At `C` only people and the manager agents that an admin let answer, and
+at `D` only people. Ask at `C` or `D` for whatever is hard to undo.
+
+### What the broker changes
+
+The question is recorded, shown and signed as it stands after these steps:
+
+1. The text parts are joined, each on a line of its own, without the spaces at
+   both ends.
+2. A text over the limit is cut, and ends in ` […]`: the question at 2000
+   characters, an option at 200, `holds_up` at 1000, `repo` at 256. A `kind` of
+   over 64 is left out. Two to ten options, no two the same, are kept; otherwise
+   they are left out.
+3. What looks like a secret is masked, such as `[masked:github-token]`.
+4. When the agent asks the same in two tasks at once, the second question ends
+   in ` (in another task: …)`, so that each gets an answer of its own.
+
+### One question or two
+
+A question is told by its task, its message and its words and options.
+
+- Other words or options are another question, also in the same message.
+- The same words once more, in the same task, are the same question while it
+  has no answer, and a new one once the agent had the answer. The broker tells by
+  the message's `messageId`, or, without one, by the status `timestamp`: give each
+  message an id of its own. Without either, the same words in one task get one
+  answer, and are not raised again.
+- The broker lists up to 50 questions of an agent, from at most 2 MiB of its
+  replies to `ListTasks`, and a task whose id takes over 435 bytes, escaped as
+  in a URL, is left out. Up to 20 of an agent's questions are open at a time, and up to 30 are
+  raised in an hour. The rest wait, with a line in the broker's log.
 
 A task that is canceled while its question waits leaves the blocker open on
 the board; an answer to it then reaches nobody.
@@ -101,13 +135,44 @@ if err := json.Unmarshal(part.Data, &signed); err != nil {
 answer, err := verify.Check(signed.BlockerID, signed.Blocker, signed.Answer, time.Now(), keys)
 ```
 
-`signed.Blocker.Question` is the question that the answer is for: compare it
-with what the agent asked. `keys` holds the broker's public key, which it
-serves at `/.well-known/dispatchyard-answer-keys`; the package is `sdk/go/verify`.
+`keys` holds the broker's public key, which it serves at
+`/.well-known/dispatchyard-answer-keys`; the package is `sdk/go/verify`.
+
+The check says that the broker signed this answer to this blocker. The agent
+then compares the blocker with what it asked. The `source` of the blocker's
+first piece of evidence is the question's id, and the signature covers it: the
+task's id, escaped as in a URL's query, a slash, and the SHA-256 of the message's
+id, the question and each option, every one followed by a zero byte, in
+lower-case hex. The texts are those of step 1 above, before they are cut or
+masked.
+
+```go
+// messageID is that of the message that asked; without one, the status
+// timestamp as the task has it, and without that too, "".
+func questionID(taskID, messageID, question string, options ...string) string {
+	h := sha256.New()
+	for _, s := range append([]string{messageID, question}, options...) {
+		h.Write(append([]byte(s), 0))
+	}
+	return url.QueryEscape(taskID) + "/" + hex.EncodeToString(h.Sum(nil))
+}
+
+if len(signed.Blocker.Evidence) == 0 || signed.Blocker.Evidence[0].Source != questionID(task, message, question, options...) {
+	return errors.New("the answer is for another question")
+}
+```
+
+The question "Which region?" of message `m-1` in the task `task-1`, with the
+options `eu` and `us`, is
+`task-1/b37613a8e6b2633148d4996a1d41ef9db4dface57ff2ba0ed02c5f385dd8b03e`.
+An agent that asks the same words in a second message while it waits may get the
+answer under the id of the first.
 
 An agent that cannot be reached gets its answer once it can. If it was away
-until the answer ran out, the question is asked again. The message has the same
-id every time it is sent, so an agent that got it twice can tell.
+until the answer ran out, the question is asked again. An answer whose task
+still waits a minute later is sent again, then after two minutes, four and so
+on. The message has the same id every time it is sent, so an agent that got it
+twice can tell.
 
 ## Another protocol
 
