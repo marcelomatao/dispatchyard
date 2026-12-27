@@ -35,6 +35,12 @@
 <td>{{with $a.Reported}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
 <td>{{$a.ReportedBy}}</td>
 </tr>
+{{- else}}
+<tr id="account-{{$a.Name}}">
+<td>{{$a.Name}}</td><td>{{$a.Provider}}</td><td></td><td>no limit</td><td></td>
+<td>{{with $a.Reported}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
+<td>{{$a.ReportedBy}}</td>
+</tr>
 {{- end}}
 {{- end}}
 </tbody>

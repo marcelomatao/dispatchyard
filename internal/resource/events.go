@@ -27,7 +27,9 @@ const (
 	TypeMachineReported = "dev.dispatchyard.resource.machine.reported"
 	// TypeAccountReported is a model account's room: {"account",
 	// "provider", "quotas": [{"name", "limit", "used", "resets_at"}]},
-	// with resets_at RFC 3339 in UTC.
+	// with resets_at RFC 3339 in UTC. No quotas means that its provider
+	// sets it no limit. With "gone": true it is no account any more, and
+	// is forgotten until it is reported again.
 	TypeAccountReported = "dev.dispatchyard.resource.account.reported"
 )
 
@@ -67,11 +69,15 @@ type Quota struct {
 	ResetsAt time.Time `json:"resets_at"`
 }
 
-// Account is a model account's room as its provider reported it.
+// Account is a model account's room as its provider reported it: with no
+// Quotas, it has no limit.
 type Account struct {
 	Name     string  `json:"account"`
 	Provider string  `json:"provider"`
 	Quotas   []Quota `json:"quotas"`
+	// Gone says that the account is no longer there. It has no Quotas, and
+	// no View holds it.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // MachineReported checks m and returns the event that records it, by
@@ -95,6 +101,9 @@ func AccountReported(c eventlog.CustomerID, actor string, a Account, at time.Tim
 		return eventlog.Event{}, err
 	}
 	a.Quotas = slices.Clone(a.Quotas)
+	if a.Quotas == nil {
+		a.Quotas = []Quota{}
+	}
 	for i := range a.Quotas {
 		a.Quotas[i].ResetsAt = a.Quotas[i].ResetsAt.UTC()
 	}

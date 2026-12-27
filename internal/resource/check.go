@@ -53,8 +53,11 @@ func (a Account) check() error {
 	if err := checkName("provider", a.Provider); err != nil {
 		return err
 	}
-	if len(a.Quotas) == 0 || len(a.Quotas) > maxQuotas {
-		return fmt.Errorf("%w: account %s reports %d quotas, want 1 to %d", ErrInvalid, a.Name, len(a.Quotas), maxQuotas)
+	if len(a.Quotas) > maxQuotas {
+		return fmt.Errorf("%w: account %s reports %d quotas, at most %d", ErrInvalid, a.Name, len(a.Quotas), maxQuotas)
+	}
+	if a.Gone && len(a.Quotas) > 0 {
+		return fmt.Errorf("%w: account %s is gone and has quotas", ErrInvalid, a.Name)
 	}
 	seen := make(map[string]bool, len(a.Quotas))
 	for _, q := range a.Quotas {

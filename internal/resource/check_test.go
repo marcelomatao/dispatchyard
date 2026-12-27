@@ -2,6 +2,7 @@ package resource
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,9 +37,14 @@ func TestReportsAreChecked(t *testing.T) {
 		}
 	}
 	accounts := map[string]func(*Account){
-		"no name":               func(a *Account) { a.Name = "" },
-		"no provider":           func(a *Account) { a.Provider = "" },
-		"no quota":              func(a *Account) { a.Quotas = nil },
+		"no name":            func(a *Account) { a.Name = "" },
+		"no provider":        func(a *Account) { a.Provider = "" },
+		"quotas though gone": func(a *Account) { a.Gone = true },
+		"too many quotas": func(a *Account) {
+			for i := range maxQuotas {
+				a.Quotas = append(a.Quotas, Quota{Name: "q" + strconv.Itoa(i), Limit: 1, ResetsAt: t0})
+			}
+		},
 		"a quota unnamed":       func(a *Account) { a.Quotas[0].Name = "" },
 		"two quotas of a name":  func(a *Account) { a.Quotas[1].Name = a.Quotas[0].Name },
 		"a quota with no limit": func(a *Account) { a.Quotas[0].Limit = 0 },

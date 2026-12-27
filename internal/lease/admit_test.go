@@ -111,6 +111,14 @@ func TestAdmit(t *testing.T) {
 			want:  decision{account: "a2"},
 		},
 		{
+			name: "a model call on the account with no limit",
+			events: func(t *testing.T) []eventlog.Event {
+				return []eventlog.Event{accountReport(t, "a1", 0), accountReport(t, "a2"), accountReport(t, "a3", 0)}
+			},
+			lease: leaseOf("l", "a", "model_call", Amounts{}),
+			want:  decision{account: "a2"},
+		},
+		{
 			name: "no account has quota left",
 			events: func(t *testing.T) []eventlog.Event {
 				return []eventlog.Event{accountReport(t, "a1", 100, 10), accountReport(t, "a2", 0, 150)}

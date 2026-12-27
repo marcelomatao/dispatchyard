@@ -38,6 +38,9 @@ func TestMachinesPage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := w.resources.ReportAccount(ctx, "local", "broker", resource.Account{Name: "router", Provider: "openrouter"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := w.resources.ReportMachine(ctx, "acme", "node:acme-1", resource.Machine{
 		Name: "acme-1", Memory: resource.Amount{Total: gib, Free: gib},
 	}); err != nil {
@@ -65,6 +68,9 @@ func TestMachinesPage(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the account's row does not show %q: %s", want, text)
 		}
+	}
+	if row := p.byID("account-router"); row == nil || !strings.Contains(textOf(row), "no limit") {
+		t.Errorf("no row says that router has no limit:\n%s", p.text())
 	}
 	if strings.Contains(p.text(), "acme-1") {
 		t.Error("the page shows another customer's machine")
