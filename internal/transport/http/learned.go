@@ -2,6 +2,7 @@ package httptransport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -39,6 +40,9 @@ type loopRows struct {
 type learnedRow struct {
 	ID, Loop string
 	Of       []string
+	// Key is Of as JSON, which the form sends: a browser changes the line
+	// breaks of a field, and JSON has none.
+	Key string
 	// Value is the version in force, in words, "" with none; Version, Runs,
 	// Why and At are its own, and Weak is one with few runs behind it.
 	Value, Why    string
@@ -87,10 +91,15 @@ func (b *board) showLearned(w http.ResponseWriter, r *http.Request) {
 		p.RollBack = learnedHref(c, "/rollback")
 	}
 	for i, l := range all {
+		key, err := json.Marshal(l.Of)
+		if err != nil {
+			b.internal(w, r, "learned values not shown", err)
+			return
+		}
 		if len(p.Loops) == 0 || p.Loops[len(p.Loops)-1].Name != l.Loop {
 			p.Loops = append(p.Loops, loopRows{Name: l.Loop})
 		}
-		row := learnedRow{ID: "learned-" + strconv.Itoa(i+1), Loop: l.Loop, Of: l.Of, RolledBackBy: l.RolledBackBy, RolledBackAt: stampOf(l.RolledBackAt),
+		row := learnedRow{ID: "learned-" + strconv.Itoa(i+1), Loop: l.Loop, Of: l.Of, Key: string(key), RolledBackBy: l.RolledBackBy, RolledBackAt: stampOf(l.RolledBackAt),
 			Used: b.LearnedUsed != nil && b.LearnedUsed(l.Loop, l.Of)}
 		if v, ok := l.Now(); ok {
 			row.Value, row.Why, row.Version, row.Runs, row.At = learning.Describe(l.Loop, v), v.Why, v.Version, v.Runs, stampOf(v.At)
@@ -116,13 +125,14 @@ func (b *board) rollBackLearned(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who, _ := role.FromContext(r.Context())
-	// A number that is none is no version there is, so it is refused as one
-	// that is not in force.
+	// A number or a key that is none names no version there is, so it is
+	// refused as one that is not in force.
+	var of []string
 	n, err := strconv.Atoi(r.PostFormValue("version"))
-	if err != nil {
-		n = -1
+	if err != nil || json.Unmarshal([]byte(r.PostFormValue("of")), &of) != nil {
+		of, n = nil, -1
 	}
-	switch err := b.Learned.RollBack(r.Context(), who, c, r.PostFormValue("loop"), r.PostForm["of"], n); {
+	switch err := b.Learned.RollBack(r.Context(), who, c, r.PostFormValue("loop"), of, n); {
 	case errors.Is(err, learned.ErrForbidden):
 		b.fail(w, r, http.StatusForbidden, "Only an admin rolls back what the broker learned.")
 	case errors.Is(err, learned.ErrNotNow):

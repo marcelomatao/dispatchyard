@@ -72,6 +72,27 @@ func TestAdmitHoldsBackOnlyCallsThatCanWait(t *testing.T) {
 	}
 }
 
+// A call that can wait never goes to an account that is for the broker's own
+// calls alone, nor waits by its quotas.
+func TestCallsThatCanWaitLeaveTheBrokersOwnAccounts(t *testing.T) {
+	p := DefaultPolicy()
+	p.LearnedQuota = true
+	v := newView(p)
+	own, err := resource.AccountReported(acme, "plugin:accounts", resource.Account{Name: "own", Provider: "anthropic", BrokerOnly: true,
+		Quotas: []resource.Quota{{Name: "tokens", Limit: 100, ResetsAt: t0.Add(time.Hour)}}}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyAll(t, v, []eventlog.Event{own,
+		quotaReport(t, "shared", 20, 100, t0.Add(4*time.Hour), t0.Add(-time.Hour)),
+		learnedOf(t, QuotaLoop, RateOf("shared", "tokens"), Rate{AnHour: 20}, t0)})
+	l := leaseOf("l", "x", "model_call", Amounts{})
+	l.RequestedAt, l.Step.CanWait = t0, true
+	if d := v.admit(l, t0); d.account != "" || d.reason != reasonWaits {
+		t.Errorf("it goes to %q (%s), want it to wait", d.account, d.reason)
+	}
+}
+
 // Nobody waits behind a call that is held back, and it goes once the day is
 // over.
 func TestNobodyWaitsBehindACallThatCanWait(t *testing.T) {

@@ -6,7 +6,12 @@ why it is so. It is learned for each customer apart, and nothing learned from on
 reaches another.
 
 Learning never sits in the way of a step. The broker keeps granting leases while a
-learning loop is slow, stuck or broken.
+learning loop is slow, stuck or broken. After a start or a change of leader it first
+reads the whole log, for as long as that takes, and then learns.
+
+Update all brokers that share a database together. A grant now records the room it
+holds, and a step's peak how it was measured. An older broker cannot read such a
+record, and refuses every lease of that customer from then on, until it is updated.
 
 ## Step sizes
 
@@ -17,12 +22,27 @@ and disk the step needs.
 - **After that**, the size is the 95th percentile of the last 50 runs plus a
   margin: 42% after 10 runs, down to 24% after 50.
 - **A run that reaches its cap** raises the size to one and a half times that cap,
-  even if it is the first run. The raise stays for at least 10 runs.
+  even if it is the first run. The raise stays for at least 10 runs. Before 10
+  runs were measured, such a run only ever raises the size in force.
+- **A run that failed does not count,** unless it reached its cap. It may have ended
+  before it used what the step needs.
+- **One agent alone never brings a size below the floor.** It takes runs of at
+  least two agents among the last 50.
 - **The limits are fixed.** Memory stays between an eighth of the kind's floor and
   `estimate_times` times the floor. Disk is never less than the floor.
+- **A raise stops at what your machines can give.** That is what the machine with
+  the most room has free with no other step on it, by its last report, less a fifth
+  of its total. When no reporting machine could take a learned size even with
+  nothing on it, as after a large machine left, the step gets its kind's floor, or
+  its own estimate.
 
-Memory counts only as the node agent measured it. Disk is what agents say they
-used, so it can raise a step's room and never lowers it.
+Memory counts only as the node agent or the runner measured it. The node agent
+leaves out the file caches the kernel can take back. A run whose measure counts them
+never counts as one that reached its cap, and raises no size above the floor, because
+those caches fill whatever room a step has. Such are all runs through the
+[ssh runner](ssh-runner.md), since systemd gives it only a number with the caches in
+it, and short runs under a node agent. Disk is what agents say they used, so it can
+raise a step's room and never lowers it.
 
 The broker always learns sizes, and uses them only for the kinds of step you name
 in the lease policy file:
@@ -163,5 +183,5 @@ it is so and whether the broker uses it. A value from fewer than 30 runs is mark
 
 An admin can press **Roll back** there to put back the version before it, and go
 further back, until nothing is learned and the floor applies again. The broker
-keeps the last 10 versions. It then learns that value anew, only from runs after the
-rollback.
+keeps the last 10 versions. It then learns that value anew, only from runs granted
+after the rollback.

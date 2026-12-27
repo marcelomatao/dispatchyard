@@ -13,12 +13,15 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 const (
 	// Every is how long after a batch a loop starts the next one.
 	Every = 15 * time.Second
-	// BatchTime is how long a loop may take for one customer.
+	// BatchTime is how long a loop may take to learn for one customer, once
+	// it has read the log.
 	BatchTime = time.Minute
 )
 
@@ -29,6 +32,34 @@ type Loop interface {
 	// Learn puts in force what customer c's log teaches, if it is new, and
 	// returns how many values changed.
 	Learn(ctx context.Context, c eventlog.CustomerID) (int, error)
+}
+
+// A Reader is a Loop that reads the log ahead of learning from it. The
+// first read of a long log takes as long as it takes: BatchTime does not
+// count it, and one that is cut short goes on where it was.
+type Reader interface {
+	Loop
+	// ReadLog reads customer c's log up to its end.
+	ReadLog(ctx context.Context, c eventlog.CustomerID) error
+}
+
+// Every loop reads its log before its batch.
+var _ = []Reader{(*Sizes)(nil), (*Placement)(nil), (*Quota)(nil), (*Models)(nil)}
+
+// readLog reads customer c's log up to its end into the views of leases and
+// values.
+func readLog(ctx context.Context, c eventlog.CustomerID, leases *lease.Service, values *learned.Service) error {
+	if err := leases.Read(ctx, c, func(*lease.View) {}); err != nil {
+		return fmt.Errorf("learning: read the leases: %w", err)
+	}
+	return readValues(ctx, c, values)
+}
+
+func readValues(ctx context.Context, c eventlog.CustomerID, values *learned.Service) error {
+	if err := values.Read(ctx, c, func(*learned.View) {}); err != nil {
+		return fmt.Errorf("learning: read the values: %w", err)
+	}
+	return nil
 }
 
 // Options configure Start.
@@ -87,14 +118,19 @@ func Start(ctx context.Context, loops []Loop, o Options) (stop func(wait time.Du
 	}
 }
 
-// learn runs one batch, and turns a panic in it into its error: a broken
-// loop never takes the broker down.
+// learn runs one batch, which has limit once the log is read, and turns a
+// panic in it into its error: a broken loop never takes the broker down.
 func learn(ctx context.Context, l Loop, c eventlog.CustomerID, limit time.Duration) (n int, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			n, err = 0, fmt.Errorf("the loop panicked: %v", r)
 		}
 	}()
+	if r, ok := l.(Reader); ok {
+		if err := r.ReadLog(ctx, c); err != nil {
+			return 0, err
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return l.Learn(ctx, c)

@@ -1,7 +1,9 @@
 package views_test
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -62,5 +64,53 @@ func TestLogsReturnARefusalAndRecoverFromAnError(t *testing.T) {
 	}
 	if h, err := store.Head(t.Context(), acme); err != nil || h.Seq != 1 {
 		t.Errorf("the log is at %d, %v; want 1 event", h.Seq, err)
+	}
+}
+
+// cutStore ends a read's context, with end, once pages reads were served, and
+// notes where each read began.
+type cutStore struct {
+	eventlog.Store
+	pages int
+	end   context.CancelFunc
+	from  []uint64
+}
+
+func (s *cutStore) Read(ctx context.Context, c eventlog.CustomerID, from uint64, limit int) ([]eventlog.Event, error) {
+	s.from = append(s.from, from)
+	if s.pages--; s.pages == -1 {
+		s.end()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.Store.Read(ctx, c, from, limit)
+}
+
+// A read of the log that is cut short keeps the pages it read, and the next
+// call goes on after them.
+func TestACutReadGoesOnWhereItWas(t *testing.T) {
+	store := memory.New()
+	events := make([]eventlog.Event, 2*views.DefaultPageSize+10)
+	for i := range events {
+		events[i] = event(typeIncr, "n", "")
+	}
+	appendAll(t, store, eventlog.Anchor{}, seal(eventlog.Anchor{}, events))
+	ctx, end := context.WithCancel(t.Context())
+	defer end()
+	cut := &cutStore{Store: store, pages: 1, end: end}
+	l := views.NewLogs[*kvView](cut, newKV)
+	read := func(ctx context.Context) (n int64, err error) {
+		err = l.Read(ctx, acme, func(v *kvView) error { n = v.Counters["n"]; return nil })
+		return n, err
+	}
+	if _, err := read(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a read cut short: %v, want context.Canceled", err)
+	}
+	if n, err := read(t.Context()); err != nil || n != int64(len(events)) {
+		t.Errorf("the next read: %d of %d events, %v", n, len(events), err)
+	}
+	if want := []uint64{1, 501, 501, 1001}; !slices.Equal(cut.from, want) {
+		t.Errorf("the reads began at %v, want %v", cut.from, want)
 	}
 }

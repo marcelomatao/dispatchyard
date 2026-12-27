@@ -45,6 +45,14 @@ func NewQuota(store eventlog.Store, clock func() time.Time) *Quota {
 		values: learned.NewService(store, clock), clock: clock}
 }
 
+// ReadLog is Reader's.
+func (q *Quota) ReadLog(ctx context.Context, c eventlog.CustomerID) error {
+	if err := q.usage.Read(ctx, c, func(*usageView) error { return nil }); err != nil {
+		return fmt.Errorf("learning: read the accounts' reports: %w", err)
+	}
+	return readValues(ctx, c, q.values)
+}
+
 // Name is lease.QuotaLoop.
 func (*Quota) Name() string { return lease.QuotaLoop }
 
@@ -143,6 +151,9 @@ func (v *usageView) Apply(e eventlog.Event) error {
 	var a resource.Account
 	if err := json.Unmarshal(e.Data, &a); err != nil {
 		return fmt.Errorf("learning: an account's report at %d: %w", e.Seq, err)
+	}
+	if a.Gone {
+		maps.DeleteFunc(v.Samples, func(k string, _ []sample) bool { return strings.HasPrefix(k, a.Name+"\x00") })
 	}
 	for _, q := range a.Quotas {
 		k := a.Name + "\x00" + q.Name

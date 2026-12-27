@@ -64,6 +64,7 @@ func TestMemoryHogHelper(t *testing.T) {
 // connection, as if out of reach.
 type capsWorld struct {
 	leases *lease.Service
+	rooms  *resource.Service
 	lease  lease.Lease
 	socket string
 	root   string
@@ -92,6 +93,7 @@ func newCapsWorld(t *testing.T, down *atomic.Bool) *capsWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rooms := resource.NewService(store, nil)
 	joins, err := join.NewService(store, join.Options{CA: ca})
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +101,7 @@ func newCapsWorld(t *testing.T, down *atomic.Bool) *capsWorld {
 	mux := http.NewServeMux()
 	mux.Handle(join.JoinPath, joins.Handler())
 	mux.Handle(join.RenewPath, joins.Handler())
-	mux.Handle(node.ReportPath, node.ReportHandler(ca, nil, resource.NewService(store, nil)))
+	mux.Handle(node.ReportPath, node.ReportHandler(ca, nil, rooms))
 	mux.Handle(node.StartPath, node.LeasesHandler(ca, nil, leases))
 	mux.Handle(node.PeakPath, node.LeasesHandler(ca, nil, leases))
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +124,7 @@ func newCapsWorld(t *testing.T, down *atomic.Bool) *capsWorld {
 	roots.AddCert(srv.Certificate())
 
 	// A lease granted on builder-1, which has room.
-	if err := resource.NewService(store, nil).ReportMachine(ctx, "acme", "machine:builder-1", resource.Machine{
+	if err := rooms.ReportMachine(ctx, "acme", "machine:builder-1", resource.Machine{
 		Name: "builder-1", Memory: resource.Amount{Total: 64 << 30, Free: 60 << 30},
 		Disk: resource.Amount{Total: 1 << 40, Free: 1 << 39}, CPU: resource.Amount{Total: 8000, Free: 8000},
 	}); err != nil {
@@ -170,7 +172,7 @@ func newCapsWorld(t *testing.T, down *atomic.Bool) *capsWorld {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	return &capsWorld{leases: leases, lease: l, socket: socket, root: root, agent: agent}
+	return &capsWorld{leases: leases, rooms: rooms, lease: l, socket: socket, root: root, agent: agent}
 }
 
 // startStep starts the memory hog through dispatchyard exec under w's
@@ -221,10 +223,28 @@ func (w *capsWorld) peak(t *testing.T) *uint64 {
 	return p
 }
 
+// reported is the step's memory use in builder-1's latest report, or 0.
+func (w *capsWorld) reported(t *testing.T) uint64 {
+	t.Helper()
+	var n uint64
+	if err := w.rooms.Read(t.Context(), "acme", func(v *resource.View) {
+		m, _ := v.Machine("builder-1")
+		for _, s := range m.Steps {
+			if s.LeaseID == w.lease.ID {
+				n = s.MemoryBytes
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // TestIntegrationCapsHoldAStepAtItsCap runs a step through dispatchyard
 // exec under a lease granted on this machine, with the node agent capping
 // it in a real cgroup: the step tries to use eight times its cap and is
-// held at the cap, and once it ends its peak is in the log.
+// held at the cap, the machine's report holds what it uses, and once it
+// ends its peak is in the log.
 func TestIntegrationCapsHoldAStepAtItsCap(t *testing.T) {
 	w := newCapsWorld(t, new(atomic.Bool))
 	step, out := w.startStep(t)
@@ -234,6 +254,10 @@ func TestIntegrationCapsHoldAStepAtItsCap(t *testing.T) {
 	}
 	if most > capTestMemory+capTestMemory/4 {
 		t.Errorf("the step used %d bytes, over its cap of %d", most, capTestMemory)
+	}
+	// It holds plain memory, not caches, so its reported use is near the cap.
+	if n := w.reported(t); n < capTestMemory/2 || n > capTestMemory+capTestMemory/4 {
+		t.Errorf("the machine reports that the step uses %d bytes, want near its cap of %d", n, capTestMemory)
 	}
 	// Where the machine has swap, the step may still reach all it asked
 	// for, swapped out: what it holds in memory stays at the cap.

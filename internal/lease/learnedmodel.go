@@ -201,12 +201,12 @@ func (v *View) noteExplored(class string, explored bool) {
 	v.explored[class] = last[max(0, len(last)-(exploreOver-1)):]
 }
 
-// quotaLeft reports whether the account called name was reported and has
-// every quota left at now.
+// quotaLeft reports whether the account called name was reported, is not for
+// the broker's own calls alone, and has every quota left at now.
 func (v *View) quotaLeft(name string, now time.Time) bool {
 	for _, a := range v.resources.Accounts() {
 		if a.Name == name {
-			return !slices.ContainsFunc(a.Quotas, func(q resource.Quota) bool { return q.Room() == 0 && (now.IsZero() || now.Before(q.ResetsAt)) })
+			return !a.BrokerOnly && !slices.ContainsFunc(a.Quotas, func(q resource.Quota) bool { return q.Room() == 0 && (now.IsZero() || now.Before(q.ResetsAt)) })
 		}
 	}
 	return false
