@@ -116,12 +116,21 @@ func answerer(id string, n int) answer.Answerer {
 		Issuer: answer.BrokerIssuer, Subject: fmt.Sprintf("%s/%d", id, n), MaxLevel: blocker.LevelA}
 }
 
+// RuleOf returns the id of the rule that by is, or "" for anyone else.
+func RuleOf(by answer.Answerer) string {
+	id, _, _ := ofAnswerer(answer.Reversed{Kind: by.Kind.String(), Subject: by.Subject})
+	return id
+}
+
 // ofAnswerer returns the rule and version that answerer made was from, or
 // false for anyone else's.
 func ofAnswerer(was answer.Reversed) (id string, n int, ok bool) {
 	id, version, found := strings.Cut(was.Subject, "/")
 	n, err := strconv.Atoi(version)
-	return id, n, was.Kind == answer.Rule.String() && found && err == nil
+	if was.Kind != answer.Rule.String() || !found || err != nil {
+		return "", 0, false
+	}
+	return id, n, true
 }
 
 // Sweep answers customer c's open blockers of level A that a rule in force

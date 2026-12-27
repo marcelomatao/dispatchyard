@@ -17,11 +17,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
+	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/judgment"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
@@ -45,6 +47,7 @@ const (
 	schemaVersion = 1
 	eventSource   = "/erase"
 	maxName       = 256
+	notesPrefix   = "notes-"
 )
 
 // Keys destroys the keys of what is removed; a *sealing.Keyring does.
@@ -125,6 +128,35 @@ func (s *Service) Customer(ctx context.Context, by string, c eventlog.CustomerID
 	delete(s.destroyed, c)
 	s.mu.Unlock()
 	return s.Finish(ctx, c)
+}
+
+// Copies returns the ids of customer c's other records that the log ties to
+// record and that may repeat what it says, without those removed: the rules
+// proposed from the answers to a blocker, the blockers that a rule answered,
+// with its reason, and the other versions of the notes. What a person or an
+// agent wrote elsewhere in words of their own is in none of these.
+func (s *Service) Copies(ctx context.Context, c eventlog.CustomerID, record string) ([]string, error) {
+	var out []string
+	err := s.logs.Read(ctx, c, func(v *view) error {
+		if v.Destroyed {
+			return nil
+		}
+		out = slices.Clone(v.Copies[record])
+		if strings.HasPrefix(record, notesPrefix) {
+			for r := range v.Records {
+				if strings.HasPrefix(r, notesPrefix) && r != record {
+					out = append(out, r)
+				}
+			}
+		}
+		out = slices.DeleteFunc(out, func(r string) bool { return slices.Contains(v.Removed, r) })
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("erase: read the log: %w", err)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // log appends the event that what decides on, if any, after a look that the
@@ -226,13 +258,16 @@ type removedData struct {
 // view is which records a customer's log has, and which were removed. It is
 // a views.View.
 type view struct {
-	Any       bool            `json:"any"`
-	Records   map[string]bool `json:"records"`
-	Removed   []string        `json:"removed"`
-	Destroyed bool            `json:"destroyed"`
+	Any     bool            `json:"any"`
+	Records map[string]bool `json:"records"`
+	// Copies are the records made from another one, by its id, but for the
+	// notes'.
+	Copies    map[string][]string `json:"copies"`
+	Removed   []string            `json:"removed"`
+	Destroyed bool                `json:"destroyed"`
 }
 
-func newView() *view { return &view{Records: map[string]bool{}} }
+func newView() *view { return &view{Records: map[string]bool{}, Copies: map[string][]string{}} }
 
 // Apply is views.View's.
 func (v *view) Apply(e eventlog.Event) error {
@@ -241,10 +276,11 @@ func (v *view) Apply(e eventlog.Event) error {
 		BlockerID string `json:"blocker_id"`
 		RuleID    string `json:"rule_id"`
 		Version   int    `json:"version"`
-		removedData
+		// Answers are the blockers that a rule was proposed from.
+		Answers []string `json:"answers"`
 	}
 	switch e.Type {
-	case blocker.RaisedType, rules.ProposedType, judgment.NotesType, sealing.RecordRemovedType:
+	case blocker.RaisedType, rules.ProposedType, judgment.NotesType:
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return fmt.Errorf("erase: %s at %d: %w", e.Type, e.Seq, err)
 		}
@@ -254,10 +290,22 @@ func (v *view) Apply(e eventlog.Event) error {
 		v.Records[d.BlockerID] = true
 	case rules.ProposedType:
 		v.Records[d.RuleID] = true
+		for _, b := range d.Answers {
+			v.Copies[b] = append(v.Copies[b], d.RuleID)
+		}
+	case answer.RecordedType, answer.ReversedType:
+		// One that does not decode only lacks a line in Copies.
+		if b, by, err := answer.GivenBy(e); err == nil && rules.RuleOf(by) != "" {
+			v.Copies[rules.RuleOf(by)] = append(v.Copies[rules.RuleOf(by)], b)
+		}
 	case judgment.NotesType:
-		v.Records[fmt.Sprintf("notes-%d", d.Version)] = true
+		v.Records[notesPrefix+strconv.Itoa(d.Version)] = true
 	case sealing.RecordRemovedType:
-		v.Removed = append(v.Removed, d.Record)
+		r, err := sealing.RemovedRecord(e)
+		if err != nil {
+			return fmt.Errorf("erase: %w", err)
+		}
+		v.Removed = append(v.Removed, r)
 	case sealing.KeyDestroyedType:
 		v.Destroyed = true
 	}

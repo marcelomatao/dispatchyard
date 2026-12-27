@@ -6,12 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog/storetest"
+	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
 	"github.com/marcelomatao/dispatchyard/internal/move"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
@@ -141,6 +144,19 @@ func TestLogRemove(t *testing.T) {
 	}
 	if err := open(ids[1]); err != nil {
 		t.Errorf("the other: %v", err)
+	}
+	if strings.Contains(out, "may repeat") {
+		t.Errorf("a blocker with no copies: %s", out)
+	}
+	ana := role.NewIdentity("ana@example.test", role.LevelD, role.Operator).WithSignIn(role.SignIn{Method: role.SignInOIDC, Issuer: "https://id.example.test", Subject: "ana", At: time.Now()})
+	notes := judgment.NewNotesService(b.Log, b.Keys, nil)
+	for i, text := range []string{"Ask Maria.", "Ask Maria first."} {
+		if err := notes.Write(t.Context(), ana, "shop", i, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out, stderr = runCLI(t, "log", "remove", "--data-dir", dir, "--customer", "shop", "--record", "notes-2", "--by", "ana"); code != 0 || !strings.Contains(out, "may repeat what it says, and still open. Remove those that do:\n  notes-1\n") {
+		t.Errorf("notes with an older version: exit %d, %s%s", code, out, stderr)
 	}
 	for name, tc := range map[string]struct {
 		args []string

@@ -381,3 +381,20 @@ func TestReversalsCountOnlyAgainstTheRulesOwnAnswers(t *testing.T) {
 		}
 	}
 }
+
+// RuleOf names the rule that an answer is from, and nobody else.
+func TestRuleOf(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	bl := b.raise(t, "acme", nil)
+	if ok, err := b.byRule.Answer(t.Context(), bl); !ok || err != nil {
+		t.Fatalf("Answer = %v, %v", ok, err)
+	}
+	rec, _ := b.answered(t, bl)
+	if got := rules.RuleOf(rec.Answer.By); got != id {
+		t.Errorf("RuleOf = %q, want %q", got, id)
+	}
+	if got := rules.RuleOf(ana); got != "" {
+		t.Errorf("RuleOf a person = %q", got)
+	}
+}

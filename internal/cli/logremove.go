@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/marcelomatao/dispatchyard/internal/erase"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -64,5 +65,15 @@ func (fl moveFlags) remove(ctx context.Context, stdout, stderr io.Writer) error 
 		return fmt.Errorf("check the log: %w", err)
 	}
 	printf(stdout, "Removed %s of customer %q. The log is sound, with %d events.\nDelete the backups of the keys made before now: they still open it.\n", what, c, head.Seq)
+	if fl.all {
+		return nil
+	}
+	copies, err := s.Copies(ctx, c, fl.record)
+	if err != nil {
+		return err
+	}
+	if len(copies) > 0 {
+		printf(stdout, "These records may repeat what it says, and still open. Remove those that do:\n  %s\n", strings.Join(copies, "\n  "))
+	}
 	return nil
 }
