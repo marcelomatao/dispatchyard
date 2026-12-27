@@ -53,7 +53,7 @@ func (v *View) waits(l Lease, now time.Time) bool {
 func (v *View) toSpare(use func(account string) bool, now time.Time) map[string]float64 {
 	spare, went := map[string]float64{}, v.lastHeldBack()
 	for _, a := range v.resources.Accounts() {
-		if !use(a.Name) {
+		if a.BrokerOnly || !use(a.Name) {
 			continue
 		}
 		left := math.Inf(1)

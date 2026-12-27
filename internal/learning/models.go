@@ -53,6 +53,11 @@ type call struct {
 	high, failed bool
 }
 
+// ReadLog is Reader's.
+func (m *Models) ReadLog(ctx context.Context, c eventlog.CustomerID) error {
+	return readLog(ctx, c, m.leases, m.values)
+}
+
 // Learn is Loop's.
 func (m *Models) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	classes := map[string]map[string][]call{} // by class, and by what a record is about
