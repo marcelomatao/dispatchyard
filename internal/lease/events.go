@@ -25,6 +25,7 @@ const (
 	// step's cap. For a model call whose model the broker chose, "model" is
 	// it, and "explored" is true when it is another than the best, to learn
 	// how it does.
+	// "queue" is true when the machine is a queue of another scheduler's.
 	TypeGranted = "dev.dispatchyard.lease.granted"
 	// TypeStarted: {"lease_id"}, the step started under the grant.
 	TypeStarted = "dev.dispatchyard.lease.started"
@@ -60,7 +61,8 @@ const (
 	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
 	// running lease's step runs in on its machine, by the uid the cluster
 	// gave it, as the runner that made it says: the pod its node agent
-	// holds at the lease's memory.
+	// holds at the lease's memory. For a lease that holds a queue, "node" is
+	// the node the pod is on.
 	TypePlaced = "dev.dispatchyard.lease.placed"
 )
 
