@@ -44,7 +44,7 @@ type Reader interface {
 }
 
 // Every loop reads its log before its batch.
-var _ = []Reader{(*Sizes)(nil), (*Placement)(nil)}
+var _ = []Reader{(*Sizes)(nil), (*Placement)(nil), (*Quota)(nil)}
 
 // readLog reads customer c's log up to its end into the views of leases and
 // values.
@@ -52,6 +52,10 @@ func readLog(ctx context.Context, c eventlog.CustomerID, leases *lease.Service, 
 	if err := leases.Read(ctx, c, func(*lease.View) {}); err != nil {
 		return fmt.Errorf("learning: read the leases: %w", err)
 	}
+	return readValues(ctx, c, values)
+}
+
+func readValues(ctx context.Context, c eventlog.CustomerID, values *learned.Service) error {
 	if err := values.Read(ctx, c, func(*learned.View) {}); err != nil {
 		return fmt.Errorf("learning: read the values: %w", err)
 	}

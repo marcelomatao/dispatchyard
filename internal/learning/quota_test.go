@@ -140,3 +140,38 @@ func TestTimeWithoutAReportIsTimeWithoutUse(t *testing.T) {
 	now = now.Add(24 * time.Hour)
 	rate("nothing used for a day again, though the limit is far larger", 0)
 }
+
+// An account that is gone leaves no reports behind, so one of its name that
+// comes later starts anew.
+func TestAnAccountThatIsGoneIsForgotten(t *testing.T) {
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	clock, store := func() time.Time { return now }, memory.New()
+	accounts, loop := resource.NewService(store, clock), NewQuota(store, clock)
+	left := func() (n int) {
+		t.Helper()
+		if err := loop.ReadLog(t.Context(), acme); err != nil {
+			t.Fatal(err)
+		}
+		if err := loop.usage.Read(t.Context(), acme, func(v *usageView) error { n = len(v.Samples); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	report := func(a resource.Account) {
+		t.Helper()
+		a.Provider = "anthropic"
+		if err := accounts.ReportAccount(t.Context(), acme, "plugin:accounts", a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokens := []resource.Quota{{Name: "tokens", Limit: 10, ResetsAt: now.Add(time.Hour)}}
+	report(resource.Account{Name: "claude", Quotas: tokens})
+	report(resource.Account{Name: "claude-2", Quotas: tokens})
+	if n := left(); n != 2 {
+		t.Fatalf("%d quotas are kept, want 2", n)
+	}
+	report(resource.Account{Name: "claude", Gone: true})
+	if n := left(); n != 1 {
+		t.Errorf("%d quotas are kept, want claude-2's alone", n)
+	}
+}

@@ -52,6 +52,9 @@ func (v *View) waits(l Lease, now time.Time) bool {
 func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
 	best, most, went := "", spareEnough, v.lastHeldBack()
 	for _, a := range v.resources.Accounts() {
+		if a.BrokerOnly {
+			continue
+		}
 		spare := math.Inf(1)
 		for _, q := range a.Quotas {
 			if !now.Before(q.ResetsAt) {
