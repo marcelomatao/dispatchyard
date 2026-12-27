@@ -29,6 +29,9 @@
 </header>
 <main{{with .Live}} data-live-url="{{.}}"{{end}}>
 <h1>{{.Title}}</h1>
+{{- if .Live}}
+<p id="stale" class="error" role="status" hidden>This page is not kept up to date right now. If this stays, reload it; you may need to sign in again.</p>
+{{- end}}
 {{template "content" .}}
 </main>
 </body>

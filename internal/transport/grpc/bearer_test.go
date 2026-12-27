@@ -24,6 +24,7 @@ func (f fakeTokens) VerifyIDToken(_ context.Context, raw string) (oidc.Session, 
 	return oidc.Session{
 		Subject: "u-ana", Issuer: "https://idp.example.test", Email: "ana@example.test",
 		EmailVerified: true, Groups: []string{"ops", "unmapped"}, AuthTime: f.signedIn,
+		ExpiresAt: f.signedIn.Add(time.Hour),
 	}, nil
 }
 
@@ -73,7 +74,7 @@ func TestBearer(t *testing.T) {
 				t.Errorf("identity = %q with roles %v up to %v", id.Name, id.Roles(), id.MaxLevel())
 			}
 			in, _ := id.SignIn()
-			want := role.SignIn{Method: role.SignInOIDC, Issuer: "https://idp.example.test", Subject: "u-ana", At: signedIn}
+			want := role.SignIn{Method: role.SignInOIDC, Issuer: "https://idp.example.test", Subject: "u-ana", At: signedIn, Expires: signedIn.Add(time.Hour)}
 			if in != want {
 				t.Errorf("SignIn() = %+v, want %+v", in, want)
 			}

@@ -33,7 +33,9 @@ func ContextWithSession(ctx context.Context, s Session) context.Context {
 
 // RequireSignIn calls next with the person's session in the request's
 // context (see SessionFrom). Without a live session it sends a GET or HEAD
-// to sign in and come back, and answers any other method 401.
+// to sign in and come back, and answers any other method 401. A page's event
+// stream is answered 401 too, since it cannot show a sign-in page, and does
+// not count as use of the session, since the browser opens it by itself.
 func (a *Auth) RequireSignIn(next http.Handler) http.Handler {
 	return a.RequireFreshSignIn(0, next)
 }
@@ -54,7 +56,7 @@ func (a *Auth) RequireFreshSignIn(maxAge time.Duration, next http.Handler) http.
 			return
 		}
 		noStore(w)
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead || isStream(r) {
 			page(w, http.StatusUnauthorized, msgSignIn)
 			return
 		}
@@ -62,8 +64,11 @@ func (a *Auth) RequireFreshSignIn(maxAge time.Duration, next http.Handler) http.
 	})
 }
 
+// isStream reports whether r is a browser's EventSource opening a stream.
+func isStream(r *http.Request) bool { return r.Header.Get("Accept") == "text/event-stream" }
+
 // current returns the live session the request's cookie names, after
-// marking it used.
+// marking it used, unless r opens an event stream.
 func (a *Auth) current(r *http.Request) (Session, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
@@ -85,6 +90,10 @@ func (a *Auth) current(r *http.Request) (Session, bool) {
 			a.log.ErrorContext(ctx, "expired session not deleted", "err", err)
 		}
 		return Session{}, false
+	}
+	if isStream(r) {
+		s.ExpiresAt = a.expiry(s)
+		return s, true
 	}
 	s.LastSeen = now
 	s.ExpiresAt = a.expiry(s)

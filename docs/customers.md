@@ -6,6 +6,9 @@ apart, how to say who may see what, and when a customer should have a broker of 
 
 ## What is kept apart
 
+A customer's id is 1 to 63 lower-case letters, digits and hyphens, starting with a letter and not
+ending with a hyphen. The files that name customers are refused with any other.
+
 Each customer has a log of its own, and everything the broker knows is read from that log:
 agents, blockers, answers, leases, machines, rules and what was learned. The texts in it are
 sealed with a key of the customer's own. An agent belongs to the one customer that the agents
@@ -33,8 +36,8 @@ other customer the broker refuses them, whether it exists or not, and the board 
 `dispatchyard customers list` show them acme alone. Someone in several groups holds, for each
 customer, what all of them give there.
 
-An empty list is refused when the broker starts, so that it can't read as every customer. Only an
-admin of every customer may create one.
+When `customers` is given, it names one or more: the broker does not start with an empty list or
+`null` there. Only an admin of every customer may create one.
 
 In the Helm chart, the same entries go in `roles.groups`.
 
