@@ -6,6 +6,9 @@ apart, how to say who may see what, and when a customer should have a broker of 
 
 ## What is kept apart
 
+A customer's id is 1 to 63 lower-case letters, digits and hyphens, starting with a letter and not
+ending with a hyphen. The files that name customers are refused with any other.
+
 Each customer has a log of its own, and everything the broker knows is read from that log:
 agents, blockers, answers, leases, machines, rules and what was learned. The texts in it are
 sealed with a key of the customer's own. An agent belongs to the one customer that the agents

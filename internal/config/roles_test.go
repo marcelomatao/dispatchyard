@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +61,12 @@ func TestLoadRolesOfSomeCustomers(t *testing.T) {
 	} {
 		if _, err := LoadRoles(writeFile(t, `{"groups": [{"group": "g", "roles": ["viewer"], "customers": `+customers+`}]}`)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)
+		}
+	}
+	for _, c := range []string{"*", "Acme", "acme,globex", "_customers"} {
+		_, err := LoadRoles(writeFile(t, `{"groups": [{"group": "g", "roles": ["viewer"], "customers": ["acme", "`+c+`"]}]}`))
+		if want := fmt.Sprintf("group 1: customers: id 2 %q is not a customer's id", c); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want ErrInvalid with %q", c, err, want)
 		}
 	}
 }

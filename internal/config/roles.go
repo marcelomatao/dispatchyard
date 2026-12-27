@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
-	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 )
 
@@ -47,7 +45,8 @@ type rolesFile struct {
 // keys "group" (the name in the provider's groups claim, matched exactly),
 // "roles" (any of "viewer", "operator", "admin" and "auditor") and, for an
 // operator group only, "max_level" (the highest level its members answer,
-// "A" to "D"). "customers", a list of customers' ids, makes the roles count
+// "A" to "D"). "customers", a list of customers' ids (see
+// customer.ValidID), makes the roles count
 // for those alone, and may not be null or empty; without the key they count
 // for every customer. Keys, roles and levels match exactly, case included,
 // and anything unknown is an error. The file is used whole or not at all:
@@ -124,9 +123,9 @@ func parseGrant(p *problems, where string, g groupGrant) role.Grant {
 		p.invalidf("%s: customers names none: name some, or leave the key out for every customer", where)
 	}
 	out.Customers = g.Customers.ids
-	for _, c := range out.Customers {
-		if c != strings.TrimSpace(c) || len(c) > eventlog.MaxFieldSize {
-			p.invalidf("%s: customers: %q is not a customer's id", where, c)
+	for i, c := range out.Customers {
+		if msg := badCustomer(c); msg != "" {
+			p.invalidf("%s: customers: id %d %s", where, i+1, msg)
 		}
 	}
 	return out
