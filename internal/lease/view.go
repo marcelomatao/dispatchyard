@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
@@ -59,6 +60,9 @@ type Lease struct {
 	// or said how it went, or else released: zero until then.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
+	// EndSeenAt is when its machine's node agent or its runner first said
+	// that its step had ended: zero while only its agent did.
+	EndSeenAt time.Time `json:"end_seen_at,omitzero"`
 	// Outcome is Succeeded or Failed, once known.
 	Outcome string `json:"outcome,omitempty"`
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
@@ -204,6 +208,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		l.Peak = &d.PeakMemoryBytes
 		l.ended(e.Time)
+		l.endSeen(e.Time)
 	case TypeOutcome:
 		var d outcomeData
 		if err := decode(e, &d); err != nil {
@@ -215,6 +220,9 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		l.Outcome = d.Outcome
 		l.ended(e.Time)
+		if strings.HasPrefix(e.Actor, runnerActor) {
+			l.endSeen(e.Time)
+		}
 	case TypePlaced:
 		var d placedData
 		if err := decode(e, &d); err != nil {
@@ -254,6 +262,14 @@ func (v *View) Apply(e eventlog.Event) error {
 func (l *Lease) ended(at time.Time) {
 	if l.EndedAt.IsZero() && !l.StartedAt.IsZero() {
 		l.EndedAt = at
+	}
+}
+
+// endSeen notes when l's step ended, by the first event of its node agent or
+// its runner that says so.
+func (l *Lease) endSeen(at time.Time) {
+	if l.EndSeenAt.IsZero() && !l.StartedAt.IsZero() {
+		l.EndSeenAt = at
 	}
 }
 
