@@ -63,7 +63,8 @@ again, so that it gets steps and is measured anew.
 ## When model calls that can wait go
 
 For each quota of each model account, the broker learns how much is used in an hour,
-from the account's reports of the last day. It takes an hour of reports.
+from the account's reports of the last day. It takes an hour of reports. Time in which
+nothing was used counts too, and after a day of it the rate is 0.
 
 An agent marks a model call as able to wait with `can_wait` in `request_lease`. With
 `learned_quota` in the lease policy file, the broker holds such a call back until an

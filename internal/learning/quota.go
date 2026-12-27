@@ -28,16 +28,21 @@ const (
 )
 
 // Quota learns how much of each account's quotas is used in an hour, from
-// the accounts' reports of the last day.
+// the accounts' reports of the last day. An account reports only what
+// changed, so the time since its last report counts as one of no use.
 type Quota struct {
 	usage  *views.Logs[*usageView]
 	values *learned.Service
+	clock  func() time.Time
 }
 
 // NewQuota returns the loop on store.
 func NewQuota(store eventlog.Store, clock func() time.Time) *Quota {
+	if clock == nil {
+		clock = time.Now
+	}
 	return &Quota{usage: views.NewLogs(store, func() *usageView { return &usageView{Samples: map[string][]sample{}} }),
-		values: learned.NewService(store, clock)}
+		values: learned.NewService(store, clock), clock: clock}
 }
 
 // Name is lease.QuotaLoop.
@@ -45,7 +50,7 @@ func (*Quota) Name() string { return lease.QuotaLoop }
 
 // Learn is Loop's.
 func (q *Quota) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
-	samples := map[string][]sample{}
+	samples, at := map[string][]sample{}, q.clock()
 	if err := q.usage.Read(ctx, c, func(v *usageView) error {
 		for k, s := range v.Samples {
 			samples[k] = slices.Clone(s)
@@ -60,17 +65,17 @@ func (q *Quota) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 			account, quota, _ := strings.Cut(k, "\x00")
 			known, _ := v.Of(lease.QuotaLoop, lease.RateOf(account, quota)...)
 			ss := slices.DeleteFunc(samples[k], func(s sample) bool { return !s.At.After(known.RolledBackAt) })
-			rate, ok := rateOf(ss)
+			rate, over, ok := rateOf(ss, at)
 			if !ok {
 				continue
 			}
 			var was lease.Rate
 			if now, ok := known.Now(); ok && json.Unmarshal(now.Data, &was) == nil &&
-				math.Abs(was.AnHour-rate) < rateMoves*float64(ss[len(ss)-1].Limit) {
+				math.Abs(was.AnHour-rate) < rateMoves*float64(ss[len(ss)-1].Limit) && (rate > 0 || was.AnHour == 0) {
 				continue
 			}
 			out = append(out, learned.New{Of: lease.RateOf(account, quota), Data: lease.Rate{AnHour: rate}, Runs: len(ss), After: known.Last,
-				RolledBackAt: known.RolledBackAt, Why: fmt.Sprintf("what the account's reports of the last %.0f hours used", ss[len(ss)-1].At.Sub(ss[0].At).Hours())})
+				RolledBackAt: known.RolledBackAt, Why: fmt.Sprintf("what the account's reports of the last %.0f hours used", over.Hours())})
 		}
 	}); err != nil {
 		return 0, fmt.Errorf("quota: read the values: %w", err)
@@ -81,11 +86,17 @@ func (q *Quota) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	return q.values.Put(ctx, c, lease.QuotaLoop, out)
 }
 
-// rateOf is how much of a quota is used in an hour, from its reports ss in
-// order, once there are enough.
-func rateOf(ss []sample) (float64, bool) {
-	if len(ss) < MinRuns || ss[len(ss)-1].At.Sub(ss[0].At) < usageLeast {
-		return 0, false
+// rateOf is how much of a quota was used in an hour in the time up to now that
+// its reports ss, in order, cover, a day at most, and how long that is. ok is
+// false until there are enough: a whole day, or MinRuns over usageLeast.
+func rateOf(ss []sample, now time.Time) (rate float64, over time.Duration, ok bool) {
+	ss = lastDay(ss, now)
+	if len(ss) == 0 {
+		return 0, 0, false
+	}
+	over = min(now.Sub(ss[0].At), usageKept)
+	if over < usageKept && (len(ss) < MinRuns || over < usageLeast) {
+		return 0, 0, false
 	}
 	used := 0.0
 	for i, s := range ss[1:] {
@@ -97,7 +108,17 @@ func rateOf(ss []sample) (float64, bool) {
 			used += float64(s.Used - before.Used)
 		}
 	}
-	return math.Round(used/ss[len(ss)-1].At.Sub(ss[0].At).Hours()*100) / 100, true
+	return math.Round(used/over.Hours()*100) / 100, over, true
+}
+
+// lastDay is ss without the reports older than a day at now but the last of
+// them, which says what was used when the day began.
+func lastDay(ss []sample, now time.Time) []sample {
+	i := 0
+	for i+1 < len(ss) && now.Sub(ss[i+1].At) >= usageKept {
+		i++
+	}
+	return ss[i:]
 }
 
 // sample is one report of a quota.
@@ -108,8 +129,8 @@ type sample struct {
 	Limit    uint64    `json:"limit"`
 }
 
-// usageView keeps the last day's reports of each quota, by account and
-// quota, oldest first. It is a views.View.
+// usageView keeps the last day's reports of each quota and the one before
+// them, by account and quota, oldest first. It is a views.View.
 type usageView struct {
 	Samples map[string][]sample `json:"samples"`
 }
@@ -126,7 +147,7 @@ func (v *usageView) Apply(e eventlog.Event) error {
 	for _, q := range a.Quotas {
 		k := a.Name + "\x00" + q.Name
 		ss := append(v.Samples[k], sample{At: e.Time.UTC(), ResetsAt: q.ResetsAt, Used: q.Used, Limit: q.Limit})
-		v.Samples[k] = slices.DeleteFunc(ss, func(s sample) bool { return e.Time.Sub(s.At) > usageKept })
+		v.Samples[k] = lastDay(ss, e.Time)
 	}
 	return nil
 }
