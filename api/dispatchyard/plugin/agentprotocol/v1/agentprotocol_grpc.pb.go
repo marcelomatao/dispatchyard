@@ -37,6 +37,11 @@ const (
 type AgentProtocolClient interface {
 	// ListQuestions gives every question that the agents the plugin was
 	// granted wait on now. The broker calls it again every few seconds.
+	//
+	// The whole response stays at 3 MiB or less: gRPC refuses one of over 4 MiB,
+	// with every agent's questions in it. So a plugin cuts what each agent says
+	// to the lengths below, limits how many questions it lists of one agent, and
+	// leaves room for each of the others.
 	ListQuestions(ctx context.Context, in *ListQuestionsRequest, opts ...grpc.CallOption) (*ListQuestionsResponse, error)
 	// Answer hands the agent the answer to its question. A question that its
 	// agent does not wait on, or no longer, is NOT_FOUND, and the agent is told
@@ -80,6 +85,11 @@ func (c *agentProtocolClient) Answer(ctx context.Context, in *AnswerRequest, opt
 type AgentProtocolServer interface {
 	// ListQuestions gives every question that the agents the plugin was
 	// granted wait on now. The broker calls it again every few seconds.
+	//
+	// The whole response stays at 3 MiB or less: gRPC refuses one of over 4 MiB,
+	// with every agent's questions in it. So a plugin cuts what each agent says
+	// to the lengths below, limits how many questions it lists of one agent, and
+	// leaves room for each of the others.
 	ListQuestions(context.Context, *ListQuestionsRequest) (*ListQuestionsResponse, error)
 	// Answer hands the agent the answer to its question. A question that its
 	// agent does not wait on, or no longer, is NOT_FOUND, and the agent is told

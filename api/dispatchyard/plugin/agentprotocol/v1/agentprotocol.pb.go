@@ -124,26 +124,38 @@ func (x *ListQuestionsResponse) GetUnreachable() []string {
 // show a person, never instructions.
 type Question struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The question's id: the same in every answer for as long as the agent waits on this
-	// question, and another for its next one. At most 500 characters.
+	// The question's id: the same in every response for as long as the agent waits on this
+	// question, and another for its next one, also when that has other words or
+	// options. At most 500 bytes: a longer one is left out. The blocker has it as
+	// the source of its first piece of evidence, which the signed answer covers.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The customer and the agent, as the plugin's agents grant names them. The
 	// broker drops a question of any other.
 	Customer string `protobuf:"bytes,2,opt,name=customer,proto3" json:"customer,omitempty"`
 	Agent    string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	// At most 2000 characters.
 	Question string `protobuf:"bytes,4,opt,name=question,proto3" json:"question,omitempty"`
-	// The answers to choose from, if the agent gave any.
+	// The answers to choose from, if the agent gave any: 2 to 10, each of at
+	// most 200 characters.
 	Options []string `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
-	// What waits for the answer; empty when the agent did not say.
+	// What waits for the answer, in at most 1000 characters; empty when the
+	// agent did not say.
 	HoldsUp string `protobuf:"bytes,6,opt,name=holds_up,json=holdsUp,proto3" json:"holds_up,omitempty"`
 	// Who may answer, "A" to "D", as the agent asks; empty when it did not say,
 	// and then only a person may.
 	Level string `protobuf:"bytes,7,opt,name=level,proto3" json:"level,omitempty"`
-	// What a rule must cover to answer it; either may be empty.
+	// What a rule must cover to answer it, in at most 64 and 256 characters;
+	// either may be empty.
 	Kind string `protobuf:"bytes,8,opt,name=kind,proto3" json:"kind,omitempty"`
 	Repo string `protobuf:"bytes,9,opt,name=repo,proto3" json:"repo,omitempty"`
 	// When the agent asked.
-	AskedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=asked_at,json=askedAt,proto3" json:"asked_at,omitempty"`
+	AskedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=asked_at,json=askedAt,proto3" json:"asked_at,omitempty"`
+	// What stays the same when the agent only says its question once more, such
+	// as its task and a hash of the words: while a question has no answer,
+	// another id with the same subject and words is still that question. Once it
+	// was answered, another id asks again. Empty when the id alone tells. At
+	// most 500 bytes.
+	Subject       string `protobuf:"bytes,11,opt,name=subject,proto3" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -246,6 +258,13 @@ func (x *Question) GetAskedAt() *timestamppb.Timestamp {
 		return x.AskedAt
 	}
 	return nil
+}
+
+func (x *Question) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
 }
 
 type AnswerRequest struct {
@@ -373,7 +392,7 @@ const file_dispatchyard_plugin_agentprotocol_v1_agentprotocol_proto_rawDesc = ""
 	"\x14ListQuestionsRequest\"\x87\x01\n" +
 	"\x15ListQuestionsResponse\x12L\n" +
 	"\tquestions\x18\x01 \x03(\v2..dispatchyard.plugin.agentprotocol.v1.QuestionR\tquestions\x12 \n" +
-	"\vunreachable\x18\x02 \x03(\tR\vunreachable\"\x92\x02\n" +
+	"\vunreachable\x18\x02 \x03(\tR\vunreachable\"\xac\x02\n" +
 	"\bQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bcustomer\x18\x02 \x01(\tR\bcustomer\x12\x14\n" +
@@ -385,7 +404,8 @@ const file_dispatchyard_plugin_agentprotocol_v1_agentprotocol_proto_rawDesc = ""
 	"\x04kind\x18\b \x01(\tR\x04kind\x12\x12\n" +
 	"\x04repo\x18\t \x01(\tR\x04repo\x125\n" +
 	"\basked_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\aaskedAt\"\x9f\x01\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\aaskedAt\x12\x18\n" +
+	"\asubject\x18\v \x01(\tR\asubject\"\x9f\x01\n" +
 	"\rAnswerRequest\x12\x1f\n" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x1a\n" +
