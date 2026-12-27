@@ -217,6 +217,9 @@ func (b *Bridge) Sync(ctx context.Context) error {
 	}
 	// The new ones come last, once it is known how many are open.
 	for _, w := range raise {
+		if r.down[w.who()] {
+			continue // how many it has open was not counted to the end
+		}
 		if err := r.start(ctx, w.key, w.q); err != nil {
 			errs = append(errs, fmt.Errorf("agentproto: a question of %s: %w", w.who(), err))
 		}
