@@ -34,7 +34,7 @@ type Loop interface {
 
 // All returns every loop on store, for brokers whose lease policy is policy.
 func All(store eventlog.Store, clock func() time.Time, policy lease.Policy) []Loop {
-	return []Loop{NewSizes(store, clock, policy), NewPlacement(store, clock), NewQuota(store, clock), NewModels(store, clock), NewChanges(store, clock)}
+	return []Loop{NewSizes(store, clock, policy), NewPlacement(store, clock), NewQuota(store, clock), NewModels(store, clock, policy), NewChanges(store, clock)}
 }
 
 // Options configure Start.

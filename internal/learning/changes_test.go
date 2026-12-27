@@ -2,6 +2,8 @@ package learning
 
 import (
 	"encoding/json"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/marcelomatao/dispatchyard/internal/learned"
@@ -71,5 +73,13 @@ func TestUsualChanges(t *testing.T) {
 	claim(1e9, lease.Failed)
 	if n := learn(); n != 0 {
 		t.Errorf("one odd claim changed what is usual: %+v", usual())
+	}
+}
+
+// Sizes as large as a number can be are learned as that, never as less.
+func TestTheLargestChanges(t *testing.T) {
+	cs := slices.Repeat([]change{{lines: math.MaxUint64, accepted: true}}, changesLeast)
+	if u := usual(cs); u != (lease.ChangeUsual{Median: math.MaxUint64, P95: math.MaxUint64, PerAccepted: math.MaxUint64}) {
+		t.Errorf("the usual change: %+v", u)
 	}
 }

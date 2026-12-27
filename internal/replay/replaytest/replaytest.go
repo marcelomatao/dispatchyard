@@ -34,8 +34,8 @@ func Policy() lease.Policy {
 
 // Record writes to store customer c's log of rounds rounds, 10 minutes
 // apart. In each, a test runs that needs about 1 GiB, on one of two machines
-// of which one takes twice as long, and a review is asked of a model, of
-// which the cheap one does better than the evaluation says. Every fortieth
+// of which one takes twice as long, and one of six reviewers asks a review of
+// a model, of which the cheap one does better than the evaluation says. Every fortieth
 // change is large, and only its test fails. A call that can wait is asked for every
 // sixth round. Tokens reset every 5 hours, about half used.
 func Record(t *testing.T, store eventlog.Store, c eventlog.CustomerID, rounds int) {
@@ -51,10 +51,17 @@ func Record(t *testing.T, store eventlog.Store, c eventlog.CustomerID, rounds in
 	}
 	leases := lease.NewService(store, lease.Options{Clock: clock, Policy: Policy()})
 	room := resource.NewService(store, clock)
-	s, err := agentsession.New(store, agentsession.Options{Clock: clock}).
-		Register(ctx, agentsession.Agent{Customer: c, Name: "bot"}, "")
-	must(err)
-	h := lease.Holder{Customer: c, SessionID: s.ID, Agent: "bot", Owner: "ana"}
+	sessions := agentsession.New(store, agentsession.Options{Clock: clock})
+	holder := func(name string) lease.Holder {
+		s, err := sessions.Register(ctx, agentsession.Agent{Customer: c, Name: name}, "")
+		must(err)
+		return lease.Holder{Customer: c, SessionID: s.ID, Agent: name, Owner: "ana"}
+	}
+	h := holder("bot")
+	var reviewers []lease.Holder
+	for i := range 6 {
+		reviewers = append(reviewers, holder(fmt.Sprintf("reviewer-%d", i)))
+	}
 	resets, used := now.Add(5*time.Hour), 0.0
 	for i := range rounds {
 		now = now.Add(9 * time.Minute)
@@ -82,17 +89,18 @@ func Record(t *testing.T, store eventlog.Store, c eventlog.CustomerID, rounds in
 			must(err)
 		}
 
-		l, err := leases.Request(ctx, h, lease.Step{Kind: "model_call", Repo: "shop", Command: "review", TaskClass: Class, Level: "A"}, lease.Amounts{})
+		reviewer := reviewers[i%len(reviewers)]
+		l, err := leases.Request(ctx, reviewer, lease.Step{Kind: "model_call", Repo: "shop", Command: "review", TaskClass: Class, Level: "A"}, lease.Amounts{})
 		must(err)
-		_, err = leases.Start(ctx, c, "agent:bot", l.ID)
+		_, err = leases.Start(ctx, c, "agent:"+reviewer.Agent, l.ID)
 		must(err)
 		outcome := lease.Succeeded
 		if rng.Float64() < map[string]float64{"large": 0.1, "small": 0.05}[l.Model] {
 			outcome = lease.Failed
 		}
-		_, err = leases.Outcome(ctx, h, l.ID, outcome)
+		_, err = leases.Outcome(ctx, reviewer, l.ID, outcome)
 		must(err)
-		_, err = leases.Release(ctx, h, l.ID, lease.Amounts{}, lease.Change{})
+		_, err = leases.Release(ctx, reviewer, l.ID, lease.Amounts{}, lease.Change{})
 		must(err)
 
 		l, err = leases.Request(ctx, h, lease.Step{Kind: "test", Repo: "shop", Command: fmt.Sprintf("make check-%d", i%3)}, lease.Amounts{})

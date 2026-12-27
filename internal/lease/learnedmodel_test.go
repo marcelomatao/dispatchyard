@@ -1,6 +1,7 @@
 package lease
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"testing"
@@ -46,21 +47,46 @@ func TestTheSameCallGetsTheSameModel(t *testing.T) {
 	}
 }
 
-// A call that can wait is held back also when the broker chooses its model.
-func TestACallOfAClassCanWaitToo(t *testing.T) {
-	p := DefaultPolicy()
-	p.LearnedQuota, p.Models = true, map[string]ModelChoice{"review": choiceOf(ModelOption{Account: "a", Model: "m", Cost: 1})}
-	v := newView(p)
-	applyAll(t, v, []eventlog.Event{quotaReport(t, "a", 10, 100, t0.Add(10*time.Hour), t0),
-		learnedOf(t, QuotaLoop, RateOf("a", "tokens"), Rate{AnHour: 50}, t0)})
-	call := leaseOf("l", "x", "model_call", Amounts{})
-	call.Step.TaskClass, call.RequestedAt = "review", t0
-	if d := v.admit(call, t0); d.model != "m" {
-		t.Errorf("a call: %+v", d)
-	}
-	call.Step.CanWait = true
-	if d := v.admit(call, t0); d.reason != reasonWaits {
-		t.Errorf("one that can wait: %+v", d)
+// A call that can wait of a class whose model the broker chooses is held back
+// for quota to spare of the accounts of that class's models alone, and goes
+// to one that has it, though the best model is another account's.
+func TestACallOfAClassWaitsForItsOwnAccounts(t *testing.T) {
+	unsafe := ModelOption{Account: "unsafe", Model: "m", Cost: 1, Unsafe: true}
+	// Each account has used 10 of 100, and quota resets in 10 hours.
+	const none, some, unknown = 50, 5, -1 // used an hour, so what there is to spare
+	for name, tc := range map[string]struct {
+		rates map[string]float64
+		model string // the one it goes to; empty when it waits
+	}{
+		"none of its accounts has any to spare":     {map[string]float64{"best": none, "next": none}, ""},
+		"another account has, that it cannot use":   {map[string]float64{"best": none, "next": none, "other": some, "unsafe": some}, ""},
+		"only the best model's has":                 {map[string]float64{"best": some, "next": none}, "best"},
+		"only the next model's has":                 {map[string]float64{"best": none, "next": some}, "next"},
+		"both have":                                 {map[string]float64{"best": some, "next": some}, "best"},
+		"the use of one is not known":               {map[string]float64{"best": none, "next": unknown}, "best"},
+		"the use of one it cannot use is not known": {map[string]float64{"best": none, "next": some, "other": unknown}, "next"},
+	} {
+		p := DefaultPolicy()
+		p.LearnedQuota, p.Models = true, map[string]ModelChoice{"review": {Models: []ModelOption{unsafe,
+			{Account: "best", Model: "best", Evaluated: Record{Succeeded: 90, Failed: 10}, Cost: 1},
+			{Account: "next", Model: "next", Evaluated: Record{Succeeded: 50, Failed: 50}, Cost: 1}}}}
+		v := newView(p)
+		for account, rate := range tc.rates {
+			events := []eventlog.Event{quotaReport(t, account, 10, 100, t0.Add(10*time.Hour), t0)}
+			if rate >= 0 {
+				events = append(events, learnedOf(t, QuotaLoop, RateOf(account, "tokens"), Rate{AnHour: rate}, t0))
+			}
+			applyAll(t, v, events)
+		}
+		call := leaseOf("l", "x", "model_call", Amounts{})
+		call.Step.TaskClass, call.RequestedAt = "review", t0
+		if d := v.admit(call, t0); d.model != "best" {
+			t.Errorf("%s: a call that does not wait: %+v", name, d)
+		}
+		call.Step.CanWait = true
+		if d := v.admit(call, t0); d.model != tc.model || (d.reason == reasonWaits) != (tc.model == "") {
+			t.Errorf("%s: one that can wait: %+v, want %q", name, d, tc.model)
+		}
 	}
 }
 
@@ -85,6 +111,82 @@ func TestModelChoicesThatCannotBe(t *testing.T) {
 	p.Models = map[string]ModelChoice{"Code Review": choiceOf(good)}
 	if p.Check() == nil {
 		t.Error("a class that is no class passed")
+	}
+}
+
+// The best model for a call of level C or D goes by what was learned of the
+// calls of those levels, and for any other by all of them.
+func TestTheRecordThatACallGoesBy(t *testing.T) {
+	p := DefaultPolicy()
+	p.Models = map[string]ModelChoice{"review": {Learn: true, Models: []ModelOption{
+		{Account: "a", Model: "m1", Evaluated: Record{Succeeded: 9, Failed: 1}, Cost: 1}, {Account: "a", Model: "m2", Evaluated: Record{Succeeded: 8, Failed: 2}, Cost: 1}}}}
+	v := newView(p)
+	applyAll(t, v, []eventlog.Event{quotaReport(t, "a", 1, 100, t0.Add(time.Hour), t0),
+		learnedOf(t, ModelsLoop, RecordOf("review", "a", "m1"), ModelRecord{Record: Record{Failed: 30}, High: Record{Succeeded: 10}}, t0)})
+	for level, want := range map[string]string{"A": "m2", "B": "m2", "": "m2", "C": "m1", "D": "m1"} {
+		call := leaseOf("l", "x", "model_call", Amounts{})
+		call.Step.TaskClass, call.Step.Level = "review", level
+		if d := v.admit(call, t0); d.model != want {
+			t.Errorf("level %q: %+v, want %s", level, d, want)
+		}
+	}
+}
+
+// What the view keeps of the calls that explored says the same as all the
+// leases do, also once restored, and is no longer than what it is a share of.
+func TestExploredCallsAreCountedAsTheLeasesHaveThem(t *testing.T) {
+	v, rng := NewView(), rand.New(rand.NewPCG(4, 2))
+	count := func(class string) (calls, explored int) {
+		var last []Lease
+		for _, l := range v.Leases() {
+			if l.Step.TaskClass == class && l.Model != "" {
+				last = append(last, l)
+			}
+		}
+		last = last[max(0, len(last)-(exploreOver-1)):]
+		for _, l := range last {
+			if l.Explored {
+				explored++
+			}
+		}
+		return len(last), explored
+	}
+	yes := 0
+	for i := range 600 {
+		at := t0.Add(time.Duration(i) * time.Second)
+		id, class := fmt.Sprintf("l%d", i), []string{"review", "summary"}[rng.IntN(2)]
+		step := Step{Kind: "model_call", Repo: "r", Command: "c", TaskClass: class}
+		d := decision{account: "a", model: "m", explored: rng.IntN(8) == 0}
+		if rng.IntN(5) == 0 {
+			d.model, d.explored = "", false // its agent chose
+		}
+		applyAll(t, v, []eventlog.Event{requested(buildBot(), id, step, Amounts{}, "", at), granted(acme, id, d, at.Add(time.Hour), at)})
+		if i == 400 {
+			b, err := v.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			v = NewView()
+			if err := v.Restore(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		calls, explored := count(class)
+		for _, share := range []float64{0, 0.1, 0.12, 0.15, 0.2} {
+			got, want := v.mayExplore(class, share), float64(explored+1) <= share*float64(calls+1)
+			if got != want {
+				t.Fatalf("after %d calls, a share of %v of %s: %v, want %v", i+1, share, class, got, want)
+			}
+			if got {
+				yes++
+			}
+		}
+		if n := len(v.explored[class]); n >= exploreOver {
+			t.Fatalf("%d calls of %s are kept, want under %d", n, class, exploreOver)
+		}
+	}
+	if yes < 300 || yes > 2700 {
+		t.Errorf("%d of 3000 answers were yes: too few or too many to tell anything", yes)
 	}
 }
 

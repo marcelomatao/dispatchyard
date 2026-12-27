@@ -266,7 +266,7 @@ func (r *run) changes(leases []lease.Lease) []Changes {
 		}
 	}
 	for _, l := range leases {
-		c := Changes{Repo: l.Step.Repo, Class: lease.ClassOf(l.Step)}
+		c := Changes{Repo: l.Step.Repo, Class: strings.Join(lease.UsualOf(l.Step)[1:], " ")}
 		if l.Change != nil && l.Outcome != "" {
 			if _, ok := l.Change.Lines(); ok {
 				m := at(classes, key(l))

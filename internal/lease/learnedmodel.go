@@ -15,7 +15,7 @@ import (
 )
 
 // ModelsLoop is the name of the learning loop whose values are how a model
-// did at a class of task: each a Record, about the class, the account and
+// did at a class of task: each a ModelRecord, about the class, the account and
 // the model.
 const ModelsLoop = "models"
 
@@ -29,12 +29,32 @@ type Record struct {
 	Failed    float64 `json:"failed"`
 }
 
+// ModelRecord is how a model's calls of a class went: all of them, and, under
+// High, those of level C and D alone.
+type ModelRecord struct {
+	Record
+	High Record `json:"high,omitzero"`
+}
+
+// Of is the part of r that a choice for a call of level goes by.
+func (r ModelRecord) Of(level string) Record {
+	if HighLevel(level) {
+		return r.High
+	}
+	return r.Record
+}
+
+// HighLevel reports whether level is C or D, whose calls learn only from one
+// another.
+func HighLevel(level string) bool { return level == "C" || level == "D" }
+
 // ModelChoice is what the broker chooses the model of a class of task by:
 // the models that may be chosen, with how each did in the team's own
 // evaluation, which is what the choice starts from.
 type ModelChoice struct {
 	Models []ModelOption
-	// Learn adds how the models' calls went to that evaluation. Without it
+	// Learn adds how the models' calls went to that evaluation, those of
+	// level C and D alone for a call of level C or D. Without it
 	// the choice goes by the evaluation alone, and never tries another model
 	// than the best.
 	Learn bool
@@ -96,6 +116,11 @@ func (c ModelChoice) check(class string) error {
 	return nil
 }
 
+// mayUse reports whether account is that of a model that may be chosen.
+func (c ModelChoice) mayUse(account string) bool {
+	return slices.ContainsFunc(c.Models, func(m ModelOption) bool { return !m.Unsafe && m.Account == account })
+}
+
 // odds is one model that may be chosen now, with the record it is judged by.
 type odds struct {
 	ModelOption
@@ -104,24 +129,24 @@ type odds struct {
 
 // admitModel picks the model, and with it the account, for call l of a class
 // that the policy chooses models for. Among the models whose account has
-// quota left, the best is the one with the least cost for each success, of
+// quota left, and is in spare unless that is nil, the best is the one with the least cost for each success, of
 // those about as likely to succeed as any. A call that may explore draws how
 // likely each is from what is known of it (Thompson sampling), so a model
 // that little is known of is tried now and then. The draw comes from the
 // lease's id: the same lease always gets the same one.
-func (v *View) admitModel(l Lease, c ModelChoice, now time.Time) decision {
+func (v *View) admitModel(l Lease, c ModelChoice, spare map[string]float64, now time.Time) decision {
 	var may []odds
 	for _, m := range c.Models {
-		if m.Unsafe || !v.quotaLeft(m.Account, now) {
+		if _, ok := spare[m.Account]; m.Unsafe || spare != nil && !ok || !v.quotaLeft(m.Account, now) {
 			continue
 		}
 		o := odds{ModelOption: m, record: m.Evaluated}
 		if c.Learn {
 			known, _ := v.learned.Of(ModelsLoop, RecordOf(l.Step.TaskClass, m.Account, m.Model)...)
-			var r Record
+			var r ModelRecord
 			if last, ok := known.Now(); ok && json.Unmarshal(last.Data, &r) == nil {
-				o.record.Succeeded += max(r.Succeeded, 0)
-				o.record.Failed += max(r.Failed, 0)
+				o.record.Succeeded += max(r.Of(l.Step.Level).Succeeded, 0)
+				o.record.Failed += max(r.Of(l.Step.Level).Failed, 0)
 			}
 		}
 		may = append(may, o)
@@ -159,24 +184,21 @@ func pickModel(may []odds, likely func(odds) float64) odds {
 // mayExplore reports whether one more call of class to another model than
 // the best stays within share of its last calls.
 func (v *View) mayExplore(class string, share float64) bool {
-	if share == 0 {
-		return false
-	}
-	var last []Lease
-	for _, l := range v.leases {
-		if l.Step.TaskClass == class && l.Model != "" {
-			last = append(last, *l)
-		}
-	}
-	slices.SortFunc(last, func(a, b Lease) int { return b.GrantedAt.Compare(a.GrantedAt) })
-	last = last[:min(len(last), exploreOver-1)]
-	explored := 1
-	for _, l := range last {
-		if l.Explored {
+	last, explored := v.explored[class], 1
+	for _, e := range last {
+		if e {
 			explored++
 		}
 	}
 	return float64(explored) <= share*float64(len(last)+1)
+}
+
+// noteExplored keeps whether the last call of class that the broker chose
+// the model of was explored, with those of the ones before it that
+// mayExplore counts.
+func (v *View) noteExplored(class string, explored bool) {
+	last := append(v.explored[class], explored)
+	v.explored[class] = last[max(0, len(last)-(exploreOver-1)):]
 }
 
 // quotaLeft reports whether the account called name was reported and has

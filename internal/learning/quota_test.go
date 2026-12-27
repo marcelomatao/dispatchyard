@@ -86,3 +86,57 @@ func TestUsageViewRestores(t *testing.T) {
 		t.Error("restored what is no snapshot")
 	}
 }
+
+// An account that is not used reports nothing: that time lowers its rate, to
+// 0 after a day, however long ago its last report is.
+func TestTimeWithoutAReportIsTimeWithoutUse(t *testing.T) {
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	clock, store := func() time.Time { return now }, memory.New()
+	accounts, values, loop := resource.NewService(store, clock), learned.NewService(store, clock), NewQuota(store, clock)
+	report := func(used, limit uint64) {
+		t.Helper()
+		if err := accounts.ReportAccount(t.Context(), acme, "plugin:accounts", resource.Account{Name: "claude", Provider: "anthropic",
+			Quotas: []resource.Quota{{Name: "tokens", Limit: limit, Used: used, ResetsAt: now.Add(7 * 24 * time.Hour)}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rate := func(when string, want float64) {
+		t.Helper()
+		if _, err := loop.Learn(t.Context(), acme); err != nil {
+			t.Fatal(err)
+		}
+		r := lease.Rate{AnHour: -1}
+		if err := values.Read(t.Context(), acme, func(v *learned.View) {
+			l, _ := v.Of(lease.QuotaLoop, lease.RateOf("claude", "tokens")...)
+			if now, ok := l.Now(); ok {
+				if err := json.Unmarshal(now.Data, &r); err != nil {
+					t.Error(err)
+				}
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if math.Abs(r.AnHour-want) > 1 {
+			t.Errorf("%s: %.0f an hour, want %.0f", when, r.AnHour, want)
+		}
+	}
+	for i := range uint64(MinRuns + 1) {
+		report(i*60, 1900)
+		now = now.Add(time.Minute)
+	}
+	rate("after eleven minutes", -1)
+	now = now.Add(49 * time.Minute)
+	rate("600 used, all in the first of an hour", 600)
+	now = now.Add(5 * time.Hour)
+	rate("600 used in six hours", 100)
+	now = now.Add(18*time.Hour + 10*time.Minute)
+	rate("nothing used for a day", 0)
+	now = now.Add(72 * time.Hour)
+	report(1080, 1900)
+	rate("the first use in three days", 20)
+	now = now.Add(23 * time.Hour)
+	report(1080, 1000000)
+	rate("one use in the last day", 20)
+	now = now.Add(24 * time.Hour)
+	rate("nothing used for a day again, though the limit is far larger", 0)
+}
