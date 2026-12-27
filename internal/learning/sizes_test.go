@@ -34,6 +34,8 @@ type broker struct {
 	values *learned.Service
 	sizes  *Sizes
 	holder lease.Holder
+	// others are the agents that make the runs in turn with holder.
+	others []lease.Holder
 }
 
 func newBroker(t *testing.T) *broker {
@@ -59,11 +61,14 @@ func newBrokerOn(t *testing.T, memory, disk uint64) *broker {
 		Memory: resource.Amount{Total: memory, Free: memory / 10 * 9}, Disk: resource.Amount{Total: disk, Free: disk / 10 * 9}}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := agentsession.New(store, agentsession.Options{Clock: clock}).Register(t.Context(), agentsession.Agent{Customer: acme, Name: "bot"}, "")
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"bot", "other-bot"} {
+		s, err := agentsession.New(store, agentsession.Options{Clock: clock}).Register(t.Context(), agentsession.Agent{Customer: acme, Name: name}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.others = append(b.others, lease.Holder{Customer: acme, SessionID: s.ID, Agent: name, Owner: "ana"})
 	}
-	b.holder = lease.Holder{Customer: acme, SessionID: s.ID, Agent: "bot", Owner: "ana"}
+	b.holder, b.others = b.others[0], b.others[1:]
 	return b
 }
 
@@ -80,6 +85,9 @@ func (b *broker) runMeasured(t *testing.T, s lease.Step, memory, disk uint64,
 ) uint64 {
 	t.Helper()
 	b.now = b.now.Add(time.Second)
+	if len(b.others) > 0 {
+		b.holder, b.others = b.others[0], append(b.others[1:], b.holder)
+	}
 	l, err := b.leases.Request(t.Context(), b.holder, s, lease.Amounts{})
 	if err != nil || l.State != lease.Granted {
 		t.Fatalf("Request = %+v, %v", l, err)
@@ -353,6 +361,28 @@ func TestAFewRunsOnlyRaise(t *testing.T) {
 	}
 	if r, _ := b.size(t, check); r != (lease.Room{MemoryBytes: 12 * gib, DiskBytes: 9 * gib}) {
 		t.Errorf("raised to %+v", r)
+	}
+}
+
+// The runs of one agent alone never bring a size below the floor. With those
+// of a second one they do.
+func TestOneAgentsRunsStayAtTheFloor(t *testing.T) {
+	b := newBroker(t)
+	second := b.others
+	b.others = nil
+	for range MinRuns {
+		b.run(t, check, 600*mib, 0)
+	}
+	b.learn(t)
+	if limit := b.run(t, check, 600*mib, 0); limit != 4*gib {
+		r, v := b.size(t, check)
+		t.Errorf("a cap of %d MiB after one agent's runs: %+v, %q", limit/mib, r, v.Why)
+	}
+	b.others = second
+	b.run(t, check, 600*mib, 0)
+	b.learn(t)
+	if r, _ := b.size(t, check); r.MemoryBytes >= gib {
+		t.Errorf("after a second agent's run: %+v", r)
 	}
 }
 

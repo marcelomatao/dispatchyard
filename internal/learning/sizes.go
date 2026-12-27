@@ -56,6 +56,7 @@ func (*Sizes) Name() string { return lease.SizesLoop }
 
 // run is what one run of a step used.
 type run struct {
+	agent        string
 	granted, at  time.Time
 	memory, disk uint64
 	hit          bool
@@ -105,7 +106,8 @@ func runOf(l lease.Lease) (run, bool) {
 	if l.State != lease.Released || l.Machine == "" || l.Peak == nil || *l.Peak == 0 || l.Room.MemoryBytes == 0 {
 		return run{}, false
 	}
-	r := run{granted: l.GrantedAt, at: l.MovedAt, memory: *l.Peak, disk: l.Used.DiskBytes, caches: !l.PeakWithoutCaches}
+	r := run{agent: l.Agent, granted: l.GrantedAt, at: l.MovedAt,
+		memory: *l.Peak, disk: l.Used.DiskBytes, caches: !l.PeakWithoutCaches}
 	// A step held at its cap is measured a little under it: the caches that
 	// the kernel has not taken back yet are left out. One measured with its
 	// caches may be at its cap for them alone.
@@ -169,10 +171,20 @@ func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Ro
 	size.MemoryBytes = min(roundUp(max(size.MemoryBytes, raised)), most.MemoryBytes)
 	size.DiskBytes = min(roundUp(size.DiskBytes), most.DiskBytes)
 	size = s.policy.Within(of[0], size)
+	if floor := s.policy.Floors[of[0]].MemoryBytes; size.MemoryBytes < floor && oneAgent(rs) {
+		size.MemoryBytes = floor
+		why = fmt.Sprintf("the floor, since one agent alone made the last %d runs", len(rs))
+	}
 	if inForce && near(is.MemoryBytes, size.MemoryBytes) && near(is.DiskBytes, size.DiskBytes) && raised <= is.MemoryBytes {
 		return learned.New{}, false
 	}
 	return learned.New{Of: of, Data: size, Runs: len(rs), Why: why, After: known.Last, RolledBackAt: known.RolledBackAt}, true
+}
+
+// oneAgent reports whether a single agent made all of rs. What one agent
+// runs under a step's name says little of what it takes others.
+func oneAgent(rs []run) bool {
+	return !slices.ContainsFunc(rs, func(r run) bool { return r.agent != rs[0].agent })
 }
 
 // inForce is the size of steps of kind now: the learned one that known has,
