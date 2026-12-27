@@ -96,6 +96,11 @@ func (c ModelChoice) check(class string) error {
 	return nil
 }
 
+// mayUse reports whether account is that of a model that may be chosen.
+func (c ModelChoice) mayUse(account string) bool {
+	return slices.ContainsFunc(c.Models, func(m ModelOption) bool { return !m.Unsafe && m.Account == account })
+}
+
 // odds is one model that may be chosen now, with the record it is judged by.
 type odds struct {
 	ModelOption
@@ -104,15 +109,15 @@ type odds struct {
 
 // admitModel picks the model, and with it the account, for call l of a class
 // that the policy chooses models for. Among the models whose account has
-// quota left, the best is the one with the least cost for each success, of
+// quota left, and is in spare unless that is nil, the best is the one with the least cost for each success, of
 // those about as likely to succeed as any. A call that may explore draws how
 // likely each is from what is known of it (Thompson sampling), so a model
 // that little is known of is tried now and then. The draw comes from the
 // lease's id: the same lease always gets the same one.
-func (v *View) admitModel(l Lease, c ModelChoice, now time.Time) decision {
+func (v *View) admitModel(l Lease, c ModelChoice, spare map[string]float64, now time.Time) decision {
 	var may []odds
 	for _, m := range c.Models {
-		if m.Unsafe || !v.quotaLeft(m.Account, now) {
+		if _, ok := spare[m.Account]; m.Unsafe || spare != nil && !ok || !v.quotaLeft(m.Account, now) {
 			continue
 		}
 		o := odds{ModelOption: m, record: m.Evaluated}

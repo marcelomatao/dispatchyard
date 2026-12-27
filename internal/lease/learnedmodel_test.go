@@ -46,21 +46,46 @@ func TestTheSameCallGetsTheSameModel(t *testing.T) {
 	}
 }
 
-// A call that can wait is held back also when the broker chooses its model.
-func TestACallOfAClassCanWaitToo(t *testing.T) {
-	p := DefaultPolicy()
-	p.LearnedQuota, p.Models = true, map[string]ModelChoice{"review": choiceOf(ModelOption{Account: "a", Model: "m", Cost: 1})}
-	v := newView(p)
-	applyAll(t, v, []eventlog.Event{quotaReport(t, "a", 10, 100, t0.Add(10*time.Hour), t0),
-		learnedOf(t, QuotaLoop, RateOf("a", "tokens"), Rate{AnHour: 50}, t0)})
-	call := leaseOf("l", "x", "model_call", Amounts{})
-	call.Step.TaskClass, call.RequestedAt = "review", t0
-	if d := v.admit(call, t0); d.model != "m" {
-		t.Errorf("a call: %+v", d)
-	}
-	call.Step.CanWait = true
-	if d := v.admit(call, t0); d.reason != reasonWaits {
-		t.Errorf("one that can wait: %+v", d)
+// A call that can wait of a class whose model the broker chooses is held back
+// for quota to spare of the accounts of that class's models alone, and goes
+// to one that has it, though the best model is another account's.
+func TestACallOfAClassWaitsForItsOwnAccounts(t *testing.T) {
+	unsafe := ModelOption{Account: "unsafe", Model: "m", Cost: 1, Unsafe: true}
+	// Each account has used 10 of 100, and quota resets in 10 hours.
+	const none, some, unknown = 50, 5, -1 // used an hour, so what there is to spare
+	for name, tc := range map[string]struct {
+		rates map[string]float64
+		model string // the one it goes to; empty when it waits
+	}{
+		"none of its accounts has any to spare":     {map[string]float64{"best": none, "next": none}, ""},
+		"another account has, that it cannot use":   {map[string]float64{"best": none, "next": none, "other": some, "unsafe": some}, ""},
+		"only the best model's has":                 {map[string]float64{"best": some, "next": none}, "best"},
+		"only the next model's has":                 {map[string]float64{"best": none, "next": some}, "next"},
+		"both have":                                 {map[string]float64{"best": some, "next": some}, "best"},
+		"the use of one is not known":               {map[string]float64{"best": none, "next": unknown}, "best"},
+		"the use of one it cannot use is not known": {map[string]float64{"best": none, "next": some, "other": unknown}, "next"},
+	} {
+		p := DefaultPolicy()
+		p.LearnedQuota, p.Models = true, map[string]ModelChoice{"review": {Models: []ModelOption{unsafe,
+			{Account: "best", Model: "best", Evaluated: Record{Succeeded: 90, Failed: 10}, Cost: 1},
+			{Account: "next", Model: "next", Evaluated: Record{Succeeded: 50, Failed: 50}, Cost: 1}}}}
+		v := newView(p)
+		for account, rate := range tc.rates {
+			events := []eventlog.Event{quotaReport(t, account, 10, 100, t0.Add(10*time.Hour), t0)}
+			if rate >= 0 {
+				events = append(events, learnedOf(t, QuotaLoop, RateOf(account, "tokens"), Rate{AnHour: rate}, t0))
+			}
+			applyAll(t, v, events)
+		}
+		call := leaseOf("l", "x", "model_call", Amounts{})
+		call.Step.TaskClass, call.RequestedAt = "review", t0
+		if d := v.admit(call, t0); d.model != "best" {
+			t.Errorf("%s: a call that does not wait: %+v", name, d)
+		}
+		call.Step.CanWait = true
+		if d := v.admit(call, t0); d.model != tc.model || (d.reason == reasonWaits) != (tc.model == "") {
+			t.Errorf("%s: one that can wait: %+v, want %q", name, d, tc.model)
+		}
 	}
 }
 

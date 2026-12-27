@@ -121,6 +121,9 @@ the model, and the account with it:
   model than the best, 0.2 at most. Only calls whose agent gives them `level` A or B
   do. Calls of level C or D, or of none, always get the best model.
 
+A call of such a class that can wait does so for quota to spare of the accounts of its
+own safe options, and goes to the best of those that have it.
+
 `dispatchyard exec` gives the step the model's name in `DISPATCHYARD_MODEL`. A call of
 any other class gets an account, and its agent chooses the model.
 

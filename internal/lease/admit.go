@@ -43,19 +43,19 @@ func (v *View) admit(l Lease, now time.Time) decision {
 	case customer >= v.policy.PerCustomer:
 		return decision{reason: fmt.Sprintf("the customer holds %d leases, its most at once", customer)}
 	}
-	if c, ok := v.policy.Models[l.Step.TaskClass]; ok && l.Step.Kind == "model_call" {
+	if l.Step.Kind == "model_call" {
+		c, chosen := v.policy.Models[l.Step.TaskClass]
+		var spare map[string]float64 // nil when the call goes by no forecast
 		if v.waits(l, now) {
-			if d, forecast := v.admitWaiting(now); forecast && d.account == "" {
-				return d
+			if spare = v.toSpare(func(account string) bool { return !chosen || c.mayUse(account) }, now); spare != nil && len(spare) == 0 {
+				return decision{reason: reasonWaits}
 			}
 		}
-		return v.admitModel(l, c, now)
-	}
-	if l.Step.Kind == "model_call" {
-		if v.waits(l, now) {
-			if d, forecast := v.admitWaiting(now); forecast {
-				return d
-			}
+		switch {
+		case chosen:
+			return v.admitModel(l, c, spare, now)
+		case spare != nil:
+			return decision{account: mostSpare(spare)}
 		}
 		return v.admitCall(now)
 	}
