@@ -1,6 +1,7 @@
 package lease
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -103,4 +104,36 @@ func TestNobodyWaitsBehindACallThatCanWait(t *testing.T) {
 	if n, err := svc.Admit(t.Context(), acme); err != nil || n != 1 {
 		t.Errorf("Admit after a day = %d, %v; want it granted", n, err)
 	}
+}
+
+// Calls that can wait take none of the queue's places from other steps, nor
+// the other way round, and have limits of their own for each agent and
+// customer, also once they waited a day.
+func TestCallsThatCanWaitHaveLimitsOfTheirOwn(t *testing.T) {
+	store, clock := memory.New(), &testClock{now: t0}
+	p := DefaultPolicy()
+	p.LearnedQuota, p.QueuedPerAgent, p.QueuedPerCustomer = true, 2, 3
+	svc := NewService(store, Options{Clock: clock.Now, Policy: p})
+	one, two := session(t, store, clock, "build-bot"), session(t, store, clock, "test-bot")
+	waiting := Step{Kind: "model_call", Repo: "r", Command: "c", CanWait: true}
+	ask := func(h Holder, s Step, full bool) {
+		t.Helper()
+		l, err := svc.Request(t.Context(), h, s, Amounts{})
+		if full && !errors.Is(err, ErrQueueFull) || !full && (err != nil || l.State != Queued) {
+			t.Fatalf("%s's %s: %+v, %v; want refused: %v", h.Agent, s.Kind, l, err, full)
+		}
+	}
+	ask(one, waiting, false)
+	ask(one, waiting, false)
+	ask(one, waiting, true) // its own most
+	ask(two, waiting, false)
+	ask(two, waiting, true) // the customer's most
+	clock.Advance(CanWaitFor + time.Hour)
+	one, two = session(t, store, clock, "build-bot"), session(t, store, clock, "test-bot")
+	ask(one, testStep(), false)
+	ask(one, testStep(), false)
+	ask(one, testStep(), true)
+	ask(two, testStep(), false)
+	ask(two, testStep(), true)
+	ask(two, waiting, true)
 }

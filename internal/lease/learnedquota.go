@@ -30,12 +30,16 @@ const (
 
 const reasonWaits = "held back for quota that would otherwise go unused; its owner marked it as able to wait"
 
-// waits reports whether l is one the policy may hold back at now for quota
-// that would go unused: its owner marked it, and it has not waited
-// CanWaitFor yet. No other lease is ever held back for that.
+// mayHold reports whether s is one that p holds back for quota that would go
+// unused: a model call whose owner marked it. No other step ever is.
+func (p Policy) mayHold(s Step) bool {
+	return p.LearnedQuota && s.CanWait && s.Kind == "model_call"
+}
+
+// waits reports whether l may be held back at now: its policy holds such
+// steps back, and it has not waited CanWaitFor yet.
 func (v *View) waits(l Lease, now time.Time) bool {
-	return l.Step.CanWait && l.Step.Kind == "model_call" && v.policy.LearnedQuota && !now.IsZero() &&
-		(l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
+	return v.policy.mayHold(l.Step) && !now.IsZero() && (l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
 }
 
 // admitWaiting picks for a step that can wait the account with the largest

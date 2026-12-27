@@ -78,6 +78,10 @@ A call waits a day at most and is then treated like any other. No other call wai
 for this, and none waits behind one that does. Until the use of every open quota is
 known, a call that can wait is treated like any other too.
 
+In the queue, the calls that can wait are counted apart from all other leases, each up
+to `queued_per_agent` and `queued_per_customer`, so many of them leave the others'
+places free.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why
