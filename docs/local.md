@@ -26,7 +26,8 @@ dispatchyard up
 ```
 
 The first start makes `~/.dispatchyard`, with the broker's log, its keys and `settings.json`, and says
-how to connect an agent. Stop it with Ctrl-C. The next start goes on where it stopped.
+how to connect an agent. Stop it with Ctrl-C, or close its terminal; `nohup dispatchyard up &` keeps it running
+after that. The next start goes on where it stopped.
 
 If your log may move to a cluster one day, give your install an id of its own now, because it can't
 change later: `dispatchyard up --customer ana`. [Moving to a cluster](moving.md) says why.
