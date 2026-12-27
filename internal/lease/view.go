@@ -304,11 +304,19 @@ func (v *View) held(e eventlog.Event, d any, id *string) (*Lease, error) {
 }
 
 // Silent returns the leases holding room whose session was marked stale
-// and whose owner has not been asked about it since.
+// and whose owner has not been asked about it since. A session the view does
+// not hold went stale long ago, as when a lease waited in the queue for longer
+// than a stale session is kept: its lease's owner is asked once.
 func (v *View) Silent() []Lease {
 	return some(v.open, func(l *Lease) bool {
+		if !l.State.HoldsRoom() {
+			return false
+		}
 		s, ok := v.sessions.Session(l.SessionID)
-		return l.State.HoldsRoom() && ok && s.Stale && l.AskedAt.Before(s.MarkedStaleAt)
+		if !ok {
+			return l.AskedAt.IsZero()
+		}
+		return s.Stale && l.AskedAt.Before(s.MarkedStaleAt)
 	})
 }
 
