@@ -230,7 +230,7 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 			wg.Go(func() {
 				if b, err := p.do(ctx, a, http.MethodGet, q.quotaPath(), nil, askTimeout); err == nil {
 					if qs, err := q.readQuotas(b, p.clock()); err == nil {
-						a.learn(qs)
+						a.replace(qs)
 					}
 				}
 			})
@@ -239,8 +239,9 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	wg.Wait()
 	out := &modelaccountv1.ListAccountsResponse{}
 	for _, a := range all {
-		acc := &modelaccountv1.Account{Customer: a.customer, Name: a.name, Provider: a.provider, Models: a.models}
-		for _, q := range a.known(p.clock()) {
+		quotas, noLimit := a.known(p.clock())
+		acc := &modelaccountv1.Account{Customer: a.customer, Name: a.name, Provider: a.provider, Models: a.models, NoLimit: noLimit}
+		for _, q := range quotas {
 			acc.Quotas = append(acc.Quotas, &modelaccountv1.Quota{
 				Name: q.name, Limit: q.limit, Used: q.used, ResetsAt: timestamppb.New(q.resetsAt)})
 		}

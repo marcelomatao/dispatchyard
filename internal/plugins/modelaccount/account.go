@@ -20,8 +20,9 @@ type account struct {
 	models []string
 	key    keySource
 
-	mu     sync.Mutex
-	quotas map[string]quota
+	mu      sync.Mutex
+	quotas  map[string]quota
+	noLimit bool // its provider said that it has none
 }
 
 // quota is one limit of an account as its provider last gave it.
@@ -46,9 +47,18 @@ func (a *account) learn(qs []quota) {
 	}
 }
 
-// known returns the quotas as last known at now, by name. One that has
-// reset since is all there again.
-func (a *account) known(now time.Time) []quota {
+// replace keeps qs, all the quotas the provider says there are, in place of
+// those known: none is no limit.
+func (a *account) replace(qs []quota) {
+	a.mu.Lock()
+	a.quotas, a.noLimit = nil, len(qs) == 0
+	a.mu.Unlock()
+	a.learn(qs)
+}
+
+// known returns the quotas as last known at now, by name, or that there is
+// no limit. One that has reset since is all there again.
+func (a *account) known(now time.Time) (_ []quota, noLimit bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]quota, 0, len(a.quotas))
@@ -64,7 +74,7 @@ func (a *account) known(now time.Time) []quota {
 		}
 		return 1
 	})
-	return out
+	return out, a.noLimit
 }
 
 const (

@@ -3,6 +3,8 @@ package modelaccount
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +106,59 @@ func TestReport(t *testing.T) {
 	}
 	if got, _ := used("globex", "shared"); got != 30 {
 		t.Errorf("globex's shared has used %d, want 30", got)
+	}
+}
+
+// An account that the plugin no longer lists for a customer, or that is at
+// another provider now, goes from that customer's view. One whose quotas are
+// not known, as after the plugin started again, stays as it was, and so does
+// one that something else reported.
+func TestReportForgetsAnAccountThatIsNoLongerListed(t *testing.T) {
+	store := memory.New()
+	resources := resource.NewService(store, func() time.Time { return now })
+	both := []eventlog.CustomerID{"acme", "globex"}
+	if err := resources.ReportAccount(t.Context(), "acme", "broker", resource.Account{Name: "other", Provider: "openai"}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakePlugin{}
+	r := NewReporter(f, resources, nil)
+	moved := account("", "main")
+	moved.Provider = "anthropic"
+	free := account("", "main")
+	free.NoLimit = true
+	for _, step := range []struct {
+		name         string
+		accounts     []*modelaccountv1.Account
+		acme, globex string
+	}{
+		{"both", []*modelaccountv1.Account{account("", "main", 100), account("acme", "own", 100)}, "main:1 other:0 own:1", "main:1"},
+		{"nothing known", []*modelaccountv1.Account{account("", "main"), account("acme", "own")}, "main:1 other:0 own:1", "main:1"},
+		{"one is globex's now", []*modelaccountv1.Account{account("globex", "main", 1), account("acme", "own")}, "other:0 own:1", "main:1"},
+		{"another provider", []*modelaccountv1.Account{moved}, "other:0", ""},
+		{"no limit", []*modelaccountv1.Account{free}, "main:0 other:0", "main:0"},
+		{"none", nil, "other:0", ""},
+	} {
+		f.accounts = step.accounts
+		if err := r.Report(t.Context(), both); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		for i, want := range []string{step.acme, step.globex} {
+			var got []string
+			if err := resources.Read(t.Context(), both[i], func(v *resource.View) {
+				for _, a := range v.Accounts() {
+					got = append(got, fmt.Sprintf("%s:%d", a.Name, len(a.Quotas)))
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(got, " ") != want {
+				t.Errorf("%s: %s has %v, want %s", step.name, both[i], got, want)
+			}
+		}
+		before := head(t, store, "acme")
+		if err := r.Report(t.Context(), both); err != nil || head(t, store, "acme") != before {
+			t.Errorf("%s: a second report recorded something: %v", step.name, err)
+		}
 	}
 }
 

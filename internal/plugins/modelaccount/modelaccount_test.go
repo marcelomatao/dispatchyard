@@ -267,6 +267,43 @@ func TestListAccounts(t *testing.T) {
 	want("/router openrouter", `["spend-cents",2000,450,"2027-01-01T00:00:00Z"]`)
 }
 
+// An account whose provider sets it no limit any more has none of the quotas
+// known before, and says so. One whose provider said nothing yet does not.
+func TestListAccountsWithNoLimit(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	router := func() (quotas int, noLimit bool) {
+		t.Helper()
+		out, err := p.ListAccounts(t.Context(), &modelaccountv1.ListAccountsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range out.GetAccounts() {
+			if a.GetName() == "router" {
+				quotas, noLimit = len(a.GetQuotas()), a.GetNoLimit()
+			} else if a.GetNoLimit() {
+				t.Errorf("%s has no limit", a.GetName())
+			}
+		}
+		return quotas, noLimit
+	}
+	for _, tc := range []struct {
+		limit   string
+		quotas  int
+		noLimit bool
+	}{
+		{`"limit":5,"limit_remaining":0,"limit_reset":null`, 1, false},
+		{`"limit":null,"limit_remaining":null,"limit_reset":null`, 0, true},
+		{`"other":1`, 0, true}, // it says nothing of a limit, which changes nothing
+		{`"limit":5,"limit_remaining":5,"limit_reset":null`, 1, false},
+		{`"other":1`, 1, false},
+	} {
+		f.Limit(tc.limit)
+		if quotas, noLimit := router(); quotas != tc.quotas || noLimit != tc.noLimit {
+			t.Errorf("with %s: %d quotas, no limit %v", tc.limit, quotas, noLimit)
+		}
+	}
+}
+
 func TestNextReset(t *testing.T) {
 	day := func(s string) time.Time {
 		d, err := time.Parse("2006-01-02T15:04", s)
@@ -296,6 +333,11 @@ func TestNextReset(t *testing.T) {
 	} {
 		if qs, err := (openRouter{}).readQuotas([]byte(json), now); err != nil || len(qs) != want || want == 1 && qs[0].used != 500 {
 			t.Errorf("%s: %+v, %v", json, qs, err)
+		}
+	}
+	for _, json := range []string{`{}`, `{"data":{"limit":5}}`, `{"data":{"limit":"5","limit_remaining":5}}`} {
+		if qs, err := (openRouter{}).readQuotas([]byte(json), now); err == nil {
+			t.Errorf("%s: %+v", json, qs)
 		}
 	}
 }

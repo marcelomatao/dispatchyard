@@ -50,6 +50,7 @@ type provider interface {
 // asker is a provider that says an account's quotas when asked.
 type asker interface {
 	quotaPath() string
+	// readQuotas reads all of them: none means that the account has no limit.
 	readQuotas(b []byte, now time.Time) ([]quota, error)
 }
 

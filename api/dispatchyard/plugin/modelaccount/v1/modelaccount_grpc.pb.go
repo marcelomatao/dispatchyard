@@ -41,9 +41,10 @@ type ModelAccountClient interface {
 	// the provider's quota; UNAVAILABLE a provider or vault that did not
 	// answer; and FAILED_PRECONDITION a key the provider refused.
 	Complete(ctx context.Context, in *CompleteRequest, opts ...grpc.CallOption) (*CompleteResponse, error)
-	// ListAccounts lists the accounts and their quotas as last known. A
-	// provider that only says so beside an answer is known from the first
-	// call on.
+	// ListAccounts lists every account the plugin has, and their quotas as
+	// last known. A provider that only says so beside an answer is known from
+	// the first call on. The broker takes one that is no longer listed off its
+	// board, and leases no model call on it.
 	ListAccounts(ctx context.Context, in *ListAccountsRequest, opts ...grpc.CallOption) (*ListAccountsResponse, error)
 }
 
@@ -86,9 +87,10 @@ type ModelAccountServer interface {
 	// the provider's quota; UNAVAILABLE a provider or vault that did not
 	// answer; and FAILED_PRECONDITION a key the provider refused.
 	Complete(context.Context, *CompleteRequest) (*CompleteResponse, error)
-	// ListAccounts lists the accounts and their quotas as last known. A
-	// provider that only says so beside an answer is known from the first
-	// call on.
+	// ListAccounts lists every account the plugin has, and their quotas as
+	// last known. A provider that only says so beside an answer is known from
+	// the first call on. The broker takes one that is no longer listed off its
+	// board, and leases no model call on it.
 	ListAccounts(context.Context, *ListAccountsRequest) (*ListAccountsResponse, error)
 	mustEmbedUnimplementedModelAccountServer()
 }

@@ -20,9 +20,10 @@ service ModelAccount {
   // the provider's quota; UNAVAILABLE a provider or vault that did not
   // answer; and FAILED_PRECONDITION a key the provider refused.
   rpc Complete(CompleteRequest) returns (CompleteResponse);
-  // ListAccounts lists the accounts and their quotas as last known. A
-  // provider that only says so beside an answer is known from the first
-  // call on.
+  // ListAccounts lists every account the plugin has, and their quotas as
+  // last known. A provider that only says so beside an answer is known from
+  // the first call on. The broker takes one that is no longer listed off its
+  // board, and leases no model call on it.
   rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
 }
 
@@ -87,6 +88,9 @@ message Account {
   repeated string models = 4;
   // Empty until the provider said, or when it sets the account none.
   repeated Quota quotas = 5;
+  // The provider said that it sets the account no limit. Then quotas is
+  // empty, and any known before no longer hold.
+  bool no_limit = 6;
 }
 
 // Quota is one limit of an account, as its provider last gave it.

@@ -374,7 +374,10 @@ type Account struct {
 	// The models it may call.
 	Models []string `protobuf:"bytes,4,rep,name=models,proto3" json:"models,omitempty"`
 	// Empty until the provider said, or when it sets the account none.
-	Quotas        []*Quota `protobuf:"bytes,5,rep,name=quotas,proto3" json:"quotas,omitempty"`
+	Quotas []*Quota `protobuf:"bytes,5,rep,name=quotas,proto3" json:"quotas,omitempty"`
+	// The provider said that it sets the account no limit. Then quotas is
+	// empty, and any known before no longer hold.
+	NoLimit       bool `protobuf:"varint,6,opt,name=no_limit,json=noLimit,proto3" json:"no_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -442,6 +445,13 @@ func (x *Account) GetQuotas() []*Quota {
 		return x.Quotas
 	}
 	return nil
+}
+
+func (x *Account) GetNoLimit() bool {
+	if x != nil {
+		return x.NoLimit
+	}
+	return false
 }
 
 // Quota is one limit of an account, as its provider last gave it.
@@ -543,13 +553,14 @@ const file_dispatchyard_plugin_modelaccount_v1_modelaccount_proto_rawDesc = "" +
 	"\x12OUTCOME_UNFINISHED\x10\x03\"\x15\n" +
 	"\x13ListAccountsRequest\"`\n" +
 	"\x14ListAccountsResponse\x12H\n" +
-	"\baccounts\x18\x01 \x03(\v2,.dispatchyard.plugin.modelaccount.v1.AccountR\baccounts\"\xb1\x01\n" +
+	"\baccounts\x18\x01 \x03(\v2,.dispatchyard.plugin.modelaccount.v1.AccountR\baccounts\"\xcc\x01\n" +
 	"\aAccount\x12\x1a\n" +
 	"\bcustomer\x18\x01 \x01(\tR\bcustomer\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x16\n" +
 	"\x06models\x18\x04 \x03(\tR\x06models\x12B\n" +
-	"\x06quotas\x18\x05 \x03(\v2*.dispatchyard.plugin.modelaccount.v1.QuotaR\x06quotas\"~\n" +
+	"\x06quotas\x18\x05 \x03(\v2*.dispatchyard.plugin.modelaccount.v1.QuotaR\x06quotas\x12\x19\n" +
+	"\bno_limit\x18\x06 \x01(\bR\anoLimit\"~\n" +
 	"\x05Quota\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x04R\x05limit\x12\x12\n" +

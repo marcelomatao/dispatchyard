@@ -92,4 +92,10 @@ Each minute, the leading broker records what changed in the accounts' quotas,
 and the board's machines page shows them. Anthropic and OpenAI say them only
 beside an answer, so their accounts appear after the first call, and show the
 limits of that call's window. For OpenRouter, the key's own spending limit
-shows in US cents; a key with no limit has nothing to show.
+shows in US cents. An account whose provider sets it no limit shows as having
+none, and counts as all free when the broker picks an account for a step.
+
+An account that you take out of `accounts`, or give to another customer alone,
+is off the board and gets no more steps once the broker has started with the new
+grant. The plugin is what says so: a broker that runs without it keeps every
+account as last reported.

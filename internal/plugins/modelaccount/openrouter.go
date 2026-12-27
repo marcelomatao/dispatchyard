@@ -94,24 +94,28 @@ func (openRouter) quotaPath() string { return "/api/v1/key" }
 // never is when a limit that does not reset is said to.
 var never = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
-// readQuotas reads the key's spending limit, in cents. A key with none has
-// no quota.
+// readQuotas reads the key's spending limit, in cents. A key whose limit is
+// null has none.
 func (openRouter) readQuotas(b []byte, now time.Time) ([]quota, error) {
 	var in struct {
 		Data struct {
-			Limit     *float64 `json:"limit"`
-			Remaining *float64 `json:"limit_remaining"`
-			Reset     *string  `json:"limit_reset"`
+			Limit     json.RawMessage `json:"limit"`
+			Remaining *float64        `json:"limit_remaining"`
+			Reset     *string         `json:"limit_reset"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
 		return nil, err
 	}
 	d := in.Data
-	if d.Limit == nil || d.Remaining == nil {
+	if string(d.Limit) == "null" {
 		return nil, nil
 	}
-	limit, left := cents(*d.Limit), cents(*d.Remaining)
+	var dollars float64
+	if json.Unmarshal(d.Limit, &dollars) != nil || d.Remaining == nil {
+		return nil, errors.New("it does not say the key's limit and what remains of it")
+	}
+	limit, left := cents(dollars), cents(*d.Remaining)
 	reset := ""
 	if d.Reset != nil {
 		reset = strings.ToLower(*d.Reset)
