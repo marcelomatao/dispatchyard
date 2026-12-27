@@ -4,13 +4,19 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
+
+	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
@@ -170,4 +176,90 @@ func TestSweeperProposesRules(t *testing.T) {
 		len(all[0].Waiting.Answers) != rules.AnswersToPropose {
 		t.Errorf("List = %+v, %v; want one rule waiting", all, err)
 	}
+}
+
+// noReply is a policy plugin that passes every policy and never decides.
+type noReply struct{ policyv1.PolicyClient }
+
+func (noReply) Check(context.Context, *policyv1.CheckRequest, ...grpc.CallOption) (*policyv1.CheckResponse, error) {
+	return &policyv1.CheckResponse{}, nil
+}
+
+func (noReply) Decide(ctx context.Context, _ *policyv1.DecideRequest, _ ...grpc.CallOption) (*policyv1.DecideResponse, error) {
+	<-ctx.Done()
+	return nil, status.FromContextError(ctx.Err()).Err()
+}
+
+// While one customer's policy gets no reply, the agent that raises a blocker
+// and the people to tell of it wait two seconds, and the sweeper goes on with
+// every customer's leases.
+func TestAPolicyWithNoReplyHoldsUpNobodyElse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const acme, globex eventlog.CustomerID = "acme", "globex"
+		signer, err := blockeranswer.NewSigner(make([]byte, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, begin := t.Context(), time.Now()
+		var told []time.Duration
+		ticks := make(chan time.Time)
+		a := AgentSessions{Store: memory.New(), Keys: testKeys(t), Signer: signer, Ticks: ticks, Policies: rules.Policies{"toy": noReply{}},
+			Raised: func(context.Context, blocker.Blocker) { told = append(told, time.Since(begin)) }}
+		session := map[eventlog.CustomerID]string{}
+		for _, c := range []eventlog.CustomerID{acme, globex} {
+			s, err := agentsession.New(a.Store, agentsession.Options{HeartbeatEvery: time.Hour}).
+				Register(ctx, agentsession.Agent{Customer: c, Name: "build-bot", Owner: "ops"}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			session[c] = s.ID
+		}
+		ana := role.NewIdentity("ana", role.LevelD, role.Operator).WithSignIn(role.SignIn{
+			Method: role.SignInOIDC, Issuer: "https://id.example.test", Subject: "ana", At: begin})
+		kind, repo, options := "retry-flaky-test", "acme/shop", []string{"retry", "stop"}
+		if _, err := a.ruleService().Propose(ctx, ana, acme, []rules.Rule{{Kind: kind, Repo: repo, Options: options,
+			Policy: &rules.Policy{Language: "toy", Text: "any"}}}); err != nil {
+			t.Fatal(err)
+		}
+		have, err := a.ruleService().List(ctx, acme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.ruleService().Confirm(ctx, ana, acme, have[0].ID, 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := blocker.NewService(a.Store, a.Keys, blocker.Options{Raised: a.raised(nil)}).
+			Raise(ctx, blocker.Caller{Agent: "build-bot", Customer: acme}, blocker.Input{SessionID: session[acme],
+				Question: "Run X again?", Options: options, HoldsUp: "the merge", Level: "A", Kind: &kind, Repo: &repo}); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(begin); took != 2*time.Second || len(told) != 1 || told[0] != took {
+			t.Errorf("raised in %v, and told people after %v; want both after 2s", took, told)
+		}
+
+		leases := lease.NewService(a.Store, lease.Options{})
+		stop := a.startSweeper(ctx, []eventlog.CustomerID{acme, globex}, nil)
+		defer stop()
+		for i := range 3 {
+			l, err := leases.Request(ctx, lease.Holder{Customer: globex, SessionID: session[globex], Agent: "build-bot", Owner: "ops"},
+				lease.Step{Kind: "test", Repo: "r", Command: "make check"}, lease.Amounts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := leases.Grant(ctx, globex, l.ID, "builder-1", ""); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(lease.DefaultGrantLapse)
+			start := time.Now()
+			ticks <- start
+			synctest.Wait() // until the sweeper waits for the plugin
+			var got lease.Lease
+			if err := leases.Read(ctx, globex, func(v *lease.View) { got, _ = v.Lease(l.ID) }); err != nil {
+				t.Fatal(err)
+			}
+			if got.State != lease.Released || time.Since(start) != 0 {
+				t.Errorf("sweep %d: the other customer's lease is %s after %v", i+1, got.State, time.Since(start))
+			}
+		}
+	})
 }
