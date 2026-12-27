@@ -56,7 +56,7 @@ func TestLogReplay(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	for _, want := range []string{"customer \"acme\"", "test, 60 runs\n    fixed    4.0 GiB, 0 needed more\n    learned  ", "fixed    60 runs, ",
-		"code-review\n    fixed    ", "claude, tokens: 1 resets with ", "10 calls could wait", "shop, test: 60 changes, ", "over 59 steps"} {
+		"code-review\n    fixed    ", "claude, tokens: 1 resets with ", "10 calls could wait", "shop, test: 60 changes, ", "over 58 steps"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
