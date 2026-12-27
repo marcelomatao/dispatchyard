@@ -13,10 +13,28 @@ import (
 
 // groupGrant is one entry of the roles file.
 type groupGrant struct {
-	Group     string    `json:"group"`
-	Roles     []string  `json:"roles"`
-	MaxLevel  string    `json:"max_level"`
-	Customers *[]string `json:"customers"`
+	Group     string       `json:"group"`
+	Roles     []string     `json:"roles"`
+	MaxLevel  string       `json:"max_level"`
+	Customers customerList `json:"customers"`
+}
+
+// customerList is an entry's "customers". It keeps apart a key left out,
+// which means every customer, and one that is given and names none.
+type customerList struct {
+	ids       []string
+	namesNone bool
+}
+
+// UnmarshalJSON reads one "customers" key. It is called for null too, and
+// for each one when the key is given twice.
+func (l *customerList) UnmarshalJSON(b []byte) error {
+	l.ids = nil
+	if err := json.Unmarshal(b, &l.ids); err != nil {
+		return err
+	}
+	l.namesNone = l.namesNone || len(l.ids) == 0
+	return nil
 }
 
 // rolesFile is the JSON form of the roles file.
@@ -30,9 +48,10 @@ type rolesFile struct {
 // "roles" (any of "viewer", "operator", "admin" and "auditor") and, for an
 // operator group only, "max_level" (the highest level its members answer,
 // "A" to "D"). "customers", a list of customers' ids, makes the roles count
-// for those alone; without it they count for every customer. Keys, roles and levels match exactly, case included, and
-// anything unknown is an error. The file is used whole or not at all: one
-// wrong entry refuses it (see role.NewMapping). Every error wraps
+// for those alone, and may not be null or empty; without the key they count
+// for every customer. Keys, roles and levels match exactly, case included,
+// and anything unknown is an error. The file is used whole or not at all:
+// one wrong entry refuses it (see role.NewMapping). Every error wraps
 // ErrInvalid, and on error LoadRoles returns the zero Mapping, which grants
 // nothing.
 func LoadRoles(path string) (role.Mapping, error) {
@@ -101,16 +120,13 @@ func parseGrant(p *problems, where string, g groupGrant) role.Grant {
 		}
 		out.MaxLevel = l
 	}
-	if g.Customers != nil {
-		out.Customers = *g.Customers
-		if len(out.Customers) == 0 {
-			// An empty list must not read as every customer.
-			p.invalidf("%s: customers is an empty list: name some, or leave it out for every customer", where)
-		}
-		for _, c := range out.Customers {
-			if c != strings.TrimSpace(c) || len(c) > eventlog.MaxFieldSize {
-				p.invalidf("%s: customers: %q is not a customer's id", where, c)
-			}
+	if g.Customers.namesNone {
+		p.invalidf("%s: customers names none: name some, or leave the key out for every customer", where)
+	}
+	out.Customers = g.Customers.ids
+	for _, c := range out.Customers {
+		if c != strings.TrimSpace(c) || len(c) > eventlog.MaxFieldSize {
+			p.invalidf("%s: customers: %q is not a customer's id", where, c)
 		}
 	}
 	return out

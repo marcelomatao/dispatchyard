@@ -33,8 +33,8 @@ other customer the broker refuses them, whether it exists or not, and the board 
 `dispatchyard customers list` show them acme alone. Someone in several groups holds, for each
 customer, what all of them give there.
 
-An empty list is refused when the broker starts, so that it can't read as every customer. Only an
-admin of every customer may create one.
+When `customers` is given, it names one or more: the broker does not start with an empty list or
+`null` there. Only an admin of every customer may create one.
 
 In the Helm chart, the same entries go in `roles.groups`.
 
