@@ -54,7 +54,7 @@ func upFlags(fs *flag.FlagSet) runFunc {
 			printf(stderr, "dispatchyard up: %v\n", err)
 			return 2
 		}
-		s, err := config.Load(h.settings(), os.Environ())
+		s, err := h.load()
 		if err == nil && s.Mode != config.ModeLocal {
 			err = fmt.Errorf("%s is not for local mode: run it with dispatchyard server --config", h.settings())
 		}
@@ -105,22 +105,55 @@ func answers(ctx context.Context, path string) bool {
 }
 
 // firstSettings writes h's settings file on the first start, and reports
-// whether it did.
+// whether it did. It writes a temporary file and links it in under the
+// settings' name, so a start that is cut short leaves none or all of it.
 func (h home) firstSettings(id string) (bool, error) {
-	f, err := os.OpenFile(h.settings(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return false, nil
-	}
-	if err != nil {
+	if _, err := os.Lstat(h.settings()); !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
 	b, err := json.MarshalIndent(map[string]string{
 		"mode": string(config.ModeLocal), "data_dir": string(h), "customer": cmp.Or(id, localCustomer),
 	}, "", "  ")
-	if err == nil {
-		_, err = f.Write(append(b, '\n'))
+	if err != nil {
+		return false, err
 	}
-	return true, errors.Join(err, f.Close())
+	tmp, err := os.CreateTemp(string(h), ".settings-*") // mode 0600
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck // a leftover holds only these settings
+	_, err = tmp.Write(append(b, '\n'))
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return false, err
+	}
+	if err := os.Link(tmp.Name(), h.settings()); errors.Is(err, os.ErrExist) {
+		return false, nil // another start was first
+	} else if err != nil {
+		return false, err
+	}
+	return true, h.sync()
+}
+
+// sync makes h's entries durable.
+func (h home) sync() error {
+	d, err := os.Open(string(h))
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
+
+// load reads h's settings, and says what to do about a file that is empty
+// or is not JSON.
+func (h home) load() (config.Settings, error) {
+	if b, err := os.ReadFile(h.settings()); err == nil && !json.Valid(b) {
+		return config.Settings{}, fmt.Errorf("the settings file %s is empty or is not whole JSON: if you changed it, correct it; if you never did, "+
+			"remove it and run dispatchyard up again, with the same --customer if you gave one the first time", h.settings())
+	}
+	return config.Load(h.settings(), os.Environ())
 }
 
 // openLog opens h's broker.log, after putting a large one aside.

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -77,6 +78,70 @@ func TestUpRefuses(t *testing.T) {
 		}
 		if _, err := os.Stat(h); err == nil {
 			t.Errorf("%s: made its folder", name)
+		}
+	}
+}
+
+// The first settings are written whole or not at all, and once.
+func TestFirstSettings(t *testing.T) {
+	h := home(t.TempDir())
+	if first, err := h.firstSettings("shop"); !first || err != nil {
+		t.Fatalf("the first start: %v, %v", first, err)
+	}
+	info, err := os.Stat(h.settings())
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the settings: %v, %v, want them for their owner alone", info, err)
+	}
+	if s, err := h.load(); err != nil || s.Customer != "shop" || s.DataDir != string(h) {
+		t.Errorf("load() = %+v, %v", s, err)
+	}
+	if first, err := h.firstSettings("other"); first || err != nil {
+		t.Errorf("the next start: %v, %v", first, err)
+	}
+	if s, err := h.load(); err != nil || s.Customer != "shop" {
+		t.Errorf("after the next start: %+v, %v", s, err)
+	}
+	if names, err := os.ReadDir(string(h)); err != nil || len(names) != 1 {
+		t.Errorf("the folder holds %v, %v, want the settings alone", names, err)
+	}
+}
+
+// Whoever looks while the first settings are written finds none or all.
+func TestFirstSettingsAreNeverPartial(t *testing.T) {
+	for range 300 {
+		h := home(t.TempDir())
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.firstSettings("shop")
+			done <- err
+		}()
+		for writing := true; writing; {
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+				writing = false
+			default:
+			}
+			if b, err := os.ReadFile(h.settings()); err == nil && !json.Valid(b) {
+				t.Fatalf("found %q", b)
+			}
+		}
+	}
+}
+
+// Settings that are not whole are named, with what to do about them.
+func TestUpNamesSettingsThatAreNotWhole(t *testing.T) {
+	h := home(shortDir(t))
+	for _, content := range []string{"", `{"mode": "loc`} {
+		if err := os.WriteFile(h.settings(), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		code := Run(t.Context(), []string{"up", "--home", string(h)}, "test", io.Discard, &stderr)
+		if code != 2 || !strings.Contains(stderr.String(), h.settings()) || !strings.Contains(stderr.String(), "remove it and run dispatchyard up again") {
+			t.Errorf("with %q: exit %d, %q", content, code, stderr.String())
 		}
 	}
 }
