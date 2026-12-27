@@ -1,7 +1,9 @@
 package lease
 
 import (
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/resource"
@@ -29,45 +31,78 @@ const (
 
 const reasonWaits = "held back for quota that would otherwise go unused; its owner marked it as able to wait"
 
-// waits reports whether l is one the policy may hold back at now for quota
-// that would go unused: its owner marked it, and it has not waited
-// CanWaitFor yet. No other lease is ever held back for that.
-func (v *View) waits(l Lease, now time.Time) bool {
-	return l.Step.CanWait && l.Step.Kind == "model_call" && v.policy.LearnedQuota && !now.IsZero() &&
-		(l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
+// mayHold reports whether s is one that p holds back for quota that would go
+// unused: a model call whose owner marked it. No other step ever is.
+func (p Policy) mayHold(s Step) bool {
+	return p.LearnedQuota && s.CanWait && s.Kind == "model_call"
 }
 
-// admitWaiting picks for a step that can wait the account with the largest
-// share of its scarcest quota forecast to go unused before it resets, or
-// says that it waits. forecast is false when some account with quota left
-// has a quota whose use was never learned: then nothing is known to wait
-// for.
-func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
-	best, most := "", spareEnough
+// waits reports whether l may be held back at now: its policy holds such
+// steps back, and it has not waited CanWaitFor yet.
+func (v *View) waits(l Lease, now time.Time) bool {
+	return v.policy.mayHold(l.Step) && !now.IsZero() && (l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
+}
+
+// toSpare returns the accounts, of those that use allows, that a step that
+// can wait may go to, each with the share of its scarcest quota that is
+// forecast to go unused before it resets. It is empty when the step waits,
+// and nil when some account of them with quota left has a quota whose use was
+// never learned: then nothing is known to wait for. An account takes one such
+// step for each report it makes of its quotas, since a report cannot hold the
+// use of a step that went after it.
+func (v *View) toSpare(use func(account string) bool, now time.Time) map[string]float64 {
+	spare, went := map[string]float64{}, v.lastHeldBack()
 	for _, a := range v.resources.Accounts() {
-		spare := math.Inf(1)
+		if a.BrokerOnly || !use(a.Name) {
+			continue
+		}
+		left := math.Inf(1)
 		for _, q := range a.Quotas {
 			if !now.Before(q.ResetsAt) {
 				continue // it has reset, so it is all there
 			}
 			if q.Room() == 0 {
-				spare = 0
+				left = 0
 				break
 			}
-			left, ok := v.Forecast(a.Name, q, now)
+			unused, ok := v.Forecast(a.Name, q, now)
 			if !ok {
-				return decision{}, false
+				return nil
 			}
-			spare = min(spare, left)
+			left = min(left, unused)
 		}
-		if spare > most {
-			best, most = a.Name, spare
+		if at, ok := went[a.Name]; ok && len(a.Quotas) > 0 && !at.Before(a.ReportedAt) {
+			continue
+		}
+		if left > spareEnough {
+			spare[a.Name] = left
 		}
 	}
-	if best == "" {
-		return decision{reason: reasonWaits}, true
+	return spare
+}
+
+// mostSpare is the account of spare with the most to spare, the first by
+// name among equals.
+func mostSpare(spare map[string]float64) string {
+	best, most := "", 0.0
+	for _, name := range slices.Sorted(maps.Keys(spare)) {
+		if spare[name] > most {
+			best, most = name, spare[name]
+		}
 	}
-	return decision{account: best}, true
+	return best
+}
+
+// lastHeldBack is when each account was last granted to a call that the
+// policy may hold back.
+func (v *View) lastHeldBack() map[string]time.Time {
+	at := map[string]time.Time{}
+	for _, l := range v.leases {
+		if l.Account != "" && v.policy.mayHold(l.Step) && l.GrantedAt.After(at[l.Account]) {
+			at[l.Account] = l.GrantedAt
+		}
+	}
+	return at
 }
 
 // forecastSpare is the share of q that will be left when it resets, if its

@@ -11,12 +11,13 @@ package agent
 
 // Digest is the blockers to judge, and what the customer's people have said
 // that bears on them. One agent raised them all, so what one of its questions
-// does to a model can change no answer but its own.
+// does to a model can change the answers to that agent's questions only.
 type Digest struct {
 	// Notes are what the people who answer wrote for the agent.
 	Notes string `json:"notes"`
-	// Rules are the customer's rules in force: answers people confirmed for
-	// other kinds of blocker.
+	// Rules are the customer's rules in force, for questions of level A:
+	// answers people confirmed for other kinds of blocker. Questions of
+	// level B come with none.
 	Rules     []Rule     `json:"rules"`
 	Questions []Question `json:"questions"`
 	// Top says that a second, better model may be asked.
