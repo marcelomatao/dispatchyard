@@ -105,7 +105,11 @@ func printReplay(w io.Writer, r replay.Report) {
 			name string
 			replay.PlacesSide
 		}{{"fixed  ", p.Fixed}, {"learned", p.Learned}} {
-			printf(w, "    %s  %d runs%s, %.2f times as long, %s failed\n", side.name, side.Runs, few(side.Runs), side.Slowness, percent(side.Failed))
+			took := "no time known"
+			if side.Timed > 0 {
+				took = fmt.Sprintf("%.2f times as long", side.Slowness)
+			}
+			printf(w, "    %s  %d runs%s, %s, %s failed\n", side.name, side.Runs, few(side.Runs), took, percent(side.Failed))
 		}
 	}
 	none(w, len(r.Places))

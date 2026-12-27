@@ -93,12 +93,15 @@ func TestLogReplay(t *testing.T) {
 	}
 }
 
-// A side of which no call succeeded says so in place of a cost.
+// A side of which no call succeeded says so in place of a cost, and one with
+// no run whose time counts in place of a time.
 func TestReplayPrintsNoCostWithoutASuccess(t *testing.T) {
 	var out strings.Builder
-	printReplay(&out, replay.Report{Models: []replay.Models{{Class: "review",
+	printReplay(&out, replay.Report{Places: []replay.Places{{Kind: "test",
+		Fixed: replay.PlacesSide{Runs: 40, Failed: 1}, Learned: replay.PlacesSide{Runs: 50, Timed: 40, Slowness: 0.5}}}, Models: []replay.Models{{Class: "review",
 		Fixed: replay.ModelsSide{Calls: 40}, Learned: replay.ModelsSide{Calls: 50, Succeeded: 0.5, CostEach: 2}}}})
-	for _, want := range []string{"fixed    40 calls, no successes\n", "learned  50 calls, 50% succeeded, a cost of 2.00 for each success\n"} {
+	for _, want := range []string{"fixed    40 runs, no time known, 100% failed\n", "learned  50 runs, 0.50 times as long, 0% failed\n",
+		"fixed    40 calls, no successes\n", "learned  50 calls, 50% succeeded, a cost of 2.00 for each success\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in:\n%s", want, &out)
 		}
