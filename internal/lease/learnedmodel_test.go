@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 func choiceOf(models ...ModelOption) ModelChoice {
@@ -44,6 +45,29 @@ func TestTheSameCallGetsTheSameModel(t *testing.T) {
 	other.Step.TaskClass = "another"
 	if d := v.admit(other, t0); d.account != "a" || d.model != "" {
 		t.Errorf("a class the policy does not choose for: %+v", d)
+	}
+}
+
+// A model whose account only the broker's own calls may use is not chosen for
+// any other call.
+func TestModelsOfTheBrokersOwnAccountsAreNotChosen(t *testing.T) {
+	p := DefaultPolicy()
+	p.Models = map[string]ModelChoice{"review": {Models: []ModelOption{
+		{Account: "own", Model: "m1", Cost: 1}, {Account: "shared", Model: "m2", Cost: 50}}}}
+	v := newView(p)
+	own, err := resource.AccountReported(acme, "plugin:accounts", resource.Account{Name: "own", Provider: "anthropic", BrokerOnly: true}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := leaseOf("l", "x", "model_call", Amounts{})
+	call.Step.TaskClass, call.Step.Level = "review", "A"
+	applyAll(t, v, []eventlog.Event{own})
+	if d := v.admit(call, t0); d.account != "" || d.reason == "" {
+		t.Errorf("with the broker's own account alone: %+v", d)
+	}
+	applyAll(t, v, []eventlog.Event{quotaReport(t, "shared", 1, 100, t0.Add(time.Hour), t0)})
+	if d := v.admit(call, t0); d.account != "shared" || d.model != "m2" {
+		t.Errorf("with a shared one too: %+v", d)
 	}
 }
 

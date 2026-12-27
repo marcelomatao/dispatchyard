@@ -1,6 +1,7 @@
 {{define "content"}}
 {{with .Page}}
 <p>The judgment agent reads these notes before every blocker it judges. Say what the team wants, in plain words: which option to choose when, and what to leave to people. What looks like a secret is masked.</p>
+<p>Agents may be able to work out what these notes say from the answers they get, so nothing confidential belongs in them.</p>
 {{with .Error}}<p id="form-error" class="error">{{.}}</p>{{end}}
 {{if .Action}}
 <form method="post" action="{{.Action}}" class="once">

@@ -2,6 +2,7 @@ package httptransport
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
@@ -110,6 +112,12 @@ func TestRulesPage(t *testing.T) {
 	}
 	if n := len(elements(w.okPage(t, anAdminNow, rulesOfLocal).byID(force), "button")); n != 1 {
 		t.Errorf("an admin has %d buttons on a rule in force, want Remove alone", n)
+	}
+	for _, what := range []string{"rollback", "remove"} {
+		// As from a page that was opened before the second version.
+		if code := w.post(t, anOperatorNow, "/board/rules/"+id+"/"+what+"?customer=local", url.Values{"version": {"1"}}); code != http.StatusConflict {
+			t.Errorf("%s of a version no longer in force = %d, want 409", what, code)
+		}
 	}
 	w.press(t, anOperatorNow, p, force, "Roll back")
 	p = w.okPage(t, anOperatorNow, rulesOfLocal)
@@ -219,6 +227,42 @@ func TestRulesPageShowsPolicies(t *testing.T) {
 	}
 }
 
+// A rule that the broker proposed is shown with the questions it comes from,
+// as text, or with links alone when they cannot be read.
+func TestRulesPageShowsWhereAProposalComesFrom(t *testing.T) {
+	w := newWorld(t)
+	kind, repo := "retry-flaky-test", "acme/shop"
+	session := w.register(t, "local", "build-bot", "")
+	var ids []string
+	for i := range rules.AnswersToPropose {
+		ids = append(ids, w.raise(t, "local", blocker.Input{SessionID: session, Question: fmt.Sprintf("Run <b>test %d</b> again?", i),
+			Options: []string{"yes", "no"}, Level: "A", Kind: &kind, Repo: &repo}))
+		w.answerAs(t, ids[i])
+	}
+	rs := rules.NewService(w.store, w.keys, rules.Options{Clock: w.clock.Now})
+	if n, err := rules.NewProposer(rs, w.answers).Sweep(t.Context(), "local"); n != 1 || err != nil {
+		t.Fatalf("proposed %d, %v", n, err)
+	}
+	for _, reads := range []bool{true, false} {
+		if !reads {
+			w.board.Blockers = nil
+		}
+		el := w.okPage(t, anOperatorNow, rulesOfLocal).byID("waiting-" + w.ruleID(t))
+		links := elements(el, "a")
+		if len(links) != len(ids) || len(elements(el, "b")) != 0 {
+			t.Fatalf("%d links, want %d: %s", len(links), len(ids), textOf(el))
+		}
+		for i, id := range ids {
+			if textOf(links[i]) != id || attr(links[i], "href") != blockerHref("local", id) {
+				t.Errorf("link %d is %q to %q, want %s", i, textOf(links[i]), attr(links[i], "href"), id)
+			}
+			if question := fmt.Sprintf("Run <b>test %d</b> again?", i); strings.Contains(textOf(el), question) != reads {
+				t.Errorf("shows %q: %v, want %v", question, !reads, reads)
+			}
+		}
+	}
+}
+
 const notesOfLocal = "/board/notes?customer=local"
 
 // An operator who may answer level B writes the notes; everyone else who may
@@ -230,6 +274,9 @@ func TestNotesPage(t *testing.T) {
 		p := w.okPage(t, s, notesOfLocal)
 		if form := p.byID("notes") != nil && len(p.all("textarea")) == 1; form != (name == "operator") {
 			t.Errorf("the form is shown to a %s: %v", name, form)
+		}
+		if !strings.Contains(p.text(), "nothing confidential belongs in them") {
+			t.Errorf("a %s is not told what to keep out of the notes", name)
 		}
 	}
 	text := "Retry once.\n</textarea><script>alert(1)</script>"
