@@ -64,7 +64,9 @@ blocker's id are not sent.
   nothing of that batch.
 - **A batch holds one agent's blockers of one level.** What an agent writes to
   sway the model can reach its own blockers only. Rules are confirmed for level
-  A, so only batches of level A hold them.
+  A, so only batches of level A hold them. A batch holds up to ten blockers and
+  500 KB of text, notes and rules included. A blocker that does not fit alone is
+  left to people.
 
 A model can still be talked into a wrong answer to the very question that tries
 it. That is why it may answer levels A and B only: whatever guards a risky step

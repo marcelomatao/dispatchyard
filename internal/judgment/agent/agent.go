@@ -116,6 +116,9 @@ func instructionsOf(d Digest) string {
 	return b.String()
 }
 
+// Size is how many bytes of text a model is sent to judge all of d.
+func Size(d Digest) int { return len(instructionsOf(d)) + len(inputOf(d.Questions)) }
+
 // inputOf is questions as one JSON document, so no question's text can end
 // it and start something else.
 func inputOf(questions []Question) string {

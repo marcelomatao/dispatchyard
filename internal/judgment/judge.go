@@ -30,6 +30,9 @@ const (
 	DefaultCallsAnHour = 60
 	// maxQuestions is the most blockers in one digest.
 	maxQuestions = 10
+	// maxDigestBytes is the most text a model is sent for one digest. It is
+	// well under what the model-account plugin takes.
+	maxDigestBytes = 500_000
 	// A digest that failed is tried again after firstWait, and then after
 	// twice as long each time, up to lastWait.
 	firstWait = time.Minute
@@ -146,7 +149,7 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		n, open = n+d.answered, open[k:]
+		n, open = n+d.answered, open[d.taken:]
 		if d.providerOut {
 			j.leave(ctx, c, open)
 			break
@@ -204,14 +207,16 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	return out, nil
 }
 
-// digested is how a digest went: how many blockers it answered, and whether
-// the provider was unavailable or did not answer in time.
+// digested is how a digest went: how many blockers it took and answered, and
+// whether the provider was unavailable or did not answer in time.
 type digested struct {
-	answered    int
-	providerOut bool
+	taken, answered int
+	providerOut     bool
 }
 
-// digest judges bs, all of one level and raised by one agent of customer c.
+// digest judges bs, all of one level and raised by one agent of customer c,
+// or as many of the first as fit in one digest. One that does not fit alone
+// is left to people for good.
 // An error is the log's; anything that goes wrong with the digest itself
 // leaves bs to people and is tried again later.
 func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (digested, error) {
@@ -221,7 +226,7 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 	j.mu.Unlock()
 	if now.Before(w.until) {
 		j.leave(ctx, c, bs)
-		return digested{}, nil
+		return digested{taken: len(bs)}, nil
 	}
 	calls, err := j.callsSince(ctx, c, now.Add(-callsKept))
 	if err != nil {
@@ -229,12 +234,21 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 	}
 	if calls+agent.MaxAsks > j.opts.CallsAnHour {
 		j.leave(ctx, c, bs)
-		return digested{}, nil
+		return digested{taken: len(bs)}, nil
 	}
 	d, err := j.newDigest(ctx, c, bs)
 	if err != nil {
 		return digested{}, err
 	}
+	if len(d.Questions) == 0 {
+		j.opts.Logger.WarnContext(ctx, "judgment: a blocker is too long to judge", "customer", string(c), "blocker", bs[0].ID)
+		if err := j.record(ctx, c, judgedData{Blockers: []string{bs[0].ID}}); err != nil {
+			return digested{}, err
+		}
+		j.leave(ctx, c, bs[:1])
+		return digested{taken: 1}, nil
+	}
+	bs = bs[:len(d.Questions)]
 	s := session{judge: j, customer: c}
 	proposals, failed := s.run(ctx, d)
 	j.mu.Lock()
@@ -268,7 +282,7 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 	if recorded != nil {
 		return digested{}, recorded
 	}
-	out := digested{providerOut: s.providerOut}
+	out := digested{taken: len(bs), providerOut: s.providerOut}
 	for i, b := range bs {
 		k := slices.IndexFunc(proposals, func(p agent.Proposal) bool { return p.N == i+1 })
 		if k >= 0 {
@@ -302,7 +316,8 @@ func (j *Judge) callsSince(ctx context.Context, c eventlog.CustomerID, at time.T
 	return max(n, len(j.made[c])), nil
 }
 
-// newDigest is bs, all of one level, as the agent gets them, with c's notes.
+// newDigest is the first of bs, all of one level, that maxDigestBytes has
+// room for, none if not even one, as the agent gets them, with c's notes.
 // Those of level A come with c's rules too, which people confirm for level A
 // only.
 func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (agent.Digest, error) {
@@ -329,6 +344,10 @@ func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []block
 			q.Evidence = append(q.Evidence, agent.Evidence{Text: ev.Text, Source: ev.Source, SeenAt: ev.SeenAt.UTC().Format(time.RFC3339)})
 		}
 		d.Questions = append(d.Questions, q)
+		if agent.Size(d) > maxDigestBytes {
+			d.Questions = d.Questions[:i]
+			break
+		}
 	}
 	return d, nil
 }

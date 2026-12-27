@@ -176,18 +176,20 @@ func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...s
 	return r.ID
 }
 
-// confirms puts r in force, as acme's only rule.
-func (f *fixture) confirms(t *testing.T, r rules.Rule) {
+// confirms puts rs in force, as acme's only rules.
+func (f *fixture) confirms(t *testing.T, rs ...rules.Rule) {
 	t.Helper()
-	if _, err := f.rules.Propose(t.Context(), ana, acme, []rules.Rule{r}); err != nil {
+	if _, err := f.rules.Propose(t.Context(), ana, acme, rs); err != nil {
 		t.Fatal(err)
 	}
 	have, err := f.rules.List(t.Context(), acme)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.rules.Confirm(t.Context(), ana, acme, have[0].ID, 1); err != nil {
-		t.Fatal(err)
+	for _, r := range have {
+		if err := f.rules.Confirm(t.Context(), ana, acme, r.ID, 1); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -288,6 +290,54 @@ func TestDigestsHoldOneLevel(t *testing.T) {
 		if a == b || strings.Contains(r.GetInstructions(), "Not on a Friday.") != a || !strings.Contains(r.GetInstructions(), "at most once") {
 			t.Errorf("level A: %v, level B: %v, told %s", a, b, r.GetInstructions())
 		}
+	}
+}
+
+// A digest ends where its text gets too long to send, and a blocker that
+// does not fit alone, beside the notes and the rules, is left to people, once.
+func TestDigestsEndAtALength(t *testing.T) {
+	f := newFixture(t, nil)
+	f.raises(t, "bot", blocker.LevelC) // gives bot a session
+	long := func(question string) string {
+		in := blocker.Input{SessionID: f.sessions["bot"], Level: "A", Question: question, HoldsUp: "the build", Options: []string{"yes", "no"}}
+		for range 6 {
+			// In JSON, "<" takes six bytes, so the blocker is 140 KB.
+			in.Evidence = append(in.Evidence, blocker.EvidenceInput{SeenAt: f.now.Format(time.RFC3339), Text: strings.Repeat("<", 3900)})
+		}
+		r, err := f.raise.Raise(t.Context(), blocker.Caller{Customer: acme, Agent: "bot"}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	for i := range 4 {
+		long(fmt.Sprintf("Go on with %d?", i))
+	}
+	if n := f.sweep(t); n != 4 || len(f.models.asked) != 2 {
+		t.Fatalf("answered %d in %d calls, want 4 in 2", n, len(f.models.asked))
+	}
+	for _, r := range f.models.asked {
+		if n := len(r.GetInstructions()) + len(r.GetInput()); n > maxDigestBytes {
+			t.Errorf("a call of %d bytes", n)
+		}
+	}
+
+	var rs []rules.Rule
+	for i := range 130 {
+		rs = append(rs, rules.Rule{Kind: fmt.Sprintf("kind-%d", i), Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no", Reason: strings.Repeat("<", rules.MaxReasonLen)})
+	}
+	f.confirms(t, rs...)
+	id := long("Go on with the rules?")
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	if n := f.sweep(t); n != 1 || len(f.models.asked) != 3 || !slices.Equal(f.left, []string{id}) {
+		t.Fatalf("answered %d, %d calls, left %v", n, len(f.models.asked), f.left)
+	}
+	f.now = f.now.Add(lastWait)
+	if n := f.sweep(t); n != 0 || len(f.models.asked) != 3 || len(f.left) != 1 {
+		t.Errorf("later: answered %d, %d calls, left %v", n, len(f.models.asked), f.left)
+	}
+	if es := f.events(t, JudgedType); len(es) != 4 {
+		t.Errorf("%d digests recorded, want one for each call and one for the blocker that did not fit", len(es))
 	}
 }
 

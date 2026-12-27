@@ -74,6 +74,9 @@ func TestRunAsksTheBetterModelOnlyOnDoubt(t *testing.T) {
 			t.Errorf("the instructions lack %q", s)
 		}
 	}
+	if got, want := Size(d), len(asks[0].Instructions)+len(asks[0].Input); got != want {
+		t.Errorf("Size is %d, and it sent %d", got, want)
+	}
 	if strings.Contains(asks[0].Instructions, "Question 1?") || strings.Contains(asks[1].Input, "Question 1?") || !strings.Contains(asks[1].Input, "Question 3?") {
 		t.Errorf("the second ask holds %s", asks[1].Input)
 	}

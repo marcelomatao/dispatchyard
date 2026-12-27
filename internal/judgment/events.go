@@ -32,7 +32,7 @@ const (
 	// model it took, each {"account", "model", "outcome", "input_tokens",
 	// "cached_input_tokens", "output_tokens"}, and "blockers", the ids of the
 	// blockers it judged, which are not judged again. A digest that failed
-	// midway has its calls only.
+	// midway has its calls only, and a blocker too long to judge no calls.
 	JudgedType = "dev.dispatchyard.judgment.judged"
 )
 
