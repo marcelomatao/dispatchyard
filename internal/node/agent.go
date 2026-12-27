@@ -169,7 +169,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		pods := &podHolder{root: a.PodsRoot, agent: a, pending: kept, log: log, held: map[string]*heldPod{}, refused: map[string]bool{}}
+		pods := &podHolder{root: a.PodsRoot, agent: a, pending: kept, log: log, held: map[string]*stepPeak{}, missed: map[string]bool{}, refused: map[string]bool{}}
 		a.stepDirs = append(a.stepDirs, pods.heldDirs)
 		held := make(chan struct{})
 		go func() {

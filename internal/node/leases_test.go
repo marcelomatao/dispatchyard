@@ -16,6 +16,7 @@ import (
 type fakeLeases struct {
 	started bool
 	peak    uint64
+	use     uint64
 }
 
 func (f *fakeLeases) StartOn(_ context.Context, c eventlog.CustomerID, machine, id, token string) (lease.Lease, lease.Amounts, error) {
@@ -37,6 +38,11 @@ func (f *fakeLeases) Measured(_ context.Context, c eventlog.CustomerID, machine,
 		return lease.ErrNoLease
 	}
 	f.peak = peak
+	return nil
+}
+
+func (f *fakeLeases) MeasuredUse(_ context.Context, _ eventlog.CustomerID, _, _ string, peak uint64) error {
+	f.use = peak
 	return nil
 }
 
@@ -112,8 +118,12 @@ func TestLeasesHandler(t *testing.T) {
 		t.Errorf("a second start: %d, want 409", code)
 	}
 	if code, _ := post(client(&mine), "/machines/v1/leases/l1/peak", `{"memory_bytes":4096}`); code != http.StatusNoContent ||
-		leases.peak != 4096 {
+		leases.peak != 4096 || leases.use != 0 {
 		t.Errorf("peak: %d, %d", code, leases.peak)
+	}
+	if code, _ := post(client(&mine), "/machines/v1/leases/l1/peak", `{"memory_bytes":2048,"without_caches":true}`); code != http.StatusNoContent ||
+		leases.peak != 4096 || leases.use != 2048 {
+		t.Errorf("a peak without caches: %d, %d", code, leases.use)
 	}
 	if code, _ := post(client(&other), "/machines/v1/leases/l1/peak", `{"memory_bytes":1}`); code != http.StatusNotFound {
 		t.Errorf("another machine's peak: %d, want 404", code)

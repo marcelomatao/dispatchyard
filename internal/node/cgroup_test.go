@@ -31,6 +31,23 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
+// useMemory gives the cgroup dir a use of n bytes beside 1000 that can be
+// taken back.
+func useMemory(t *testing.T, dir, n string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // a test's own folder
+		t.Fatal(err)
+	}
+	for name, v := range map[string]string{
+		"cgroup.events": "populated 1\n", "memory.current": n + "\n",
+		"memory.stat": "active_file 400\ninactive_file 600\nslab_reclaimable 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A lease's cgroup holds its process at the cap, by memory.high, and its
 // peak is read once it is empty.
 func TestCgroupsCapAProcess(t *testing.T) {
@@ -61,8 +78,9 @@ func TestCgroupsCapAProcess(t *testing.T) {
 		time.Sleep(3 * pollEvery)
 		_ = os.WriteFile(events, []byte("populated 0\nfrozen 0\n"), 0o600)
 	}()
-	if err := waitEmpty(t.Context(), dir); err != nil {
-		t.Fatal(err)
+	looks := 0
+	if err := waitEmpty(t.Context(), dir, func() { looks++ }); err != nil || looks < 3 {
+		t.Fatalf("waitEmpty = %v after %d looks", err, looks)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "memory.peak"), []byte("123456\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -122,5 +140,41 @@ func TestMemoryUseLeavesOutWhatCanBeTakenBack(t *testing.T) {
 				t.Errorf("memoryUse = %d, %v; want %d, an error: %v", got, err, tt.want, tt.fails)
 			}
 		})
+	}
+}
+
+// A step's peak is the most it was seen to use without the caches that can
+// be taken back. One that was not followed whole, or too briefly to know,
+// gives the kernel's count, which holds the caches too.
+func TestStepPeak(t *testing.T) {
+	uses := []string{"3000", "7000", "2000", "1500", "1000"}
+	for name, tc := range map[string]struct {
+		whole bool
+		uses  []string
+		want  Peak
+	}{
+		"followed whole":        {whole: true, uses: uses, want: Peak{MemoryBytes: 6000, WithoutCaches: true}},
+		"found by a new agent":  {uses: uses, want: Peak{MemoryBytes: 9000}},
+		"ended after few looks": {whole: true, uses: uses[:minLooks-1], want: Peak{MemoryBytes: 9000}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := stepPeak{dir: t.TempDir(), whole: tc.whole}
+			if err := os.WriteFile(filepath.Join(s.dir, "memory.peak"), []byte("9000\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range tc.uses {
+				useMemory(t, s.dir, n)
+				if err := s.look(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := s.most(); got != tc.want {
+				t.Errorf("most = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+	s := stepPeak{dir: filepath.Join(t.TempDir(), "gone"), whole: true}
+	if err := s.look(); !errors.Is(err, os.ErrNotExist) || s.most() != (Peak{}) {
+		t.Errorf("a cgroup that is gone: %v, %+v", err, s.most())
 	}
 }

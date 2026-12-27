@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -78,7 +79,7 @@ func listenCaps(ctx context.Context, path string, gid *int) (net.Listener, error
 // it started, by an agent that stopped: their caps held all along.
 func (s *capServer) serve(ctx context.Context, ln net.Listener) {
 	for id, dir := range s.groups.capped() {
-		s.wg.Go(func() { s.watch(ctx, id, dir) })
+		s.wg.Go(func() { s.watch(ctx, id, &stepPeak{dir: dir}) })
 	}
 	go func() {
 		<-ctx.Done()
@@ -132,18 +133,19 @@ func (s *capServer) answer(ctx context.Context, conn net.Conn) {
 	}
 	reply(CapAnswer{MemoryBytes: memoryHigh})
 	_ = conn.Close()
-	s.watch(ctx, req.Lease, dir)
+	s.watch(ctx, req.Lease, &stepPeak{dir: dir, whole: true})
 }
 
-// watch waits for the step in dir to end, keeps its peak until the
+// watch follows step's memory until it ends, keeps its peak until the
 // brokers take it, and removes its cgroup. Its cap holds whether or not
 // the brokers can be reached: it is the kernel's to keep.
-func (s *capServer) watch(ctx context.Context, id, dir string) {
-	if err := waitEmpty(ctx, dir); err != nil {
+func (s *capServer) watch(ctx context.Context, id string, step *stepPeak) {
+	var err error
+	if waitEmpty(ctx, step.dir, func() { err = step.look() }) != nil {
 		return
 	}
-	p, err := peak(dir)
-	if err == nil {
+	p := step.most()
+	if p.MemoryBytes > 0 || err == nil {
 		err = s.pending.keep(id, p)
 	}
 	if err != nil {
@@ -151,15 +153,22 @@ func (s *capServer) watch(ctx context.Context, id, dir string) {
 		s.log.ErrorContext(ctx, "keep a step's peak", "lease", id, "err", err)
 		return
 	}
-	if err := os.Remove(dir); err != nil {
+	if err := os.Remove(step.dir); err != nil {
 		s.log.WarnContext(ctx, "remove a step's cgroup", "lease", id, "err", err)
 	}
 	s.pending.flush(ctx, s.agent.sendPeak)
 }
 
-// sendPeak sends lease id's peak to the brokers.
+// sendPeak sends lease id's peak to the brokers. Those older than this agent
+// refuse one that says it is without caches: they get the number alone.
 func (a *Agent) sendPeak(ctx context.Context, id string, p Peak) error {
-	return a.post(ctx, leasePath(PeakPath, id), p, nil)
+	err := a.post(ctx, leasePath(PeakPath, id), p, nil)
+	var refused *RefusedError
+	if p.WithoutCaches && errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
+		p.WithoutCaches = false
+		return a.post(ctx, leasePath(PeakPath, id), p, nil)
+	}
+	return err
 }
 
 // leasePath is route with the lease id in place of {id}.
