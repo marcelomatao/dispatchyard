@@ -85,6 +85,9 @@ const (
 	source = "/leases"
 	// brokerActor is the actor of the moves the broker makes by itself.
 	brokerActor = "broker"
+	// runnerActor is what the actor of a runner's events starts with; its
+	// name follows.
+	runnerActor = "runner:"
 )
 
 // Step is the step a lease is for.
