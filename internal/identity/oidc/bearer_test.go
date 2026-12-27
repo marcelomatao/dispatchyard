@@ -35,6 +35,9 @@ func TestVerifyIDTokenNamesThePerson(t *testing.T) {
 	if want := now.Add(-5 * time.Minute).Truncate(time.Second); !s.AuthTime.Equal(want) {
 		t.Errorf("AuthTime = %v, want %v", s.AuthTime, want)
 	}
+	if want := now.Add(time.Hour).Truncate(time.Second); !s.ExpiresAt.Equal(want) {
+		t.Errorf("ExpiresAt = %v, want the token's exp, %v", s.ExpiresAt, want)
+	}
 	if s.DisplayName() != "ada@example.test" {
 		t.Errorf("DisplayName() = %q, want the verified email", s.DisplayName())
 	}

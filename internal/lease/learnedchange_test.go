@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
@@ -54,6 +55,7 @@ func TestAChangeFarAboveTheUsualIsForAPerson(t *testing.T) {
 		"over 95%, not twice":      {lines(200, 150), 0},
 		"far above":                {lines(400, 100), 300},
 		"the largest there can be": {lines(math.MaxUint64, math.MaxUint64), 300},
+		"a sum over it":            {lines(100, math.MaxUint64), 300},
 		"a count not known":        {unknown, 0},
 	} {
 		l := claim(tc.change)
@@ -64,9 +66,28 @@ func TestAChangeFarAboveTheUsualIsForAPerson(t *testing.T) {
 			t.Errorf("%s: a room of %+v, want the floor", name, l.Room)
 		}
 	}
-	other := testStep()
-	other.Kind, other.TaskClass = "model_call", "code-review"
-	if got := UsualOf(other); got[1] != "code-review" {
-		t.Errorf("a call's class: %v", got)
+	if n, ok := lines(100, math.MaxUint64).Lines(); !ok || n != math.MaxUint64 {
+		t.Errorf("a sum over the largest number is %d, %v", n, ok)
+	}
+}
+
+// What is usual for a class of task tells nothing of a kind of step, or of
+// calls that say no class, whatever its name.
+func TestAClassOfTaskIsNoKindOfStep(t *testing.T) {
+	v := NewView()
+	call := func(class string) Step { return Step{Kind: "model_call", Repo: "r", TaskClass: class} }
+	applyAll(t, v, []eventlog.Event{learnedOf(t, ChangesLoop, UsualOf(call("test")), ChangeUsual{Median: 1, P95: 2}, t0)})
+	lines := uint64(1000)
+	for name, tc := range map[string]struct {
+		step Step
+		over uint64
+	}{
+		"a call of the class":  {call("test"), 2},
+		"a step of the kind":   {Step{Kind: "test", Repo: "r"}, 0},
+		"a call with no class": {call(""), 0},
+	} {
+		if got := v.overUsual(Lease{Step: tc.step}, Change{LinesAdded: &lines, LinesRemoved: &lines}); got != tc.over {
+			t.Errorf("%s: over %d, want %d", name, got, tc.over)
+		}
 	}
 }

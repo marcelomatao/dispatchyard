@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // maxAgentField bounds each value in the agents file.
@@ -40,7 +43,8 @@ type agentsFile struct {
 // LoadAgents reads the registry of agents from the JSON file at path, an
 // object with one key, "agents", that lists objects with the keys of Agent.
 // Every value is required and is at most 256 bytes of printable text with no
-// surrounding white space; every Issuer must be one of servers; names are
+// surrounding white space, and Customer is an id as customer.ValidID has it;
+// every Issuer must be one of servers; names are
 // unique, and so is each pair of Issuer and ClientID. Keys match exactly,
 // case included, and an unknown key is an error, as in Load. Every error
 // wraps ErrInvalid, and on error LoadAgents returns nil.
@@ -108,11 +112,14 @@ func checkAgentList(p *problems, file string, agents []Agent, servers []string) 
 		where := fmt.Sprintf("%s: agent %d", file, i+1)
 		for _, f := range []struct{ name, v string }{
 			{"name", a.Name}, {"issuer", a.Issuer}, {"client_id", a.ClientID},
-			{"owner", a.Owner}, {"customer", a.Customer},
+			{"owner", a.Owner},
 		} {
 			if msg := badValue(f.v); msg != "" {
 				p.invalidf("%s: %s %s", where, f.name, msg)
 			}
+		}
+		if msg := badCustomer(a.Customer); msg != "" {
+			p.invalidf("%s: customer %s", where, msg)
 		}
 		if a.Issuer != "" && !slices.Contains(servers, a.Issuer) {
 			p.invalidf("%s: issuer is not one of agent_auth_servers", where)
@@ -140,6 +147,18 @@ func badValue(v string) string {
 		return "has white space around it"
 	case strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }):
 		return "holds a character that does not print"
+	}
+	return ""
+}
+
+// badCustomer says what is wrong with a customer's id, or "" if nothing is.
+func badCustomer(id string) string {
+	switch {
+	case id == "":
+		return "is not set"
+	case !customer.ValidID(eventlog.CustomerID(id)):
+		return fmt.Sprintf("%q is not a customer's id: 1 to 63 lower-case letters, digits and hyphens, "+
+			"starting with a letter and not ending with a hyphen", id)
 	}
 	return ""
 }

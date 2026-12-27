@@ -11,6 +11,12 @@ Documentation=https://github.com/marcelomatao/dispatchyard/blob/main/docs/local.
 ExecStart=/usr/bin/dispatchyard up
 Restart=on-failure
 RestartSec=5
+# up exits with 2 for a setting or folder that a person has to correct. A Go
+# program that crashes exits with 2 as well, unless it is told to abort, which
+# leaves no core file here.
+RestartPreventExitStatus=2
+Environment=GOTRACEBACK=crash
+LimitCORE=0
 UMask=0077
 
 [Install]

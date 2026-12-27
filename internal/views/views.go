@@ -36,7 +36,9 @@ const DefaultPageSize = 500
 // CatchUp and Run feed the view and must not be called concurrently with each
 // other. Read, Anchor and WaitApplied are safe to call from any goroutine at
 // any time. After any error the Runner stays stopped and returns that error
-// again; make a new one to start over.
+// again; make a new one to start over. The one exception is a CatchUp whose
+// context ended: the Runner keeps what it applied, and the next CatchUp goes
+// on from there.
 type Runner[V View] struct {
 	store     eventlog.Store
 	customer  eventlog.CustomerID
@@ -134,14 +136,14 @@ func (r *Runner[V]) CatchUp(ctx context.Context) error {
 	}
 	if !started {
 		if err := r.restore(ctx); err != nil {
-			return r.stop(err)
+			return r.stopUnlessEnded(ctx, err)
 		}
 	}
 	for {
 		from := r.Anchor().Seq + 1
 		page, err := r.store.Read(ctx, r.customer, from, r.pageSize)
 		if err != nil {
-			return r.stop(fmt.Errorf("views: read %q from seq %d: %w", r.customer, from, err))
+			return r.stopUnlessEnded(ctx, fmt.Errorf("views: read %q from seq %d: %w", r.customer, from, err))
 		}
 		if len(page) == 0 {
 			return nil
@@ -150,7 +152,7 @@ func (r *Runner[V]) CatchUp(ctx context.Context) error {
 			return r.stop(err)
 		}
 		if err := r.snapshotIfDue(ctx); err != nil {
-			return r.stop(err)
+			return r.stopUnlessEnded(ctx, err)
 		}
 		if len(page) < r.pageSize {
 			return nil
@@ -191,6 +193,22 @@ func (r *Runner[V]) stop(err error) error {
 		r.err = err
 		r.wake()
 	}
+	return r.err
+}
+
+// stopUnlessEnded returns err, and stops the runner for it unless ctx ended:
+// then nothing is wrong with the view, which holds every page read so far.
+func (r *Runner[V]) stopUnlessEnded(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	return r.stop(err)
+}
+
+// Err returns why the runner stopped, or nil while it can go on.
+func (r *Runner[V]) Err() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	return r.err
 }
 

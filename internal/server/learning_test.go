@@ -35,7 +35,7 @@ func TestTheLeaderLearnsSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := leases.Measured(t.Context(), acme, "big", l.ID, limit.MemoryBytes); err != nil {
+	if err := leases.MeasuredUse(t.Context(), acme, "big", l.ID, limit.MemoryBytes); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := leases.Release(t.Context(), h, l.ID, lease.Amounts{}, lease.Change{}); err != nil {

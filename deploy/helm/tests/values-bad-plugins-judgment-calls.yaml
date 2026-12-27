@@ -1,0 +1,4 @@
+# expect: callsAnHour
+# One digest may take two calls, so the broker takes no fewer.
+plugins:
+  judgment: {model: claude/claude-haiku-5-5, callsAnHour: 1}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -40,8 +41,8 @@ func TestLoadRolesAccepts(t *testing.T) {
 	}
 }
 
-// "customers" makes an entry's roles count for those customers alone, and an
-// empty list is refused: it must not read as every customer.
+// "customers" makes an entry's roles count for those customers alone, and
+// names one or more when it is given.
 func TestLoadRolesOfSomeCustomers(t *testing.T) {
 	m, err := LoadRoles(writeFile(t, `{"groups": [{"group": "acme-people", "roles": ["viewer"], "customers": ["acme", "globex"]}]}`))
 	if err != nil {
@@ -54,10 +55,18 @@ func TestLoadRolesOfSomeCustomers(t *testing.T) {
 		}
 	}
 	for name, customers := range map[string]string{
-		"an empty list": `[]`, "an empty id": `[""]`, "a space": `["acme "]`, "not a list": `"acme"`, "a number": `[1]`,
+		"an empty list": `[]`, "null": `null`, "an empty id": `[""]`, "a space": `["acme "]`, "not a list": `"acme"`, "a number": `[1]`,
+		"a list, then null": `["acme"], "customers": null`, "null, then a list": `null, "customers": ["acme"]`,
+		"a list, then an empty one": `["acme"], "customers": []`,
 	} {
 		if _, err := LoadRoles(writeFile(t, `{"groups": [{"group": "g", "roles": ["viewer"], "customers": `+customers+`}]}`)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)
+		}
+	}
+	for _, c := range []string{"*", "Acme", "acme,globex", "_customers"} {
+		_, err := LoadRoles(writeFile(t, `{"groups": [{"group": "g", "roles": ["viewer"], "customers": ["acme", "`+c+`"]}]}`))
+		if want := fmt.Sprintf("group 1: customers: id 2 %q is not a customer's id", c); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want ErrInvalid with %q", c, err, want)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -36,6 +37,11 @@ func NewChanges(store eventlog.Store, clock func() time.Time) *Changes {
 
 // Name is lease.ChangesLoop.
 func (*Changes) Name() string { return lease.ChangesLoop }
+
+// ReadLog is Reader's.
+func (l *Changes) ReadLog(ctx context.Context, c eventlog.CustomerID) error {
+	return readLog(ctx, c, l.leases, l.values)
+}
 
 // change is one claimed change.
 type change struct {
@@ -101,7 +107,10 @@ func usual(cs []change) lease.ChangeUsual {
 	slices.Sort(lines)
 	u := lease.ChangeUsual{Median: lines[len(lines)/2], P95: p95Of(lines)}
 	if accepted > 0 {
-		u.PerAccepted = uint64(forAccepted / float64(accepted))
+		u.PerAccepted = math.MaxUint64
+		if each := forAccepted / float64(accepted); each < math.MaxUint64 {
+			u.PerAccepted = uint64(each)
+		}
 	}
 	return u
 }

@@ -70,6 +70,26 @@ the machine the certificate names, never a name the report gives, and
 the board's Machines page shows it as it arrives. It measures on Linux
 only for now.
 
+A report also holds the memory each leased step the node agent holds uses
+at that moment, [capped here](#cap-leased-steps) or in a
+[Kubernetes pod](kubernetes-nodes.md), without file caches the kernel can
+take back. The brokers keep the rest of the step's room reserved until its
+lease is released, so a step that starts small can still grow to its
+size. A step that no report measures keeps its whole size reserved, and so
+does every step's disk, which is not measured.
+
+That has a cost. What such a step already uses is missing from what the machine
+reports as free, and its whole size is kept beside that. So a step that uses all of
+its disk, or all of its memory with no node agent to measure it, takes up to twice
+its size until its lease is released, and fewer steps fit on the machine at once. If
+steps wait for disk that looks free, lower the disk floors in the lease policy to
+what your steps need, or give the machine more disk.
+
+Update the brokers before the node agents. An older broker refuses a
+report with steps, and the node agent then sends it the machine's room
+alone; but an older broker beside a newer one on the same database cannot
+read a report the newer one recorded.
+
 The node agent runs nothing and stops nothing on anyone's behalf.
 
 ## Cap leased steps
@@ -104,10 +124,15 @@ cgroup of its own with `memory.high` set to the room the broker held for
 the lease, so a step that tries to use more is held at the cap and
 slowed, never killed. The node agent never holds a step below a floor of
 its own, 64 MiB unless `--min-cap` gives another number of bytes: a lower
-cap from the broker is raised to it, and the agent logs that it did. When the step and all it started have ended, the
-node agent records the most memory they used (`memory.peak`, Linux 5.19
-or later) with the lease. If the node agent refuses or cannot be
-reached, `dispatchyard exec` runs nothing.
+cap from the broker is raised to it, and the agent logs that it did. If the
+node agent refuses or cannot be reached, `dispatchyard exec` runs nothing.
+
+When the step and all it started have ended, the node agent records with the
+lease the most memory it saw them use, reading it five times a second, without
+the file caches the kernel can take back. For a step it capped before it was
+restarted, or one that ended within a second, it records the kernel's own count
+instead (`memory.peak`, Linux 5.19 or later). That count holds the caches too, and
+the record says which of the two it is.
 
 When the brokers are out of reach, the caps hold: they are the kernel's
 to keep, and the node agent never lifts one. A step's peak is kept in

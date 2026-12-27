@@ -11,6 +11,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
 // The wait_for_answer tool, as version 2 of its schema allows it to work.
@@ -103,6 +104,11 @@ func (ts *tools) waitForAnswer() mcp.ToolHandlerFor[waitForAnswerIn, waitForAnsw
 		case errors.Is(err, answer.ErrNoBlocker):
 			// The id matched the schema's pattern, so it is safe to echo.
 			return waitForAnswerOut{}, fmt.Errorf("no blocker %s of this agent", in.BlockerID)
+		case errors.Is(err, sealing.ErrRecordRemoved):
+			return waitForAnswerOut{}, textRemoved(in.BlockerID, "stop waiting for it, and raise a new "+
+				"blocker if you still need an answer")
+		case errors.Is(err, sealing.ErrKeyDestroyed): // with every other text of the customer
+			return waitForAnswerOut{}, textRemoved(in.BlockerID, "stop waiting for it")
 		case err != nil && ctx.Err() != nil:
 			return waitForAnswerOut{}, context.Cause(ctx)
 		case err != nil:
@@ -119,6 +125,12 @@ func (ts *tools) waitForAnswer() mcp.ToolHandlerFor[waitForAnswerIn, waitForAnsw
 		}
 		return out, nil
 	})
+}
+
+// textRemoved says that nobody can read blocker id any more, nor its answer,
+// and what the agent does now.
+func textRemoved(id, now string) error {
+	return fmt.Errorf("the text of blocker %s was removed for good: %s", id, now)
 }
 
 // errSuperseded ends a wait_for_answer call when the same agent calls again

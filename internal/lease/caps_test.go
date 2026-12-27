@@ -48,15 +48,36 @@ func TestStartOnAndMeasured(t *testing.T) {
 	if err := svc.Measured(t.Context(), acme, "builder-1", l.ID, 4096); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Measured(t.Context(), acme, "builder-1", l.ID, 1); !errors.Is(err, ErrMove) {
+	if err := svc.MeasuredUse(t.Context(), acme, "builder-1", l.ID, 1); !errors.Is(err, ErrMove) {
 		t.Errorf("measured twice: %v, want ErrMove", err)
 	}
-	var peak *uint64
-	if err := svc.Read(t.Context(), acme, func(v *View) {
-		got, _ := v.Lease(l.ID)
-		peak = got.Peak
-	}); err != nil || peak == nil || *peak != 4096 {
-		t.Errorf("the peak in the view: %v, %v", peak, err)
+	if err := svc.Read(t.Context(), acme, func(v *View) { got, _ = v.Lease(l.ID) }); err != nil || got.Peak == nil || *got.Peak != 4096 ||
+		got.PeakWithoutCaches {
+		t.Errorf("the peak in the view: %+v, %v", got, err)
+	}
+}
+
+// A peak measured without the caches that can be taken back says so in the
+// view.
+func TestMeasuredUse(t *testing.T) {
+	clock, store := &testClock{now: t0}, memory.New()
+	h, svc := session(t, store, clock, "build-bot"), NewService(store, Options{Clock: clock.Now})
+	l, err := svc.Request(t.Context(), h, testStep(), Amounts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Grant(t.Context(), acme, l.ID, "builder-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.StartOn(t.Context(), acme, "builder-1", l.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MeasuredUse(t.Context(), acme, "builder-1", l.ID, 4096); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Read(t.Context(), acme, func(v *View) { l, _ = v.Lease(l.ID) }); err != nil || l.Peak == nil || *l.Peak != 4096 ||
+		!l.PeakWithoutCaches {
+		t.Errorf("the lease: %+v, %v", l, err)
 	}
 }
 

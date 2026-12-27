@@ -6,8 +6,11 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 )
 
 // liveURLOf returns the address a page asks its script to follow, or ""
@@ -39,7 +42,11 @@ func TestPagesNameTheirLiveRoute(t *testing.T) {
 		{"/board/events?customer=local", url.Values{"view": {"events"}}},
 	} {
 		t.Run(c.page, func(t *testing.T) {
-			live := liveURLOf(t, lb.page(t, c.page))
+			p := lb.page(t, c.page)
+			if s := p.byID("stale"); s == nil || !slices.ContainsFunc(s.Attr, func(a html.Attribute) bool { return a.Key == "hidden" }) {
+				t.Error("the page has no hidden #stale for board.js to show while the stream is closed")
+			}
+			live := liveURLOf(t, p)
 			u, err := url.Parse(live)
 			if err != nil || u.Path != livePath || u.Host != "" {
 				t.Fatalf("data-live-url = %q, want the live route on the broker", live)
@@ -105,7 +112,7 @@ func TestBoardScriptBuildsNoHTML(t *testing.T) {
 	if len(sets) != 1 || !regexp.MustCompile(`const `+sets[0][1]+` = document\.createElement\("template"\)`).MatchString(src) {
 		t.Errorf("board.js sets innerHTML %v, want once, on a <template> it made", sets)
 	}
-	if !strings.Contains(src, "new EventSource(") {
-		t.Error("board.js does not follow the live route")
+	if !strings.Contains(src, "new EventSource(") || !strings.Contains(src, `getElementById("stale")`) {
+		t.Error("board.js does not follow the live route, or does not say when it cannot")
 	}
 }

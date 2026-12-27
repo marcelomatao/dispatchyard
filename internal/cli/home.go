@@ -27,17 +27,22 @@ func findHome(fromFlag string) (home, error) {
 		dir = os.Getenv(homeEnv)
 	}
 	if dir == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("find your home folder: %w; name a folder with --home", err)
-		}
-		dir = filepath.Join(user, ".dispatchyard")
+		return usualHome()
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
 	}
 	return home(dir), nil
+}
+
+// usualHome is the home where neither a flag nor the environment names one.
+func usualHome() (home, error) {
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find your home folder: %w; name a folder with --home", err)
+	}
+	return home(filepath.Join(user, ".dispatchyard")), nil
 }
 
 func (h home) settings() string    { return filepath.Join(string(h), "settings.json") }

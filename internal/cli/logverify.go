@@ -52,6 +52,9 @@ type logVerifyFlags struct {
 	all                         bool
 	checkpoints                 string
 	keys                        fileList
+	// copied reads a SQLite log from a copy, so that its files stay as they
+	// are.
+	copied bool
 }
 
 // fileList is a flag that may be given more than once.
@@ -218,7 +221,11 @@ func (fl *logVerifyFlags) open(ctx context.Context) (eventlog.Store, []eventlog.
 	if _, err := os.Stat(fl.sqlite); err != nil {
 		return nil, nil, nil, fmt.Errorf("open the log: %w", err)
 	}
-	s, err := sqlite.Open(ctx, fl.sqlite)
+	open := sqlite.Open
+	if fl.copied {
+		open = sqlite.OpenCopy
+	}
+	s, err := open(ctx, fl.sqlite)
 	if err != nil {
 		return nil, nil, nil, err
 	}

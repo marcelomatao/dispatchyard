@@ -43,14 +43,22 @@ type provider interface {
 	auth(h http.Header, key string)
 	// read reads the body of an answer with status 200.
 	read(b []byte) (reply, error)
-	// quotas reads what an answer's headers say of the quotas at now.
+	// quotas reads what an answer's headers say at now of the quotas of the
+	// model that was called.
 	quotas(h http.Header, now time.Time) []quota
 }
 
 // asker is a provider that says an account's quotas when asked.
 type asker interface {
 	quotaPath() string
+	// readQuotas reads all of them: none means that the account has no limit.
 	readQuotas(b []byte, now time.Time) ([]quota, error)
+}
+
+// spendLimiter is a provider that has a status of its own for an account that
+// reached the spending limit its owner set.
+type spendLimiter interface {
+	overSpendLimit(status int, b []byte) bool
 }
 
 var providers = map[string]provider{

@@ -54,7 +54,7 @@ func upFlags(fs *flag.FlagSet) runFunc {
 			printf(stderr, "dispatchyard up: %v\n", err)
 			return 2
 		}
-		s, err := config.Load(h.settings(), os.Environ())
+		s, err := h.load()
 		if err == nil && s.Mode != config.ModeLocal {
 			err = fmt.Errorf("%s is not for local mode: run it with dispatchyard server --config", h.settings())
 		}
@@ -105,22 +105,55 @@ func answers(ctx context.Context, path string) bool {
 }
 
 // firstSettings writes h's settings file on the first start, and reports
-// whether it did.
+// whether it did. It writes a temporary file and links it in under the
+// settings' name, so a start that is cut short leaves none or all of it.
 func (h home) firstSettings(id string) (bool, error) {
-	f, err := os.OpenFile(h.settings(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return false, nil
-	}
-	if err != nil {
+	if _, err := os.Lstat(h.settings()); !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
 	b, err := json.MarshalIndent(map[string]string{
 		"mode": string(config.ModeLocal), "data_dir": string(h), "customer": cmp.Or(id, localCustomer),
 	}, "", "  ")
-	if err == nil {
-		_, err = f.Write(append(b, '\n'))
+	if err != nil {
+		return false, err
 	}
-	return true, errors.Join(err, f.Close())
+	tmp, err := os.CreateTemp(string(h), ".settings-*") // mode 0600
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck // a leftover holds only these settings
+	_, err = tmp.Write(append(b, '\n'))
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return false, err
+	}
+	if err := os.Link(tmp.Name(), h.settings()); errors.Is(err, os.ErrExist) {
+		return false, nil // another start was first
+	} else if err != nil {
+		return false, err
+	}
+	return true, h.sync()
+}
+
+// sync makes h's entries durable.
+func (h home) sync() error {
+	d, err := os.Open(string(h))
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
+
+// load reads h's settings, and says what to do about a file that is empty
+// or is not JSON.
+func (h home) load() (config.Settings, error) {
+	if b, err := os.ReadFile(h.settings()); err == nil && !json.Valid(b) {
+		return config.Settings{}, fmt.Errorf("the settings file %s is empty or is not whole JSON: if you changed it, correct it; if you never did, "+
+			"remove it and run dispatchyard up again, with the same --customer if you gave one the first time", h.settings())
+	}
+	return config.Load(h.settings(), os.Environ())
 }
 
 // openLog opens h's broker.log, after putting a large one aside.
@@ -186,21 +219,35 @@ func upText(h home, machine string, first bool) string {
 	return b.String()
 }
 
-// connectText is how agents and people reach the broker of h.
+// connectText is how agents and people reach the broker of h. The commands
+// name its socket, so they reach it whatever the environment of the terminal
+// they are run in and whichever broker its person signed in to; an agent's
+// settings leave it out for the usual folder, where mcp looks by itself.
 func connectText(h home) string {
 	program, err := os.Executable()
 	if err != nil {
 		program = "dispatchyard"
 	}
-	args, prefix := []string{"mcp"}, ""
-	if usual, err := findHome(""); err != nil || usual != h {
+	args := []string{"mcp"}
+	if usual, err := usualHome(); err != nil || usual != h {
 		args = append(args, "--socket", h.mcpSocket())
-		prefix = homeEnv + "=" + string(h) + " "
 	}
 	agent, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"dispatchyard": map[string]any{"command": program, "args": args},
 	}})
 	return fmt.Sprintf("Connect an agent that speaks MCP by adding this to its MCP settings:\n\n  %s\n\n"+
 		"See what agents wait for, and answer, in another terminal:\n\n"+
-		"  %[2]s%[3]s blockers list\n  %[2]s%[3]s blockers show ID\n  %[2]s%[3]s blockers answer --option NUMBER ID\n", agent, prefix, program)
+		"  %[2]s blockers list %[3]s\n  %[2]s blockers show %[3]s ID\n  %[2]s blockers answer %[3]s --option NUMBER ID\n",
+		agent, shellWord(program), "--socket "+shellWord(h.adminSocket()))
+}
+
+// shellWord makes s one word to a POSIX shell, in quotes where it needs them.
+func shellWord(s string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@%,", r)
+	}
+	if s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !plain(r) }) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
