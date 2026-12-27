@@ -34,6 +34,10 @@ var ErrRecordRemoved = fmt.Errorf("sealing: the record was removed: %w", ErrKeyD
 // before records could be removed one by one.
 var ErrOldKey = errors.New("sealing: this customer's key was made before records could be removed; only the whole customer can")
 
+// ErrNoRoom is returned by RemoveRecord when the customer's key has no room
+// to leave out one more record.
+var ErrNoRoom = fmt.Errorf("sealing: this customer's key would be over %d bytes; only the whole customer can be removed", maxWrappedKey)
+
 // node is one kept node of a customer's tree: the leaves whose path starts
 // with the first bits bits of path, and the key theirs come from.
 type node struct {
@@ -156,40 +160,54 @@ func (k *dataKeys) remove(record string) bool {
 // RemoveRecord makes every field sealed for record unreadable, for good, and
 // leaves the customer's other records as they are. Later, Encrypt and Decrypt
 // for the record fail with ErrRecordRemoved. It may be repeated. The caller
-// records the removal in the log first; see RecordRemovedType. A customer
-// with no key yet gets one, without the record's.
+// records the removal in the log first, once CanRemove finds nothing in the
+// way; see RecordRemovedType. A customer with no key gets none: ErrNoKey.
 //
 // Two brokers that remove records at the same time may lose one of the two:
 // the caller checks later, with StillOpen, and repeats it.
 func (k *Keyring) RemoveRecord(ctx context.Context, customer eventlog.CustomerID, record string) error {
-	if err := k.EnsureKey(ctx, customer); err != nil {
-		return err
-	}
 	for {
-		keys, wrapped, err := k.dataKeys(ctx, customer, false /* create */)
-		if err != nil {
+		was, next, err := k.without(ctx, customer, record)
+		if err != nil || next == nil {
 			return err
 		}
-		if keys.whole != nil {
-			keys.clear()
-			return ErrOldKey
-		}
-		if !keys.remove(record) {
-			keys.clear()
-			return nil
-		}
-		next, err := k.wrap(customer, keys)
-		keys.clear()
-		if err != nil {
-			return err
-		}
-		if err := k.store.Replace(ctx, customer, wrapped, next); !errors.Is(err, ErrKeyChanged) {
+		if err := k.store.Replace(ctx, customer, was, next); !errors.Is(err, ErrKeyChanged) {
 			if err != nil {
 				return fmt.Errorf("sealing: remove a record of %q: %w", customer, err)
 			}
 			return nil
 		}
 	}
+}
+
+// CanRemove returns the error that keeps RemoveRecord from removing record
+// now, such as ErrNoKey, ErrOldKey or ErrNoRoom, and changes nothing.
+func (k *Keyring) CanRemove(ctx context.Context, customer eventlog.CustomerID, record string) error {
+	_, _, err := k.without(ctx, customer, record)
+	return err
+}
+
+// without returns customer's wrapped key as it is, and as it is once record
+// is removed: nil when it is already.
+func (k *Keyring) without(ctx context.Context, customer eventlog.CustomerID, record string) (was, next []byte, err error) {
+	keys, was, err := k.dataKeys(ctx, customer, false /* create */)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer keys.clear()
+	if keys.whole != nil {
+		return nil, nil, ErrOldKey
+	}
+	if !keys.remove(record) {
+		return was, nil, nil
+	}
+	if next, err = k.wrap(customer, keys); err != nil {
+		return nil, nil, err
+	}
+	if len(next) > maxWrappedKey {
+		return nil, nil, ErrNoRoom
+	}
+	return was, next, nil
 }
 
 // StillOpen returns those of records that customer's key still opens, though

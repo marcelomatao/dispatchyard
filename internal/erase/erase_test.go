@@ -219,6 +219,46 @@ func TestFinish(t *testing.T) {
 	}
 }
 
+// A removal that the keys here cannot do is refused before it is logged,
+// also when the log has it already.
+func TestRefusedBeforeItIsLogged(t *testing.T) {
+	y := newYard(t)
+	master, err := sealing.GenerateMasterKey(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := sealing.NewKeyring(master, sealing.NewMemoryKeyStore())
+	refused := func(what string, want error, remove func() error) {
+		t.Helper()
+		before := y.sound(t, "acme")
+		if err := remove(); !errors.Is(err, want) || y.sound(t, "acme") != before {
+			t.Errorf("%s: %v, want %v and nothing logged", what, err, want)
+		}
+	}
+	id := y.blockers["acme"][0]
+	elsewhere := erase.NewService(y.store, other, nil)
+	record := func() error { return elsewhere.Record(t.Context(), "root", "acme", id) }
+	refused("another key store", erase.ErrNoKey, record)
+	refused("another key store, everything", erase.ErrNoKey, func() error { return elsewhere.Customer(t.Context(), "root", "acme") })
+	refused("no room", sealing.ErrNoRoom, func() error {
+		return erase.NewService(y.store, fullKeys{y.keys}, nil).Record(t.Context(), "root", "acme", id)
+	})
+	if err := y.erase.Record(t.Context(), "root", "acme", id); err != nil {
+		t.Fatal(err)
+	}
+	refused("removed already, another key store", erase.ErrNoKey, record)
+	if has, err := other.HasKey(t.Context(), "acme"); err != nil || has {
+		t.Errorf("the other key store has a key now: %v, %v", has, err)
+	}
+}
+
+// fullKeys have no room for one more removal.
+type fullKeys struct{ *sealing.Keyring }
+
+func (fullKeys) CanRemove(context.Context, eventlog.CustomerID, string) error {
+	return sealing.ErrNoRoom
+}
+
 type brokenKeys struct{ *sealing.Keyring }
 
 var errBroken = errors.New("no space left")

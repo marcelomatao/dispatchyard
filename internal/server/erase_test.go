@@ -34,6 +34,9 @@ func TestTheBrokerFinishesRemovals(t *testing.T) {
 	}
 	// The one who removes it has other keys, so the broker's stay.
 	elsewhere := sealing.NewKeyring(master, sealing.NewMemoryKeyStore())
+	if err := elsewhere.EnsureKey(t.Context(), acme); err != nil {
+		t.Fatal(err)
+	}
 	if err := erase.NewService(store, elsewhere, nil).Record(t.Context(), "root", acme, b.ID); err != nil {
 		t.Fatal(err)
 	}

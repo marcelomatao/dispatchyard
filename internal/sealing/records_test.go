@@ -1,11 +1,15 @@
 package sealing
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // A removed record opens no more and takes nothing new, however often it is
@@ -144,11 +148,54 @@ func TestAWholeKeyStillOpens(t *testing.T) {
 	if b, err := k.Encrypt(t.Context(), "acme", "any", []byte("y"), nil); err != nil || b[0] != sealedVersion {
 		t.Errorf("a new field: %v, %v", b, err)
 	}
-	if err := k.RemoveRecord(t.Context(), "acme", "any"); !errors.Is(err, ErrOldKey) {
+	if err := errors.Join(k.CanRemove(t.Context(), "acme", "any"), k.RemoveRecord(t.Context(), "acme", "any")); !errors.Is(err, ErrOldKey) {
 		t.Errorf("remove a record: %v", err)
 	}
 	if open, err := k.StillOpen(t.Context(), "acme", []string{"any"}); err != nil || len(open) != 1 {
 		t.Errorf("StillOpen = %v, %v", open, err)
+	}
+}
+
+// CanRemove says what RemoveRecord would, and changes nothing: a customer
+// with no key gets none, and a key with no room for one more removal stays.
+func TestCanRemove(t *testing.T) {
+	master, err := GenerateMasterKey(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewMemoryKeyStore()
+	k := NewKeyring(master, store)
+	refused := func(c eventlog.CustomerID, want error) {
+		t.Helper()
+		before, _ := store.Get(t.Context(), c)
+		for what, remove := range map[string]func(context.Context, eventlog.CustomerID, string) error{"CanRemove": k.CanRemove, "RemoveRecord": k.RemoveRecord} {
+			if err := remove(t.Context(), c, "blk_1"); !errors.Is(err, want) {
+				t.Errorf("%s of %s: %v, want %v", what, c, err, want)
+			}
+		}
+		if after, _ := store.Get(t.Context(), c); !bytes.Equal(before, after) {
+			t.Errorf("the key of %s changed", c)
+		}
+	}
+	refused("nokey", ErrNoKey)
+	full := dataKeys{nodes: make([]node, maxWrappedKey/nodeSize-1)}
+	wrapped, err := k.wrap("full", full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(t.Context(), "full", wrapped); err != nil {
+		t.Fatal(err)
+	}
+	refused("full", ErrNoRoom)
+	if err := k.EnsureKey(t.Context(), "acme"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := store.Get(t.Context(), "acme")
+	if err := k.CanRemove(t.Context(), "acme", "blk_1"); err != nil {
+		t.Error(err)
+	}
+	if after, _ := store.Get(t.Context(), "acme"); !bytes.Equal(before, after) {
+		t.Error("CanRemove changed the key")
 	}
 }
 

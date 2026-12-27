@@ -10,6 +10,7 @@
 package erase
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -33,6 +34,9 @@ var (
 	ErrNoRecord = errors.New("erase: the customer has no such record")
 	// ErrNoCustomer is returned for a customer with no log.
 	ErrNoCustomer = errors.New("erase: no such customer")
+	// ErrNoKey is returned when the key store has no key of a customer whose
+	// log has sealed records: it is not the one they were sealed with.
+	ErrNoKey = errors.New("erase: this customer's records are sealed, and the key store here has no key of theirs: use the settings and the keys folder of their broker")
 	// ErrNoName is returned when nobody is named as the one who removes.
 	ErrNoName = errors.New("erase: name who removes it")
 )
@@ -45,6 +49,8 @@ const (
 
 // Keys destroys the keys of what is removed; a *sealing.Keyring does.
 type Keys interface {
+	HasKey(ctx context.Context, c eventlog.CustomerID) (bool, error)
+	CanRemove(ctx context.Context, c eventlog.CustomerID, record string) error
 	RemoveRecord(ctx context.Context, c eventlog.CustomerID, record string) error
 	StillOpen(ctx context.Context, c eventlog.CustomerID, records []string) ([]string, error)
 	DestroyKey(ctx context.Context, c eventlog.CustomerID) error
@@ -70,7 +76,8 @@ func NewService(store eventlog.Store, keys Keys, clock func() time.Time) *Servic
 
 // Record removes the text of customer c's record, for by: a blocker with its
 // answers, a rule with its versions, or one version of the notes for the
-// judgment agent ("notes-N"). It may be repeated.
+// judgment agent ("notes-N"). It may be repeated. A removal that the keys
+// refuse, such as sealing.ErrOldKey, is not logged.
 func (s *Service) Record(ctx context.Context, by string, c eventlog.CustomerID, record string) error {
 	err := s.log(ctx, by, c, func(v *view) (string, any, error) {
 		switch {
@@ -78,6 +85,10 @@ func (s *Service) Record(ctx context.Context, by string, c eventlog.CustomerID, 
 			return "", nil, nil
 		case !v.Records[record]:
 			return "", nil, ErrNoRecord
+		}
+		// One whose key was destroyed opens no more; the log then says so.
+		if err := s.keys.CanRemove(ctx, c, record); err != nil && !errors.Is(err, sealing.ErrKeyDestroyed) {
+			return "", nil, err
 		}
 		return sealing.RecordRemovedType, removedData{Record: record}, nil
 	})
@@ -106,7 +117,8 @@ func (s *Service) Customer(ctx context.Context, by string, c eventlog.CustomerID
 	return s.Finish(ctx, c)
 }
 
-// log appends the event that what decides on, if any.
+// log appends the event that what decides on, if any, after a look that the
+// key to destroy is here.
 func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, what func(*view) (typ string, data any, err error)) error {
 	if by = strings.TrimSpace(by); by == "" || len(by) > maxName {
 		return ErrNoName
@@ -114,6 +126,11 @@ func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, wha
 	err := s.logs.Append(ctx, c, func(v *view) ([]eventlog.Event, error) {
 		if !v.Any {
 			return nil, views.Refusal(ErrNoCustomer)
+		}
+		if len(v.Records) > 0 {
+			if ok, err := s.keys.HasKey(ctx, c); err != nil || !ok {
+				return nil, views.Refusal(cmp.Or(err, ErrNoKey))
+			}
 		}
 		typ, data, err := what(v)
 		if err != nil {
