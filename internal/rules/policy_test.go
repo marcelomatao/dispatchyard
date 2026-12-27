@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
@@ -20,8 +21,10 @@ import (
 // choose, "" for none, "bad" for one that Check refuses, "refused" for one
 // that Decide refuses, and "fails" and "down" for one that fails on every
 // blocker and one whose plugin is gone. What goes wrong quotes the question.
-// "hangs" never answers.
+// "slow" takes slowly to choose nothing, and "hangs" never answers.
 type toy struct{ asked []*policyv1.Blocker }
+
+const slowly = 1900 * time.Millisecond
 
 func (*toy) Check(ctx context.Context, r *policyv1.CheckRequest, _ ...grpc.CallOption) (*policyv1.CheckResponse, error) {
 	switch r.GetPolicy() {
@@ -42,6 +45,9 @@ func (p *toy) Decide(ctx context.Context, r *policyv1.DecideRequest, _ ...grpc.C
 	case "hangs":
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
+	case "slow":
+		time.Sleep(slowly)
+		return &policyv1.DecideResponse{}, nil
 	case "none":
 		return &policyv1.DecideResponse{}, nil
 	case "fails":
@@ -152,6 +158,63 @@ func TestACallToAPolicyHasALimit(t *testing.T) {
 		_, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{withPolicy("hangs at once")})
 		if err == nil || errors.Is(err, rules.ErrInvalid) || time.Since(start) != 2*time.Second {
 			t.Errorf("Propose = %v after %v", err, time.Since(start))
+		}
+	})
+}
+
+// A sweep asks a plugin that did not answer nothing more, and the next one
+// begins with the customers whose blockers failed least.
+func TestSweepWaitsOnceForAPluginThatDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		plugin := &toy{}
+		b := newBrokerWith(t, rules.Policies{"toy": plugin})
+		b.confirm(t, "acme", withPolicy("hangs"))
+		b.confirm(t, "globex", withPolicy("stop"))
+		for range 3 {
+			b.raise(t, "acme", nil)
+		}
+		theirs := b.raise(t, "globex", nil)
+		site := retry
+		site.Repo = "acme/site"
+		b.confirm(t, "acme", site)
+		plain := b.raise(t, "acme", func(in *blocker.Input) { in.Repo = &site.Repo })
+		for i, want := range []struct{ answered, asked int }{{1, 1}, {1, 3}, {0, 4}} {
+			start := time.Now()
+			n, err := b.byRule.Sweep(t.Context(), "acme", "globex")
+			if n != want.answered || err == nil || len(plugin.asked) != want.asked || time.Since(start) != 2*time.Second {
+				t.Errorf("sweep %d answered %d in %v, with %d calls so far, %v; want %+v", i+1, n, time.Since(start), len(plugin.asked), err, want)
+			}
+		}
+		asked := map[string]bool{}
+		for _, bl := range plugin.asked {
+			asked[bl.GetQuestion()] = true
+		}
+		if len(asked) != 4 {
+			t.Errorf("the plugin was asked %d questions, want each of the 4 once", len(asked))
+		}
+		for _, bl := range []blocker.Blocker{theirs, plain} {
+			if _, ok := b.answered(t, bl); !ok {
+				t.Errorf("%s's %s was not answered", bl.Customer, bl.Question)
+			}
+		}
+	})
+}
+
+// Policies that take long get three seconds of a sweep, and the next one goes
+// on from there.
+func TestASweepsTimeOnPoliciesIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		plugin := &toy{}
+		b := newBrokerWith(t, rules.Policies{"toy": plugin})
+		b.confirm(t, "acme", withPolicy("slow"))
+		for range 5 {
+			b.raise(t, "acme", nil)
+		}
+		for i, want := range []int{2, 4, 5, 5} {
+			start := time.Now()
+			if n, err := b.byRule.Sweep(t.Context(), "acme"); n != 0 || err != nil || len(plugin.asked) != want || time.Since(start) > 2*slowly {
+				t.Errorf("sweep %d: %d, %v in %v, with %d calls so far, want %d", i+1, n, err, time.Since(start), len(plugin.asked), want)
+			}
 		}
 	})
 }

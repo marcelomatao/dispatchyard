@@ -63,11 +63,18 @@ A policy plugin reads the language. It is given the policy and the blocker (the
 agent, kind, repository, question, options and evidence), and it returns one of
 the options or none. The broker checks a policy with its plugin before anyone is
 asked to confirm it, and a person confirms its text like any other rule. When the
-policy chooses nothing or fails, the blocker waits for a person. The broker's log
-then says which plugin it was and the gRPC code, and not the plugin's own message.
-The
-[judgment agent](judgment.md) leaves it alone, so that a model never decides what
-a policy left open.
+policy chooses nothing or fails, the blocker waits for a person. When it
+fails, the broker's log says which plugin it was and the gRPC code, and not the
+plugin's own message.
+
+A plugin has two seconds for each call. When it does not answer, the blocker stays
+open on the board, and the broker asks again every few seconds until the policy
+decides or a person answers. The broker does not start a plugin again when its
+process has ended: restart the broker then. Rules with an answer of their own go on
+without it.
+
+The [judgment agent](judgment.md) leaves a blocker that a policy did not decide
+alone, so that a model never decides what a policy left open.
 
 Approve the plugin in the [plugins file](plugins.md), then name each language's
 plugin in the settings:
