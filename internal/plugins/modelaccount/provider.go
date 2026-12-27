@@ -43,7 +43,8 @@ type provider interface {
 	auth(h http.Header, key string)
 	// read reads the body of an answer with status 200.
 	read(b []byte) (reply, error)
-	// quotas reads what an answer's headers say of the quotas at now.
+	// quotas reads what an answer's headers say at now of the quotas of the
+	// model that was called.
 	quotas(h http.Header, now time.Time) []quota
 }
 

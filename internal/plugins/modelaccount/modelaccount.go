@@ -121,7 +121,7 @@ func (p *Accounts) Complete(ctx context.Context, r *modelaccountv1.CompleteReque
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "modelaccount: the call does not encode")
 	}
-	b, err := p.do(ctx, a, http.MethodPost, a.api.path(), body, callTime(r.GetMaxOutputTokens()))
+	b, err := p.do(ctx, a, c.model, http.MethodPost, a.api.path(), body, callTime(r.GetMaxOutputTokens()))
 	if err != nil {
 		return nil, err
 	}
@@ -165,10 +165,10 @@ func check(r *modelaccountv1.CompleteRequest) (call, error) {
 	}, nil
 }
 
-// do sends one request to a's provider with a's key, learns the quotas from
-// its answer, and returns the body of one with status 200. Its errors name
+// do sends one request to a's provider with a's key, learns the quotas of
+// model, if it calls one, from the answer, and returns the body of one with status 200. Its errors name
 // the provider, the status and the kind of error, never what was sent.
-func (p *Accounts) do(ctx context.Context, a *account, method, path string, body []byte, within time.Duration) ([]byte, error) {
+func (p *Accounts) do(ctx context.Context, a *account, model, method, path string, body []byte, within time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	key, err := a.key.get(ctx, p.clock(), within)
@@ -197,7 +197,9 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 	if err != nil {
 		return nil, status.Errorf(lostCode(ctx, sent.Load()), "modelaccount: read the answer of %s: %v", a.provider, err)
 	}
-	a.learn(a.api.quotas(resp.Header, p.clock()))
+	if model != "" {
+		a.learn(ofModel(model, a.api.quotas(resp.Header, p.clock())))
+	}
 	if resp.StatusCode == http.StatusOK && len(b) <= maxAnswer {
 		return b, nil
 	}
@@ -266,7 +268,7 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	for _, a := range all {
 		if q, ok := a.api.(asker); ok {
 			wg.Go(func() {
-				if b, err := p.do(ctx, a, http.MethodGet, q.quotaPath(), nil, askTimeout); err == nil {
+				if b, err := p.do(ctx, a, "", http.MethodGet, q.quotaPath(), nil, askTimeout); err == nil {
 					if qs, err := q.readQuotas(b, p.clock()); err == nil {
 						a.replace(qs)
 					}

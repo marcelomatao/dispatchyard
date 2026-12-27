@@ -7,9 +7,10 @@ import (
 
 // The limits a report must keep.
 const (
-	maxName   = 63
-	maxGPUs   = 16
-	maxQuotas = 16
+	maxName = 63
+	maxGPUs = 16
+	// maxQuotas is enough for an account of 32 models with four quotas each.
+	maxQuotas = 128
 )
 
 // ErrInvalid marks a report that cannot be true, or breaks a limit.

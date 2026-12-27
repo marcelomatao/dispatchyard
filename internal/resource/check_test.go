@@ -64,4 +64,12 @@ func TestReportsAreChecked(t *testing.T) {
 	if _, err := AccountReported(acme, "broker", a, t0); err != nil {
 		t.Errorf("an account over its quota: %v, want it taken", err)
 	}
+	// 32 models with four quotas each.
+	a = Account{Name: "a", Provider: "anthropic"}
+	for i := range 4 * 32 {
+		a.Quotas = append(a.Quotas, Quota{Name: "q" + strconv.Itoa(i), Limit: 1, ResetsAt: t0})
+	}
+	if _, err := AccountReported(acme, "broker", a, t0); err != nil {
+		t.Errorf("an account with %d quotas: %v, want it taken", len(a.Quotas), err)
+	}
 }

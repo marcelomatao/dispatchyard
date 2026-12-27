@@ -468,7 +468,8 @@ func (x *Account) GetAgents() bool {
 // Quota is one limit of an account, as its provider last gave it.
 type Quota struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Such as "requests", "tokens" or "spend-cents".
+	// Such as "spend-cents", or for a quota of one model alone, its name
+	// first: "claude-haiku-5-5 requests". 63 bytes at most.
 	Name  string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Limit uint64 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	Used  uint64 `protobuf:"varint,3,opt,name=used,proto3" json:"used,omitempty"`

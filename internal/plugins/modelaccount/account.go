@@ -1,6 +1,8 @@
 package modelaccount
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"slices"
 	"sync"
@@ -28,6 +30,25 @@ type quota struct {
 	name        string
 	limit, used uint64
 	resetsAt    time.Time
+}
+
+// maxQuotaName is the longest name of a quota that the broker takes.
+const maxQuotaName = 63
+
+// ofModel returns qs, the quotas of one model, each with the model's name
+// before its own. One too long for that is cut, and ends in a part of its
+// hash, so that two models never share a quota.
+func ofModel(model string, qs []quota) []quota {
+	for i, q := range qs {
+		m := model
+		if most := maxQuotaName - len(" "+q.name); len(m) > most {
+			sum := sha256.Sum256([]byte(m))
+			end := "~" + hex.EncodeToString(sum[:4])
+			m = m[:most-len(end)] + end
+		}
+		qs[i].name = m + " " + q.name
+	}
+	return qs
 }
 
 // learn keeps what the provider said of the quotas in qs, and leaves the

@@ -3,6 +3,7 @@ package modelaccount
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/modelaccount/fakes"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 var now = time.Date(2026, 12, 26, 9, 30, 0, 0, time.UTC)
@@ -349,13 +351,50 @@ func TestListAccounts(t *testing.T) {
 	})
 	_, _ = p.Complete(t.Context(), request("claude", "claude-small"))
 	_, _ = p.Complete(t.Context(), request("gpt", "gpt-small"))
-	want("/claude anthropic", `["requests",50,50,"2026-12-26T09:31:00Z"]`)
-	want("/gpt openai", `["requests",60,1,"2026-12-26T09:30:01Z"]`, `["tokens",150000,16,"2026-12-26T09:36:00Z"]`)
+	want("/claude anthropic", `["claude-small requests",50,50,"2026-12-26T09:31:00Z"]`)
+	want("/gpt openai", `["gpt-small requests",60,1,"2026-12-26T09:30:01Z"]`, `["gpt-small tokens",150000,16,"2026-12-26T09:36:00Z"]`)
 	*at = at.Add(2 * time.Minute)
-	want("/claude anthropic", `["requests",50,0,"2026-12-26T09:31:00Z"]`)
+	want("/claude anthropic", `["claude-small requests",50,0,"2026-12-26T09:31:00Z"]`)
 
 	f.OpenRouter.Close() // a provider that does not answer changes nothing
 	want("/router openrouter", `["spend-cents",2000,450,"2027-01-01T00:00:00Z"]`)
+}
+
+// The quotas of each model an account may call are its own, whatever the
+// other models' are, and the broker takes them all.
+func TestQuotasAreOfOneModel(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	limit := map[string]string{"claude-small": "50", "claude-large": "5"}
+	f.Answers(func(r fakes.Request) fakes.Answer {
+		return fakes.Answer{Text: "{}", Header: map[string]string{"anthropic-ratelimit-requests-limit": limit[r.Model],
+			"anthropic-ratelimit-requests-remaining": "0", "anthropic-ratelimit-requests-reset": "2026-12-26T09:31:00Z"}}
+	})
+	for model := range limit {
+		if _, err := p.Complete(t.Context(), request("claude", model)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := p.accounts["claude"].known(now)
+	if len(got) != 2 || got[0].name != "claude-large requests" || got[0].limit != 5 || got[1].name != "claude-small requests" || got[1].limit != 50 {
+		t.Errorf("the account has %+v", got)
+	}
+
+	a, long := &account{}, strings.Repeat("m", 125)
+	for i := range maxModels {
+		var qs []quota
+		for _, name := range []string{"requests", "tokens", "input-tokens", "output-tokens"} {
+			qs = append(qs, quota{name: name, limit: 1, resetsAt: now.Add(time.Minute)})
+		}
+		a.learn(ofModel(fmt.Sprintf("%s-%02d", long, i), qs))
+	}
+	r := resource.Account{Name: "a", Provider: "anthropic"}
+	quotas, _ := a.known(now)
+	for _, q := range quotas {
+		r.Quotas = append(r.Quotas, resource.Quota{Name: q.name, Limit: q.limit, ResetsAt: q.resetsAt})
+	}
+	if _, err := resource.AccountReported("acme", "plugin", r, now); err != nil || len(quotas) != 4*maxModels {
+		t.Errorf("%d quotas of %d models: %v", len(quotas), maxModels, err)
+	}
 }
 
 // An account whose provider sets it no limit any more has none of the quotas
