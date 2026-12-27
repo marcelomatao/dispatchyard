@@ -3,8 +3,9 @@
 // log itself is never changed. The key that opens the text is destroyed, so
 // the hash chain still holds over bytes that nobody can read.
 //
-// A removal is an event first, with who removed what, and the key goes after
-// it. Finish repeats every removal of a log, so one that a crash cut in two,
+// A removal is an event first, by "operator", since whoever has the broker's
+// keys can do it. The name they gave is in its data as they gave it. The key
+// goes after it. Finish repeats every removal of a log, so one that a crash cut in two,
 // or that another broker's removal undid in the shared key store, is done in
 // the end.
 package erase
@@ -45,6 +46,7 @@ var (
 
 const (
 	schemaVersion = 1
+	actor         = "operator"
 	eventSource   = "/erase"
 	maxName       = 256
 	notesPrefix   = "notes-"
@@ -92,18 +94,18 @@ func NewService(store eventlog.Store, keys Keys, clock func() time.Time) *Servic
 // judgment agent ("notes-N"). It may be repeated. A removal that the keys
 // refuse, such as sealing.ErrOldKey, is not logged.
 func (s *Service) Record(ctx context.Context, by string, c eventlog.CustomerID, record string) error {
-	err := s.log(ctx, by, c, func(v *view) (string, any, error) {
+	err := s.log(ctx, by, c, func(v *view) (string, string, error) {
 		switch {
 		case v.Destroyed || slices.Contains(v.Removed, record):
-			return "", nil, nil
+			return "", "", nil
 		case !v.Records[record]:
-			return "", nil, ErrNoRecord
+			return "", "", ErrNoRecord
 		}
 		// One whose key was destroyed opens no more; the log then says so.
 		if err := s.keys.CanRemove(ctx, c, record); err != nil && !errors.Is(err, sealing.ErrKeyDestroyed) {
-			return "", nil, err
+			return "", "", err
 		}
-		return sealing.RecordRemovedType, removedData{Record: record}, nil
+		return sealing.RecordRemovedType, record, nil
 	})
 	if err != nil {
 		return err
@@ -115,11 +117,11 @@ func (s *Service) Record(ctx context.Context, by string, c eventlog.CustomerID, 
 // customer never gets a new key, so nothing can be recorded for them that has
 // a text.
 func (s *Service) Customer(ctx context.Context, by string, c eventlog.CustomerID) error {
-	err := s.log(ctx, by, c, func(v *view) (string, any, error) {
+	err := s.log(ctx, by, c, func(v *view) (string, string, error) {
 		if v.Destroyed {
-			return "", nil, nil
+			return "", "", nil
 		}
-		return sealing.KeyDestroyedType, nil, nil
+		return sealing.KeyDestroyedType, "", nil
 	})
 	if err != nil {
 		return err
@@ -159,9 +161,9 @@ func (s *Service) Copies(ctx context.Context, c eventlog.CustomerID, record stri
 	return slices.Compact(out), nil
 }
 
-// log appends the event that what decides on, if any, after a look that the
-// key to destroy is here.
-func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, what func(*view) (typ string, data any, err error)) error {
+// log appends the event that what decides on, a type and the record removed,
+// if any, after a look that the key to destroy is here.
+func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, what func(*view) (typ, record string, err error)) error {
 	if by = strings.TrimSpace(by); by == "" || len(by) > maxName {
 		return ErrNoName
 	}
@@ -174,7 +176,7 @@ func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, wha
 				return nil, views.Refusal(cmp.Or(err, ErrNoKey))
 			}
 		}
-		typ, data, err := what(v)
+		typ, record, err := what(v)
 		if err != nil {
 			return nil, views.Refusal(err)
 		}
@@ -182,12 +184,9 @@ func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, wha
 			return nil, nil
 		}
 		e := eventlog.Event{ID: "evt_" + rand.Text(), Source: eventSource, Type: typ, Subject: string(c), Time: s.clock().UTC().Truncate(time.Second),
-			Customer: c, Actor: "person:" + by, SchemaVersion: schemaVersion}
-		if data != nil {
-			if e.Data, err = json.Marshal(data); err != nil {
-				return nil, err
-			}
-			e.DataContentType = "application/json"
+			DataContentType: "application/json", Customer: c, Actor: actor, SchemaVersion: schemaVersion}
+		if e.Data, err = json.Marshal(removedData{Record: record, By: by}); err != nil {
+			return nil, err
 		}
 		return []eventlog.Event{e}, e.Validate()
 	})
@@ -251,8 +250,11 @@ func (s *Service) Finish(ctx context.Context, c eventlog.CustomerID) error {
 	return nil
 }
 
+// removedData is the data of a removal's event: the record, none when it is
+// the whole customer, and who removed it by their own word.
 type removedData struct {
-	Record string `json:"record"`
+	Record string `json:"record,omitempty"`
+	By     string `json:"by"`
 }
 
 // view is which records a customer's log has, and which were removed. It is

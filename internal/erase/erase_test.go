@@ -137,8 +137,8 @@ func TestRecord(t *testing.T) {
 	for _, e := range events {
 		if e.Type == sealing.RecordRemovedType {
 			removed++
-			if e.Actor != "person:root@example.test" {
-				t.Errorf("removed by %q", e.Actor)
+			if e.Actor != "operator" || !bytes.Contains(e.Data, []byte(`"by":"root@example.test"`)) {
+				t.Errorf("removed by %q, with %s", e.Actor, e.Data)
 			}
 		}
 	}
@@ -269,8 +269,12 @@ func TestCustomer(t *testing.T) {
 	if b, _, err := y.answers.Blocker(t.Context(), "globex", y.blockers["globex"][0]); err != nil || b.Question != "Call Maria?" {
 		t.Errorf("the other customer's: %q, %v", b.Question, err)
 	}
-	if events, err := y.store.Read(t.Context(), "acme", 1, 1000); err != nil || bytes.Contains(events[len(events)-1].Data, []byte("Maria")) {
-		t.Errorf("the last event: %v", err)
+	events, err := y.store.Read(t.Context(), "acme", 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; last.Type != sealing.KeyDestroyedType || last.Actor != "operator" || string(last.Data) != `{"by":"root"}` {
+		t.Errorf("the last event: %s by %s, %s", last.Type, last.Actor, last.Data)
 	}
 }
 

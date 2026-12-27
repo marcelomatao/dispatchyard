@@ -47,7 +47,8 @@ type moveFlags struct {
 	dataDir, config string
 	customer        string
 	file, key       string
-	by, record      string // of log remove
+	by, record      string // of log remove, as confirm and all are
+	confirm         string
 	all             bool
 }
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -163,20 +164,34 @@ func TestLogRemove(t *testing.T) {
 		code int
 		says string
 	}{
-		"no customer":      {[]string{"--data-dir", dir, "--everything", "--by", "ana"}, 2, "--customer"},
-		"nothing named":    {[]string{"--data-dir", dir, "--customer", "shop", "--by", "ana"}, 2, "--record, or --everything"},
-		"both named":       {[]string{"--data-dir", dir, "--customer", "shop", "--record", ids[1], "--everything", "--by", "ana"}, 2, "--record, or --everything"},
-		"nobody named":     {[]string{"--data-dir", dir, "--customer", "shop", "--everything"}, 2, "--by"},
-		"no such record":   {[]string{"--data-dir", dir, "--customer", "shop", "--record", "blk_x", "--by", "ana"}, 1, "no such record"},
-		"no such broker":   {[]string{"--data-dir", dir + "x", "--customer", "shop", "--everything", "--by", "ana"}, 1, "open the log"},
-		"no such customer": {[]string{"--data-dir", dir, "--customer", "none", "--everything", "--by", "ana"}, 1, "no such customer"},
+		"no customer":        {[]string{"--data-dir", dir, "--everything", "--by", "ana"}, 2, "--customer"},
+		"nothing named":      {[]string{"--data-dir", dir, "--customer", "shop", "--by", "ana"}, 2, "--record, or --everything"},
+		"both named":         {[]string{"--data-dir", dir, "--customer", "shop", "--record", ids[1], "--everything", "--by", "ana"}, 2, "--record, or --everything"},
+		"nobody named":       {[]string{"--data-dir", dir, "--customer", "shop", "--everything"}, 2, "--by"},
+		"no confirmation":    {[]string{"--data-dir", dir, "--customer", "shop", "--everything", "--by", "ana"}, 1, "nothing was removed"},
+		"another confirmed":  {[]string{"--data-dir", dir, "--customer", "shop", "--everything", "--confirm", "ship", "--by", "ana"}, 2, "another customer"},
+		"a record confirmed": {[]string{"--data-dir", dir, "--customer", "shop", "--record", ids[1], "--confirm", "shop", "--by", "ana"}, 2, "goes with --everything"},
+		"no such record":     {[]string{"--data-dir", dir, "--customer", "shop", "--record", "blk_x", "--by", "ana"}, 1, "no such record"},
+		"no such broker":     {[]string{"--data-dir", dir + "x", "--customer", "shop", "--everything", "--confirm", "shop", "--by", "ana"}, 1, "open the log"},
+		"no such customer":   {[]string{"--data-dir", dir, "--customer", "none", "--everything", "--confirm", "none", "--by", "ana"}, 1, "no such customer"},
 	} {
 		if code, _, stderr := runCLI(t, append([]string{"log", "remove"}, tc.args...)...); code != tc.code || !strings.Contains(stderr, tc.says) {
 			t.Errorf("%s: exit %d, %s", name, code, stderr)
 		}
 	}
-	if code, out, stderr := runCLI(t, "log", "remove", "--data-dir", dir, "--customer", "shop", "--everything", "--by", "ana"); code != 0 {
-		t.Fatalf("everything: exit %d, %s%s", code, out, stderr)
+	everything := []string{"--data-dir", dir, "--customer", "shop", "--everything", "--by", "ana"}
+	typed := func(line string) (int, string) {
+		var out bytes.Buffer
+		return runLogRemove(t.Context(), everything, strings.NewReader(line), &out, &out), out.String()
+	}
+	if code, out := typed("ship\n"); code != 1 || open(ids[1]) != nil {
+		t.Errorf("another id typed: exit %d, %s", code, out)
+	}
+	if code, out := typed("shop\n"); code != 0 {
+		t.Fatalf("everything: exit %d, %s", code, out)
+	}
+	if code, out, stderr := runCLI(t, append([]string{"log", "remove", "--confirm", "shop"}, everything...)...); code != 0 {
+		t.Errorf("everything again, confirmed by a flag: exit %d, %s%s", code, out, stderr)
 	}
 	if err := open(ids[1]); !errors.Is(err, sealing.ErrKeyDestroyed) {
 		t.Errorf("the other after everything went: %v", err)

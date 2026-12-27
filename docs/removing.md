@@ -16,11 +16,18 @@ dispatchyard log remove --config dispatchyard.json --customer acme --everything 
 ```
 
 Run it where the broker's settings and keys are, such as in a broker's pod. For a local
-broker, stop it first and give `--data-dir` instead. The log records who removed what,
-and when. A removal that is cut short is finished by the running broker.
+broker, stop it first and give `--data-dir` instead. The command first looks that the
+customer's key is there and can be changed, and fails with nothing done when it is not. A
+removal that is cut short after that is finished by the running broker, for every customer
+in `dispatchyard customers list`.
 
 Nobody can undo a removal. A customer whose everything was removed gets no new key, so
-nothing with a text can be recorded for them again.
+nothing with a text can be recorded for them again. So `--everything` asks you to type the
+customer's id once more. In a script, give it as `--confirm acme`.
+
+The log records what was removed and when, as done by the operator: whoever has the
+broker's keys can do it. The name in `--by` is recorded as you give it, and nobody checks
+it.
 
 ## What a removal does not reach
 

@@ -89,7 +89,7 @@ func Run(ctx context.Context, args []string, version string, stdout, stderr io.W
 			case "replay":
 				return runLogReplay(ctx, args[2:], stdout, stderr)
 			case "remove":
-				return runLogRemove(ctx, args[2:], stdout, stderr)
+				return runLogRemove(ctx, args[2:], os.Stdin, stdout, stderr)
 			case "export":
 				return runLogExport(ctx, args[2:], stdout, stderr)
 			case "import":
