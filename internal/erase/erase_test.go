@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -136,8 +137,8 @@ func TestRecord(t *testing.T) {
 	for _, e := range events {
 		if e.Type == sealing.RecordRemovedType {
 			removed++
-			if e.Actor != "person:root@example.test" {
-				t.Errorf("removed by %q", e.Actor)
+			if e.Actor != "operator" || !bytes.Contains(e.Data, []byte(`"by":"root@example.test"`)) {
+				t.Errorf("removed by %q, with %s", e.Actor, e.Data)
 			}
 		}
 	}
@@ -160,6 +161,88 @@ func TestRecord(t *testing.T) {
 	if err := y.erase.Customer(t.Context(), "root", "nobody"); !errors.Is(err, erase.ErrNoCustomer) {
 		t.Errorf("no such customer: %v", err)
 	}
+}
+
+// Copies names the other records that a removed one was used in: the rule
+// proposed from a blocker's answer, the blocker that a rule answered with its
+// reason, and the other versions of the notes, without those removed.
+func TestCopies(t *testing.T) {
+	y := newYard(t)
+	const c = eventlog.CustomerID("acme")
+	clock := func() time.Time { return now }
+	ana := person("ana@example.test", role.LevelD, role.Operator)
+	s, err := agentsession.New(y.store, agentsession.Options{Clock: clock}).Register(t.Context(), agentsession.Agent{Customer: c, Name: "bot-2"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, repo := "retry", "acme/shop"
+	raise := func() blocker.Blocker {
+		t.Helper()
+		raised, err := blocker.NewService(y.store, y.keys, blocker.Options{Clock: clock}).Raise(t.Context(), blocker.Caller{Agent: "bot-2", Customer: c},
+			blocker.Input{SessionID: s.ID, Question: "Again?", HoldsUp: "x", Level: "A", Options: []string{"yes", "no"}, Kind: &kind, Repo: &repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := y.answers.Blocker(t.Context(), c, raised.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	var answered []string
+	for range rules.AnswersToPropose {
+		b := raise()
+		by, signIn, err := answer.ForPerson(ana, blocker.LevelA, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := y.answers.Answer(t.Context(), answer.Given{Customer: c, BlockerID: b.ID, Option: "yes", By: by, SignIn: signIn}); err != nil {
+			t.Fatal(err)
+		}
+		answered = append(answered, b.ID)
+	}
+	if n, err := rules.NewProposer(y.rules, y.answers).Sweep(t.Context(), c); err != nil || n != 1 {
+		t.Fatalf("Sweep = %d, %v", n, err)
+	}
+	list, err := y.rules.List(t.Context(), c)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("the rules: %+v, %v", list, err)
+	}
+	rule := list[1].ID
+	if err := y.rules.Confirm(t.Context(), ana, c, rule, 1); err != nil {
+		t.Fatal(err)
+	}
+	last := raise()
+	if ok, err := rules.NewAnswers(y.rules, y.answers).Answer(t.Context(), last); err != nil || !ok {
+		t.Fatalf("the rule's answer: %v, %v", ok, err)
+	}
+	for i, text := range []string{"Second.", "Third."} {
+		if err := y.notes.Write(t.Context(), ana, c, i+1, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copies := func(record string, want ...string) {
+		t.Helper()
+		if got, err := y.erase.Copies(t.Context(), c, record); err != nil || !slices.Equal(got, want) {
+			t.Errorf("Copies of %s = %v, %v; want %v", record, got, err, want)
+		}
+	}
+	copies(answered[1], rule)
+	copies(rule, last.ID)
+	copies(last.ID)
+	copies(y.rule[c])
+	copies("notes-2", "notes-1", "notes-3")
+	for _, r := range []string{"notes-1", rule} {
+		if err := y.erase.Record(t.Context(), "root", c, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copies("notes-2", "notes-3")
+	copies(answered[1])
+	if err := y.erase.Customer(t.Context(), "root", c); err != nil {
+		t.Fatal(err)
+	}
+	copies("notes-2")
 }
 
 // Everything of a removed customer opens no more, they get no new key, and
@@ -186,8 +269,12 @@ func TestCustomer(t *testing.T) {
 	if b, _, err := y.answers.Blocker(t.Context(), "globex", y.blockers["globex"][0]); err != nil || b.Question != "Call Maria?" {
 		t.Errorf("the other customer's: %q, %v", b.Question, err)
 	}
-	if events, err := y.store.Read(t.Context(), "acme", 1, 1000); err != nil || bytes.Contains(events[len(events)-1].Data, []byte("Maria")) {
-		t.Errorf("the last event: %v", err)
+	events, err := y.store.Read(t.Context(), "acme", 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; last.Type != sealing.KeyDestroyedType || last.Actor != "operator" || string(last.Data) != `{"by":"root"}` {
+		t.Errorf("the last event: %s by %s, %s", last.Type, last.Actor, last.Data)
 	}
 }
 
@@ -217,6 +304,89 @@ func TestFinish(t *testing.T) {
 	if err := y.keys.EnsureKey(t.Context(), "globex"); !errors.Is(err, sealing.ErrKeyDestroyed) {
 		t.Errorf("the customer after: %v", err)
 	}
+}
+
+// A removal that the keys here cannot do is refused before it is logged,
+// also when the log has it already.
+func TestRefusedBeforeItIsLogged(t *testing.T) {
+	y := newYard(t)
+	master, err := sealing.GenerateMasterKey(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := sealing.NewKeyring(master, sealing.NewMemoryKeyStore())
+	refused := func(what string, want error, remove func() error) {
+		t.Helper()
+		before := y.sound(t, "acme")
+		if err := remove(); !errors.Is(err, want) || y.sound(t, "acme") != before {
+			t.Errorf("%s: %v, want %v and nothing logged", what, err, want)
+		}
+	}
+	id := y.blockers["acme"][0]
+	elsewhere := erase.NewService(y.store, other, nil)
+	record := func() error { return elsewhere.Record(t.Context(), "root", "acme", id) }
+	refused("another key store", erase.ErrNoKey, record)
+	refused("another key store, everything", erase.ErrNoKey, func() error { return elsewhere.Customer(t.Context(), "root", "acme") })
+	refused("no room", sealing.ErrNoRoom, func() error {
+		return erase.NewService(y.store, fullKeys{y.keys}, nil).Record(t.Context(), "root", "acme", id)
+	})
+	if err := y.erase.Record(t.Context(), "root", "acme", id); err != nil {
+		t.Fatal(err)
+	}
+	refused("removed already, another key store", erase.ErrNoKey, record)
+	if has, err := other.HasKey(t.Context(), "acme"); err != nil || has {
+		t.Errorf("the other key store has a key now: %v, %v", has, err)
+	}
+}
+
+// fullKeys have no room for one more removal.
+type fullKeys struct{ *sealing.Keyring }
+
+func (fullKeys) CanRemove(context.Context, eventlog.CustomerID, string) error {
+	return sealing.ErrNoRoom
+}
+
+// Finish looks at each removal once while the customer's key stays as it is,
+// and at all of them again when it changed: another broker that removed a
+// record from an older key may have brought one back.
+func TestFinishLooksOnce(t *testing.T) {
+	y := newYard(t)
+	counting := &countingKeys{Keyring: y.keys}
+	s := erase.NewService(y.store, counting, nil)
+	looks := func(what string, want int) {
+		t.Helper()
+		counting.looked = 0
+		for range 3 {
+			if err := s.Finish(t.Context(), "acme"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if counting.looked != want {
+			t.Errorf("%s: %d looks, want %d", what, counting.looked, want)
+		}
+	}
+	for _, r := range y.blockers["acme"] {
+		if err := s.Record(t.Context(), "root", "acme", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looks("after two removals", 2)
+	looks("later", 0)
+	if err := y.erase.Record(t.Context(), "root", "acme", "notes-1"); err != nil { // by another process
+		t.Fatal(err)
+	}
+	looks("after another key", 3)
+	looks("later", 0)
+}
+
+type countingKeys struct {
+	*sealing.Keyring
+	looked int
+}
+
+func (k *countingKeys) StillOpen(ctx context.Context, c eventlog.CustomerID, records []string) ([]string, error) {
+	k.looked += len(records)
+	return k.Keyring.StillOpen(ctx, c, records)
 }
 
 type brokenKeys struct{ *sealing.Keyring }

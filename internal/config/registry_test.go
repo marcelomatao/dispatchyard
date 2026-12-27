@@ -53,6 +53,11 @@ func TestLoadAgentsRefuses(t *testing.T) {
 		{name: "missing owner", file: `{"agents": [{` +
 			strings.Replace(ok, `"owner": "o"`, `"owner": ""`, 1) + `}]}`,
 			wantMsg: []string{"agent 1", "owner"}},
+		{
+			name:    "a customer that is no id",
+			file:    `{"agents": [{` + strings.Replace(ok, `"customer": "k"`, `"customer": "acme,globex"`, 1) + `}]}`,
+			wantMsg: []string{"agent 1", `customer "acme,globex" is not a customer's id`},
+		},
 		{name: "missing customer", file: `{"agents": [{"name": "a", ` +
 			`"issuer": "https://auth.example.test", "client_id": "c", "owner": "o"}]}`,
 			wantMsg: []string{"agent 1", "customer"}},

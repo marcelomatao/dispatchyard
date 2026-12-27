@@ -404,7 +404,11 @@ type Started struct {
 	// The node the pod is on, when that is not the machine the lease holds,
 	// as when the lease holds a queue whose own scheduler picks the node: the
 	// agent of this node holds the pod.
-	Node          string `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
+	Node string `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
+	// Whether the pod itself is limited to the lease's memory. A step on
+	// another node than the lease's machine needs it where the lease's customer
+	// has no node agent: the broker stops it otherwise.
+	MemoryLimited bool `protobuf:"varint,4,opt,name=memory_limited,json=memoryLimited,proto3" json:"memory_limited,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -458,6 +462,13 @@ func (x *Started) GetNode() string {
 		return x.Node
 	}
 	return ""
+}
+
+func (x *Started) GetMemoryLimited() bool {
+	if x != nil {
+		return x.MemoryLimited
+	}
+	return false
 }
 
 // Output is what the step wrote, in the order it wrote it on each stream.
@@ -695,11 +706,12 @@ const file_dispatchyard_plugin_runner_v1_runner_proto_rawDesc = "" +
 	"\astarted\x18\x01 \x01(\v2&.dispatchyard.plugin.runner.v1.StartedH\x00R\astarted\x12?\n" +
 	"\x06output\x18\x02 \x01(\v2%.dispatchyard.plugin.runner.v1.OutputH\x00R\x06output\x12?\n" +
 	"\x06exited\x18\x03 \x01(\v2%.dispatchyard.plugin.runner.v1.ExitedH\x00R\x06exitedB\a\n" +
-	"\x05event\"J\n" +
+	"\x05event\"q\n" +
 	"\aStarted\x12\x12\n" +
 	"\x04unit\x18\x01 \x01(\tR\x04unit\x12\x17\n" +
 	"\apod_uid\x18\x02 \x01(\tR\x06podUid\x12\x12\n" +
-	"\x04node\x18\x03 \x01(\tR\x04node\"[\n" +
+	"\x04node\x18\x03 \x01(\tR\x04node\x12%\n" +
+	"\x0ememory_limited\x18\x04 \x01(\bR\rmemoryLimited\"[\n" +
 	"\x06Output\x12=\n" +
 	"\x06stream\x18\x01 \x01(\x0e2%.dispatchyard.plugin.runner.v1.StreamR\x06stream\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"`\n" +

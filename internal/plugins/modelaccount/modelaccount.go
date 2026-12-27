@@ -13,8 +13,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -35,10 +37,11 @@ const (
 )
 
 const (
-	callTimeout  = 2 * time.Minute
 	askTimeout   = 15 * time.Second
-	maxText      = 1 << 20 // bytes of instructions, input or schema
-	maxAnswer    = 4 << 20 // bytes read of one answer
+	callTimeout  = time.Minute           // of one call, and for each token it may write
+	tokenTimeout = 15 * time.Millisecond // so at most nine minutes, with maxOutTokens
+	maxText      = 1 << 20               // bytes of instructions, input or schema
+	maxAnswer    = 4 << 20               // bytes read of one answer
 	maxOutTokens = 32000
 )
 
@@ -57,7 +60,10 @@ type Accounts struct {
 // New returns an Accounts that serves once it is configured.
 func New() *Accounts {
 	return &Accounts{clock: time.Now, http: &http.Client{
-		Transport: &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second},
+		Transport: &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second,
+			IdleConnTimeout: 90 * time.Second,
+			// A connection that is lost while a model thinks is found by a ping.
+			HTTP2: &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 15 * time.Second}},
 		// A redirect could carry the key elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -118,13 +124,13 @@ func (p *Accounts) Complete(ctx context.Context, r *modelaccountv1.CompleteReque
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "modelaccount: the call does not encode")
 	}
-	b, err := p.do(ctx, a, http.MethodPost, a.api.path(), body, callTimeout)
+	b, err := p.do(ctx, a, c.model, http.MethodPost, a.api.path(), body, callTime(r.GetMaxOutputTokens()))
 	if err != nil {
 		return nil, err
 	}
 	out, err := a.api.read(b)
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "modelaccount: %s gave an answer that cannot be read: %v", a.provider, err)
+		return nil, status.Errorf(codes.Unknown, "modelaccount: %s gave an answer that cannot be read: %v", a.provider, err)
 	}
 	return &modelaccountv1.CompleteResponse{
 		Outcome: map[outcome]modelaccountv1.CompleteResponse_Outcome{
@@ -134,6 +140,11 @@ func (p *Accounts) Complete(ctx context.Context, r *modelaccountv1.CompleteReque
 		}[out.outcome],
 		Text: out.text, Model: out.model, InputTokens: out.input, CachedInputTokens: out.cached, OutputTokens: out.output,
 	}, nil
+}
+
+// callTime is how long a call that may write tokens may take.
+func callTime(tokens uint32) time.Duration {
+	return callTimeout + time.Duration(tokens)*tokenTimeout
 }
 
 // check returns r as a call, or why it cannot be made.
@@ -157,48 +168,80 @@ func check(r *modelaccountv1.CompleteRequest) (call, error) {
 	}, nil
 }
 
-// do sends one request to a's provider with a's key, learns the quotas from
-// its answer, and returns the body of one with status 200. Its errors name
+// do sends one request to a's provider with a's key, learns the quotas of
+// model, if it calls one, from the answer, and returns the body of one with status 200. Its errors name
 // the provider, the status and the kind of error, never what was sent.
-func (p *Accounts) do(ctx context.Context, a *account, method, path string, body []byte, within time.Duration) ([]byte, error) {
+func (p *Accounts) do(ctx context.Context, a *account, model, method, path string, body []byte, within time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
-	key, err := a.key.get(ctx, p.clock())
+	key, err := a.key.get(ctx, p.clock(), within)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "modelaccount: the key of account %q: %v", a.name, err)
 	}
+	badKey := false
+	defer func() { a.key.done(ctx, key, badKey) }()
+	// From when it has a connection, the request may have been sent.
+	var sent atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent.Store(true) }}
 	// The host is the provider's, or one an admin granted, and the path the
 	// plugin's own.
-	req, err := http.NewRequestWithContext(ctx, method, a.base.JoinPath(path).String(), bytes.NewReader(body)) //nolint:gosec // see above
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), method, a.base.JoinPath(path).String(), bytes.NewReader(body)) //nolint:gosec // see above
 	if err != nil {
 		return nil, status.Error(codes.Internal, "modelaccount: the request cannot be made")
 	}
-	a.api.auth(req.Header, key)
+	a.api.auth(req.Header, key.Value)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.http.Do(req) //nolint:gosec // see above
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "modelaccount: call %s: %v", a.provider, err)
+		return nil, status.Errorf(lostCode(ctx, sent.Load()), "modelaccount: call %s: %v", a.provider, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "modelaccount: read the answer of %s: %v", a.provider, err)
+		return nil, status.Errorf(lostCode(ctx, sent.Load()), "modelaccount: read the answer of %s: %v", a.provider, err)
 	}
-	a.learn(a.api.quotas(resp.Header, p.clock()))
+	if model != "" {
+		a.learn(ofModel(model, a.api.quotas(resp.Header, p.clock())))
+	}
 	if resp.StatusCode == http.StatusOK && len(b) <= maxAnswer {
 		return b, nil
 	}
 	code := codes.InvalidArgument
 	switch s := resp.StatusCode; {
-	case s == http.StatusUnauthorized || s == http.StatusForbidden:
-		a.key.refused(ctx, key)
+	case s == http.StatusOK: // longer than any answer should be
+		code = codes.Unknown
+	case s == http.StatusUnauthorized:
+		badKey = true
 		code = codes.FailedPrecondition
-	case s == http.StatusTooManyRequests || s == http.StatusPaymentRequired:
+	case s == http.StatusForbidden:
+		// The key is good: it is the model or what was sent that is refused.
+		code = codes.PermissionDenied
+	case s == http.StatusTooManyRequests || s == http.StatusPaymentRequired || overSpendLimit(a.api, s, b):
 		code = codes.ResourceExhausted
 	case s < 400 || s >= 500 || s == http.StatusRequestTimeout || s == http.StatusConflict:
 		code = codes.Unavailable
 	}
 	return nil, status.Errorf(code, "modelaccount: %s answered %d%s", a.provider, resp.StatusCode, errorKind(b))
+}
+
+// lostCode is the code of a call whose answer did not come: UNAVAILABLE only
+// when the request was surely not sent, or else the provider may have made
+// the call and counted it.
+func lostCode(ctx context.Context, sent bool) codes.Code {
+	switch {
+	case !sent:
+		return codes.Unavailable
+	case ctx.Err() != nil:
+		return status.FromContextError(ctx.Err()).Code()
+	}
+	return codes.Unknown
+}
+
+// overSpendLimit reports whether api answered with status and b because the
+// account reached a spending limit that its owner set.
+func overSpendLimit(api provider, status int, b []byte) bool {
+	l, ok := api.(spendLimiter)
+	return ok && l.overSpendLimit(status, b)
 }
 
 // errorKind is the kind of error a provider's answer names, such as
@@ -228,9 +271,9 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	for _, a := range all {
 		if q, ok := a.api.(asker); ok {
 			wg.Go(func() {
-				if b, err := p.do(ctx, a, http.MethodGet, q.quotaPath(), nil, askTimeout); err == nil {
+				if b, err := p.do(ctx, a, "", http.MethodGet, q.quotaPath(), nil, askTimeout); err == nil {
 					if qs, err := q.readQuotas(b, p.clock()); err == nil {
-						a.learn(qs)
+						a.replace(qs)
 					}
 				}
 			})
@@ -239,8 +282,10 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	wg.Wait()
 	out := &modelaccountv1.ListAccountsResponse{}
 	for _, a := range all {
-		acc := &modelaccountv1.Account{Customer: a.customer, Name: a.name, Provider: a.provider, Models: a.models}
-		for _, q := range a.known(p.clock()) {
+		quotas, noLimit := a.known(p.clock())
+		acc := &modelaccountv1.Account{Customer: a.customer, Name: a.name, Provider: a.provider, Models: a.models,
+			NoLimit: noLimit, Agents: a.agents}
+		for _, q := range quotas {
 			acc.Quotas = append(acc.Quotas, &modelaccountv1.Quota{
 				Name: q.name, Limit: q.limit, Used: q.used, ResetsAt: timestamppb.New(q.resetsAt)})
 		}
@@ -255,11 +300,14 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	return out, nil
 }
 
-// Close ends the keys that OpenBao made for the plugin.
+// Close ends the keys that OpenBao made for the plugin, all at the same time
+// and until ctx ends, also those that a call still uses.
 func (p *Accounts) Close(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, a := range p.accounts {
-		a.key.close(ctx)
+		wg.Go(func() { a.key.close(ctx) })
 	}
+	wg.Wait()
 }

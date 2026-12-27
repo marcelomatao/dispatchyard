@@ -35,6 +35,8 @@ func TestAdmitPrefersTheMachinesThatRunItBest(t *testing.T) {
 		"slow ones avoided":   {map[string]Pace{"c": {Slowness: 2}}, 0, "b"},
 		"a machine that ends": {map[string]Pace{"a": {Slowness: 0.5, Failed: 1}}, 0, "c"},
 		"learned a week ago":  {map[string]Pace{"a": {Slowness: 0.5}}, PaceLasts + time.Second, "c"},
+		"last ran a week ago": {map[string]Pace{"a": {Slowness: 0.5, LastRun: t0.Add(-PaceLasts - time.Second)}}, 0, "c"},
+		"last ran in a week":  {map[string]Pace{"a": {Slowness: 0.5, LastRun: t0.Add(-PaceLasts)}}, 0, "a"},
 	} {
 		for _, used := range []bool{true, false} {
 			p := DefaultPolicy()

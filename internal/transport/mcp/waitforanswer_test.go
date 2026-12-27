@@ -23,6 +23,7 @@ type answerBroker struct {
 	clock   *fakeClock
 	answers *answer.Service
 	signer  *answer.Signer
+	keys    *sealing.Keyring
 	// waiting gets a value each time the tools start waiting on the log.
 	waiting chan struct{}
 }
@@ -52,7 +53,7 @@ func newAnswerBroker(t *testing.T, wait time.Duration) *answerBroker {
 		AnswerWait: wait,
 	})
 	return &answerBroker{
-		ts: ts, clock: clock, signer: signer, waiting: store.waiting,
+		ts: ts, clock: clock, signer: signer, keys: keys, waiting: store.waiting,
 		answers: answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: clock.Now}),
 	}
 }
@@ -135,6 +136,31 @@ func TestWaitForAnswerPending(t *testing.T) {
 	if v2.State != "pending" || v2.Answer != nil || v2.Blocker == nil || v2.Blocker.Question != "Deploy to staging?" {
 		t.Errorf("v2 = %+v", v2)
 	}
+}
+
+// An agent whose blocker's text was removed is told so and not to wait on,
+// answered or not.
+func TestWaitForAnswerRemovedText(t *testing.T) {
+	b := newAnswerBroker(t, time.Millisecond)
+	open, answered := b.raise(t), b.raise(t)
+	b.answer(t, answered)
+	told := func(id, want string) {
+		t.Helper()
+		if _, err := callAs(t, b.ts.waitForAnswer(), &buildBot, waitForAnswerIn{BlockerID: id}); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "try again") {
+			t.Errorf("%s: %v, want %q", id, err, want)
+		}
+	}
+	for _, id := range []string{open, answered} {
+		if err := b.keys.RemoveRecord(t.Context(), buildBot.Customer, id); err != nil {
+			t.Fatal(err)
+		}
+		told(id, "was removed for good: stop waiting for it, and raise a new blocker")
+	}
+	last := b.raise(t)
+	if err := b.keys.DestroyKey(t.Context(), buildBot.Customer); err != nil {
+		t.Fatal(err)
+	}
+	told(last, "was removed for good: stop waiting for it")
 }
 
 // Once answered, every call returns the same signed answer, which verifies

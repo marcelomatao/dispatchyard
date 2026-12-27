@@ -30,7 +30,8 @@ Each plugin's program comes with two files beside it:
   A kind is one of `agent_protocol`, `runner`, `model_account`, `notifier`,
   `identity`, `vault` and `policy`; a need's kind is `setting`, `secret` or
   `network`. A need with `"optional": true` has a default, which its reason
-  names, and the plugin starts without a grant for it.
+  names, and the plugin starts without a grant for it: the need is absent from
+  what it is handed.
 
 - `PROGRAM.sig`, the publisher's Ed25519 signature, in base64, over the
   program's SHA-256 and the manifest together. Changing either one after

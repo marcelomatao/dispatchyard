@@ -17,7 +17,7 @@ type Store struct {
 	notify chan struct{} // closed and replaced on every append
 }
 
-var _ eventlog.Store = (*Store)(nil)
+var _ eventlog.Importer = (*Store)(nil)
 
 // New returns an empty store.
 func New() *Store {
@@ -35,16 +35,49 @@ func (s *Store) Append(_ context.Context, after eventlog.Anchor, events []eventl
 	if head := headOf(s.logs[c]); head != after {
 		return fmt.Errorf("%w: head of %s is seq %d", eventlog.ErrConflict, c, head.Seq)
 	}
+	s.logs[c] = appendCopies(s.logs[c], events)
+	s.wake()
+	return nil
+}
+
+// Import implements eventlog.Importer.
+func (s *Store) Import(_ context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if head := headOf(s.logs[c]); head.Seq != 0 {
+		return fmt.Errorf("%w: head of %s is seq %d", eventlog.ErrConflict, c, head.Seq)
+	}
+	var log []eventlog.Event
+	if err := fill(func(events []eventlog.Event) error {
+		if err := eventlog.CheckImport(c, headOf(log), events); err != nil {
+			return err
+		}
+		log = appendCopies(log, events)
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.logs[c] = log
+	s.wake()
+	return nil
+}
+
+// appendCopies appends events to log, with data of its own.
+func appendCopies(log, events []eventlog.Event) []eventlog.Event {
 	for _, e := range events {
 		e.Data = append([]byte(nil), e.Data...)
 		if len(e.Data) == 0 {
 			e.Data = nil
 		}
-		s.logs[c] = append(s.logs[c], e)
+		log = append(log, e)
 	}
+	return log
+}
+
+// wake ends the waits for new events. s.mu is held.
+func (s *Store) wake() {
 	close(s.notify)
 	s.notify = make(chan struct{})
-	return nil
 }
 
 // Read implements eventlog.Store.

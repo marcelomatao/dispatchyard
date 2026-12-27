@@ -88,6 +88,35 @@ func TestSessionsEnd(t *testing.T) {
 	})
 }
 
+// An event stream is let in by a live session, whose end it is told, without
+// counting as use of it, and is answered 401 once the session ended.
+func TestAnEventStreamDoesNotKeepASession(t *testing.T) {
+	ta := newTestAuth(t)
+	var ends time.Time
+	ta.mux.Handle("/board/", ta.auth.RequireSignIn(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		s, _ := SessionFrom(r.Context())
+		ends = s.ExpiresAt
+	})))
+	sc := ta.signIn()
+	stream := func() int {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testPublicURL+"/board/live", nil)
+		req.Header.Set("Accept", "text/event-stream")
+		req.AddCookie(sc)
+		rec := httptest.NewRecorder()
+		ta.mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	want := ta.clock.Now().Add(DefaultIdleTimeout)
+	ta.clock.Advance(DefaultIdleTimeout - time.Second)
+	if code := stream(); code != http.StatusOK || !ends.Equal(want) {
+		t.Errorf("a stream just before the idle end = %d, session until %v; want 200, until %v", code, ends, want)
+	}
+	ta.clock.Advance(time.Second)
+	if code := stream(); code != http.StatusUnauthorized {
+		t.Errorf("a stream at the idle end = %d, want 401", code)
+	}
+}
+
 func TestRequireFreshSignIn(t *testing.T) {
 	ta := newTestAuth(t)
 	ta.guard(func(h http.Handler) http.Handler { return ta.auth.RequireFreshSignIn(5*time.Minute, h) })

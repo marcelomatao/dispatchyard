@@ -208,7 +208,8 @@ migrate:
 # "leases_per_customer" (leases holding room at once), "estimate_times" (how
 # many times its floor a step's estimate may be, 4 by default),
 # "queued_per_agent" and "queued_per_customer" (leases waiting at once, 16
-# and 256 by default), "stale_after_seconds" (how old a machine's last
+# and 256 by default, with the calls that "learned_quota" may hold back
+# counted apart), "stale_after_seconds" (how old a machine's last
 # report may be for a grant on it, 300 by default), and "learned_sizes",
 # "learned_placement" and "learned_quota" (the kinds of step whose learned
 # sizes are used, the kinds that go to the machines where they ran best, and
@@ -287,8 +288,8 @@ plugins:
     model: ""
     # A better model for what the first is not sure of. Optional.
     topModel: ""
-    # The most model calls for each customer in an hour; 0 is the broker's
-    # default, 60.
+    # The most model calls for each customer in an hour, from 2 to 10000; 0 is
+    # the broker's default, 60.
     callsAnHour: 0
   # The policy plugin of each language that rules may hold a policy in, as
   # LANGUAGE: PLUGIN, such as {cedar: cedar}. See docs/rules.md.

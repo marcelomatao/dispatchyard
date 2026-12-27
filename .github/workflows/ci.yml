@@ -549,11 +549,11 @@ jobs:
           apiVersion: rbac.authorization.k8s.io/v1
           kind: Role
           metadata: {name: runner, namespace: steps}
-          # The role docs/kubernetes-runner.md gives, and get on jobs for
-          # the test's own checks.
+          # The role docs/kubernetes-runner.md gives, with what queues need,
+          # and get on jobs for the test's own checks.
           rules:
-            - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, get]}
-            - {apiGroups: [""], resources: [pods], verbs: [get, list, delete]}
+            - {apiGroups: [batch], resources: [jobs], verbs: [create, delete, patch, get]}
+            - {apiGroups: [""], resources: [pods], verbs: [get, list, delete, patch]}
             - {apiGroups: [""], resources: [pods/log], verbs: [get]}
           ---
           apiVersion: rbac.authorization.k8s.io/v1

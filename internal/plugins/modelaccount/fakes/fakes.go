@@ -28,6 +28,7 @@ type Services struct {
 	issued, revoked []string
 	seen            []Request
 	stored          string
+	limit           string // what OpenRouter says of its key
 }
 
 // Token is the OpenBao token the plugin is granted.
@@ -54,7 +55,7 @@ type Answer struct {
 // New starts the fakes, and stops them when t ends. The model answers
 // {"ok":true} until Answer says otherwise.
 func New(t *testing.T) *Services {
-	s := &Services{t: t, stored: "stored-key", answer: func(Request) Answer { return Answer{Text: `{"ok":true}`} }}
+	s := &Services{t: t, stored: "stored-key", limit: `"limit":20,"limit_remaining":15.5,"limit_reset":"monthly"`, answer: func(Request) Answer { return Answer{Text: `{"ok":true}`} }}
 	serve := func(h http.HandlerFunc) *httptest.Server {
 		srv := httptest.NewServer(h)
 		t.Cleanup(srv.Close)
@@ -77,6 +78,14 @@ func (s *Services) Store(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stored = key
+}
+
+// Limit changes what OpenRouter says of its key's limit: the JSON fields of
+// it.
+func (s *Services) Limit(fields string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.limit = fields
 }
 
 // Seen returns the requests the APIs got.
@@ -176,6 +185,10 @@ func (s *Services) ask(w http.ResponseWriter, r Request) *Answer {
 	}
 	if a.Status != 0 && a.Status != http.StatusOK {
 		w.WriteHeader(a.Status)
+		if a.Body != "" {
+			_, _ = fmt.Fprint(w, a.Body)
+			return nil
+		}
 		_, _ = fmt.Fprintf(w, `{"error":{"type":"some_error","message":"you sent: %s"}}`, "SECRET INPUT")
 		return nil
 	}
@@ -312,7 +325,9 @@ func (s *Services) openRouter(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"data":{"label":"broker","limit":20,"limit_remaining":15.5,"limit_reset":"monthly","usage":4.5}}`)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		_, _ = fmt.Fprintf(w, `{"data":{"label":"broker",%s,"usage":4.5}}`, s.limit)
 		return
 	}
 	var in struct {
@@ -328,6 +343,7 @@ func (s *Services) openRouter(w http.ResponseWriter, r *http.Request) {
 		Provider struct {
 			RequireParameters bool   `json:"require_parameters"`
 			DataCollection    string `json:"data_collection"`
+			ZeroRetention     bool   `json:"zdr"`
 		} `json:"provider"`
 		ResponseFormat struct {
 			Type       string `json:"type"`
@@ -343,7 +359,7 @@ func (s *Services) openRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := in.ResponseFormat
-	if in.MaxTokens < 1 || !in.Provider.RequireParameters || in.Provider.DataCollection != "deny" || f.Type != "json_schema" ||
+	if in.MaxTokens < 1 || !in.Provider.RequireParameters || in.Provider.DataCollection != "deny" || !in.Provider.ZeroRetention || f.Type != "json_schema" ||
 		f.JSONSchema.Name == "" || !f.JSONSchema.Strict {
 		s.t.Errorf("openrouter: %s", raw)
 	}

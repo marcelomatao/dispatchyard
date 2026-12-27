@@ -167,14 +167,15 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 			// The pod its node's agent holds at the lease's memory. A pod
 			// that cannot be recorded would run with nothing holding it, so
 			// its run is ended, which stops the step.
-			if err := s.leases.Placed(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, lease.Pod{UID: pod, Node: e.GetStarted().GetNode()}); err != nil {
+			if err := s.leases.Placed(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, lease.Pod{
+				UID: pod, Node: e.GetStarted().GetNode(), Limited: e.GetStarted().GetMemoryLimited()}); err != nil {
 				s.log.WarnContext(ctx, "steprun: record a step's pod; the step is stopped", "lease_id", id, "err", err)
 				return fmt.Errorf("%w %s: the step's pod could not be recorded for its node agent to hold, "+
 					"so the step was stopped: %w", ErrRunner, r.Name, err)
 			}
 		}
 		if x := e.GetExited(); x != nil && x.GetPeakMemoryBytes() > 0 {
-			// The runner's measure, as a node agent's would be.
+			// The runner's measure, which may count file caches.
 			if err := s.leases.Measured(context.WithoutCancel(ctx), h.Customer, l.Machine, id, x.GetPeakMemoryBytes()); err != nil &&
 				!errors.Is(err, lease.ErrMove) {
 				// The step ended all the same: say so.
@@ -186,7 +187,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 			if x.GetCode() != 0 {
 				outcome = lease.Failed
 			}
-			if err := s.leases.OutcomeOn(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, outcome); err != nil && !errors.Is(err, lease.ErrMove) {
+			if err := s.leases.OutcomeOn(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, outcome); err != nil {
 				s.log.WarnContext(ctx, "steprun: record how a step went", "lease_id", id, "err", err)
 			}
 		}
@@ -199,8 +200,8 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 	}
 }
 
-// watch stops the step of lease id once the lease is released, until ctx
-// ends; when the runner cannot stop it, as when it has not yet begun the
+// watch stops the step of lease id once the lease is released, or no longer
+// known, as one released long ago is not, until ctx ends; when the runner cannot stop it, as when it has not yet begun the
 // step, it cancels the run, which stops the step too. A lease taken back
 // is not stopped: its owner is asked to hold or stop the step, as on a
 // node agent's machine.
@@ -214,10 +215,11 @@ func (s *Service) watch(ctx context.Context, cancel context.CancelFunc, c eventl
 		case <-t.C:
 		}
 		var state lease.State
-		if err := s.leases.Read(ctx, c, func(v *lease.View) { l, _ := v.Lease(id); state = l.State }); err != nil {
+		var known bool
+		if err := s.leases.Read(ctx, c, func(v *lease.View) { l, ok := v.Lease(id); state, known = l.State, ok }); err != nil {
 			continue
 		}
-		if state == lease.Released {
+		if !known || state == lease.Released {
 			if _, err := r.Client.Stop(ctx, &runnerv1.StopRequest{LeaseId: id, Grace: durationpb.New(StopGrace)}); err != nil {
 				cancel()
 			}

@@ -86,6 +86,28 @@ func TestASilentAgentsOwnerIsAsked(t *testing.T) {
 	ask(t, svc, 1)
 }
 
+// The owner of a lease whose session the view no longer holds is asked too,
+// once: a lease granted long after its agent's session went stale.
+func TestTheOwnerOfAForgottenSessionsLeaseIsAsked(t *testing.T) {
+	v := NewView()
+	applyAll(t, v, path("lse_1", Queued))
+	if got := v.Silent(); len(got) != 0 {
+		t.Errorf("a lease that holds no room is silent: %+v", got)
+	}
+	applyAll(t, v, []eventlog.Event{moveEvent("lse_1", Granted, t0)})
+	if got := v.Silent(); len(got) != 1 || got[0].ID != "lse_1" {
+		t.Errorf("silent: %+v, want lse_1", got)
+	}
+	applyAll(t, v, []eventlog.Event{ownerAsked(acme, "lse_1", ReasonSilent, t0)})
+	if got := v.Silent(); len(got) != 0 {
+		t.Errorf("silent once its owner was asked: %+v", got)
+	}
+	applyAll(t, v, []eventlog.Event{kept(acme, "user:ana", "lse_1", t0)})
+	if got := v.Silent(); len(got) != 0 {
+		t.Errorf("silent once its owner kept it: %+v", got)
+	}
+}
+
 // The owner answers: keep, which holds the lease and asks no more for
 // this silence, or release. Neither is taken while the owner is not
 // asked: a lease whose agent is heard from is the agent's.

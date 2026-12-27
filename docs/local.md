@@ -26,7 +26,8 @@ dispatchyard up
 ```
 
 The first start makes `~/.dispatchyard`, with the broker's log, its keys and `settings.json`, and says
-how to connect an agent. Stop it with Ctrl-C. The next start goes on where it stopped.
+how to connect an agent. Stop it with Ctrl-C, or close its terminal; `nohup dispatchyard up &` keeps it running
+after that. The next start goes on where it stopped.
 
 If your log may move to a cluster one day, give your install an id of its own now, because it can't
 change later: `dispatchyard up --customer ana`. [Moving to a cluster](moving.md) says why.
@@ -50,6 +51,16 @@ dispatchyard blockers show ID
 dispatchyard blockers answer --option NUMBER ID
 ```
 
+These commands call the first of these brokers:
+
+1. the one that `--socket` or `--broker` names
+2. the one whose admin socket `DISPATCHYARD_SOCKET` names
+3. the one in the folder that `DISPATCHYARD_HOME` names
+4. the cluster's that you signed in to with `dispatchyard login`
+5. the one in `~/.dispatchyard`
+
+The commands that `dispatchyard up` prints name its socket, so they reach it wherever you signed in.
+
 ## Run a step under a lease
 
 An agent asks for a lease with `request_lease`, and runs the step through it once it is granted:
@@ -70,7 +81,9 @@ On Linux, the packages bring a service for your own user:
 systemctl --user enable --now dispatchyard
 ```
 
-It stops when you sign out, unless you run `loginctl enable-linger`.
+It stops when you sign out, unless you run `loginctl enable-linger`. It starts the broker again after a crash,
+but not when a setting is wrong: `systemctl --user status dispatchyard` then says which. Correct it, and run
+`systemctl --user start dispatchyard`.
 
 ## Where things are
 

@@ -1,8 +1,10 @@
 package steprun
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,10 +61,10 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	if mode == "bad pod" {
 		pod = "not-a-pod"
 	}
-	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod, Node: "pool-7"}}}); err != nil {
+	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod, Node: "pool-7", MemoryLimited: mode != "no limit"}}}); err != nil {
 		// A run cancelled before the step started is cancelled all the
 		// same: say so, as a held step would.
-		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf" || mode == "bad pod") {
+		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf" || mode == "bad pod" || mode == "no limit") {
 			f.cancelled <- r.GetLeaseId()
 		}
 		return err
@@ -70,7 +72,7 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	switch mode {
 	case "eof":
 		return nil
-	case "hold", "deaf", "bad pod":
+	case "hold", "deaf", "bad pod", "no limit":
 		select {
 		case <-f.stopped:
 			return s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
@@ -190,8 +192,50 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	} else if s := g.GetSignature(); s.GetSignedAtUnixNano() != 5_000_000_007 || string(s.GetEd25519()) != "sig" {
 		t.Errorf("the runner got the signature %v", s)
 	}
-	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod || l.Node != "pool-7" || l.Outcome != lease.Failed {
+	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.PeakWithoutCaches || l.Pod != testPod || l.Node != "pool-7" || l.Outcome != lease.Failed {
 		t.Errorf("the lease: %s, peak %v, pod %q on %q, outcome %q", l.State, l.Peak, l.Pod, l.Node, l.Outcome)
+	}
+}
+
+// What the runner saw stands, whatever the agent said while the step ran. An
+// outcome that is refused is logged, and the step's end is passed on.
+func TestRunRecordsHowTheStepWent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first  func(w *world, h lease.Holder, id string) error
+		want   string
+		logged bool
+	}{
+		"after the agent's": {first: func(w *world, h lease.Holder, id string) error {
+			_, err := w.leases.Outcome(t.Context(), h, id, lease.Succeeded)
+			return err
+		}, want: lease.Failed},
+		"after a runner's": {first: func(w *world, _ lease.Holder, id string) error {
+			return w.leases.OutcomeOn(t.Context(), acme, "other", "builder-1", id, lease.Succeeded)
+		}, want: lease.Succeeded, logged: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var log bytes.Buffer
+			w.svc.log = slog.New(slog.NewTextHandler(&log, nil))
+			h := w.holder(t, "build-bot")
+			id := w.granted(t, h, "builder-1")
+			var last *runnerv1.RunEvent
+			if err := w.svc.Run(t.Context(), h, id, Step{Argv: []string{"make"}}, func(e *runnerv1.RunEvent) error {
+				last = e
+				if e.GetStarted() != nil {
+					return tc.first(w, h, id)
+				}
+				return nil
+			}); err != nil || last.GetExited() == nil {
+				t.Fatalf("Run = %v, last %v", err, last)
+			}
+			if got := w.lease(t, id).Outcome; got != tc.want {
+				t.Errorf("the outcome is %s, want %s", got, tc.want)
+			}
+			if strings.Contains(log.String(), "record how a step went") != tc.logged {
+				t.Errorf("the log says %q", &log)
+			}
+		})
 	}
 }
 
@@ -258,6 +302,27 @@ func TestRunStopsTheStepOfAReleasedLease(t *testing.T) {
 				t.Fatal("the step of a released lease was not stopped")
 			}
 		})
+	}
+}
+
+// A step whose lease is no longer known, released long ago, is stopped as
+// that of a released one is.
+func TestTheStepOfAForgottenLeaseIsStopped(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		w.svc.watch(ctx, cancel, acme, w.svc.runners[Machine{Customer: acme, Name: "builder-1"}], "lse_FORGOTTEN")
+	}()
+	defer func() { cancel(); <-watched }()
+	select {
+	case id := <-w.runner.stopped:
+		if id != "lse_FORGOTTEN" {
+			t.Errorf("stopped %s", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the step was not stopped")
 	}
 }
 
@@ -329,20 +394,26 @@ func TestRunRefusesALeaseNotGranted(t *testing.T) {
 // A step whose pod cannot be recorded, so that no node agent would hold
 // it at its memory, is stopped: its run is cancelled and Run says why.
 func TestRunStopsAStepWhosePodCannotBeHeld(t *testing.T) {
-	w := newWorld(t)
-	w.runner.mode = "bad pod"
-	h := w.holder(t, "build-bot")
-	id := w.granted(t, h, "builder-1")
-	err := w.svc.Run(t.Context(), h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
-	if !errors.Is(err, ErrRunner) || !strings.Contains(err.Error(), "could not be recorded") {
-		t.Fatalf("Run = %v, want ErrRunner saying the pod could not be recorded", err)
-	}
-	select {
-	case got := <-w.runner.cancelled:
-		if got != id {
-			t.Errorf("cancelled %s, want %s", got, id)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the runner's run was not cancelled")
+	for _, mode := range []string{"bad pod", "no limit"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorld(t)
+			w.runner.mode = mode
+			h := w.holder(t, "build-bot")
+			id := w.granted(t, h, "builder-1")
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			err := w.svc.Run(ctx, h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
+			if !errors.Is(err, ErrRunner) || !strings.Contains(err.Error(), "could not be recorded") {
+				t.Fatalf("Run = %v, want ErrRunner saying the pod could not be recorded", err)
+			}
+			select {
+			case got := <-w.runner.cancelled:
+				if got != id {
+					t.Errorf("cancelled %s, want %s", got, id)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the runner's run was not cancelled")
+			}
+		})
 	}
 }

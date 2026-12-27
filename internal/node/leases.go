@@ -46,12 +46,16 @@ type Cap struct {
 // Peak is the body of a peak: the most memory the step used, in bytes.
 type Peak struct {
 	MemoryBytes uint64 `json:"memory_bytes"`
+	// WithoutCaches says that MemoryBytes leaves out the file caches the
+	// kernel can take back. Brokers older than it refuse a peak that has it.
+	WithoutCaches bool `json:"without_caches,omitempty"`
 }
 
 // Leases is what the routes use of *lease.Service.
 type Leases interface {
 	StartOn(ctx context.Context, c eventlog.CustomerID, machine, id, token string) (lease.Lease, lease.Amounts, error)
 	Measured(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error
+	MeasuredUse(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error
 }
 
 // PodLeases is what PodsHandler uses of *lease.Service.
@@ -125,7 +129,11 @@ func LeasesHandler(ca *machine.CA, clock func() time.Time, leases Leases) http.H
 			fail(w, http.StatusBadRequest, "the body is not a peak")
 			return
 		}
-		if leaseOK(w, leases.Measured(r.Context(), c, name, r.PathValue("id"), in.MemoryBytes)) {
+		record := leases.Measured
+		if in.WithoutCaches {
+			record = leases.MeasuredUse
+		}
+		if leaseOK(w, record(r.Context(), c, name, r.PathValue("id"), in.MemoryBytes)) {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})

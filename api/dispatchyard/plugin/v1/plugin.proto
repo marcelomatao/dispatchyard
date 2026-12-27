@@ -17,8 +17,9 @@ service Plugin {
   // against the plugin's signed manifest before it uses the plugin.
   rpc Describe(DescribeRequest) returns (DescribeResponse);
   // Configure hands the plugin what an admin granted it: one value for
-  // each of its manifest's needs, and nothing else. The broker calls it
-  // once, before any call of the plugin's kind.
+  // each of its manifest's needs, and nothing else; an optional need that
+  // was not granted is absent. The broker calls it once, before any call of
+  // the plugin's kind.
   rpc Configure(ConfigureRequest) returns (ConfigureResponse);
 }
 

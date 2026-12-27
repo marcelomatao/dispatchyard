@@ -21,8 +21,23 @@ import (
 // then and how to stop it.
 func startUp(t *testing.T, args ...string) (said string, stop func()) {
 	t.Helper()
+	said, p, end := startUpWith(t, binary, append([]string{"up"}, args...)...)
+	return said, func() {
+		t.Helper()
+		if err := p.Signal(syscall.SIGINT); err != nil {
+			t.Fatal(err)
+		}
+		end()
+	}
+}
+
+// startUpWith runs a command line that starts `dispatchyard up`, and returns
+// what it printed until it said how to stop it, its process, and what waits
+// for it to stop cleanly.
+func startUpWith(t *testing.T, name string, args ...string) (said string, p *os.Process, end func()) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Minute)
-	cmd := exec.CommandContext(ctx, binary, append([]string{"up"}, args...)...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -41,12 +56,9 @@ func startUp(t *testing.T, args ...string) (said string, stop func()) {
 			t.Fatalf("dispatchyard up ended: %v\n%s%s", err, said, stderr.String())
 		}
 	}
-	return said, func() {
+	return said, cmd.Process, func() {
 		t.Helper()
 		defer cancel()
-		if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
-			t.Fatal(err)
-		}
 		rest, _ := io.ReadAll(out)
 		if err := cmd.Wait(); err != nil || !strings.Contains(string(rest), "Dispatchyard stopped.") {
 			t.Errorf("stopping dispatchyard up: %v, %q, %q", err, rest, stderr.String())
@@ -54,10 +66,10 @@ func startUp(t *testing.T, args ...string) (said string, stop func()) {
 	}
 }
 
-// A new person runs one command, and everything else finds the broker with
-// no flag: an agent through the settings it printed, a leased step, and the
-// person's own answer. The next start goes on from the same log.
-func TestE2EUp(t *testing.T) {
+// upHome makes a new person's folder their HOME, with nothing of
+// Dispatchyard's in the environment, and returns it.
+func upHome(t *testing.T) string {
+	t.Helper()
 	// A socket's path is short, so the folder is a short one.
 	dir, err := os.MkdirTemp("", "dy")
 	if err != nil {
@@ -72,6 +84,40 @@ func TestE2EUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+// A terminal that closes stops the broker cleanly, and nohup keeps it
+// running.
+func TestE2EUpWithoutItsTerminal(t *testing.T) {
+	dir := upHome(t)
+	hangUp := func(p *os.Process) {
+		t.Helper()
+		if err := p.Signal(syscall.SIGHUP); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, p, end := startUpWith(t, binary, "up")
+	hangUp(p)
+	end()
+
+	_, p, end = startUpWith(t, "nohup", binary, "up")
+	hangUp(p)
+	time.Sleep(500 * time.Millisecond) // time enough to stop, if it did
+	if code, _, errOut := dy(t, os.Environ(), "customers", "list", "--socket", filepath.Join(dir, ".dispatchyard", "run", "admin.sock")); code != 0 {
+		t.Errorf("after the terminal of nohup closed: exit %d, %q, want the broker there", code, errOut)
+	}
+	if err := p.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	end()
+}
+
+// A new person runs one command, and everything else finds the broker with
+// no flag: an agent through the settings it printed, a leased step, and the
+// person's own answer. The next start goes on from the same log.
+func TestE2EUp(t *testing.T) {
+	dir := upHome(t)
 	if code, _, errOut := dy(t, os.Environ(), "mcp"); code != 2 || !strings.Contains(errOut, "dispatchyard up") {
 		t.Errorf("mcp with no broker: exit %d, %q", code, errOut)
 	}

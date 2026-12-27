@@ -41,8 +41,9 @@ type PluginClient interface {
 	// against the plugin's signed manifest before it uses the plugin.
 	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
 	// Configure hands the plugin what an admin granted it: one value for
-	// each of its manifest's needs, and nothing else. The broker calls it
-	// once, before any call of the plugin's kind.
+	// each of its manifest's needs, and nothing else; an optional need that
+	// was not granted is absent. The broker calls it once, before any call of
+	// the plugin's kind.
 	Configure(ctx context.Context, in *ConfigureRequest, opts ...grpc.CallOption) (*ConfigureResponse, error)
 }
 
@@ -84,8 +85,9 @@ type PluginServer interface {
 	// against the plugin's signed manifest before it uses the plugin.
 	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
 	// Configure hands the plugin what an admin granted it: one value for
-	// each of its manifest's needs, and nothing else. The broker calls it
-	// once, before any call of the plugin's kind.
+	// each of its manifest's needs, and nothing else; an optional need that
+	// was not granted is absent. The broker calls it once, before any call of
+	// the plugin's kind.
 	Configure(context.Context, *ConfigureRequest) (*ConfigureResponse, error)
 	mustEmbedUnimplementedPluginServer()
 }

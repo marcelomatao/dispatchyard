@@ -1,11 +1,15 @@
 package sealing
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // A removed record opens no more and takes nothing new, however often it is
@@ -144,11 +148,60 @@ func TestAWholeKeyStillOpens(t *testing.T) {
 	if b, err := k.Encrypt(t.Context(), "acme", "any", []byte("y"), nil); err != nil || b[0] != sealedVersion {
 		t.Errorf("a new field: %v, %v", b, err)
 	}
-	if err := k.RemoveRecord(t.Context(), "acme", "any"); !errors.Is(err, ErrOldKey) {
+	if err := errors.Join(k.CanRemove(t.Context(), "acme", "any"), k.RemoveRecord(t.Context(), "acme", "any")); !errors.Is(err, ErrOldKey) {
 		t.Errorf("remove a record: %v", err)
 	}
 	if open, err := k.StillOpen(t.Context(), "acme", []string{"any"}); err != nil || len(open) != 1 {
 		t.Errorf("StillOpen = %v, %v", open, err)
+	}
+}
+
+// CanRemove says what RemoveRecord would, and changes nothing: a customer
+// with no key gets none, and a key with no room for one more removal stays.
+func TestCanRemove(t *testing.T) {
+	master, err := GenerateMasterKey(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewMemoryKeyStore()
+	k := NewKeyring(master, store)
+	refused := func(c eventlog.CustomerID, want error) {
+		t.Helper()
+		before, _ := store.Get(t.Context(), c)
+		for what, remove := range map[string]func(context.Context, eventlog.CustomerID, string) error{"CanRemove": k.CanRemove, "RemoveRecord": k.RemoveRecord} {
+			if err := remove(t.Context(), c, "blk_1"); !errors.Is(err, want) {
+				t.Errorf("%s of %s: %v, want %v", what, c, err, want)
+			}
+		}
+		if after, _ := store.Get(t.Context(), c); !bytes.Equal(before, after) {
+			t.Errorf("the key of %s changed", c)
+		}
+	}
+	refused("nokey", ErrNoKey)
+	full := dataKeys{nodes: make([]node, maxWrappedKey/nodeSize-1)}
+	wrapped, err := k.wrap("full", full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(t.Context(), "full", wrapped); err != nil {
+		t.Fatal(err)
+	}
+	refused("full", ErrNoRoom)
+	if err := k.EnsureKey(t.Context(), "acme"); err != nil {
+		t.Fatal(err)
+	}
+	before, berr := k.Mark(t.Context(), "acme")
+	if err := errors.Join(berr, k.CanRemove(t.Context(), "acme", "blk_1")); err != nil {
+		t.Error(err)
+	}
+	if after, err := k.Mark(t.Context(), "acme"); err != nil || before != after {
+		t.Errorf("CanRemove changed the key: %v", err)
+	}
+	if err := k.RemoveRecord(t.Context(), "acme", "blk_1"); err != nil {
+		t.Error(err)
+	}
+	if after, err := k.Mark(t.Context(), "acme"); err != nil || before == after {
+		t.Errorf("RemoveRecord left the key: %v", err)
 	}
 }
 
@@ -176,6 +229,21 @@ func TestReplace(t *testing.T) {
 		}
 		if err := s.Replace(t.Context(), "acme", []byte("two"), []byte("x")); !errors.Is(err, ErrKeyDestroyed) {
 			t.Errorf("%s: after Destroy: %v", name, err)
+		}
+	}
+}
+
+// RemovedRecord reads the event that records a removal and no other.
+func TestRemovedRecord(t *testing.T) {
+	e := eventlog.Event{Type: RecordRemovedType, Data: []byte(`{"record":"blk_1"}`)}
+	if r, err := RemovedRecord(e); err != nil || r != "blk_1" {
+		t.Errorf("RemovedRecord = %q, %v", r, err)
+	}
+	other, none := e, e
+	other.Type, none.Data = KeyDestroyedType, []byte(`{}`)
+	for _, e := range []eventlog.Event{other, none, {Type: RecordRemovedType}} {
+		if r, err := RemovedRecord(e); err == nil {
+			t.Errorf("RemovedRecord of %s %s = %q", e.Type, e.Data, r)
 		}
 	}
 }

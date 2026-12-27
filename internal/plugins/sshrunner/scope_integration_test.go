@@ -100,7 +100,9 @@ func TestIntegrationSSHRunnerHoldsAStepAtItsCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.Plugins[0].Grants["step_keys"] = "acme=" + plugins.PublicKeyText(pub)
-		contract.SignedOnce(t, plugintest.Start(t, a).Conn, plugintest.Start(t, a).Conn, "acme", "builder-1", key)
+		first := plugintest.Start(t, a).Conn
+		contract.SignedOnly(t, first, "acme", "builder-1", key)
+		contract.SignedOnce(t, first, plugintest.Start(t, a).Conn, "acme", "builder-1", key)
 	})
 
 	const lease = "lse_INTEGRATION1"

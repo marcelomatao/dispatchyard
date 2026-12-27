@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +29,9 @@ func Run(t *testing.T, newStore func(t *testing.T) eventlog.Store) {
 		"CustomersAreSeparate":  testCustomersAreSeparate,
 		"ConcurrentAppendsRace": testConcurrentAppendsRace,
 		"WaitForNewEvents":      testWaitForNewEvents,
+		"ImportIsOneAppend":     testImportIsOneAppend,
+		"ImportOfAnEmptyLog":    testImportOfAnEmptyLog,
+		"ImportHoldsTheLog":     testImportHoldsTheLog,
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) { test(t, newStore(t)) })
@@ -229,4 +234,91 @@ func testWaitForNewEvents(t *testing.T, s eventlog.Store) {
 	if err := <-done; err != nil {
 		t.Fatalf("wait: %v", err)
 	}
+}
+
+// importer is s, whose stores all take in whole logs.
+func importer(t *testing.T, s eventlog.Store) eventlog.Importer {
+	t.Helper()
+	i, ok := s.(eventlog.Importer)
+	if !ok {
+		t.Fatalf("%T is no eventlog.Importer", s)
+	}
+	return i
+}
+
+func testImportIsOneAppend(t *testing.T, s eventlog.Store) {
+	events := Events("acme", eventlog.Anchor{}, 9)
+	stop := errors.New("stop")
+	for name, fill := range map[string]func(add func([]eventlog.Event) error) error{
+		"stopped after two batches": func(add func([]eventlog.Event) error) error {
+			return errors.Join(add(events[:4]), add(events[4:8]), stop)
+		},
+		"a gap": func(add func([]eventlog.Event) error) error {
+			return errors.Join(add(events[:4]), add(events[5:]))
+		},
+		"another customer's batch": func(add func([]eventlog.Event) error) error {
+			return add(Events("globex", eventlog.Anchor{}, 2))
+		},
+	} {
+		if err := importer(t, s).Import(t.Context(), "acme", fill); err == nil || strings.HasPrefix(name, "stopped") != errors.Is(err, stop) {
+			t.Errorf("%s: %v", name, err)
+		}
+		wantHead(t, s, "acme", eventlog.Anchor{})
+		wantHead(t, s, "globex", eventlog.Anchor{})
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Wait(t.Context(), "acme", 0) }()
+	if err := importer(t, s).Import(t.Context(), "acme", func(add func([]eventlog.Event) error) error {
+		batch := slices.Clone(events[:5]) // one slice for both batches
+		if err := add(batch); err != nil {
+			return err
+		}
+		return add(batch[:copy(batch, events[5:])])
+	}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	wantEvents(t, mustRead(t, s, "acme", 1, 10), events)
+	wantHead(t, s, "acme", events[8].Anchor())
+	if err := <-done; err != nil {
+		t.Errorf("wait for the import: %v", err)
+	}
+	mustAppend(t, s, events[8].Anchor(), Events("acme", events[8].Anchor(), 1))
+}
+
+func testImportOfAnEmptyLog(t *testing.T, s eventlog.Store) {
+	mustAppend(t, s, eventlog.Anchor{}, Events("globex", eventlog.Anchor{}, 2))
+	first := Events("acme", eventlog.Anchor{}, 1)
+	mustAppend(t, s, eventlog.Anchor{}, first)
+	err := importer(t, s).Import(t.Context(), "acme", func(func([]eventlog.Event) error) error {
+		t.Error("fill was called for a log that has an event")
+		return nil
+	})
+	if !errors.Is(err, eventlog.ErrConflict) {
+		t.Errorf("import into a log with an event: got %v, want ErrConflict", err)
+	}
+	wantHead(t, s, "acme", first[0].Anchor())
+}
+
+func testImportHoldsTheLog(t *testing.T, s eventlog.Store) {
+	events := Events("acme", eventlog.Anchor{}, 4)
+	lost := make(chan error, 1)
+	if err := importer(t, s).Import(t.Context(), "acme", func(add func([]eventlog.Event) error) error {
+		if err := add(events[:2]); err != nil {
+			return err
+		}
+		go func() { lost <- s.Append(t.Context(), eventlog.Anchor{}, Events("acme", eventlog.Anchor{}, 1)) }()
+		select {
+		case err := <-lost:
+			lost <- err
+			t.Errorf("an append returned %v during the import", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		return add(events[2:])
+	}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if err := <-lost; !errors.Is(err, eventlog.ErrConflict) {
+		t.Errorf("an append that waited for the import: got %v, want ErrConflict", err)
+	}
+	wantEvents(t, mustRead(t, s, "acme", 1, 10), events)
 }

@@ -30,7 +30,7 @@ var _ IDTokens = (*oidc.Auth)(nil)
 // the Authorization header. Tokens checks the token, and Roles gives the
 // person their roles from its groups. The identity carries the person's
 // sign-in: OpenID Connect, by the token's issuer and subject, at its
-// auth_time, unknown when the token has none. A call with no such value, or
+// auth_time, unknown when the token has none, until its exp. A call with no such value, or
 // one Tokens refuses, carries no identity and is refused.
 type Bearer struct {
 	Tokens IDTokens
@@ -59,7 +59,7 @@ func (b Bearer) Authenticate(ctx context.Context, _ string) (context.Context, er
 		return nil, err
 	}
 	id := b.Roles.Identity(s.DisplayName(), s.Groups).WithSignIn(role.SignIn{
-		Method: role.SignInOIDC, Issuer: s.Issuer, Subject: s.Subject, At: s.AuthTime,
+		Method: role.SignInOIDC, Issuer: s.Issuer, Subject: s.Subject, At: s.AuthTime, Expires: s.ExpiresAt,
 	})
 	return role.NewContext(ctx, id), nil
 }
