@@ -60,7 +60,8 @@ func TestHomebrewFormula(t *testing.T) {
 }
 
 // The packages bring the service that the guide names, and it runs the one
-// command of the guide from where they install it.
+// command of the guide from where they install it. A broker that crashed is
+// started again, and one that exits with 2, for a bad setting, is not.
 func TestPackagesBringTheUsersService(t *testing.T) {
 	service, err := os.ReadFile("../deploy/local/dispatchyard.service")
 	if err != nil {
@@ -68,6 +69,11 @@ func TestPackagesBringTheUsersService(t *testing.T) {
 	}
 	if !strings.Contains(string(service), "ExecStart=/usr/bin/dispatchyard up\n") {
 		t.Errorf("the service does not run dispatchyard up:\n%s", service)
+	}
+	for _, want := range []string{"\nRestart=on-failure\n", "\nRestartPreventExitStatus=2\n", "\nEnvironment=GOTRACEBACK=crash\n", "\nLimitCORE=0\n"} {
+		if !strings.Contains(string(service), want) {
+			t.Errorf("the service lacks %q", strings.TrimSpace(want))
+		}
 	}
 	config, err := os.ReadFile("../.goreleaser.yaml")
 	if err != nil {

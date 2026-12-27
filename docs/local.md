@@ -81,7 +81,9 @@ On Linux, the packages bring a service for your own user:
 systemctl --user enable --now dispatchyard
 ```
 
-It stops when you sign out, unless you run `loginctl enable-linger`.
+It stops when you sign out, unless you run `loginctl enable-linger`. It starts the broker again after a crash,
+but not when a setting is wrong: `systemctl --user status dispatchyard` then says which. Correct it, and run
+`systemctl --user start dispatchyard`.
 
 ## Where things are
 
