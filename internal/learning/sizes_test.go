@@ -1,11 +1,14 @@
 package learning
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
@@ -15,6 +18,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
 	memstore "github.com/marcelomatao/dispatchyard/internal/store/memory"
+	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
 const (
@@ -30,6 +34,8 @@ var check = lease.Step{Kind: "test", Repo: "acme/shop", Command: "make check"}
 type broker struct {
 	now    time.Time
 	leases *lease.Service
+	store  eventlog.Store
+	policy lease.Policy
 	fixed  *lease.Service // of a policy that uses no learned sizes
 	values *learned.Service
 	sizes  *Sizes
@@ -52,6 +58,7 @@ func newBrokerOn(t *testing.T, memory, disk uint64) *broker {
 	policy := lease.DefaultPolicy()
 	policy.LearnedSizes = []string{"test"}
 	policy.StaleAfter = 1000 * time.Hour
+	b.store, b.policy = store, policy
 	b.leases = lease.NewService(store, lease.Options{Clock: clock, Policy: policy})
 	unlearned := policy
 	unlearned.LearnedSizes = nil
@@ -405,4 +412,39 @@ func TestUnmeasuredRunsTeachNothing(t *testing.T) {
 	if n := b.learn(t); n != 0 {
 		t.Errorf("%d sizes learned from what the agent said", n)
 	}
+}
+
+// slowStore takes a while to read each page of the log.
+type slowStore struct {
+	eventlog.Store
+	page time.Duration
+}
+
+func (s slowStore) Read(ctx context.Context, c eventlog.CustomerID, from uint64, limit int) ([]eventlog.Event, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(s.page):
+	}
+	return s.Store.Read(ctx, c, from, limit)
+}
+
+// A log that takes longer to read than a batch may is learned from in the
+// first batch all the same.
+func TestALongLogIsLearnedFrom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBroker(t)
+		for range 2 * views.DefaultPageSize / 5 { // five events each
+			b.run(t, check, gib, 0)
+		}
+		var log bytes.Buffer
+		clock := func() time.Time { return b.now }
+		stop := Start(t.Context(), []Loop{NewSizes(slowStore{b.store, 12 * time.Second}, clock, b.policy)}, Options{
+			Customers: []eventlog.CustomerID{acme}, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		time.Sleep(10 * time.Minute)
+		stop(time.Minute)
+		if r, _ := b.size(t, check); r.MemoryBytes == 0 || strings.Contains(log.String(), "failed") {
+			t.Errorf("learned %+v; the log says %s", r, &log)
+		}
+	})
 }
