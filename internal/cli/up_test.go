@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,6 +51,49 @@ func TestHomeMake(t *testing.T) {
 	}
 	if err := home("/tmp/" + strings.Repeat("d", 100)).make(); err == nil || !strings.Contains(err.Error(), "--home") {
 		t.Errorf("one too deep: %v", err)
+	}
+}
+
+// What up prints holds the broker's own sockets, as a shell and an agent's
+// settings read them, whatever the environment up was started in.
+func TestConnectText(t *testing.T) {
+	t.Setenv("HOME", "/home/ana")
+	for _, tc := range []struct {
+		env   string
+		h     home
+		agent []string
+	}{
+		{"", "/home/ana/.dispatchyard", []string{"mcp"}},
+		{"/home/ana/.dispatchyard", "/home/ana/.dispatchyard", []string{"mcp"}},
+		{"/srv/dy", "/home/ana/.dispatchyard", []string{"mcp"}},
+		{"/srv/dy", "/srv/dy", []string{"mcp", "--socket", "/srv/dy/run/mcp.sock"}},
+		{"", `/srv/Ana's "big" $HOME \ disk`, []string{"mcp", "--socket", `/srv/Ana's "big" $HOME \ disk/run/mcp.sock`}},
+	} {
+		t.Setenv(homeEnv, tc.env)
+		text := connectText(tc.h)
+		var settings struct {
+			MCPServers map[string]struct{ Args []string } `json:"mcpServers"`
+		}
+		commands := 0
+		for line := range strings.Lines(text) {
+			if strings.Contains(line, "mcpServers") {
+				if err := json.Unmarshal([]byte(line), &settings); err != nil {
+					t.Errorf("%s: %v:\n%s", tc.h, err, line)
+				}
+			}
+			if !strings.Contains(line, " blockers ") {
+				continue
+			}
+			commands++
+			out, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", "printf '%s\n' "+line).Output() //nolint:gosec // the line under test
+			words := strings.Split(string(out), "\n")
+			if at := slices.Index(words, "--socket"); err != nil || at < 0 || words[at+1] != tc.h.adminSocket() || !filepath.IsAbs(words[0]) {
+				t.Errorf("%s: a shell reads %q, %v, want the broker's socket in it", tc.h, words, err)
+			}
+		}
+		if got := settings.MCPServers["dispatchyard"].Args; commands != 3 || !slices.Equal(got, tc.agent) {
+			t.Errorf("%s with %q: %d commands, an agent's arguments %q, want 3 and %q", tc.h, tc.env, commands, got, tc.agent)
+		}
 	}
 }
 

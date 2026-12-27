@@ -50,6 +50,16 @@ dispatchyard blockers show ID
 dispatchyard blockers answer --option NUMBER ID
 ```
 
+These commands call the first of these brokers:
+
+1. the one that `--socket` or `--broker` names
+2. the one whose admin socket `DISPATCHYARD_SOCKET` names
+3. the one in the folder that `DISPATCHYARD_HOME` names
+4. the cluster's that you signed in to with `dispatchyard login`
+5. the one in `~/.dispatchyard`
+
+The commands that `dispatchyard up` prints name its socket, so they reach it wherever you signed in.
+
 ## Run a step under a lease
 
 An agent asks for a lease with `request_lease`, and runs the step through it once it is granted:

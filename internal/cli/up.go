@@ -219,21 +219,35 @@ func upText(h home, machine string, first bool) string {
 	return b.String()
 }
 
-// connectText is how agents and people reach the broker of h.
+// connectText is how agents and people reach the broker of h. The commands
+// name its socket, so they reach it whatever the environment of the terminal
+// they are run in and whichever broker its person signed in to; an agent's
+// settings leave it out for the usual folder, where mcp looks by itself.
 func connectText(h home) string {
 	program, err := os.Executable()
 	if err != nil {
 		program = "dispatchyard"
 	}
-	args, prefix := []string{"mcp"}, ""
-	if usual, err := findHome(""); err != nil || usual != h {
+	args := []string{"mcp"}
+	if usual, err := usualHome(); err != nil || usual != h {
 		args = append(args, "--socket", h.mcpSocket())
-		prefix = homeEnv + "=" + string(h) + " "
 	}
 	agent, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"dispatchyard": map[string]any{"command": program, "args": args},
 	}})
 	return fmt.Sprintf("Connect an agent that speaks MCP by adding this to its MCP settings:\n\n  %s\n\n"+
 		"See what agents wait for, and answer, in another terminal:\n\n"+
-		"  %[2]s%[3]s blockers list\n  %[2]s%[3]s blockers show ID\n  %[2]s%[3]s blockers answer --option NUMBER ID\n", agent, prefix, program)
+		"  %[2]s blockers list %[3]s\n  %[2]s blockers show %[3]s ID\n  %[2]s blockers answer %[3]s --option NUMBER ID\n",
+		agent, shellWord(program), "--socket "+shellWord(h.adminSocket()))
+}
+
+// shellWord makes s one word to a POSIX shell, in quotes where it needs them.
+func shellWord(s string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@%,", r)
+	}
+	if s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !plain(r) }) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
