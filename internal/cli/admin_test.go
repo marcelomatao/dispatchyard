@@ -30,7 +30,8 @@ import (
 // fakeAdmin is an admin API that answers from what a test puts in it and
 // records what it was asked.
 type fakeAdmin struct {
-	local string // the install's own customer, listed without a record of the call
+	local   string // the install's own customer, listed without a record of the call
+	listErr error  // ListCustomers' answer, when set, without a record either
 	adminv1.UnimplementedAdminServiceServer
 
 	mu sync.Mutex
@@ -70,6 +71,9 @@ func (f *fakeAdmin) CreateCustomer(ctx context.Context, req *adminv1.CreateCusto
 }
 
 func (f *fakeAdmin) ListCustomers(ctx context.Context, req *adminv1.ListCustomersRequest) (*adminv1.ListCustomersResponse, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	if f.local != "" {
 		return &adminv1.ListCustomersResponse{Customers: []*adminv1.Customer{{Id: f.local}}}, nil
 	}
@@ -283,6 +287,21 @@ func TestAgentsListOverSocket(t *testing.T) {
 	}
 	if got := f.customers[len(f.customers)-1]; got != "acme" {
 		t.Errorf("the last call named customer %q, want acme", got)
+	}
+}
+
+// A local broker of an older build, which does not list its customers to its
+// owner, is asked for the one customer it has.
+func TestAnOlderLocalBroker(t *testing.T) {
+	for _, code := range []codes.Code{codes.PermissionDenied, codes.Unimplemented} {
+		f := &fakeAdmin{listErr: status.Error(code, "no")}
+		if exit, _, errOut := runCLI(t, "agents", "list", "--socket", serveSocket(t, f)); exit != 0 || strings.Join(f.customers, ",") != "local" {
+			t.Errorf("%s: exit %d, customers %q: %s", code, exit, f.customers, errOut)
+		}
+	}
+	f := &fakeAdmin{listErr: status.Error(codes.Internal, "broken")}
+	if exit, _, errOut := runCLI(t, "agents", "list", "--socket", serveSocket(t, f)); exit != 1 || !strings.Contains(errOut, "broken") {
+		t.Errorf("another error: exit %d, %s", exit, errOut)
 	}
 }
 
