@@ -74,6 +74,10 @@ the account with the most to spare:
 {"learned_quota": true}
 ```
 
+One such call goes to an account for each report that the account makes of its
+quotas, so that the next one is chosen with what the last one used. Accounts whose
+quotas have all reset since their report count as having all of them to spare.
+
 A call waits a day at most and is then treated like any other. No other call waits
 for this, and none waits behind one that does. Until the use of every open quota is
 known, a call that can wait is treated like any other too.
