@@ -55,6 +55,9 @@ const (
 	// maxQuestions is how many questions of one agent are listed; the others
 	// wait until these are answered.
 	maxQuestions = 50
+	// maxAnswered is how many answered questions are remembered of an agent
+	// that gives neither an id nor a time to tell the next by.
+	maxAnswered = 1000
 	// maxResponse is the size of what ListQuestions gives, well under the
 	// 4 MiB that gRPC takes.
 	maxResponse = 3 << 20
@@ -179,6 +182,9 @@ func (a *agent) questions(ctx context.Context) ([]*agentprotocolv1.Question, err
 				})
 				continue
 			}
+			if a.answered(q) {
+				continue
+			}
 			if out = append(out, q); len(out) == maxQuestions {
 				return out, nil
 			}
@@ -261,16 +267,49 @@ func (a *agent) answer(ctx context.Context, r *agentprotocolv1.AnswerRequest) er
 	if !ok || err != nil || id == "" {
 		return errNoTask
 	}
-	t, err := a.wire.get(ctx, id)
+	t, err := a.waiting(ctx, id, r.GetQuestionId())
 	if err != nil {
 		return err
 	}
-	if t.Status.State != inputRequired || a.question(t).GetId() != r.GetQuestionId() {
-		return errNoTask
-	}
-	return a.wire.send(ctx, message{
+	err = a.wire.send(ctx, message{
 		// The same however often it is sent, so an agent can tell.
 		MessageID: "dispatchyard-answer:" + r.GetQuestionId(), TaskID: t.ID, ContextID: t.ContextID, Role: "ROLE_USER",
 		Parts: []part{{Text: r.GetAnswer()}, {Data: r.GetSignedAnswer(), MediaType: AnswerType}},
 	})
+	if errors.Is(err, errNoTask) { // it moved on meanwhile, or takes no message there
+		if _, err = a.waiting(ctx, id, r.GetQuestionId()); err == nil {
+			err = errors.New("a2a: the agent did not find the task that it says still waits")
+		}
+	}
+	if err == nil {
+		a.remember(a.question(t))
+	}
+	return err
+}
+
+// waiting is the agent's task id if it waits on question, else errNoTask.
+func (a *agent) waiting(ctx context.Context, id, question string) (task, error) {
+	t, err := a.wire.get(ctx, id)
+	if err == nil && (t.Status.State != inputRequired || a.question(t).GetId() != question) {
+		err = errNoTask
+	}
+	return t, err
+}
+
+// remember keeps that q was answered, if nothing but its words tells it from
+// the next question of its task: asked again, it is not listed.
+func (a *agent) remember(q *agentprotocolv1.Question) {
+	if q.GetId() != q.GetSubject() || a.answered(q) {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.had = append(a.had, q.GetId())
+	a.had = a.had[max(0, len(a.had)-maxAnswered):]
+}
+
+func (a *agent) answered(q *agentprotocolv1.Question) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Contains(a.had, q.GetId())
 }

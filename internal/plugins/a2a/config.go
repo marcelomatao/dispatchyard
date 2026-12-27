@@ -18,6 +18,9 @@ type agent struct {
 	wire           wire
 	saidDown       atomic.Bool
 	saidID         sync.Once // that an id is too long
+
+	mu  sync.Mutex
+	had []string // see remember
 }
 
 // say writes to the broker's log when the agent goes out of reach, and when it

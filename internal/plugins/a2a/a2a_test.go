@@ -163,6 +163,55 @@ func TestAQuestionsIdHoldsItsWords(t *testing.T) {
 	}
 }
 
+// Without an id and a time, the same words of one task are one question: once
+// it had its answer it is not listed again, and other words are.
+func TestAnAgentThatGivesNeitherIdNorTime(t *testing.T) {
+	a := &fakes.Agent{Bare: true}
+	s := serving(t, "", "", a)
+	id := a.Ask(text("Ship it?"))
+	q := s.asked(t).GetQuestions()[0]
+	if again := s.asked(t).GetQuestions(); len(again) != 1 || q.GetAskedAt() != nil {
+		t.Errorf("before its answer: %v", again)
+	}
+	if _, err := s.Answer(t.Context(), answerTo(q)); err != nil {
+		t.Fatal(err)
+	}
+	a.AskAgain(id, text("Ship it?"))
+	if again := s.asked(t).GetQuestions(); len(again) != 0 {
+		t.Errorf("answered, and listed again: %v", again)
+	}
+	a.AskAgain(id, text("Ship the other one?"))
+	if other := s.asked(t).GetQuestions(); len(other) != 1 {
+		t.Errorf("other words: %v", other)
+	}
+}
+
+// An agent that finds no task for the answer, while the task still waits, did
+// not have it: that is not the end of the question.
+func TestAnAgentThatDoesNotFindItsOwnTask(t *testing.T) {
+	for _, scheme := range []string{"", "jsonrpc+"} {
+		a := &fakes.Agent{Deaf: true}
+		s := serving(t, scheme, "", a)
+		a.Ask(text("Ship it?"))
+		if _, err := s.Answer(t.Context(), answerTo(s.asked(t).GetQuestions()[0])); status.Code(err) != codes.Unavailable {
+			t.Errorf("%q: the answer: %v, want Unavailable", scheme, err)
+		}
+	}
+	// One whose task was canceled between the two is not asked again.
+	a := &fakes.Agent{Deaf: true}
+	id := ""
+	s := serving(t, "", "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.ServeHTTP(w, r)
+		if r.Method == http.MethodPost {
+			a.Cancel(id)
+		}
+	}))
+	id = a.Ask(text("Ship it?"))
+	if _, err := s.Answer(t.Context(), answerTo(s.asked(t).GetQuestions()[0])); status.Code(err) != codes.NotFound {
+		t.Errorf("the answer to a task canceled meanwhile: %v, want NotFound", err)
+	}
+}
+
 // What one agent says is cut to what the broker takes, and however much it
 // says, the other agent's question comes back in the same response.
 func TestOneAgentLeavesRoomForTheOther(t *testing.T) {
