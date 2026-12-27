@@ -40,10 +40,12 @@ keeps the room it was granted with, whatever is learned while it runs.
 For each machine and kind of step, the broker learns two numbers from the steps that
 ran on that machine and on another one too:
 
-- **How long they took**, in times what is usual for the same step.
-- **How many failed** beyond what is usual for the same step. A runner tells this
-  from the exit code. On a node agent's machine the agent tells it with `release`,
-  as `outcome`.
+- **How long they took**, in times what is usual for the same step. Only runs that
+  did not fail count, and only when the node agent or the runner saw them end. A
+  machine with no such run counts as usual.
+- **How many failed** beyond the share that failed on the other machines. A runner
+  tells this from the exit code. On a node agent's machine the agent tells it with
+  `release`, as `outcome`.
 
 A run that is a week older counts half as much. A machine needs 10 such runs.
 
@@ -55,7 +57,7 @@ them best, among those with room:
 ```
 
 Machines within a tenth of the best count as equal, and then the one with the most
-memory left gets the step. After a week without news, a machine counts as usual
+memory left gets the step. A week after its last run, a machine counts as usual
 again, so that it gets steps and is measured anew.
 
 ## See it, and go back a version
