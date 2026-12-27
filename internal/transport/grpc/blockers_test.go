@@ -46,6 +46,7 @@ type world struct {
 	sessions *agentsession.Service
 	blockers *blocker.Service
 	answers  *answer.Service
+	keys     *sealing.Keyring
 }
 
 func newWorld(t *testing.T) *world {
@@ -60,7 +61,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{clock: &testClock{now: callNow}}
+	w := &world{clock: &testClock{now: callNow}, keys: keys}
 	w.sessions = agentsession.New(store, agentsession.Options{Clock: w.clock.Now})
 	w.blockers = blocker.NewService(store, keys, blocker.Options{Clock: w.clock.Now})
 	w.answers = answer.NewService(store, keys, signer, answer.ServiceOptions{Clock: w.clock.Now})

@@ -103,6 +103,9 @@ func (s *FileKeyStore) Get(_ context.Context, customer eventlog.CustomerID) ([]b
 	}
 	f, err := os.Open(keyPath) //nolint:gosec // the name is a hash made here, inside the store's directory
 	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(tombstone); err == nil { // destroyed since the first look
+			return nil, fmt.Errorf("%w: %q", ErrKeyDestroyed, customer)
+		}
 		return nil, fmt.Errorf("%w: %q", ErrNoKey, customer)
 	}
 	if err != nil {

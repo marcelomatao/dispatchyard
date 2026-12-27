@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
@@ -107,6 +108,9 @@ func (s *Service) Raise(ctx context.Context, caller Caller, input Input) (Raised
 		}
 		for _, r := range v.candidates(caller.Agent, now, s.checks) {
 			earlier, err := s.read(ctx, caller.Customer, r.Seq)
+			if errors.Is(err, sealing.ErrRecordRemoved) {
+				continue // nobody can tell what it asked
+			}
 			if err != nil {
 				return nil, err
 			}
