@@ -108,7 +108,7 @@ func (s *Service) Propose(ctx context.Context, by role.Identity, c eventlog.Cust
 	}
 	at, n := s.now(), 0
 	err := s.logs.Append(ctx, c, func(v *View) ([]eventlog.Event, error) {
-		have, err := s.open(ctx, c, v)
+		have, err := s.open(ctx, c, v, true)
 		if err != nil {
 			return nil, err
 		}
@@ -220,10 +220,10 @@ func (s *Service) decide(ctx context.Context, typ string, by role.Identity, c ev
 func (s *Service) List(ctx context.Context, c eventlog.CustomerID) ([]Stored, error) {
 	var out []Stored
 	err := s.logs.Read(ctx, c, func(v *View) (err error) {
-		out, err = s.open(ctx, c, v)
+		out, err = s.open(ctx, c, v, false)
 		return err
 	})
-	return slices.DeleteFunc(out, func(st Stored) bool { return !st.live() }), wrap("read", err)
+	return out, wrap("read", err)
 }
 
 // inForce returns the seq of customer c's last change to its rules, and
@@ -239,10 +239,14 @@ func (s *Service) inForce(ctx context.Context, c eventlog.CustomerID) (changed u
 	return changed, some, wrap("read", err)
 }
 
-// open returns c's rules with what they say, the ended ones too.
-func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View) ([]Stored, error) {
+// open returns c's rules with what they say, and if ended is set the ended
+// ones too.
+func (s *Service) open(ctx context.Context, c eventlog.CustomerID, v *View, ended bool) ([]Stored, error) {
 	var out []Stored
 	for _, r := range v.entries() {
+		if !ended && !r.live() {
+			continue
+		}
 		st := Stored{ID: r.ID, since: r.Since}
 		var err error
 		if st.InForce, err = s.openVersion(ctx, c, r.ID, r.InForce); err != nil {
