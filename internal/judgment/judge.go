@@ -122,7 +122,9 @@ func Judges(b blocker.Blocker) bool { return b.Level <= MaxLevel && len(b.Option
 
 // Sweep judges customer c's open blockers that were not judged yet, in
 // digests that each hold the blockers of one agent and one level, and returns
-// how many it answered. A digest that fails does not keep the others waiting.
+// how many it answered. A digest that fails does not keep the others waiting,
+// unless the provider was out: then the rest is left to people until the next
+// sweep.
 func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	open, err := j.open(ctx, c)
 	if errors.Is(err, sealing.ErrKeyDestroyed) {
@@ -140,11 +142,15 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 		for k < min(len(open), maxQuestions) && open[k].Agent == open[0].Agent && open[k].Level == open[0].Level {
 			k++
 		}
-		answered, err := j.digest(ctx, c, open[:k])
+		d, err := j.digest(ctx, c, open[:k])
 		if err != nil {
 			return n, err
 		}
-		n, open = n+answered, open[k:]
+		n, open = n+d.answered, open[k:]
+		if d.providerOut {
+			j.leave(ctx, c, open)
+			break
+		}
 	}
 	return n, nil
 }
@@ -198,29 +204,36 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	return out, nil
 }
 
-// digest judges bs, all of one level and raised by one agent of customer c,
-// and returns how many it answered. An error is the log's; anything that goes wrong with the
-// digest itself leaves bs to people and is tried again later.
-func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (int, error) {
+// digested is how a digest went: how many blockers it answered, and whether
+// the provider was unavailable or did not answer in time.
+type digested struct {
+	answered    int
+	providerOut bool
+}
+
+// digest judges bs, all of one level and raised by one agent of customer c.
+// An error is the log's; anything that goes wrong with the digest itself
+// leaves bs to people and is tried again later.
+func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (digested, error) {
 	from, now := raiser{c, bs[0].Agent}, j.opts.Clock()
 	j.mu.Lock()
 	w := j.waits[from]
 	j.mu.Unlock()
 	if now.Before(w.until) {
 		j.leave(ctx, c, bs)
-		return 0, nil
+		return digested{}, nil
 	}
 	calls, err := j.callsSince(ctx, c, now.Add(-callsKept))
 	if err != nil {
-		return 0, err
+		return digested{}, err
 	}
 	if calls+agent.MaxAsks > j.opts.CallsAnHour {
 		j.leave(ctx, c, bs)
-		return 0, nil
+		return digested{}, nil
 	}
 	d, err := j.newDigest(ctx, c, bs)
 	if err != nil {
-		return 0, err
+		return digested{}, err
 	}
 	s := session{judge: j, customer: c}
 	proposals, failed := s.run(ctx, d)
@@ -231,7 +244,7 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 	j.mu.Unlock()
 	if ctx.Err() != nil {
 		// Cut short: only its calls count, and bs are judged again.
-		return 0, errors.Join(ctx.Err(), j.record(ctx, c, judgedData{Calls: s.calls}))
+		return digested{}, errors.Join(ctx.Err(), j.record(ctx, c, judgedData{Calls: s.calls}))
 	}
 	var ids []string
 	if failed != nil {
@@ -249,13 +262,13 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 		delete(j.waits, from)
 	} else {
 		last := min(max(2*w.last, firstWait), lastWait)
-		j.waits[from] = wait{until: now.Add(last), last: last}
+		j.waits[from] = wait{until: j.opts.Clock().Add(last), last: last}
 	}
 	j.mu.Unlock()
 	if recorded != nil {
-		return 0, recorded
+		return digested{}, recorded
 	}
-	n := 0
+	out := digested{providerOut: s.providerOut}
 	for i, b := range bs {
 		k := slices.IndexFunc(proposals, func(p agent.Proposal) bool { return p.N == i+1 })
 		if k >= 0 {
@@ -264,7 +277,7 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 				j.opts.Logger.WarnContext(ctx, "judgment: record an answer", "customer", string(c), "blocker", b.ID, "err", err)
 			}
 			if ok {
-				n++
+				out.answered++
 			}
 			if err == nil {
 				continue
@@ -272,7 +285,7 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 		}
 		j.leave(ctx, c, bs[i:i+1])
 	}
-	return n, nil
+	return out, nil
 }
 
 // callsSince counts the model calls made for customer c after at, which is at

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
@@ -397,6 +399,47 @@ func TestAFailedDigestWaits(t *testing.T) {
 	f.now = f.now.Add(firstWait)
 	if n := f.sweep(t); n != 1 || len(f.left) != 1 || len(f.waits) != 0 {
 		t.Errorf("answered %d, left %v, waits %v", n, f.left, f.waits)
+	}
+}
+
+// The wait after a failed digest counts from its end, however long it took.
+func TestTheWaitStartsWhenTheDigestEnds(t *testing.T) {
+	f := newFixture(t, nil)
+	f.models.complete = func(*modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse, error) {
+		f.now = f.now.Add(2 * firstWait)
+		return nil, errors.New("no quota")
+	}
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	f.sweep(t)
+	f.sweep(t)
+	if len(f.models.asked) != 1 {
+		t.Errorf("%d calls, want no second one at once", len(f.models.asked))
+	}
+	f.now = f.now.Add(firstWait)
+	if f.sweep(t); len(f.models.asked) != 2 {
+		t.Errorf("%d calls after the wait, want 2", len(f.models.asked))
+	}
+}
+
+// A provider that is out ends the sweep: the other agents' blockers are left
+// to people until the next one. Any other failure is its own digest's.
+func TestAProviderThatIsOutEndsTheSweep(t *testing.T) {
+	for code, calls := range map[codes.Code]int{codes.Unavailable: 1, codes.DeadlineExceeded: 1, codes.InvalidArgument: 3} {
+		f := newFixture(t, nil)
+		f.models.complete = func(*modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse, error) {
+			return nil, status.Error(code, "no")
+		}
+		var ids []string
+		for _, who := range []string{"a", "b", "c"} {
+			ids = append(ids, f.raises(t, who, blocker.LevelA, "yes", "no"))
+		}
+		if f.sweep(t); len(f.models.asked) != calls || !slices.Equal(f.left, ids) {
+			t.Errorf("%s: %d calls, want %d; left %v of %v", code, len(f.models.asked), calls, f.left, ids)
+		}
+		f.models.complete = first
+		if n := f.sweep(t); n != 3-calls {
+			t.Errorf("%s: the next sweep answered %d, want %d", code, n, 3-calls)
+		}
 	}
 }
 

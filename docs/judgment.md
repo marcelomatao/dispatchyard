@@ -74,7 +74,9 @@ must ask for level C or D.
 
 If a provider does not answer or a quota is used up, people are told of the
 blockers, and the agent tries again later, a minute at first and then less
-often. It does the same when it cannot record what a batch took.
+often. It does the same when it cannot record what a batch took. When the
+provider cannot be reached or does not answer in time, the customer's other
+batches wait for the next round, 15 seconds later.
 
 A blocker is judged once: that is recorded before its answer, so a restart does
 not pay again for a batch that was done. A batch that a restart cuts short is
