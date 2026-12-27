@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -25,6 +26,12 @@ const (
 const (
 	MaxLabel = 128
 	MaxDoing = 200
+)
+
+// A session's id may be 128 of idChars; rand.Text has 26 of them.
+const (
+	maxPrefix = 100
+	idChars   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
 )
 
 var (
@@ -78,6 +85,17 @@ func New(store eventlog.Store, opts Options) *Service {
 // resume, and an earlier session whose agent stopped heartbeating goes stale
 // by itself.
 func (s *Service) Register(ctx context.Context, a Agent, label string) (Session, error) {
+	return s.RegisterAs(ctx, a, "", label)
+}
+
+// RegisterAs is Register with an id that starts with prefix, which holds only
+// letters, digits, _ and -. What the session raises names that id in the log,
+// so a caller that knows the prefix finds it there also once no view holds
+// the session.
+func (s *Service) RegisterAs(ctx context.Context, a Agent, prefix, label string) (Session, error) {
+	if len(prefix) > maxPrefix || strings.Trim(prefix, idChars) != "" {
+		return Session{}, fmt.Errorf("%w: a session id cannot start with %q", ErrInvalid, prefix)
+	}
 	if err := checkAgent(a); err != nil {
 		return Session{}, err
 	}
@@ -85,7 +103,7 @@ func (s *Service) Register(ctx context.Context, a Agent, label string) (Session,
 		return Session{}, err
 	}
 	label = mask.Mask(label)
-	id := rand.Text()
+	id := prefix + rand.Text()
 	var out Session
 	_, err := s.logs.append(ctx, a.Customer, func(*View) ([]eventlog.Event, error) {
 		now := s.clock()
