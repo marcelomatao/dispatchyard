@@ -96,8 +96,8 @@ and run the contract suite `contract.Policy` against it.
 ## Rules that the broker proposes
 
 When people give three blockers of the same kind, repository and options the
-same answer in a row, the rule for it waits on the same page, with links to the
-three.
+same answer in a row, the rule for it waits on the same page, with the three
+questions and links to them.
 
 ## Who does what
 

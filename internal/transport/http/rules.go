@@ -65,8 +65,9 @@ type ruleRow struct {
 	Confirm, Reject, Remove, Rollback string
 }
 
-// blockerLink is a blocker a rule comes from.
-type blockerLink struct{ ID, Href string }
+// blockerLink is a blocker a rule comes from, with its question, which is ""
+// when it cannot be read.
+type blockerLink struct{ ID, Href, Question string }
 
 func rulesHref(c eventlog.CustomerID, more ...string) string {
 	return "/board/rules" + strings.Join(more, "") + "?" + url.Values{"customer": {string(c)}}.Encode()
@@ -121,6 +122,7 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		}
 		if v := st.Waiting; v != nil {
 			row := rowOf(c, st.ID, v)
+			b.readQuestions(r.Context(), c, row.From)
 			if st.InForce != nil {
 				row.Now = answerOf(st.InForce.Rule)
 			}
@@ -135,6 +137,23 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		}
 	}
 	b.render(w, r, status, "rules", view{Title: "Rules", Customer: c, Page: p})
+}
+
+// readQuestions fills in the questions of customer c's blockers from. One it
+// cannot read is logged and stays a link alone, so that the rule can still be
+// decided.
+func (b *board) readQuestions(ctx context.Context, c eventlog.CustomerID, from []blockerLink) {
+	if b.Blockers == nil {
+		return
+	}
+	for i := range from {
+		bl, _, err := b.Blockers.Blocker(ctx, c, from[i].ID)
+		if err != nil {
+			b.log.WarnContext(ctx, "a rule's blocker not read", "blocker", from[i].ID, "err", err)
+			continue
+		}
+		from[i].Question = bl.Question
+	}
 }
 
 // answerOf says what r answers, in a few words.

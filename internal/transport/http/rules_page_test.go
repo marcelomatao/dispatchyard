@@ -2,6 +2,7 @@ package httptransport
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
@@ -216,6 +218,42 @@ func TestRulesPageShowsPolicies(t *testing.T) {
 	unknown := strings.ReplaceAll(file, `"cedar"`, `"rego"`)
 	if code := w.post(t, anOperatorNow, rulesOfLocal, url.Values{"file": {unknown}}); code != http.StatusBadRequest {
 		t.Errorf("a language with no plugin = %d, want 400", code)
+	}
+}
+
+// A rule that the broker proposed is shown with the questions it comes from,
+// as text, or with links alone when they cannot be read.
+func TestRulesPageShowsWhereAProposalComesFrom(t *testing.T) {
+	w := newWorld(t)
+	kind, repo := "retry-flaky-test", "acme/shop"
+	session := w.register(t, "local", "build-bot", "")
+	var ids []string
+	for i := range rules.AnswersToPropose {
+		ids = append(ids, w.raise(t, "local", blocker.Input{SessionID: session, Question: fmt.Sprintf("Run <b>test %d</b> again?", i),
+			Options: []string{"yes", "no"}, Level: "A", Kind: &kind, Repo: &repo}))
+		w.answerAs(t, ids[i])
+	}
+	rs := rules.NewService(w.store, w.keys, rules.Options{Clock: w.clock.Now})
+	if n, err := rules.NewProposer(rs, w.answers).Sweep(t.Context(), "local"); n != 1 || err != nil {
+		t.Fatalf("proposed %d, %v", n, err)
+	}
+	for _, reads := range []bool{true, false} {
+		if !reads {
+			w.board.Blockers = nil
+		}
+		el := w.okPage(t, anOperatorNow, rulesOfLocal).byID("waiting-" + w.ruleID(t))
+		links := elements(el, "a")
+		if len(links) != len(ids) || len(elements(el, "b")) != 0 {
+			t.Fatalf("%d links, want %d: %s", len(links), len(ids), textOf(el))
+		}
+		for i, id := range ids {
+			if textOf(links[i]) != id || attr(links[i], "href") != blockerHref("local", id) {
+				t.Errorf("link %d is %q to %q, want %s", i, textOf(links[i]), attr(links[i], "href"), id)
+			}
+			if question := fmt.Sprintf("Run <b>test %d</b> again?", i); strings.Contains(textOf(el), question) != reads {
+				t.Errorf("shows %q: %v, want %v", question, !reads, reads)
+			}
+		}
 	}
 }
 

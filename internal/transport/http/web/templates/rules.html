@@ -9,8 +9,8 @@
 {{template "rule" .}}
 {{with .Now}}<p class="now">The rule in force now answers <span class="agent-text">{{.}}</span>. Confirming this one takes its place.</p>{{end}}
 {{if .From}}
-<p>Proposed by the broker: people gave this answer {{len .From}} times in a row, to
-{{- range $i, $b := .From}}{{if $i}},{{end}} <a href="{{$b.Href}}">{{$b.ID}}</a>{{end}}.</p>
+<p>Proposed by the broker: people gave this answer {{len .From}} times in a row, to:</p>
+<ul>{{range .From}}<li><a href="{{.Href}}">{{.ID}}</a>{{with .Question}}: <span class="agent-text">{{.}}</span>{{end}}</li>{{end}}</ul>
 {{else}}<p>Proposed by {{.By}} on {{template "when" .Proposed}}.</p>{{end}}
 {{template "decide" (decision .Confirm $.FormToken .N "Confirm")}}
 {{template "decide" (decision .Reject $.FormToken .N "Reject")}}
