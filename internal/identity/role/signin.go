@@ -41,6 +41,9 @@ type SignIn struct {
 	Issuer, Subject string
 	// At is when they last proved who they are; zero when it is not known.
 	At time.Time
+	// Expires is when what they are signed in by ends: their session or
+	// their token. Zero means it does not end by itself.
+	Expires time.Time
 }
 
 // WithSignIn returns id with its sign-in set to s. A sign-in grants

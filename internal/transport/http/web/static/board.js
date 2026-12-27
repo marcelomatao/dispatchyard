@@ -42,9 +42,11 @@
   // Follow the live route at url. The browser reconnects by itself, sending
   // the id of the last message it read so the broker sends what it missed;
   // when it gives up, open the stream again after that id, waiting longer
-  // after each failure.
-  function follow(url) {
+  // after each failure, and show stale until it is open. The broker ends a
+  // stream now and then; a section it then sends again is left as it is.
+  function follow(url, stale) {
     let last = "";
+    let shown = "";
     let wait = 1000;
     const open = () => {
       const target = new URL(url, window.location.href);
@@ -54,15 +56,20 @@
       const source = new EventSource(target.href);
       source.addEventListener("open", () => {
         wait = 1000;
+        stale.hidden = true;
       });
       source.addEventListener("message", (m) => {
         if (m.lastEventId !== "") {
           last = m.lastEventId;
         }
-        replaceSections(m.data);
+        if (m.data !== shown) {
+          shown = m.data;
+          replaceSections(shown);
+        }
       });
       source.addEventListener("error", () => {
         if (source.readyState === EventSource.CLOSED) {
+          stale.hidden = false;
           window.setTimeout(open, wait);
           wait = Math.min(wait * 2, 30000);
         }
@@ -83,6 +90,6 @@
   // A page the broker keeps up to date names the route that sends it.
   const main = document.querySelector("main[data-live-url]");
   if (main !== null && "EventSource" in window) {
-    follow(main.dataset.liveUrl);
+    follow(main.dataset.liveUrl, document.getElementById("stale"));
   }
 })();
