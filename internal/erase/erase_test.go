@@ -259,6 +259,49 @@ func (fullKeys) CanRemove(context.Context, eventlog.CustomerID, string) error {
 	return sealing.ErrNoRoom
 }
 
+// Finish looks at each removal once while the customer's key stays as it is,
+// and at all of them again when it changed: another broker that removed a
+// record from an older key may have brought one back.
+func TestFinishLooksOnce(t *testing.T) {
+	y := newYard(t)
+	counting := &countingKeys{Keyring: y.keys}
+	s := erase.NewService(y.store, counting, nil)
+	looks := func(what string, want int) {
+		t.Helper()
+		counting.looked = 0
+		for range 3 {
+			if err := s.Finish(t.Context(), "acme"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if counting.looked != want {
+			t.Errorf("%s: %d looks, want %d", what, counting.looked, want)
+		}
+	}
+	for _, r := range y.blockers["acme"] {
+		if err := s.Record(t.Context(), "root", "acme", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looks("after two removals", 2)
+	looks("later", 0)
+	if err := y.erase.Record(t.Context(), "root", "acme", "notes-1"); err != nil { // by another process
+		t.Fatal(err)
+	}
+	looks("after another key", 3)
+	looks("later", 0)
+}
+
+type countingKeys struct {
+	*sealing.Keyring
+	looked int
+}
+
+func (k *countingKeys) StillOpen(ctx context.Context, c eventlog.CustomerID, records []string) ([]string, error) {
+	k.looked += len(records)
+	return k.Keyring.StillOpen(ctx, c, records)
+}
+
 type brokenKeys struct{ *sealing.Keyring }
 
 var errBroken = errors.New("no space left")

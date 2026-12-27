@@ -210,6 +210,19 @@ func (k *Keyring) without(ctx context.Context, customer eventlog.CustomerID, rec
 	return was, next, nil
 }
 
+// Mark is a customer's stored key as told from every other, by a hash.
+type Mark [sha256.Size]byte
+
+// Mark returns the mark of the key stored for customer now. While it stays
+// the same, so does what StillOpen says of a record.
+func (k *Keyring) Mark(ctx context.Context, customer eventlog.CustomerID) (Mark, error) {
+	wrapped, err := k.store.Get(ctx, customer)
+	if err != nil {
+		return Mark{}, fmt.Errorf("sealing: key for %q: %w", customer, err)
+	}
+	return sha256.Sum256(wrapped), nil
+}
+
 // StillOpen returns those of records that customer's key still opens, though
 // they are to be removed; none for a customer whose key was destroyed.
 func (k *Keyring) StillOpen(ctx context.Context, customer eventlog.CustomerID, records []string) ([]string, error) {

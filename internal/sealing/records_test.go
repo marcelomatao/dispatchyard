@@ -190,12 +190,18 @@ func TestCanRemove(t *testing.T) {
 	if err := k.EnsureKey(t.Context(), "acme"); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := store.Get(t.Context(), "acme")
-	if err := k.CanRemove(t.Context(), "acme", "blk_1"); err != nil {
+	before, berr := k.Mark(t.Context(), "acme")
+	if err := errors.Join(berr, k.CanRemove(t.Context(), "acme", "blk_1")); err != nil {
 		t.Error(err)
 	}
-	if after, _ := store.Get(t.Context(), "acme"); !bytes.Equal(before, after) {
-		t.Error("CanRemove changed the key")
+	if after, err := k.Mark(t.Context(), "acme"); err != nil || before != after {
+		t.Errorf("CanRemove changed the key: %v", err)
+	}
+	if err := k.RemoveRecord(t.Context(), "acme", "blk_1"); err != nil {
+		t.Error(err)
+	}
+	if after, err := k.Mark(t.Context(), "acme"); err != nil || before == after {
+		t.Errorf("RemoveRecord left the key: %v", err)
 	}
 }
 

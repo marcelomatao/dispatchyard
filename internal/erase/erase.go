@@ -52,6 +52,7 @@ type Keys interface {
 	HasKey(ctx context.Context, c eventlog.CustomerID) (bool, error)
 	CanRemove(ctx context.Context, c eventlog.CustomerID, record string) error
 	RemoveRecord(ctx context.Context, c eventlog.CustomerID, record string) error
+	Mark(ctx context.Context, c eventlog.CustomerID) (sealing.Mark, error)
 	StillOpen(ctx context.Context, c eventlog.CustomerID, records []string) ([]string, error)
 	DestroyKey(ctx context.Context, c eventlog.CustomerID) error
 }
@@ -64,6 +65,14 @@ type Service struct {
 
 	mu        sync.Mutex
 	destroyed map[eventlog.CustomerID]bool // destroyed again by this process
+	checked   map[eventlog.CustomerID]checked
+}
+
+// checked is how many of a customer's removals, from the first, their key
+// with this mark was seen not to open.
+type checked struct {
+	mark sealing.Mark
+	n    int
 }
 
 // NewService returns a Service on store. A nil clock means time.Now.
@@ -71,7 +80,8 @@ func NewService(store eventlog.Store, keys Keys, clock func() time.Time) *Servic
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Service{logs: views.NewLogs(store, newView), keys: keys, clock: clock, destroyed: make(map[eventlog.CustomerID]bool)}
+	return &Service{logs: views.NewLogs(store, newView), keys: keys, clock: clock,
+		destroyed: make(map[eventlog.CustomerID]bool), checked: make(map[eventlog.CustomerID]checked)}
 }
 
 // Record removes the text of customer c's record, for by: a blocker with its
@@ -156,16 +166,17 @@ func (s *Service) log(ctx context.Context, by string, c eventlog.CustomerID, wha
 }
 
 // Finish destroys the key of everything that customer c's log says was
-// removed and that still opens.
+// removed and that still opens. It looks at each removal once for as long as
+// the customer's key stays as it is.
 func (s *Service) Finish(ctx context.Context, c eventlog.CustomerID) error {
 	var removed []string
 	var destroyed bool
 	if err := s.logs.Read(ctx, c, func(v *view) error { removed, destroyed = slices.Clone(v.Removed), v.Destroyed; return nil }); err != nil {
 		return fmt.Errorf("erase: read the log: %w", err)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if destroyed {
-		s.mu.Lock()
-		defer s.mu.Unlock()
 		if s.destroyed[c] {
 			return nil
 		}
@@ -178,7 +189,22 @@ func (s *Service) Finish(ctx context.Context, c eventlog.CustomerID) error {
 	if len(removed) == 0 {
 		return nil
 	}
-	open, err := s.keys.StillOpen(ctx, c, removed)
+	// The mark is taken first: a key that changes later has another.
+	mark, err := s.keys.Mark(ctx, c)
+	switch {
+	case errors.Is(err, sealing.ErrNoKey), errors.Is(err, sealing.ErrKeyDestroyed):
+		return nil // no key here opens anything
+	case err != nil:
+		return fmt.Errorf("erase: %w", err)
+	}
+	from := 0
+	if last := s.checked[c]; last.mark == mark {
+		from = last.n
+	}
+	if from == len(removed) {
+		return nil
+	}
+	open, err := s.keys.StillOpen(ctx, c, removed[from:])
 	if err != nil {
 		return fmt.Errorf("erase: %w", err)
 	}
@@ -186,6 +212,9 @@ func (s *Service) Finish(ctx context.Context, c eventlog.CustomerID) error {
 		if err := s.keys.RemoveRecord(ctx, c, r); err != nil {
 			return fmt.Errorf("erase: %s: %w", r, err)
 		}
+	}
+	if len(open) == 0 {
+		s.checked[c] = checked{mark: mark, n: len(removed)}
 	}
 	return nil
 }
