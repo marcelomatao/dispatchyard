@@ -58,7 +58,9 @@ func (r *Reporter) Run(ctx context.Context, customers []eventlog.CustomerID, tic
 // Report asks the plugin for its accounts and records, for each of
 // customers, those that it may use and whose quotas changed: its own, and
 // the ones of every customer's that none of its own has the name of. An
-// account is recorded once its provider has said a quota.
+// account is recorded once its provider has said a quota, or that it has no
+// limit; until then the log keeps what it last said. An account that it
+// recorded before and may no longer use is recorded as gone.
 func (r *Reporter) Report(ctx context.Context, customers []eventlog.CustomerID) error {
 	call, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
@@ -68,11 +70,14 @@ func (r *Reporter) Report(ctx context.Context, customers []eventlog.CustomerID) 
 	}
 	var failed []error
 	for _, c := range customers {
-		for _, a := range accountsOf(list.GetAccounts(), c) {
-			if len(a.Quotas) == 0 {
-				continue
-			}
-			if err := r.record(ctx, c, a); err != nil {
+		var changed []resource.Account
+		if err := r.resources.Read(ctx, c, func(v *resource.View) {
+			changed = changes(v, accountsOf(list.GetAccounts(), c))
+		}); err != nil {
+			failed = append(failed, fmt.Errorf("modelaccount: read the accounts of %s: %w", c, err))
+		}
+		for _, a := range changed {
+			if err := r.resources.ReportAccount(ctx, c, actor, a); err != nil {
 				failed = append(failed, fmt.Errorf("modelaccount: record account %s of %s: %w", a.Name, c, err))
 			}
 		}
@@ -80,20 +85,28 @@ func (r *Reporter) Report(ctx context.Context, customers []eventlog.CustomerID) 
 	return errors.Join(failed...)
 }
 
+// listed is an account of the plugin's. Whether it is known says that its
+// provider said its quotas, or that it has none.
+type listed struct {
+	resource.Account
+	known bool
+}
+
 // accountsOf are the accounts of all that customer c may use.
-func accountsOf(all []*modelaccountv1.Account, c eventlog.CustomerID) []resource.Account {
+func accountsOf(all []*modelaccountv1.Account, c eventlog.CustomerID) []listed {
 	own := make(map[string]bool)
 	for _, a := range all {
 		if a.GetCustomer() == string(c) {
 			own[a.GetName()] = true
 		}
 	}
-	var out []resource.Account
+	var out []listed
 	for _, a := range all {
 		if a.GetCustomer() != string(c) && (a.GetCustomer() != "" || own[a.GetName()]) {
 			continue
 		}
-		acc := resource.Account{Name: a.GetName(), Provider: a.GetProvider()}
+		acc := listed{Account: resource.Account{Name: a.GetName(), Provider: a.GetProvider(), BrokerOnly: !a.GetAgents()},
+			known: a.GetNoLimit() || len(a.GetQuotas()) > 0}
 		for _, q := range a.GetQuotas() {
 			acc.Quotas = append(acc.Quotas, resource.Quota{
 				Name: q.GetName(), Limit: q.GetLimit(), Used: q.GetUsed(), ResetsAt: q.GetResetsAt().AsTime()})
@@ -109,17 +122,34 @@ func accountsOf(all []*modelaccountv1.Account, c eventlog.CustomerID) []resource
 	return out
 }
 
-// record records a in c's log, unless the last report says the same.
-func (r *Reporter) record(ctx context.Context, c eventlog.CustomerID, a resource.Account) error {
-	same := false
-	err := r.resources.Read(ctx, c, func(v *resource.View) {
+// changes are the reports that bring v to accounts: of each that is known
+// and is not as v has it, with the quotas v has of one that is not known but
+// is for other calls now, and of each in v that this package reported and
+// that is not in accounts, or has another provider there, as gone.
+func changes(v *resource.View, accounts []listed) []resource.Account {
+	var out []resource.Account
+	there := make(map[string]bool)
+	for _, a := range accounts {
 		last, ok := v.Account(a.Name)
-		same = ok && last.Provider == a.Provider && slices.EqualFunc(last.Quotas, a.Quotas, func(x, y resource.Quota) bool {
-			return x.Name == y.Name && x.Limit == y.Limit && x.Used == y.Used && x.ResetsAt.Equal(y.ResetsAt)
-		})
-	})
-	if err != nil || same {
-		return err
+		there[a.Name] = a.known || last.Provider == a.Provider
+		if ok && !a.known && there[a.Name] {
+			a.Quotas, a.known = last.Quotas, true
+		}
+		if a.known && (!ok || !same(last.Account, a.Account)) {
+			out = append(out, a.Account)
+		}
 	}
-	return r.resources.ReportAccount(ctx, c, actor, a)
+	for _, last := range v.Accounts() {
+		if last.ReportedBy == actor && !there[last.Name] {
+			out = append(out, resource.Account{Name: last.Name, Provider: last.Provider, Gone: true})
+		}
+	}
+	return out
+}
+
+// same reports whether a and b, their quotas in order, say the same.
+func same(a, b resource.Account) bool {
+	return a.Provider == b.Provider && a.BrokerOnly == b.BrokerOnly && slices.EqualFunc(a.Quotas, b.Quotas, func(x, y resource.Quota) bool {
+		return x.Name == y.Name && x.Limit == y.Limit && x.Used == y.Used && x.ResetsAt.Equal(y.ResetsAt)
+	})
 }

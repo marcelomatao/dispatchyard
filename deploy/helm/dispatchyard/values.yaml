@@ -269,8 +269,8 @@ plugins:
     model: ""
     # A better model for what the first is not sure of. Optional.
     topModel: ""
-    # The most model calls for each customer in an hour; 0 is the broker's
-    # default, 60.
+    # The most model calls for each customer in an hour, from 2 to 10000; 0 is
+    # the broker's default, 60.
     callsAnHour: 0
   # The policy plugin of each language that rules may hold a policy in, as
   # LANGUAGE: PLUGIN, such as {cedar: cedar}. See docs/rules.md.

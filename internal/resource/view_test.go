@@ -92,6 +92,26 @@ func TestViewKeepsTheLatestReport(t *testing.T) {
 	}
 }
 
+// An account with no quotas is one with no limit. One that is gone is not in
+// the view, until it reports again.
+func TestViewForgetsAnAccountThatIsGone(t *testing.T) {
+	v := NewView()
+	free := Account{Name: "router", Provider: "openrouter"}
+	applyAll(t, v, []eventlog.Event{mustAccount(t, acme, "broker", account(), t0), mustAccount(t, acme, "broker", free, t0)})
+	if a, ok := v.Account("router"); !ok || len(a.Quotas) != 0 {
+		t.Errorf("an account with no limit = %+v, %v", a, ok)
+	}
+	gone := Account{Name: "anthropic-main", Provider: "anthropic", Gone: true}
+	applyAll(t, v, []eventlog.Event{mustAccount(t, acme, "broker", gone, t0)})
+	if a, ok := v.Account("anthropic-main"); ok || len(v.Accounts()) != 1 {
+		t.Errorf("an account that is gone = %+v, %v, of %d", a, ok, len(v.Accounts()))
+	}
+	applyAll(t, v, []eventlog.Event{mustAccount(t, acme, "broker", account(), t0)})
+	if a, ok := v.Account("anthropic-main"); !ok || len(a.Quotas) != 2 {
+		t.Errorf("an account that is back = %+v, %v", a, ok)
+	}
+}
+
 // Room is what is free on a machine, and what is left of each quota until
 // it resets; a quota used past its limit has none.
 func TestRoom(t *testing.T) {

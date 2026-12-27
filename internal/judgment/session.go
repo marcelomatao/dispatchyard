@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -90,6 +94,9 @@ type session struct {
 	judge    *Judge
 	customer eventlog.CustomerID
 	calls    []Call
+	// providerOut is whether a call found the provider unavailable, or got
+	// no answer in time.
+	providerOut bool
 }
 
 // run has the agent judge d, makes the model calls it asks for, and returns
@@ -168,6 +175,7 @@ func (s *session) ask(ctx context.Context, a agent.Ask) (string, error) {
 	})
 	if err != nil {
 		s.calls = append(s.calls, call)
+		s.providerOut = slices.Contains([]codes.Code{codes.Unavailable, codes.DeadlineExceeded}, status.Code(err))
 		return "", fmt.Errorf("judgment: call %s with account %s: %w", m.Name, m.Account, err)
 	}
 	call.InputTokens, call.CachedInputTokens, call.OutputTokens = r.GetInputTokens(), r.GetCachedInputTokens(), r.GetOutputTokens()

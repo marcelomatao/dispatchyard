@@ -96,6 +96,18 @@ func (anthropic) read(b []byte) (reply, error) {
 	return r, nil
 }
 
+// overSpendLimit knows the answer by the start of its message, which the API
+// documents: its status and kind are those of a request that is not valid.
+func (anthropic) overSpendLimit(status int, b []byte) bool {
+	var in struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return status == http.StatusBadRequest && json.Unmarshal(b, &in) == nil &&
+		strings.HasPrefix(in.Error.Message, "You have reached your specified ")
+}
+
 func (anthropic) quotas(h http.Header, _ time.Time) []quota {
 	var out []quota
 	for _, name := range []string{"requests", "tokens", "input-tokens", "output-tokens"} {
