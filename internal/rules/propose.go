@@ -22,6 +22,10 @@ const (
 	AnswersToPropose = 3
 	// proposeWithin is how far back the blockers it looks at were raised.
 	proposeWithin = 90 * 24 * time.Hour
+	// readsPerSweep is how many answers one Sweep reads at most. A broker
+	// that has just taken over has all of proposeWithin to read, and its
+	// other work waits meanwhile.
+	readsPerSweep = 200
 )
 
 // Proposer proposes rules from people's answers: AnswersToPropose answers in
@@ -67,7 +71,9 @@ func NewProposer(rules *Service, blockers *answer.Service) *Proposer {
 
 // Sweep reads customer c's answers since the last call, and returns how many
 // rules it proposed from them. It reads an answer once, however often it is
-// called, and one it failed to read again the next time.
+// called, and one it failed to read again the next time. With more than
+// readsPerSweep of them it goes on in the next call, and proposes only once
+// it has read them all.
 func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -85,16 +91,22 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 		return st.Level != blocker.LevelA || st.AnswerSeq <= h.upTo || st.RaisedAt.Before(oldest)
 	})
 	slices.SortFunc(all, func(a, b blocker.Status) int { return cmp.Compare(a.AnswerSeq, b.AnswerSeq) })
-	for _, st := range all {
-		b, rec, err := p.read(ctx, c, st.ID)
+	more := len(all) > readsPerSweep
+	for _, st := range all[:min(len(all), readsPerSweep)] {
+		b, rec, seq, err := p.read(ctx, c, st.ID)
 		if errors.Is(err, sealing.ErrKeyDestroyed) {
 			return 0, nil // nobody can read this customer's blockers again
 		}
 		if err != nil {
 			return 0, fmt.Errorf("rules: read the answer to %s: %w", st.ID, err)
 		}
-		h.add(b, rec.Answer, st.AnswerSeq)
+		if seq == st.AnswerSeq { // or it was overruled since, and is read anew next time
+			h.add(b, rec.Answer, seq)
+		}
 		h.upTo = st.AnswerSeq
+	}
+	if more {
+		return 0, nil
 	}
 	n := 0
 	for s := range h.due {
@@ -112,13 +124,15 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 	return n, nil
 }
 
-func (p *Proposer) read(ctx context.Context, c eventlog.CustomerID, id string) (blocker.Blocker, answer.Recorded, error) {
-	b, _, err := p.blockers.Blocker(ctx, c, id)
-	if err != nil {
-		return b, answer.Recorded{}, err
+// read returns blocker id, the answer recorded to it, and that answer's seq.
+func (p *Proposer) read(ctx context.Context, c eventlog.CustomerID, id string) (b blocker.Blocker, rec answer.Recorded, seq uint64, err error) {
+	// The seq is read after the answer, so an answer replaced in between
+	// comes with a seq that is not its own, and Sweep sees that.
+	if rec, err = p.blockers.Recorded(ctx, c, id); err != nil {
+		return b, rec, 0, err
 	}
-	rec, err := p.blockers.Recorded(ctx, c, id)
-	return b, rec, err
+	b, st, err := p.blockers.Blocker(ctx, c, id)
+	return b, rec, st.AnswerSeq, err
 }
 
 // add counts a, the answer recorded at seq to b, in the run of its scope, if
@@ -138,6 +152,10 @@ func (h *history) add(b blocker.Blocker, a answer.Answer, seq uint64) {
 	if !r.rule.Equal(next) {
 		r = run{rule: next}
 	}
+	if i := slices.Index(r.blockers, b.ID); i >= 0 { // it was answered so before, and overruled twice since
+		r.blockers = slices.Delete(slices.Clone(r.blockers), i, i+1)
+		r.seqs = slices.Delete(slices.Clone(r.seqs), i, i+1)
+	}
 	r.blockers, r.seqs = append(r.blockers, b.ID), append(r.seqs, seq)
 	if extra := len(r.seqs) - AnswersToPropose; extra > 0 {
 		r.blockers, r.seqs = slices.Clone(r.blockers[extra:]), slices.Clone(r.seqs[extra:])
@@ -153,7 +171,7 @@ func (s *Service) suggest(ctx context.Context, c eventlog.CustomerID, r run) (bo
 	proposed := false
 	err := s.logs.Append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		proposed = false
-		have, err := s.open(ctx, c, v)
+		have, err := s.open(ctx, c, v, true)
 		if err != nil {
 			return nil, err
 		}
