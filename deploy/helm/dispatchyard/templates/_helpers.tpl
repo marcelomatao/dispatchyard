@@ -141,6 +141,11 @@ value to set and why.
 {{- fail (printf "plugins.policies gives %s to %q, which is not a plugin in plugins.approvals.plugins" $language $name) -}}
 {{- end -}}
 {{- end -}}
+{{- range $agent, $name := .agentProtocols -}}
+{{- if not (has $name $names) -}}
+{{- fail (printf "plugins.agentProtocols gives %s to %q, which is not a plugin in plugins.approvals.plugins" $agent $name) -}}
+{{- end -}}
+{{- end -}}
 {{- range $machine, $name := .runners -}}
 {{- if not (has $name $names) -}}
 {{- fail (printf "plugins.runners gives %s to %q, which is not a plugin in plugins.approvals.plugins" $machine $name) -}}
