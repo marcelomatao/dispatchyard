@@ -27,6 +27,7 @@ type quotaRow struct {
 // accountRow is one model account as the page shows it.
 type accountRow struct {
 	Name, Provider string
+	For            string // whose calls it is for
 	Quotas         []quotaRow
 	Reported       *stamp
 	ReportedBy     string
@@ -79,7 +80,10 @@ func (b *board) listMachines(ctx context.Context, c eventlog.CustomerID) (machin
 			out.Machines = append(out.Machines, row)
 		}
 		for _, a := range v.Accounts() {
-			row := accountRow{Name: a.Name, Provider: a.Provider, Reported: stampOf(a.ReportedAt), ReportedBy: a.ReportedBy}
+			row := accountRow{Name: a.Name, Provider: a.Provider, For: "agents", Reported: stampOf(a.ReportedAt), ReportedBy: a.ReportedBy}
+			if a.BrokerOnly {
+				row.For = "the broker only"
+			}
 			for _, q := range a.Quotas {
 				row.Quotas = append(row.Quotas, quotaRow{
 					Name: q.Name, Room: fmt.Sprintf("%d of %d", q.Room(), q.Limit), Resets: stampOf(q.ResetsAt),

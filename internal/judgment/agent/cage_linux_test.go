@@ -102,6 +102,14 @@ func attempts(target string) int {
 	try("signal the broker", func() error { return unix.Kill(os.Getppid(), 0) })
 	try("signal a thread of the broker", func() error { return unix.Tgkill(os.Getppid(), os.Getppid(), 0) })
 	try("read the broker's memory", func() error { return unix.PtraceAttach(os.Getppid()) })
+	try("change how a file is open", func() error {
+		_, err := unix.FcntlInt(os.Stdin.Fd(), unix.F_SETFL, 0)
+		return err
+	})
+	try("change who a file belongs to", func() error {
+		_, err := unix.FcntlInt(os.Stdin.Fd(), unix.F_SETOWN, os.Getpid())
+		return err
+	})
 	try("memory to run as code", func() error {
 		_, err := unix.Mmap(-1, 0, 4096, unix.PROT_READ|unix.PROT_EXEC, unix.MAP_ANON|unix.MAP_PRIVATE)
 		return err
@@ -116,6 +124,10 @@ func attempts(target string) int {
 	early <- func() {}
 
 	// What it needs still works: threads, memory, time and its pipes.
+	if _, err := unix.FcntlInt(os.Stdout.Fd(), unix.F_GETFL, 0); err != nil {
+		fmt.Fprintln(os.Stderr, "how a file is open:", err)
+		return 5
+	}
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
@@ -153,8 +165,8 @@ func TestTheCageHolds(t *testing.T) {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if len(got) != 18 {
-		t.Errorf("%d attempts, want 18", len(got))
+	if len(got) != 20 {
+		t.Errorf("%d attempts, want 20", len(got))
 	}
 	for name, how := range got {
 		if how != "not permitted" {
