@@ -73,7 +73,7 @@ func TestViewForgetsOldReleasedLeases(t *testing.T) {
 
 	// What an older broker still says of a forgotten lease is no fault of
 	// the log; moving one is.
-	applyAll(t, v, []eventlog.Event{outcomeOf(acme, "agent:build-bot", "often-0", Succeeded, at), measured(acme, "builder-1", "often-0", 5, at),
+	applyAll(t, v, []eventlog.Event{outcomeOf(acme, "agent:build-bot", "often-0", Succeeded, at), measured(acme, "builder-1", "often-0", 5, true, at),
 		changeClaimed(acme, "agent:build-bot", "often-0", Change{}, 0, at)})
 	if err := v.Apply(moveEvent("often-0", Granted, at)); err == nil {
 		t.Error("a forgotten lease was granted")
@@ -94,6 +94,33 @@ func TestViewKeepsNoMoreThanItsMost(t *testing.T) {
 	}
 	if got := v.Unrevoked(); len(got) != 1 || got[0].ID != "keyed" {
 		t.Errorf("the lease whose key is still to be revoked: %+v", got)
+	}
+}
+
+// Leases released with no word of how their run went take no place of those
+// of the same step that were measured.
+func TestViewKeepsAStepsMeasuredRuns(t *testing.T) {
+	v := NewView()
+	at := t0
+	for i := range keptPerStep {
+		at = at.Add(time.Second)
+		id := "measured-" + strconv.Itoa(i)
+		applyAll(t, v, append(path(id, Running), measured(acme, "builder-1", id, 5, true, at), moveEvent(id, Released, at)))
+	}
+	for i := range 3 * (keptLatest + keptSlack) {
+		at = at.Add(time.Second)
+		applyRun(t, v, "l"+strconv.Itoa(i), testStep().Command, at)
+	}
+	kept, rest := 0, 0
+	for _, l := range v.Leases() {
+		if l.Peak != nil {
+			kept++
+		} else {
+			rest++
+		}
+	}
+	if kept != keptPerStep || rest > keptLatest+keptPerStep+keptSlack {
+		t.Errorf("the view holds %d measured runs, want all %d, and %d others", kept, keptPerStep, rest)
 	}
 }
 

@@ -36,6 +36,11 @@ use more memory is slowed and its memory reclaimed. It is never killed for
 it. The step's process is in its scope before any of the step runs. If the
 scope cannot be made, the step does not run.
 
+The most memory the step used is recorded as systemd counts it (`MemoryPeak`, or
+`MemoryCurrent` read five times a second where it has no peak). That count holds the
+file caches the kernel can take back, and systemd has none without them, so such a
+run raises no [learned size](learning.md) above the floor.
+
 ## Approve the plugin
 
 Make a key for the runner, with no passphrase, and keep the private half in

@@ -206,4 +206,6 @@ A lease starts once. If its start's answer is lost on the way, release
 the lease and ask for a new one.
 
 A model call's lease is granted only once its model account has reported
-the room it has left.
+the room it has left. Of the accounts that [the model accounts
+plugin](model-accounts.md) reports, only those with `"agents": true` in its
+grant are leased, and each needs the same name in this plugin's `accounts`.

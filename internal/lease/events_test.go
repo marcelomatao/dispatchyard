@@ -41,8 +41,8 @@ func TestEventDataIsTheDocumentedJSON(t *testing.T) {
 		TypeOutcome: {outcomeOf(acme, "runner:ssh", "l1", Failed, t0), "runner:ssh", `{"lease_id":"l1","outcome":"failed"}`},
 		TypeChangeClaimed: {changeClaimed(acme, "agent:build-bot", "l1", Change{Commits: count(1)}, 300, t0), "agent:build-bot",
 			`{"lease_id":"l1","change":{"commits":1},"over_usual":300}`},
-		TypeMeasured: {measured(acme, "builder-1", "l1", 4096, t0), "machine:builder-1",
-			`{"lease_id":"l1","machine":"builder-1","peak_memory_bytes":4096}`},
+		TypeMeasured: {measured(acme, "builder-1", "l1", 4096, true /* withoutCaches */, t0), "machine:builder-1",
+			`{"lease_id":"l1","machine":"builder-1","peak_memory_bytes":4096,"without_caches":true}`},
 	}
 	for typ, tc := range tests {
 		if tc.e.Type != typ {

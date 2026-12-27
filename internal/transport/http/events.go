@@ -30,6 +30,10 @@ const DefaultMaxOpen = 4
 // proxies and clients see the connection is alive.
 const DefaultHeartbeat = 15 * time.Second
 
+// DefaultMaxAge is how long a stream goes on when EventsOptions.MaxAge is
+// zero.
+const DefaultMaxAge = 15 * time.Minute
+
 // streamLimits are how one follower of a stream reads its customer's log:
 // the same pages and bounds as the MCP subscribe tool. The wait only says
 // how often a quiet follower reads again; the stream goes on regardless.
@@ -53,11 +57,19 @@ type EventsOptions struct {
 	// Heartbeat is how often a stream sends a comment; zero means
 	// DefaultHeartbeat.
 	Heartbeat time.Duration
+	// MaxAge is how long a stream goes on at most, and no longer than its
+	// caller's sign-in; zero means DefaultMaxAge. The client then opens it
+	// again after the last id it read, and is checked again as it does.
+	MaxAge time.Duration
 	// Logger receives why streams failed in the broker. Nil discards it.
 	Logger *slog.Logger
 
 	// ticker, when set, makes the heartbeat ticks, for tests.
 	ticker func(time.Duration) (<-chan time.Time, func())
+	// timer, when set, makes the tick that ends a stream, for tests.
+	timer func(time.Duration) (<-chan time.Time, func())
+	// now, when set, is the clock a sign-in's end is read by, for tests.
+	now func() time.Time
 }
 
 // EventStream serves the event stream: the events of the kinds and customers a
@@ -98,6 +110,18 @@ func NewEventsHandler(opts EventsOptions) *EventStream {
 	}
 	if opts.MaxOpen <= 0 {
 		opts.MaxOpen = DefaultMaxOpen
+	}
+	if opts.MaxAge <= 0 {
+		opts.MaxAge = DefaultMaxAge
+	}
+	if opts.now == nil {
+		opts.now = time.Now
+	}
+	if opts.timer == nil {
+		opts.timer = func(d time.Duration) (<-chan time.Time, func()) {
+			t := time.NewTimer(d)
+			return t.C, func() { t.Stop() }
+		}
 	}
 	if opts.ticker == nil {
 		opts.ticker = func(d time.Duration) (<-chan time.Time, func()) {
@@ -337,8 +361,17 @@ func (h *EventStream) apiSource(req streamRequest) streamSource {
 	}
 }
 
+// life is how long a stream that starts now may go on for id: MaxAge, or
+// until their sign-in ends when that is sooner.
+func (h *EventStream) life(id role.Identity) time.Duration {
+	if in, ok := id.SignIn(); ok && !in.Expires.IsZero() {
+		return min(h.opts.MaxAge, in.Expires.Sub(h.opts.now()))
+	}
+	return h.opts.MaxAge
+}
+
 // run sends src's messages to w until the client goes, the store or src
-// fails, or h closes.
+// fails, the stream's life ends (see life) or h closes.
 func (h *EventStream) run(w http.ResponseWriter, r *http.Request, src streamSource) {
 	rc := http.NewResponseController(w)
 	// A stream outlives the server's read and write timeouts, which are
@@ -366,6 +399,9 @@ func (h *EventStream) run(w http.ResponseWriter, r *http.Request, src streamSour
 
 	ticks, stop := h.opts.ticker(h.opts.Heartbeat)
 	defer stop()
+	id, _ := role.FromContext(r.Context()) // whoever serves the stream checked it
+	ended, stopTimer := h.opts.timer(h.life(id))
+	defer stopTimer()
 	at := maps.Clone(src.from)
 	// The first message is the cursor alone, so a client that loses the
 	// connection before any event resumes where the stream started.
@@ -393,6 +429,8 @@ func (h *EventStream) run(w http.ResponseWriter, r *http.Request, src streamSour
 			}
 			return
 		case <-ctx.Done():
+			return
+		case <-ended:
 			return
 		case <-h.closed:
 			return

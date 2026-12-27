@@ -104,7 +104,11 @@ func startBroker(ctx context.Context, dir, name, binary string, env []string, ar
 }
 
 // stop stops the broker, and fails if it did not end cleanly or had errors.
+// A nil broker, as a start that failed returns, has nothing to stop.
 func (b *broker) stop() error {
+	if b == nil {
+		return nil
+	}
 	if err := b.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		return fmt.Errorf("a broker had ended before the run did: %w", err)
 	}
@@ -337,7 +341,7 @@ func clusterSettings(ctx context.Context, dir, binary, dsn, schema string, ca *a
 }
 
 // makeSchema makes a schema for the run in the test Postgres, with an owner
-// and an app role of its own, set up by the binary's migrate, and returns
+// and an app role of its own, each with a random password, set up by the binary's migrate, and returns
 // the app role's DSN and what drops them all.
 func makeSchema(ctx context.Context, dir, binary string) (dsn, schema string, drop func() error, err error) {
 	given := os.Getenv(dsnEnv)
@@ -367,14 +371,16 @@ func makeSchema(ctx context.Context, dir, binary string) (dsn, schema string, dr
 		}
 		return errors.Join(append(errs, super.Close(ctx))...)
 	}
-	for _, sql := range []string{"CREATE ROLE " + id(owner) + " LOGIN PASSWORD 'test'", "CREATE ROLE " + id(app) + " LOGIN PASSWORD 'test'",
+	password := map[string]string{owner: rand.Text(), app: rand.Text()} // letters and digits alone
+	for _, sql := range []string{"CREATE ROLE " + id(owner) + " LOGIN PASSWORD '" + password[owner] + "'",
+		"CREATE ROLE " + id(app) + " LOGIN PASSWORD '" + password[app] + "'",
 		"CREATE SCHEMA " + id(schema) + " AUTHORIZATION " + id(owner)} {
 		if _, err := super.Exec(ctx, sql); err != nil {
 			return "", "", nil, errors.Join(err, drop())
 		}
 	}
 	as := func(role string) string {
-		return "postgres://" + role + ":test@" + net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port))) + "/" + cfg.Database + "?sslmode=disable"
+		return "postgres://" + role + ":" + password[role] + "@" + net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port))) + "/" + cfg.Database + "?sslmode=disable"
 	}
 	file := filepath.Join(dir, "owner-dsn")
 	if err := os.WriteFile(file, []byte(as(owner)), 0o600); err != nil {

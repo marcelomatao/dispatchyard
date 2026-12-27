@@ -200,7 +200,7 @@ func (s *Service) request(ctx context.Context, h Holder, step Step, estimate Amo
 			d = v.admit(Lease{ID: id, Agent: h.Agent, Step: step, Estimate: estimate, State: Requested}, now)
 		}
 		if d.reason != "" {
-			if err := v.roomToQueue(h.Agent); err != nil {
+			if err := v.roomToQueue(h.Agent, step); err != nil {
 				return nil, err
 			}
 		}

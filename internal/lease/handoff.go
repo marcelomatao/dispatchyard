@@ -55,5 +55,5 @@ func (v *View) admitQueue(kind string, size Room) (decision, bool) {
 			best = name
 		}
 	}
-	return decision{machine: best, room: size}, best != ""
+	return decision{machine: best, queue: true, room: size}, best != ""
 }

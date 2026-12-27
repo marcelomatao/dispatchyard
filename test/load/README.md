@@ -36,4 +36,4 @@ It does not run the steps, and node agents take no part: their reports of free r
 
 `raise_blocker` takes up to a second by itself: the SDK then reads the question back and checks it, and the broker holds that call for a second in case the answer comes.
 
-A broker fills its memory first: with the latest leases and sessions that it keeps (about 2,000 leases for each customer and 200 of each step, 10,000 at most). So a run must be long enough for that to have ended before its second half begins. Questions and their answers are kept without a limit, at a few hundred bytes each.
+A broker fills its memory first: with the latest leases and sessions that it keeps (about 2,000 leases for each customer, 200 measured ones of each step and as many others, 10,000 at most). So a run must be long enough for that to have ended before its second half begins. Questions and their answers are kept without a limit, at a few hundred bytes each.

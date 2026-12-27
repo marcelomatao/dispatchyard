@@ -3,6 +3,7 @@ package lease
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,7 +16,9 @@ const (
 	// after a release, such as an outcome, is of one of these.
 	keptLatest = 2000
 	// keptPerStep are kept of each step on each machine or model, however
-	// long ago: what the broker learns looks at no more.
+	// long ago: what the broker learns looks at no more. Those that say how
+	// their run went are counted apart from those that do not, so that a
+	// lease released with no word of its run takes no other's place.
 	keptPerStep = 200
 	// keptMost is the most kept in all, the oldest of them given up first.
 	keptMost = 10000
@@ -24,9 +27,11 @@ const (
 	keptSlack = 1000
 )
 
-// stepKey names what l's run says something about: its step, where it ran.
+// stepKey names what l's run says something about: its step, where it ran, and
+// whether its peak or its outcome is known.
 func stepKey(l *Lease) string {
-	return strings.Join(append(SizeOf(l.Step), l.Step.TaskClass, l.Machine, l.Account, l.Model), "\x00")
+	said := strconv.FormatBool(l.Peak != nil || l.Outcome != "")
+	return strings.Join(append(SizeOf(l.Step), l.Step.TaskClass, l.Machine, l.Account, l.Model, said), "\x00")
 }
 
 // hold adds l, a lease that is not released.

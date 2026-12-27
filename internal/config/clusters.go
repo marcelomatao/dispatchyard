@@ -25,6 +25,7 @@ type clusterEntry struct {
 // is empty. The file is an object with one key, "clusters", that lists
 // objects with the keys "name", "issuer", "keys_file", "audience",
 // "service_account" and "customer", all required (see kubenode.Cluster).
+// A customer is an id as customer.ValidID has it.
 // Keys match exactly, and an unknown one is an error. Every error about
 // what a file holds wraps ErrInvalid.
 func LoadMachineClusters(path string) (*kubenode.Verifier, error) {
@@ -68,7 +69,7 @@ func LoadMachineClusters(path string) (*kubenode.Verifier, error) {
 	}
 	clusters := make([]kubenode.Cluster, len(f.Clusters))
 	for i, c := range f.Clusters {
-		if msg := badValue(c.Customer); msg != "" {
+		if msg := badCustomer(c.Customer); msg != "" {
 			return nil, fmt.Errorf("%w: %s: cluster %d: customer %s", ErrInvalid, where, i+1, msg)
 		}
 		clusters[i] = kubenode.Cluster{

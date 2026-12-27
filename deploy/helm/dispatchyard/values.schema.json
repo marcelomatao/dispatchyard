@@ -98,7 +98,7 @@
               "issuer": {"type": "string", "minLength": 1},
               "client_id": {"type": "string", "minLength": 1},
               "owner": {"type": "string", "minLength": 1},
-              "customer": {"type": "string", "minLength": 1}
+              "customer": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"}
             },
             "additionalProperties": false,
             "required": ["name", "issuer", "client_id", "owner", "customer"]
@@ -326,7 +326,7 @@
           "properties": {
             "model": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
             "topModel": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
-            "callsAnHour": {"type": "integer", "minimum": 0, "maximum": 10000}
+            "callsAnHour": {"type": "integer", "anyOf": [{"const": 0}, {"minimum": 2, "maximum": 10000}]}
           },
           "additionalProperties": false
         },
@@ -422,7 +422,7 @@
               },
               "audience": {"type": "string", "minLength": 1},
               "serviceAccount": {"type": "string", "pattern": "^[^/:]+/[^/:]+$"},
-              "customer": {"type": "string", "minLength": 1}
+              "customer": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"}
             },
             "required": ["name", "issuer", "keys", "audience", "serviceAccount", "customer"],
             "additionalProperties": false

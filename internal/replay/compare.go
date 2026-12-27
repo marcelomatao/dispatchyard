@@ -70,10 +70,12 @@ type Places struct {
 }
 
 // PlacesSide is one side of Places: the runs that went to the machine it
-// would have chosen, how long they took in times what is usual for the same
-// step, and the share that failed. Only steps that ran on two machines count.
+// would have chosen, how long the Timed ones of them took in times what is
+// usual for the same step, and the share that failed. Only steps that ran on
+// two machines count, and time only from runs that did not fail and whose end
+// the node agent or the runner saw, as in what is learned.
 type PlacesSide struct {
-	Runs             int
+	Runs, Timed      int
 	Slowness, Failed float64
 }
 
@@ -83,11 +85,16 @@ func (r *run) places(leases []lease.Lease) []Places {
 		machines map[string]bool
 	}
 	steps := map[string]*step{}
+	// The time is 0 for a run whose time does not count.
 	key := func(l lease.Lease) (string, float64, bool) {
-		if l.Machine == "" || l.StartedAt.IsZero() || !l.EndedAt.After(l.StartedAt) {
+		if l.Machine == "" || l.EndedAt.IsZero() {
 			return "", 0, false
 		}
-		return strings.Join(lease.SizeOf(l.Step), "\x00"), l.EndedAt.Sub(l.StartedAt).Seconds(), true
+		k := strings.Join(lease.SizeOf(l.Step), "\x00")
+		if l.Outcome == lease.Failed || !l.EndSeenAt.After(l.StartedAt) {
+			return k, 0, true
+		}
+		return k, l.EndSeenAt.Sub(l.StartedAt).Seconds(), true
 	}
 	for _, l := range leases {
 		if k, seconds, ok := key(l); ok {
@@ -95,7 +102,10 @@ func (r *run) places(leases []lease.Lease) []Places {
 			if s.machines == nil {
 				s.machines = map[string]bool{}
 			}
-			s.seconds, s.machines[l.Machine] = append(s.seconds, seconds), true
+			s.machines[l.Machine] = true
+			if seconds > 0 {
+				s.seconds = append(s.seconds, seconds)
+			}
 		}
 	}
 	for _, s := range steps {
@@ -115,7 +125,10 @@ func (r *run) places(leases []lease.Lease) []Places {
 				continue
 			}
 			side.Runs++
-			side.Slowness += math.Log2(seconds / steps[k].seconds[len(steps[k].seconds)/2])
+			if seconds > 0 {
+				side.Timed++
+				side.Slowness += math.Log2(seconds / steps[k].seconds[len(steps[k].seconds)/2])
+			}
 			if l.Outcome == lease.Failed {
 				side.Failed++
 			}
@@ -124,8 +137,11 @@ func (r *run) places(leases []lease.Lease) []Places {
 	out := byName(kinds)
 	for i := range out {
 		for _, side := range []*PlacesSide{&out[i].Fixed, &out[i].Learned} {
+			if side.Timed > 0 {
+				side.Slowness = math.Exp2(side.Slowness / float64(side.Timed))
+			}
 			if side.Runs > 0 {
-				side.Slowness, side.Failed = math.Exp2(side.Slowness/float64(side.Runs)), side.Failed/float64(side.Runs)
+				side.Failed /= float64(side.Runs)
 			}
 		}
 	}
@@ -140,7 +156,7 @@ type Models struct {
 
 // ModelsSide is one side of Models: the calls that went to the model it
 // would have chosen and said how they went, the share that succeeded, and
-// what each success cost, 0 when none did.
+// what each success cost, which means nothing when none did.
 type ModelsSide struct {
 	Calls               int
 	Succeeded, CostEach float64
@@ -266,7 +282,7 @@ func (r *run) changes(leases []lease.Lease) []Changes {
 		}
 	}
 	for _, l := range leases {
-		c := Changes{Repo: l.Step.Repo, Class: lease.ClassOf(l.Step)}
+		c := Changes{Repo: l.Step.Repo, Class: strings.Join(lease.UsualOf(l.Step)[1:], " ")}
 		if l.Change != nil && l.Outcome != "" {
 			if _, ok := l.Change.Lines(); ok {
 				m := at(classes, key(l))

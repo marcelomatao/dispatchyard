@@ -30,11 +30,13 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 	"github.com/marcelomatao/dispatchyard/internal/stepsign"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 // kubeWorld is a runner served on a socket over a fake cluster.
 type kubeWorld struct {
 	server *Runner
+	conn   *grpc.ClientConn
 	client *fake.Clientset
 	runner runnerv1.RunnerClient
 	made   map[string]bool
@@ -63,7 +65,7 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
-	t.Cleanup(func() { cancel(); <-served })
+	t.Cleanup(func() { cancel(); <-served; r.Close() })
 	// The first call would fail if made before the runner listens, which
 	// is a moment after its socket's file is there.
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
@@ -79,17 +81,18 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &kubeWorld{client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}, server: r}
+	return &kubeWorld{conn: conn, client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}, server: r}
 }
 
 // ran is what a Run streamed.
 type ran struct {
-	unit   string
-	pod    string
-	node   string
-	out    strings.Builder
-	exited *runnerv1.Exited
-	err    error
+	unit    string
+	pod     string
+	node    string
+	limited bool
+	out     strings.Builder
+	exited  *runnerv1.Exited
+	err     error
 }
 
 // start runs a step of lease on builder-1 and returns what it streams
@@ -122,6 +125,7 @@ func (w *kubeWorld) startOn(t *testing.T, machine, lease string, argv ...string)
 			out.unit += e.GetStarted().GetUnit()
 			out.pod += e.GetStarted().GetPodUid()
 			out.node += e.GetStarted().GetNode()
+			out.limited = out.limited || e.GetStarted().GetMemoryLimited()
 			out.out.Write(e.GetOutput().GetData())
 			if e.GetExited() != nil {
 				out.exited = e.GetExited()
@@ -349,6 +353,7 @@ func TestRunRefusesAStepNoAgentSigned(t *testing.T) {
 	if err == nil {
 		_, err = s.Recv()
 	}
+	contract.SignedOnly(t, w.conn, "acme", "builder-1", key)
 	if status.Code(err) != codes.PermissionDenied || len(w.client.Actions()) != 0 {
 		t.Errorf("unsigned: %v, want PermissionDenied; the cluster was asked %v", err, w.client.Actions())
 	}

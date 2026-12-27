@@ -25,8 +25,9 @@ type Grant struct {
 	// as operators. It is required with the Operator role and refused
 	// without it.
 	MaxLevel Level
-	// Customers are the ids of the customers the roles are held for. Empty
-	// means every customer, and what belongs to none, such as creating one.
+	// Customers are the ids of the customers the roles are held for, one or
+	// more. Nil means every customer, and what belongs to none, such as
+	// creating one.
 	Customers []string
 }
 
@@ -43,7 +44,7 @@ type Mapping struct {
 // white space, with at least one role, each role once; an operator group has
 // a valid MaxLevel and no other group has one; and no group is both admin
 // and operator, since admins never answer. The customers it names are named
-// once each.
+// once each, and a list of them that is not nil names at least one.
 func NewMapping(grants []Grant) (Mapping, error) {
 	if len(grants) == 0 {
 		return Mapping{}, fmt.Errorf("%w: it maps no groups", ErrInvalidMapping)
@@ -82,7 +83,7 @@ func (m Mapping) Identity(name string, groups []string) Identity {
 		if !ok {
 			continue
 		}
-		if len(g.Customers) == 0 {
+		if g.Customers == nil {
 			roles = append(roles, g.Roles...)
 			maxLevel = max(maxLevel, g.MaxLevel)
 		}
@@ -113,6 +114,9 @@ func checkGrant(g Grant) []string {
 	}
 	if len(g.Roles) == 0 {
 		msgs = append(msgs, "no role is given")
+	}
+	if g.Customers != nil && len(g.Customers) == 0 {
+		msgs = append(msgs, "its customers name none")
 	}
 	named := make(map[string]bool, len(g.Customers))
 	for _, c := range g.Customers {

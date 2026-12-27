@@ -27,7 +27,7 @@ import (
 var manifest []byte
 
 func main() {
-	n := &notifier{client: &http.Client{Timeout: 10 * time.Second}}
+	n := newNotifier()
 	plugin.Main(plugin.Plugin{
 		Manifest:  manifest,
 		Configure: n.configure,
@@ -41,6 +41,15 @@ type notifier struct {
 	client *http.Client
 	url    string
 	key    []byte
+}
+
+// newNotifier returns a notifier that follows no redirect: what it posts goes
+// to the granted address alone.
+func newNotifier() *notifier {
+	return &notifier{client: &http.Client{
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 }
 
 // configure takes what the admin granted. The broker makes no other call

@@ -3,6 +3,7 @@
 package plugintest
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -12,6 +13,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 )
@@ -99,4 +105,32 @@ func Start(t *testing.T, a plugins.Approvals) *plugins.Plugin {
 	}
 	t.Cleanup(func() { _ = p.Stop() })
 	return p
+}
+
+// StartUnconfigured runs the approved program a names with the environment
+// the plugin host gives it, and returns a connection to it once it serves. It
+// was not handed its grants. It is stopped when t ends.
+func StartUnconfigured(t *testing.T, a plugins.Approvals) *grpc.ClientConn {
+	t.Helper()
+	dir := Dir(t)
+	sock := filepath.Join(dir, "plugin.sock")
+	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	cmd := exec.CommandContext(ctx, a.Plugins[0].Program) //nolint:gosec // the program under test
+	cmd.Env, cmd.Dir, cmd.Stderr = []string{plugins.EnvSocket + "=" + sock}, dir, os.Stderr
+	if err := cmd.Start(); err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stop(); _ = cmd.Wait() })
+	conn, err := grpc.NewClient("unix:"+sock, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	wait, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := healthpb.NewHealthClient(conn).Check(wait, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true)); err != nil {
+		t.Fatalf("the plugin does not serve: %v", err)
+	}
+	return conn
 }

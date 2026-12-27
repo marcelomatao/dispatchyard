@@ -10,6 +10,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
 // The answer tool: a manager agent answers another agent's blocker, within
@@ -114,6 +115,8 @@ func (ts *tools) answer() mcp.ToolHandlerFor[answerIn, answerOut] {
 			// Another customer's blocker is not in this customer's log, so
 			// it is refused just as one never raised.
 			return nil, answerOut{}, fmt.Errorf("no blocker %s of this agent's customer", in.BlockerID)
+		case errors.Is(err, sealing.ErrKeyDestroyed):
+			return nil, answerOut{}, textRemoved(in.BlockerID, "it takes no answer")
 		case errors.As(err, &refused):
 			return nil, answerOut{}, refused
 		case errors.Is(err, answer.ErrAnswered):
