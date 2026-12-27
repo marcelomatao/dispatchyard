@@ -3,8 +3,10 @@ package agentproto
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +32,9 @@ type plugin struct {
 	agentprotocolv1.AgentProtocolClient
 	questions []*agentprotocolv1.Question
 	away      []string
-	fail      error
+	fail      error  // of the calls of Answer,
+	failing   string // only for this agent, if set
+	calls     int    // of Answer
 	given     []*agentprotocolv1.AnswerRequest
 }
 
@@ -39,7 +43,8 @@ func (p *plugin) ListQuestions(context.Context, *agentprotocolv1.ListQuestionsRe
 }
 
 func (p *plugin) Answer(_ context.Context, r *agentprotocolv1.AnswerRequest, _ ...grpc.CallOption) (*agentprotocolv1.AnswerResponse, error) {
-	if p.fail != nil {
+	p.calls++
+	if p.fail != nil && (p.failing == "" || p.failing == r.GetAgent()) {
 		return nil, p.fail
 	}
 	p.given = append(p.given, r)
@@ -82,9 +87,9 @@ func newWorld(t *testing.T) *world {
 // restart starts another broker on the same log.
 func (w *world) restart() {
 	clock := func() time.Time { return w.now }
-	w.Bridge = New(Speaker{Name: "a2a", Client: w.plugin, Agents: map[string]bool{"acme/planner": true, "globex/planner": true}},
+	w.Bridge = New(Speaker{Name: "a2a", Client: w.plugin, Agents: map[string]bool{"acme/planner": true, "acme/writer": true, "globex/planner": true}},
 		[]eventlog.CustomerID{"acme"}, Services{Clock: clock, Logger: slog.New(slog.NewTextHandler(&w.said, nil)),
-			Sessions: agentsession.New(w.store, agentsession.Options{Clock: clock}),
+			Sessions: agentsession.New(w.store, agentsession.Options{Clock: clock, HeartbeatEvery: HeartbeatEvery}),
 			Blockers: blocker.NewService(w.store, w.keys, blocker.Options{Clock: clock}),
 			Answers:  answer.NewService(w.store, w.keys, w.signer, answer.ServiceOptions{Clock: clock})})
 }
@@ -240,9 +245,17 @@ func TestAQuestionsSessionLivesWithIt(t *testing.T) {
 	w := newWorld(t)
 	w.plugin.questions = []*agentprotocolv1.Question{question("task-1:m1", "Ship it?")}
 	w.sync()
-	for range 10 {
+	sweeper := agentsession.NewSweeper(w.store, agentsession.SweeperOptions{Clock: func() time.Time { return w.now }, Customers: []eventlog.CustomerID{"acme"}})
+	for range 60 * 6 {
 		w.now = w.now.Add(20 * time.Second)
 		w.sync()
+		if n, err := sweeper.Sweep(t.Context()); n != 0 || err != nil {
+			t.Fatalf("a session went stale at %s: %v", w.now, err)
+		}
+	}
+	// The registration, the question and a heartbeat every 15 minutes.
+	if head, err := w.store.Head(t.Context(), "acme"); err != nil || head.Seq > 2+8 {
+		t.Errorf("two hours of waiting are %d events, %v", head.Seq, err)
 	}
 	var sessions []agentsession.Session
 	if err := w.Sessions.Read(t.Context(), "acme", func(v *agentsession.View) { sessions = v.Sessions() }); err != nil {
@@ -268,6 +281,46 @@ func TestAQuestionsSessionLivesWithIt(t *testing.T) {
 	w.sync()
 	if len(w.raised()) != 2 || len(w.plugin.given) != 0 {
 		t.Errorf("asked again: %d blockers, %d answers", len(w.raised()), len(w.plugin.given))
+	}
+}
+
+// A question whose session every view has forgotten is still found, by a broker
+// that goes on, one that starts and one that takes over: it is raised once,
+// and gets its answer.
+func TestAQuestionOutlivesItsSession(t *testing.T) {
+	w := newWorld(t)
+	w.plugin.questions = []*agentprotocolv1.Question{question("task-1:m1", "Ship it?")}
+	w.sync()
+	clock := func() time.Time { return w.now }
+	others := agentsession.New(w.store, agentsession.Options{Clock: clock})
+	sweeper := agentsession.NewSweeper(w.store, agentsession.SweeperOptions{Clock: clock, Customers: []eventlog.CustomerID{"acme"}})
+	for range 4 { // each a time long enough for the question's session to go stale too
+		for range 500 {
+			if _, err := others.Register(t.Context(), agentsession.Agent{Customer: "acme", Name: "build-bot", Owner: "ana"}, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.now = w.now.Add(2 * time.Hour)
+		if _, err := sweeper.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := w.raised()[0]
+	if err := others.Read(t.Context(), "acme", func(v *agentsession.View) {
+		if _, ok := v.Session(first.SessionID); ok {
+			t.Error("the question's session is not forgotten: the test says nothing")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.sync() // the same broker
+	w.restart()
+	w.sync()
+	w.answer(first.ID, "", "Yes.")
+	w.restart()
+	w.sync()
+	if n := len(w.raised()); n != 1 || len(w.plugin.given) != 1 || w.plugin.given[0].GetAnswer() != "Yes." {
+		t.Errorf("%d blockers, handed over %+v; want one, and its answer once", n, w.plugin.given)
 	}
 }
 
@@ -306,5 +359,186 @@ func TestWhatAPluginSaysIsChecked(t *testing.T) {
 	}
 	if n := strings.Count(w.said.String(), "a question was left out"); n != 5 {
 		t.Errorf("said %d times that a question was left out, want once for each of 5:\n%s", n, w.said.String())
+	}
+}
+
+// Other words are another question, also with the same id: they do not get the
+// answer to the ones before, not from another broker either.
+func TestAnAnswerIsForItsWords(t *testing.T) {
+	w := newWorld(t)
+	w.plugin.questions = []*agentprotocolv1.Question{question("task-1", "Delete the old index?", "yes", "no")}
+	w.sync()
+	w.answer(w.raised()[0].ID, "yes", "")
+	for i, q := range []*agentprotocolv1.Question{question("task-1", "Delete the database?", "yes", "no"), question("task-1", "Delete the old index?", "yes", "later")} {
+		w.plugin.questions = []*agentprotocolv1.Question{q}
+		if i == 1 {
+			w.restart()
+		}
+		w.sync()
+		if n := len(w.raised()); n != i+2 || len(w.plugin.given) != 0 {
+			t.Fatalf("%q: %d blockers and %d answers, want %d and none", q.GetQuestion(), n, len(w.plugin.given), i+2)
+		}
+	}
+}
+
+// Words said once more, under another id, are the same question until they
+// were answered, and then asked again.
+func TestTheSameWordsSaidOnceMore(t *testing.T) {
+	w := newWorld(t)
+	say := func(id string, at time.Time) {
+		q := question(id, "Ship it?")
+		q.Subject, q.AskedAt = "task-1", timestamppb.New(at)
+		w.plugin.questions = []*agentprotocolv1.Question{q}
+		w.sync()
+	}
+	check := func(when string, blockers int, given ...string) {
+		t.Helper()
+		var got []string
+		for _, g := range w.plugin.given {
+			got = append(got, g.GetQuestionId())
+		}
+		if n := len(w.raised()); n != blockers || !slices.Equal(got, given) {
+			t.Fatalf("%s: %d blockers, answered %v; want %d and %v", when, n, got, blockers, given)
+		}
+	}
+	last := func() string {
+		all, err := w.Answers.Blockers(t.Context(), "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all[len(all)-1].ID
+	}
+	start := w.now
+	say("m1", start)
+	say("m2", start)
+	w.restart()
+	say("m3", start)
+	check("still open", 1)
+	w.now = w.now.Add(time.Minute)
+	w.answer(last(), "", "Yes.")
+	say("m4", w.now)
+	check("answered while it was open", 1, "m4")
+	w.now = w.now.Add(time.Minute)
+	say("m5", w.now)
+	check("asked again after its answer", 2, "m4")
+
+	// Another broker cannot tell what the one before handed over, so it goes by
+	// when the question was asked.
+	w.now = w.now.Add(time.Minute)
+	w.answer(last(), "", "Yes, once more.")
+	w.restart()
+	say("m6", w.now.Add(-time.Second))
+	check("asked before the answer", 2, "m4", "m6")
+	w.restart()
+	w.now = w.now.Add(time.Minute)
+	say("m7", w.now)
+	check("asked after it", 3, "m4", "m6")
+}
+
+// An agent that an answer cannot be handed to is tried once in a Sync, and the
+// others get theirs.
+func TestAnAgentThatTakesNoAnswerHoldsUpNoOther(t *testing.T) {
+	w := newWorld(t)
+	ofWriter := question("w1", "And this?")
+	ofWriter.Agent = "writer"
+	w.plugin.questions = []*agentprotocolv1.Question{question("1", "One?"), question("2", "Two?"), question("3", "Three?"), ofWriter}
+	w.sync()
+	for _, b := range w.raised() {
+		w.answer(b.ID, "", "Yes.")
+	}
+	w.plugin.fail, w.plugin.failing = status.Error(codes.Unavailable, "away"), "planner"
+	if err := w.Sync(t.Context()); err == nil || w.plugin.calls != 2 || len(w.plugin.given) != 1 || w.plugin.given[0].GetAgent() != "writer" {
+		t.Errorf("%d calls, handed over %+v, %v; want one call for each agent", w.plugin.calls, w.plugin.given, err)
+	}
+	w.plugin.fail = nil
+	w.sync()
+	if len(w.plugin.given) != 4 {
+		t.Errorf("%d answers in the end, want 4", len(w.plugin.given))
+	}
+}
+
+// Each agent has room of its own: 20 open questions and 30 new ones in an hour,
+// whatever else it says and whichever broker it is.
+func TestAnAgentsQuestionsAreLimited(t *testing.T) {
+	w := newWorld(t)
+	var all []*agentprotocolv1.Question
+	for i := range 600 {
+		all = append(all, question(fmt.Sprint("blank", i), " "))
+	}
+	for i := range 60 {
+		all = append(all, question(fmt.Sprint("q", i), fmt.Sprintf("Number %d?", i)))
+	}
+	ofWriter := question("w1", "And this?")
+	ofWriter.Agent = "writer"
+	w.plugin.questions = append(slices.Clone(all), ofWriter)
+	of := func(agent string) (ids []string) {
+		for _, b := range w.raised() {
+			if b.Agent == agent {
+				ids = append(ids, b.ID)
+			}
+		}
+		return ids
+	}
+	w.sync()
+	w.sync()
+	w.restart()
+	w.sync()
+	if p, wr := len(of("planner")), len(of("writer")); p != 20 || wr != 1 {
+		t.Fatalf("%d questions of the one agent and %d of the other, want 20 and 1", p, wr)
+	}
+	if n := strings.Count(w.said.String(), "an agent asks more than is raised"); n != 2 {
+		t.Errorf("said %d times that the rest waits, want once by each broker", n)
+	}
+	for _, id := range of("planner") {
+		w.answer(id, "", "Yes.")
+	}
+	w.sync()
+	w.restart()
+	w.plugin.questions = append(all[620:], ofWriter)
+	w.sync()
+	if n := len(of("planner")); n != 30 {
+		t.Errorf("%d questions in the first hour, want 30", n)
+	}
+	w.now = w.now.Add(61 * time.Minute)
+	w.sync()
+	if n := len(of("planner")); n != 40 {
+		t.Errorf("%d questions after it, want 40: 20 of them open", n)
+	}
+}
+
+// An answer that changes nothing at the agent is said, and handed over again
+// after a minute, then after two.
+func TestAnAnswerIsHandedOverAgain(t *testing.T) {
+	for name, fail := range map[string]error{"taken": nil, "not found": status.Error(codes.NotFound, "no such question")} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.plugin.questions = []*agentprotocolv1.Question{question("task-1:m1", "Ship it?")}
+			w.sync()
+			w.answer(w.raised()[0].ID, "", "Yes.")
+			w.plugin.fail = fail
+			var after []int
+			for s := range 200 {
+				before := w.plugin.calls
+				w.sync()
+				if w.plugin.calls > before {
+					after = append(after, s)
+				}
+				w.now = w.now.Add(time.Second)
+			}
+			if !slices.Equal(after, []int{0, 60, 180}) || strings.Count(w.said.String(), "it is handed over again") != 1 || len(w.raised()) != 1 {
+				t.Errorf("handed over after %v seconds, said:\n%s", after, w.said.String())
+			}
+		})
+	}
+}
+
+// The signed blocker holds the question's id.
+func TestTheSignedBlockerHoldsTheQuestionsID(t *testing.T) {
+	w := newWorld(t)
+	w.plugin.questions = []*agentprotocolv1.Question{question("rotate-token/0a1b", "Ship it?")}
+	w.sync()
+	b := w.raised()[0]
+	if b.Evidence[0].Source != "rotate-token/0a1b" {
+		t.Errorf("the evidence = %+v", b.Evidence)
 	}
 }
