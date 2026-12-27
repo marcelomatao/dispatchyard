@@ -239,6 +239,8 @@ func TestProposeChecksPolicies(t *testing.T) {
 		"an answer too":         {both, "both an answer and a policy"},
 		"no text":               {withPolicy(" "), "has no text"},
 		"too long":              {withPolicy(strings.Repeat("x", rules.MaxPolicyLen+1)), "over 20000 characters"},
+		"a format character":    {withPolicy("stop\u2066"), "holds a control or format character"},
+		"a control character":   {withPolicy("stop\x1b"), "holds a control or format character"},
 		"no language":           {rules.Rule{Kind: "k", Repo: "r", Options: []string{"a", "b"}, Policy: &rules.Policy{Text: "x"}}, "names no language"},
 	} {
 		_, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{c.r})
@@ -251,6 +253,9 @@ func TestProposeChecksPolicies(t *testing.T) {
 	}
 	if have, err := b.rules.List(t.Context(), "acme"); err != nil || len(have) != 0 {
 		t.Errorf("recorded %+v, %v", have, err)
+	}
+	if err := withPolicy("a {\r\n\tb: \"é 日本\"\n}").Check(); err != nil {
+		t.Errorf("a policy with lines and tabs: %v", err)
 	}
 	if withPolicy("a").Equal(withPolicy("b")) || !withPolicy("a").Equal(withPolicy("a")) || withPolicy("a").Equal(retry) {
 		t.Error("Equal does not compare policies")

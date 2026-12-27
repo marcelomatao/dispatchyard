@@ -47,6 +47,8 @@ func (p Policy) Check() string {
 		return "has no text"
 	case !utf8.ValidString(p.Text) || utf8.RuneCountInString(p.Text) > MaxPolicyLen:
 		return fmt.Sprintf("is not UTF-8 or over %d characters", MaxPolicyLen)
+	case strings.ContainsFunc(p.Text, func(r rune) bool { return !strings.ContainsRune("\n\t\r", r) && unseen(r) }):
+		return "holds a control or format character"
 	case mask.Mask(p.Text) != p.Text:
 		return "holds what looks like a secret"
 	}

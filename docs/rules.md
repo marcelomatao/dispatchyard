@@ -42,6 +42,10 @@ On the board, open **Rules** and paste a rule file under **Add rules**:
 | `policy`  | in place of `answer`: the policy that chooses the option, below       |
 | `reason`  | shown with the answer; it can be left out                             |
 
+No text may hold control characters or Unicode format characters, such as a
+zero-width space, since the page would not show them. A policy may have line
+breaks and tabs.
+
 Rules that the file does not name stay as they are. A rule for a kind and
 repository that has one already is a new version of it.
 
