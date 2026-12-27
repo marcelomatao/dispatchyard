@@ -114,4 +114,7 @@ func TestARestartedAgentWatchesItsSteps(t *testing.T) {
 	runAgent(t, a)
 	endStep(t, dir, "2048")
 	eventually(t, "recording the peak", func() bool { return leases.peakNow() == 2048 })
+	if leases.withoutCaches {
+		t.Error("the peak of a step that was not followed from its start is said to be without caches")
+	}
 }

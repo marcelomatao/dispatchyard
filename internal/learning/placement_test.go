@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -60,6 +61,14 @@ func newYard(t *testing.T) *yard {
 // for took, and returns where it ran.
 func (y *yard) run(t *testing.T, n int, kind, machine string, took time.Duration, outcome string) string {
 	t.Helper()
+	l := y.begin(t, n, kind, machine)
+	y.end(t, l, took, outcome)
+	return l.Machine
+}
+
+// begin starts step n of kind on machine, or where the broker puts it for "".
+func (y *yard) begin(t *testing.T, n int, kind, machine string) lease.Lease {
+	t.Helper()
 	y.report(t, machine)
 	l, err := y.leases.Request(t.Context(), y.holder, lease.Step{Kind: kind, Repo: "acme/shop", Command: fmt.Sprintf("step %d", n)}, lease.Amounts{})
 	if err != nil || l.State != lease.Granted || machine != "" && l.Machine != machine {
@@ -68,6 +77,12 @@ func (y *yard) run(t *testing.T, n int, kind, machine string, took time.Duration
 	if _, _, err := y.leases.StartOn(t.Context(), acme, l.Machine, l.ID, ""); err != nil {
 		t.Fatal(err)
 	}
+	return l
+}
+
+// end ends l's step after took, as the runner on its machine saw it.
+func (y *yard) end(t *testing.T, l lease.Lease, took time.Duration, outcome string) {
+	t.Helper()
 	y.now = y.now.Add(took)
 	if err := y.leases.OutcomeOn(t.Context(), acme, "ssh", l.Machine, l.ID, outcome); err != nil {
 		t.Fatal(err)
@@ -75,7 +90,6 @@ func (y *yard) run(t *testing.T, n int, kind, machine string, took time.Duration
 	if _, err := y.leases.Release(t.Context(), y.holder, l.ID, lease.Amounts{}, lease.Change{}); err != nil {
 		t.Fatal(err)
 	}
-	return l.Machine
 }
 
 func (y *yard) pace(t *testing.T, machine string) (lease.Pace, bool) {
@@ -138,8 +152,15 @@ func TestPaces(t *testing.T) {
 	ps = paces(append(runsOf("clean", 30, 1, 0, at), runsOf("flaky", 30, 1, 2, at)...))
 	clean, _ := find(ps, "clean")
 	flaky, _ := find(ps, "flaky")
-	if clean.pace.Failed != 0 || math.Abs(flaky.pace.Failed-0.25) > 0.02 {
-		t.Errorf("clean %+v, flaky %+v; want a quarter more than usual", clean, flaky)
+	if clean.pace.Failed != 0 || math.Abs(flaky.pace.Failed-0.5) > 0.02 {
+		t.Errorf("clean %+v, flaky %+v; want half more than on the other", clean, flaky)
+	}
+	// One where every step fails within a second: its time is not known.
+	ps = paces(append(runsOf("works", 30, 10, 0, at), runsOf("broken", 30, 0, 1, at)...))
+	works, _ := find(ps, "works")
+	broken, _ := find(ps, "broken")
+	if works.pace.Slowness != 1 || works.pace.Failed != 0 || broken.pace.Slowness != 1 || broken.pace.Failed != 1 {
+		t.Errorf("works %+v, broken %+v; want both as slow as usual and all of the broken one's failing", works, broken)
 	}
 	// Steps that fail everywhere say nothing of a machine.
 	ps = paces(append(runsOf("a", 30, 1, 2, at), runsOf("b", 30, 1, 2, at)...))
@@ -199,5 +220,117 @@ func TestStepsGoWhereTheyRunBest(t *testing.T) {
 	y.now = y.now.Add(lease.PaceLasts + time.Hour)
 	if m := y.run(t, 1, "test", "", time.Second, lease.Succeeded); m != "roomy" {
 		t.Errorf("with paces a week old a test ran on %s, want roomy", m)
+	}
+}
+
+// Over rounds of learning and placing, a machine where every step fails at
+// once gets fewer steps, though it has the most room.
+func TestAMachineWhereStepsFailGetsFewer(t *testing.T) {
+	y := newYard(t)
+	run := func(machine string) string {
+		l := y.begin(t, 1, "test", machine)
+		if l.Machine == "roomy" {
+			y.end(t, l, time.Second, lease.Failed)
+		} else {
+			y.end(t, l, 30*time.Second, lease.Succeeded)
+		}
+		return l.Machine
+	}
+	for range 5 {
+		run("fast")
+		run("slow")
+	}
+	var there []int
+	for range 5 {
+		n := 0
+		for range 10 {
+			if run("") == "roomy" {
+				n++
+			}
+		}
+		there = append(there, n)
+		if _, err := y.loop.Learn(t.Context(), acme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(there, []int{10, 0, 0, 0, 0}) {
+		t.Errorf("of each round's 10 steps, %v went where they fail; want them all until it is learned, then none", there)
+	}
+}
+
+// How long a run took counts from when its machine's node agent or its
+// runner saw it end. One that only its agent said had ended counts for how
+// often steps fail, not for time.
+func TestOnlyAnEndThatWasSeenTellsTheTime(t *testing.T) {
+	y := newYard(t)
+	for i := range MinRuns {
+		y.run(t, 1, "test", "slow", 40*time.Second, lease.Succeeded)
+		l := y.begin(t, 1, "test", "fast")
+		y.now = y.now.Add(time.Second)
+		if _, err := y.leases.Release(t.Context(), y.holder, l.ID, lease.Amounts{}, lease.Change{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := y.leases.Outcome(t.Context(), y.holder, l.ID, lease.Succeeded); err != nil {
+			t.Fatal(err)
+		}
+		if l = y.begin(t, 1, "test", "roomy"); i%2 == 0 {
+			y.now = y.now.Add(time.Second)
+			if _, err := y.leases.Release(t.Context(), y.holder, l.ID, lease.Amounts{}, lease.Change{}); err != nil {
+				t.Fatal(err)
+			}
+			y.now = y.now.Add(79 * time.Second)
+			if err := y.leases.Measured(t.Context(), acme, "roomy", l.ID, gib); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			y.end(t, l, 80*time.Second, lease.Succeeded)
+		}
+	}
+	if n, err := y.loop.Learn(t.Context(), acme); err != nil || n != 3 {
+		t.Fatalf("Learn = %d, %v; want three paces", n, err)
+	}
+	fast, _ := y.pace(t, "fast")
+	slow, _ := y.pace(t, "slow")
+	roomy, _ := y.pace(t, "roomy")
+	if fast.Slowness != 1 || math.Abs(roomy.Slowness/slow.Slowness-2) > 0.05 {
+		t.Errorf("fast %+v, slow %+v, roomy %+v; want nothing known of the first, and the last twice the second", fast, slow, roomy)
+	}
+}
+
+// A machine that ran nothing new gets no new pace, however the others go,
+// and its pace counts for a week after its last run.
+func TestAPaceIsAsOldAsItsLastRun(t *testing.T) {
+	y := newYard(t)
+	run := func(fast time.Duration) {
+		for range MinRuns {
+			y.run(t, 1, "test", "fast", fast, lease.Succeeded)
+			y.run(t, 1, "test", "slow", 40*time.Second, lease.Succeeded)
+		}
+	}
+	for range MinRuns {
+		y.run(t, 1, "test", "roomy", 40*time.Second, lease.Succeeded)
+	}
+	last := y.now
+	run(10 * time.Second)
+	if n, err := y.loop.Learn(t.Context(), acme); err != nil || n != 3 {
+		t.Fatalf("Learn = %d, %v; want three paces", n, err)
+	}
+	for range 3 {
+		y.now = y.now.Add(2 * 24 * time.Hour)
+		run(10 * time.Second)
+		run(10 * time.Second)
+		if n, err := y.loop.Learn(t.Context(), acme); err != nil || n < 1 {
+			t.Fatalf("Learn = %d, %v", n, err)
+		}
+	}
+	if err := y.values.Read(t.Context(), acme, func(v *learned.View) {
+		if l, _ := v.Of(lease.PlacementLoop, lease.PaceOf("roomy", "test")...); l.Last != 1 {
+			t.Errorf("a machine with no new run has %d versions, want 1", l.Last)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := y.pace(t, "roomy"); !p.LastRun.Equal(last) {
+		t.Errorf("its last run was at %v, want %v", p.LastRun, last)
 	}
 }

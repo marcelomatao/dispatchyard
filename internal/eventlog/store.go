@@ -27,6 +27,33 @@ type Store interface {
 	Wait(ctx context.Context, customer CustomerID, after uint64) error
 }
 
+// Importer is a Store that takes in a customer's log of any length as one
+// append. The SQLite, Postgres and in-memory stores are.
+type Importer interface {
+	Store
+	// Import calls fill once, with a function that adds the next batch of
+	// customer's sealed events, and keeps every batch or none: when fill, or
+	// add, returns an error, nothing was appended. The first batch starts the
+	// customer's log and each other one continues the chain from the batch
+	// before it. The customer must have no event yet, or Import returns
+	// ErrConflict without calling fill, and nobody else appends to their log
+	// until it returns. fill must not call the store, and may use a batch's
+	// slice again after add returns.
+	Import(ctx context.Context, customer CustomerID, fill func(add func([]Event) error) error) error
+}
+
+// CheckImport is what an Importer checks of a batch it is to add after the
+// batches up to after: CheckBatch, for customer's events only.
+func CheckImport(customer CustomerID, after Anchor, events []Event) error {
+	if err := CheckBatch(after, events); err != nil {
+		return err
+	}
+	if events[0].Customer != customer {
+		return fmt.Errorf("%w: a batch of %q in the log of %q", ErrInvalid, events[0].Customer, customer)
+	}
+	return nil
+}
+
 // CheckBatch checks that a batch is non-empty, belongs to one customer and
 // continues the chain from after: sequence numbers in order with no gap, and
 // each previous hash pointing at the event before it. Stores call it before

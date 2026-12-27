@@ -189,13 +189,17 @@ func badText(s string, most int) string {
 		return fmt.Sprintf("is over %d characters", most)
 	case !utf8.ValidString(s):
 		return "is not UTF-8"
-	case strings.ContainsFunc(s, unicode.IsControl):
-		return "holds a control character"
+	case strings.ContainsFunc(s, unseen):
+		return "holds a control or format character"
 	case mask.Mask(s) != s:
 		return "holds what looks like a secret"
 	}
 	return ""
 }
+
+// unseen reports whether r is a control or a format character, which a page
+// does not show: a person confirms a rule by what they read.
+func unseen(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
 
 func checkKeys(where string, obj map[string]json.RawMessage, known []string) error {
 	for _, k := range slices.Sorted(maps.Keys(obj)) {

@@ -75,6 +75,11 @@ event of a type the broker does not describe has no `data`.
 Every 15 seconds the broker sends a `: heartbeat` comment, so proxies
 keep the connection open.
 
+A stream ends after 15 minutes, or when your sign-in ends if that is sooner:
+your ID token's `exp`, or your session on the board. Open it again after the
+last id you received, as the next section says. The broker checks your sign-in
+and your roles each time.
+
 ## Picking up where you left off
 
 The cursor names a position for every customer the stream follows, such
@@ -89,7 +94,7 @@ the beginning of its log.
 | Status | Why                                                                                              |
 |--------|--------------------------------------------------------------------------------------------------|
 | 400    | An unknown parameter or kind, a bad cursor, a cursor naming a customer the stream does not follow, or a position past the end of a log. |
-| 401    | No sign-in.                                                                                       |
+| 401    | No sign-in, or one that has ended.                                                                |
 | 403    | A role that may not follow the stream, or a customer you may not see.                            |
 | 429    | You already have 4 streams open, counting the board's live pages open in your browser.           |
 | 503    | This broker has no event log.                                                                    |
@@ -100,6 +105,7 @@ The board keeps its pages up to date from the same events, through its
 own route, `/board/live`: a new blocker shows in the list, an answered or
 expired one leaves it, and the agents page and the timeline gain rows,
 without a reload, and a page that loses its connection catches up once it
-is back. That route sends the page's own HTML to signed-in browsers and
+is back. A page left open does not keep you signed in: once your session ends,
+the page says that it is no longer kept up to date. That route sends the page's own HTML to signed-in browsers and
 is not an API: tools follow `/events/v1`. Each open live page is one of
 your streams.

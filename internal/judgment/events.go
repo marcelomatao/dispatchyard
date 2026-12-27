@@ -7,7 +7,7 @@
 // sure of waits for a person.
 //
 // People steer it with notes, which this package keeps in the customer's
-// log, sealed, and puts in every digest beside the rules in force.
+// log, sealed, and puts in every digest; one of level A holds the rules in force too.
 package judgment
 
 import (
@@ -32,7 +32,7 @@ const (
 	// model it took, each {"account", "model", "outcome", "input_tokens",
 	// "cached_input_tokens", "output_tokens"}, and "blockers", the ids of the
 	// blockers it judged, which are not judged again. A digest that failed
-	// midway has its calls only.
+	// midway has its calls only, and a blocker too long to judge no calls.
 	JudgedType = "dev.dispatchyard.judgment.judged"
 )
 

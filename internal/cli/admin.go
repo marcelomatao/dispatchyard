@@ -45,11 +45,11 @@ type connFlags struct {
 func addConnFlags(fs *flag.FlagSet, withCustomer bool) *connFlags {
 	c := new(connFlags)
 	fs.StringVar(&c.socket, "socket", "",
-		"`path` of a local broker's admin socket (default $"+socketEnv+", then, if you never signed in to a cluster's broker, "+
-			"the one dispatchyard up runs)")
+		"`path` of a local broker's admin socket (default $"+socketEnv+", then the one that dispatchyard up runs from $"+homeEnv+
+			", then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)")
 	fs.StringVar(&c.broker, "broker", "",
 		"a cluster broker's https `URL`, called with the sign-in of dispatchyard login "+
-			"(default: the broker login was given)")
+			"(default, when neither variable of --socket is set: the broker login was given)")
 	fs.BoolVar(&c.json, "json", false, "print the admin API's JSON instead of text")
 	if withCustomer {
 		fs.StringVar(&c.customer, "customer", "",
@@ -58,7 +58,10 @@ func addConnFlags(fs *flag.FlagSet, withCustomer bool) *connFlags {
 	return c
 }
 
-// dial connects to the broker the flags name.
+// dial connects to the broker the flags name, or else the first of: the
+// socket $DISPATCHYARD_SOCKET names, the broker of the folder
+// $DISPATCHYARD_HOME names, the one dispatchyard login was given, and the
+// one that dispatchyard up runs from its usual folder.
 func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 	switch {
 	case c.socket != "" && c.broker != "":
@@ -71,6 +74,13 @@ func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 	opts := dialOptions{socket: c.socket, broker: c.broker, now: time.Now}
 	if opts.socket == "" && opts.broker == "" {
 		opts.socket = os.Getenv(socketEnv)
+		if dir := os.Getenv(homeEnv); opts.socket == "" && dir != "" {
+			path, ok := upSocket(home.adminSocket)
+			if !ok {
+				return nil, fmt.Errorf("no broker runs from %s, which $%s names: start it with dispatchyard up, or unset the variable", dir, homeEnv)
+			}
+			opts.socket = path
+		}
 	}
 	if opts.socket == "" {
 		var err error
@@ -87,13 +97,17 @@ func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 }
 
 // customerFor returns the customer the flags name, or, over a local socket,
-// the install's own, which its broker lists first.
+// the install's own, which its broker lists first. A broker of an older
+// build has only localCustomer and does not list it to its owner.
 func (c *connFlags) customerFor(ctx context.Context, conn *adminConn) (string, error) {
 	switch {
 	case c.customer != "":
 		return c.customer, nil
 	case conn.local:
 		resp, err := conn.client.ListCustomers(ctx, &adminv1.ListCustomersRequest{PageSize: 1})
+		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unimplemented {
+			return localCustomer, nil
+		}
 		if err != nil {
 			return "", conn.describe(err)
 		}

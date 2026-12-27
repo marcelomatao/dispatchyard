@@ -174,8 +174,9 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 	if err := cfg.Checkpoints.check(); err != nil {
 		return errors.Join(err, stopAdminAndMachines())
 	}
-	// The leader runs the sweeper and takes the checkpoints. Stopped once
-	// the listener closes, so the final checkpoints cover every event.
+	// The leader runs the sweeper, finishes removals and takes the
+	// checkpoints. Stopped once the listener closes, so the final checkpoints
+	// cover every event.
 	stopLeading, err := cfg.Leading.start(ctx, cfg.Sessions.Store, log, func(ctx context.Context, store eventlog.Store) {
 		sessions := cfg.Sessions
 		sessions.Store = store
@@ -187,7 +188,9 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 			stopCheckpoints = func() {}
 		}
 		stopSweeper := sessions.startSweeper(ctx, agentCustomers(agents.Agents), log)
+		stopEraser := sessions.startEraser(ctx, backend.Customers, nil, log)
 		<-ctx.Done()
+		stopEraser()
 		stopSweeper()
 		stopCheckpoints()
 	})

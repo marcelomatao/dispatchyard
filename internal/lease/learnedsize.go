@@ -2,7 +2,11 @@ package lease
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
+	"time"
+
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 // SizesLoop is the name of the learning loop whose values are step sizes:
@@ -60,4 +64,59 @@ func (v *View) size(l Lease) Room {
 	}
 	r = v.policy.Within(l.Step.Kind, r)
 	return Room{MemoryBytes: max(r.MemoryBytes, l.Estimate.MemoryBytes), DiskBytes: max(r.DiskBytes, l.Estimate.DiskBytes)}
+}
+
+// sizeFor is the room admission looks for on the machines for l's step at
+// now: its size, or, when that is a learned one that no reporting machine
+// could take even with nothing on it, the kind's floor or the step's
+// estimate, as with nothing learned.
+func (v *View) sizeFor(l Lease, now time.Time) Room {
+	r, reporting := v.size(l), 0
+	for _, m := range v.resources.Machines() {
+		if v.stale(m, now) {
+			continue
+		}
+		if reporting++; v.policy.takes(m, r) {
+			return r
+		}
+	}
+	if reporting == 0 {
+		return r
+	}
+	return v.policy.size(l.Step.Kind, l.Estimate)
+}
+
+// takes reports whether machine m, with nothing on it, has room for r below
+// the tight line.
+func (p Policy) takes(m resource.MachineRoom, r Room) bool {
+	return r.MemoryBytes <= m.Memory.Total && fraction(r.MemoryBytes, m.Memory.Total) < p.EnterTight &&
+		r.DiskBytes <= m.Disk.Total && fraction(r.DiskBytes, m.Disk.Total) < p.EnterTight
+}
+
+// MostForAStep is the most memory and the most disk that a step could be
+// given on one of the customer's machines with no other step's memory in use
+// there, going by each one's last report: up to the line where a tight
+// machine is eased, so it still fits when the machine itself uses a little
+// more. With no machine there is no limit.
+func (v *View) MostForAStep() Room {
+	machines := v.resources.Machines()
+	if len(machines) == 0 {
+		return Room{MemoryBytes: math.MaxUint64, DiskBytes: math.MaxUint64}
+	}
+	var most Room
+	for _, m := range machines {
+		mem := m.Memory.Free
+		for _, s := range m.Steps {
+			mem += min(s.MemoryBytes, m.Memory.Total-mem)
+		}
+		most.MemoryBytes = max(most.MemoryBytes, v.policy.eased(mem, m.Memory.Total))
+		most.DiskBytes = max(most.DiskBytes, v.policy.eased(m.Disk.Free, m.Disk.Total))
+	}
+	return most
+}
+
+// eased is how much of free, of total, can be used and leave no more in use
+// than LeaveTight.
+func (p Policy) eased(free, total uint64) uint64 {
+	return free - min(free, uint64((1-p.LeaveTight)*float64(total)))
 }
