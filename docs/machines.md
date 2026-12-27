@@ -70,6 +70,19 @@ the machine the certificate names, never a name the report gives, and
 the board's Machines page shows it as it arrives. It measures on Linux
 only for now.
 
+A report also holds the memory each leased step the node agent holds uses
+at that moment, [capped here](#cap-leased-steps) or in a
+[Kubernetes pod](kubernetes-nodes.md), without file caches the kernel can
+take back. The brokers keep the rest of the step's room reserved until its
+lease is released, so a step that starts small can still grow to its
+size. A step that no report measures keeps its whole size reserved, and so
+does every step's disk, which is not measured.
+
+Update the brokers before the node agents. An older broker refuses a
+report with steps, and the node agent then sends it the machine's room
+alone; but an older broker beside a newer one on the same database cannot
+read a report the newer one recorded.
+
 The node agent runs nothing and stops nothing on anyone's behalf.
 
 ## Cap leased steps
