@@ -2,6 +2,7 @@ package move
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -69,7 +70,7 @@ func TestMove(t *testing.T) {
 	const n = 2*page + 7
 	from, transfer, sealed, file := exported(t, n)
 	to := broker(t)
-	about, err := Import(t.Context(), to, transfer, bytes.NewReader(file), now)
+	about, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(file), now)
 	if err != nil || about.Events != n {
 		t.Fatalf("Import = %+v, %v", about, err)
 	}
@@ -94,24 +95,109 @@ func TestMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	after = head(t, to)
-	if _, err := Import(t.Context(), to, transfer, bytes.NewReader(file), now); err != nil || head(t, to) != after {
+	if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(file), now); err != nil || head(t, to) != after {
 		t.Errorf("a second import: %v, and the log from %d to %d", err, after.Seq, head(t, to).Seq)
 	}
 }
 
-// An import that stopped halfway goes on where it was.
-func TestImportGoesOn(t *testing.T) {
-	from, transfer, _, file := exported(t, page+50)
+// wrapped is a broker's log with another way to take a log in.
+type wrapped struct {
+	eventlog.Importer
+	take func(ctx context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error
+}
+
+func (w wrapped) Import(ctx context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error {
+	return w.take(ctx, c, fill)
+}
+
+// An import that is cut short leaves no event and no key, so the next one
+// starts anew, with this file or a newer one.
+func TestImportCutShort(t *testing.T) {
+	_, transfer, _, file := exported(t, page+50)
 	to := broker(t)
-	some, err := from.Log.Read(t.Context(), acme, 1, 70)
-	if err != nil {
+	log, cut := to.Log.(eventlog.Importer), errors.New("cut short")
+	short := Broker{Keys: to.Keys, Log: wrapped{log, func(ctx context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error {
+		n := 0
+		return log.Import(ctx, c, func(add func([]eventlog.Event) error) error {
+			return fill(func(batch []eventlog.Event) error {
+				if n++; n == 2 {
+					return cut
+				}
+				return add(batch)
+			})
+		})
+	}}}
+	if _, err := Import(t.Context(), short, acme, transfer, bytes.NewReader(file), now); !errors.Is(err, cut) {
+		t.Fatalf("Import = %v", err)
+	}
+	if has, err := to.Keys.HasKey(t.Context(), acme); err != nil || has || head(t, to).Seq != 0 {
+		t.Errorf("it left %d events, and a key: %v, %v", head(t, to).Seq, has, err)
+	}
+	_, transfer, _, newer := exported(t, page+60)
+	if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(newer), now); err != nil || head(t, to).Seq != page+61 {
+		t.Errorf("a newer export: %v, up to %d", err, head(t, to).Seq)
+	}
+}
+
+// Large events go in batches of about maxBatch bytes.
+func TestImportBatches(t *testing.T) {
+	const n = 50
+	from, transfer := broker(t), master(t)
+	var at eventlog.Anchor
+	for range n {
+		e := storetest.Events(acme, at, 1)[0]
+		e.Data = bytes.Repeat([]byte("1"), eventlog.MaxDataSize)
+		e = e.Seal(at)
+		if err := from.Log.Append(t.Context(), at, []eventlog.Event{e}); err != nil {
+			t.Fatal(err)
+		}
+		at = e.Anchor()
+	}
+	var out bytes.Buffer
+	if _, err := Export(t.Context(), from, acme, transfer, &out, now, verify.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := to.Log.Append(t.Context(), eventlog.Anchor{}, some); err != nil {
+	to := broker(t)
+	log, most, batches := to.Log.(eventlog.Importer), 0, 0
+	to.Log = wrapped{log, func(ctx context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error {
+		return log.Import(ctx, c, func(add func([]eventlog.Event) error) error {
+			return fill(func(batch []eventlog.Event) error {
+				size := 0
+				for _, e := range batch {
+					size += len(e.Data)
+				}
+				most, batches = max(most, size), batches+1
+				return add(batch)
+			})
+		})
+	}}
+	if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(out.Bytes()), now); err != nil || head(t, to).Seq != n+1 {
+		t.Fatalf("Import = %v, up to %d", err, head(t, to).Seq)
+	}
+	if most > maxBatch+eventlog.MaxDataSize || batches != 4 {
+		t.Errorf("%d batches, the largest of %d bytes", batches, most)
+	}
+}
+
+// The log goes to the customer named and to no other, whose id is one a
+// customer can have; the registry's is not.
+func TestOnlyTheCustomerNamed(t *testing.T) {
+	_, transfer, _, file := exported(t, 3)
+	to := broker(t)
+	for _, c := range []eventlog.CustomerID{"globex", "", customer.Registry} {
+		if _, err := Import(t.Context(), to, c, transfer, bytes.NewReader(file), now); !errors.Is(err, ErrCustomer) {
+			t.Errorf("import for %q: %v", c, err)
+		}
+	}
+	if head(t, to).Seq != 0 {
+		t.Error("an import for another customer appended")
+	}
+	from := broker(t)
+	if err := from.Log.Append(t.Context(), eventlog.Anchor{}, storetest.Events(customer.Registry, eventlog.Anchor{}, 2)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(t.Context(), to, transfer, bytes.NewReader(file), now); err != nil || head(t, to).Seq != page+51 {
-		t.Errorf("Import = %v, up to %d", err, head(t, to).Seq)
+	if _, err := Export(t.Context(), from, customer.Registry, transfer, &bytes.Buffer{}, now, verify.Options{}); !errors.Is(err, ErrCustomer) {
+		t.Errorf("an export of the registry: %v", err)
 	}
 }
 
@@ -184,11 +270,11 @@ func TestImportRefuses(t *testing.T) {
 		"no key":                     {join(lines[0], []byte("!"), lines[2]), transfer, ErrFile},
 	} {
 		to := broker(t)
-		if _, err := Import(t.Context(), to, tc.transfer, bytes.NewReader(tc.file), now); !errors.Is(err, tc.want) {
+		if _, err := Import(t.Context(), to, acme, tc.transfer, bytes.NewReader(tc.file), now); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
-		if h := head(t, to); h.Seq != 0 {
-			t.Errorf("%s: %d events were appended", name, h.Seq)
+		if has, err := to.Keys.HasKey(t.Context(), acme); err != nil || has || head(t, to).Seq != 0 {
+			t.Errorf("%s: it left %d events, and a key: %v, %v", name, head(t, to).Seq, has, err)
 		}
 	}
 	to := broker(t)
@@ -202,14 +288,32 @@ func TestImportRefuses(t *testing.T) {
 	if err := to.Log.Append(t.Context(), head(t, to), []eventlog.Event{own.Seal(head(t, to))}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(t.Context(), to, transfer, bytes.NewReader(file), now); !errors.Is(err, ErrNotEmpty) || head(t, to).Seq != 2 {
+	if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(file), now); !errors.Is(err, ErrNotEmpty) || head(t, to).Seq != 2 {
 		t.Errorf("a customer with a log here: %v", err)
+	}
+	to = broker(t)
+	some, err := from.Log.Read(t.Context(), acme, 1, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := to.Log.Append(t.Context(), eventlog.Anchor{}, some); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(file), now); !errors.Is(err, ErrNotEmpty) || head(t, to).Seq != 7 {
+		t.Errorf("a customer with the start of the log here: %v", err)
+	}
+	after := head(t, from)
+	if err := from.Log.Append(t.Context(), after, storetest.Events(acme, after, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(t.Context(), from, acme, transfer, bytes.NewReader(file), now); !errors.Is(err, ErrNotEmpty) || head(t, from).Seq != 21 {
+		t.Errorf("the broker it came from: %v", err)
 	}
 	to = broker(t)
 	if err := to.Keys.EnsureKey(t.Context(), acme); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(t.Context(), to, transfer, bytes.NewReader(file), now); !errors.Is(err, sealing.ErrKeyExists) || head(t, to).Seq != 0 {
+	if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(file), now); !errors.Is(err, sealing.ErrKeyExists) || head(t, to).Seq != 0 {
 		t.Errorf("a customer with a key here: %v", err)
 	}
 	if _, err := Export(t.Context(), broker(t), acme, transfer, &bytes.Buffer{}, now, verify.Options{}); !errors.Is(err, ErrEmpty) {
@@ -234,7 +338,7 @@ func TestMoveOfNoKey(t *testing.T) {
 		if _, err := Export(t.Context(), from, acme, transfer, &out, now, verify.Options{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Import(t.Context(), to, transfer, bytes.NewReader(out.Bytes()), now); err != nil {
+		if _, err := Import(t.Context(), to, acme, transfer, bytes.NewReader(out.Bytes()), now); err != nil {
 			t.Fatal(err)
 		}
 		if err := to.Keys.EnsureKey(t.Context(), acme); errors.Is(err, sealing.ErrKeyDestroyed) != destroyed || !destroyed && err != nil {

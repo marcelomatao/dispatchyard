@@ -49,7 +49,7 @@ func TestLogExportAndImport(t *testing.T) {
 			t.Errorf("%s: %v, %v", f, info, err)
 		}
 	}
-	code, out, stderr = runCLI(t, "log", "import", "--data-dir", path("to"), "--in", path("shop.log"), "--key", path("shop.key"))
+	code, out, stderr = runCLI(t, "log", "import", "--data-dir", path("to"), "--customer", "shop", "--in", path("shop.log"), "--key", path("shop.key"))
 	if code != 0 || !strings.Contains(out, "is sound, with 10 events") {
 		t.Fatalf("import: exit %d, %s%s", code, out, stderr)
 	}
@@ -61,6 +61,9 @@ func TestLogExportAndImport(t *testing.T) {
 		if err := other.Log.Append(t.Context(), eventlog.Anchor{}, storetest.Events(c, eventlog.Anchor{}, 1)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if code, _, stderr := runCLI(t, "log", "export", "--data-dir", path("two"), "--customer", "b", "--out", path("b.log"), "--key-out", path("b.key")); code != 0 {
+		t.Fatalf("export b: exit %d, %s", code, stderr)
 	}
 	for name, tc := range map[string]struct {
 		args []string
@@ -75,8 +78,12 @@ func TestLogExportAndImport(t *testing.T) {
 		"one file":           {[]string{"export", "--data-dir", path("two"), "--out", path("x"), "--key-out", path("x")}, 2, "two files"},
 		"no broker":          {[]string{"export", "--out", path("x"), "--key-out", path("y")}, 2, "name one broker"},
 		"two brokers":        {[]string{"import", "--data-dir", path("to"), "--config", "x", "--in", path("shop.log"), "--key", path("shop.key")}, 2, "name one broker"},
+		"a reserved id":      {[]string{"export", "--data-dir", path("two"), "--customer", "_customers", "--out", path("x"), "--key-out", path("y")}, 1, "not a customer's id"},
+		"no customer":        {[]string{"import", "--data-dir", path("three"), "--in", path("shop.log"), "--key", path("shop.key")}, 2, "with --customer"},
+		"another customer":   {[]string{"import", "--data-dir", path("three"), "--customer", "a", "--in", path("shop.log"), "--key", path("shop.key")}, 1, `of "shop", not of "a"`},
+		"a log of their own": {[]string{"import", "--data-dir", path("two"), "--customer", "b", "--in", path("b.log"), "--key", path("b.key")}, 1, "log of their own here"},
 		"no key":             {[]string{"import", "--data-dir", path("to"), "--in", path("shop.log")}, 2, "name both files"},
-		"the log as the key": {[]string{"import", "--data-dir", path("to"), "--in", path("shop.key"), "--key", path("shop.log")}, 1, "transfer key"},
+		"the log as the key": {[]string{"import", "--data-dir", path("to"), "--customer", "shop", "--in", path("shop.key"), "--key", path("shop.log")}, 1, "transfer key"},
 		"help":               {[]string{"import", "--help"}, 0, "under the same customer id"},
 	} {
 		if code, _, stderr := runCLI(t, append([]string{"log"}, tc.args...)...); code != tc.code || !strings.Contains(stderr, tc.says) {
