@@ -314,7 +314,7 @@ list a customer's blockers, the soonest deadline first.
 
 Flags:
   -broker URL
-        a cluster broker's https URL, called with the sign-in of dispatchyard login (default: the broker login was given)
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
   -customer id
         the customer id (default: the install's own over a local socket)
   -json
@@ -322,7 +322,7 @@ Flags:
   -level levels
         only blockers at these levels, such as C,D (default: every level)
   -socket path
-        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then, if you never signed in to a cluster's broker, the one dispatchyard up runs)
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -state states
         only blockers in these states: open, answered, past-deadline, or all (default "open")
   -timeout duration
@@ -338,13 +338,13 @@ show one blocker, its question and its answer.
 
 Flags:
   -broker URL
-        a cluster broker's https URL, called with the sign-in of dispatchyard login (default: the broker login was given)
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
   -customer id
         the customer id (default: the install's own over a local socket)
   -json
         print the admin API's JSON instead of text
   -socket path
-        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then, if you never signed in to a cluster's broker, the one dispatchyard up runs)
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -timeout duration
         how long to wait for the broker (default 1m0s)
 ```
@@ -358,7 +358,7 @@ answer a blocker as yourself, with one of its options or with text.
 
 Flags:
   -broker URL
-        a cluster broker's https URL, called with the sign-in of dispatchyard login (default: the broker login was given)
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
   -customer id
         the customer id (default: the install's own over a local socket)
   -json
@@ -368,7 +368,7 @@ Flags:
   -option number
         the number of the option to answer with, as blockers show lists them
   -socket path
-        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then, if you never signed in to a cluster's broker, the one dispatchyard up runs)
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -text text
         the text to answer with, for a blocker that offers no options
   -timeout duration
@@ -386,13 +386,13 @@ list a customer's agents and their live and stale sessions.
 
 Flags:
   -broker URL
-        a cluster broker's https URL, called with the sign-in of dispatchyard login (default: the broker login was given)
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
   -customer id
         the customer id (default: the install's own over a local socket)
   -json
         print the admin API's JSON instead of text
   -socket path
-        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then, if you never signed in to a cluster's broker, the one dispatchyard up runs)
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -timeout duration
         how long to wait for the broker (default 1m0s)
 ```
@@ -406,11 +406,11 @@ list the customers.
 
 Flags:
   -broker URL
-        a cluster broker's https URL, called with the sign-in of dispatchyard login (default: the broker login was given)
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
   -json
         print the admin API's JSON instead of text
   -socket path
-        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then, if you never signed in to a cluster's broker, the one dispatchyard up runs)
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -timeout duration
         how long to wait for the broker (default 1m0s)
 ```
@@ -424,11 +424,11 @@ create a customer, with its own key and its own log (admins only).
 
 Flags:
   -broker URL
-        a cluster broker's https URL, called with the sign-in of dispatchyard login (default: the broker login was given)
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
   -json
         print the admin API's JSON instead of text
   -socket path
-        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then, if you never signed in to a cluster's broker, the one dispatchyard up runs)
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -timeout duration
         how long to wait for the broker (default 1m0s)
 ```
@@ -495,15 +495,17 @@ Flags:
 ## dispatchyard log import
 
 ```
-usage: dispatchyard log import (--config FILE | --data-dir DIR) --in FILE --key FILE
+usage: dispatchyard log import (--config FILE | --data-dir DIR) --customer ID --in FILE --key FILE
 
 Take in a log that log export wrote, under the same customer id. The customer
-must have no log here yet. The whole file is checked before anything changes, and
-an import that stopped halfway goes on when you run it again.
+must have no log here yet, so import it before anyone uses the id here. The whole
+file is checked before anything changes, and it goes in whole or not at all.
 
 Flags:
   -config file
         the cluster-mode broker's settings file; DISPATCHYARD_ variables count too
+  -customer id
+        the id of the customer whose log it is
   -data-dir folder
         the local-mode broker's data folder
   -in file
@@ -520,7 +522,8 @@ usage: dispatchyard log replay (--sqlite FILE | --postgres-schema NAME) --custom
 Run the learning loops over a customer's recorded log, as if they had run while
 it was written, and compare what they would have chosen with the fixed values.
 Read the report before you let the broker use what it learned. It changes
-nothing: run it on a copy of the log, so that it takes nothing from the broker.
+nothing in the log. A SQLite file is copied to the temporary folder first, and
+the copy is removed at the end, so the broker may go on running.
 
 For Postgres, the DSN comes from $DISPATCHYARD_POSTGRES_DSN or from the file
 --postgres-dsn-file names, never from a flag. Connect as the app role.
@@ -548,14 +551,17 @@ A record is a blocker with its answers (blk_...), a rule with its versions
 (rul_...) or one version of the notes for the judgment agent (notes-N).
 
 The log keeps its events and its hash chain. The key that opens the text is
-destroyed, and the log says who removed what. Nobody can undo it. Backups of the
-keys made before still open the text, so delete them too.
+destroyed, and the log says what was removed and the name given with --by, as given.
+Nobody can undo it, so --everything asks for the customer's id once more, or takes it
+from --confirm. Backups of the keys made before still open the text, so delete them too.
 
 Flags:
   -by name
         the name of who removes it, for the log
   -config file
         the cluster-mode broker's settings file; DISPATCHYARD_ variables count too
+  -confirm id
+        the customer's id once more, for --everything to ask nothing
   -customer id
         the customer id whose text to remove
   -data-dir folder
