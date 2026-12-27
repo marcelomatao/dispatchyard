@@ -174,6 +174,21 @@ func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...s
 	return r.ID
 }
 
+// confirms puts r in force, as acme's only rule.
+func (f *fixture) confirms(t *testing.T, r rules.Rule) {
+	t.Helper()
+	if _, err := f.rules.Propose(t.Context(), ana, acme, []rules.Rule{r}); err != nil {
+		t.Fatal(err)
+	}
+	have, err := f.rules.List(t.Context(), acme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.rules.Confirm(t.Context(), ana, acme, have[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *fixture) sweep(t *testing.T) int {
 	t.Helper()
 	n, err := f.Sweep(t.Context(), acme)
@@ -214,17 +229,17 @@ func TestSweepAnswersWhatAModelMay(t *testing.T) {
 			t.Errorf("%s: %+v, %v", id, rec, err)
 		}
 	}
-	if len(f.models.asked) != 1 || strings.Count(f.models.asked[0].GetInput(), "Retry test ") != 2 {
+	if len(f.models.asked) != 2 || strings.Count(f.models.asked[0].GetInput()+f.models.asked[1].GetInput(), "Retry test ") != 2 {
 		t.Fatalf("asked %v", f.models.asked)
 	}
 	if r := f.models.asked[0]; r.GetCustomer() != "acme" || r.GetAccount() != "claude" || r.GetModel() != "small" {
 		t.Errorf("called %v", r)
 	}
-	if f.sweep(t) != 0 || len(f.models.asked) != 1 || len(f.left) != 0 {
+	if f.sweep(t) != 0 || len(f.models.asked) != 2 || len(f.left) != 0 {
 		t.Errorf("a second sweep asked again: %d calls, left %v", len(f.models.asked), f.left)
 	}
 	es := f.events(t, JudgedType)
-	if len(es) != 1 {
+	if len(es) != 2 {
 		t.Fatalf("%d digests recorded", len(es))
 	}
 	if calls, err := CallsOf(es[0]); err != nil || len(calls) != 1 || calls[0] != (Call{"claude", "small", Done, 100, 0, 10}) {
@@ -250,6 +265,30 @@ func TestDigestsHoldOneAgentsBlockers(t *testing.T) {
 	}
 }
 
+// A digest holds blockers of one level, and a rule, which people confirm for
+// level A, is told to the model with those of level A only. The notes come
+// with both.
+func TestDigestsHoldOneLevel(t *testing.T) {
+	f := newFixture(t, nil)
+	f.confirms(t, rules.Rule{Kind: "deploy", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no", Reason: "Not on a Friday."})
+	if err := f.notes.Write(t.Context(), ana, acme, 0, "Retry at most once."); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		f.raises(t, "bot", blocker.LevelB, "go", "stop")
+		f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	}
+	if n := f.sweep(t); n != 4 || len(f.models.asked) != 2 {
+		t.Fatalf("answered %d in %d calls, want 4 in 2", n, len(f.models.asked))
+	}
+	for _, r := range f.models.asked {
+		a, b := strings.Contains(r.GetInput(), `"yes"`), strings.Contains(r.GetInput(), `"go"`)
+		if a == b || strings.Contains(r.GetInstructions(), "Not on a Friday.") != a || !strings.Contains(r.GetInstructions(), "at most once") {
+			t.Errorf("level A: %v, level B: %v, told %s", a, b, r.GetInstructions())
+		}
+	}
+}
+
 // What no model is sure of is left to people, who hear of it once.
 func TestDoubtIsLeftToPeople(t *testing.T) {
 	f := newFixture(t, func(o *Options) { o.Top = Model{"claude", "top"} })
@@ -271,16 +310,7 @@ func TestDoubtIsLeftToPeople(t *testing.T) {
 // A rule in force answers before any model is asked.
 func TestARuleComesFirst(t *testing.T) {
 	f := newFixture(t, nil)
-	if _, err := f.rules.Propose(t.Context(), ana, acme, []rules.Rule{{Kind: "retry-flaky-test", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no"}}); err != nil {
-		t.Fatal(err)
-	}
-	have, err := f.rules.List(t.Context(), acme)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.rules.Confirm(t.Context(), ana, acme, have[0].ID, 1); err != nil {
-		t.Fatal(err)
-	}
+	f.confirms(t, rules.Rule{Kind: "retry-flaky-test", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no"})
 	id := f.raises(t, "bot", blocker.LevelA, "yes", "no")
 	f.raises(t, "bot", blocker.LevelA, "another", "question")
 	f.sweep(t)

@@ -7,7 +7,7 @@
 // sure of waits for a person.
 //
 // People steer it with notes, which this package keeps in the customer's
-// log, sealed, and puts in every digest beside the rules in force.
+// log, sealed, and puts in every digest; one of level A holds the rules in force too.
 package judgment
 
 import (

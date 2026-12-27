@@ -15,8 +15,9 @@ package agent
 type Digest struct {
 	// Notes are what the people who answer wrote for the agent.
 	Notes string `json:"notes"`
-	// Rules are the customer's rules in force: answers people confirmed for
-	// other kinds of blocker.
+	// Rules are the customer's rules in force, for questions of level A:
+	// answers people confirmed for other kinds of blocker. Questions of
+	// level B come with none.
 	Rules     []Rule     `json:"rules"`
 	Questions []Question `json:"questions"`
 	// Top says that a second, better model may be asked.

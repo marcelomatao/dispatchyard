@@ -113,9 +113,9 @@ func NewJudge(store eventlog.Store, keys blocker.Keys, rs *rules.Service, blocke
 // answer, with options to choose from. Any other is for people at once.
 func Judges(b blocker.Blocker) bool { return b.Level <= MaxLevel && len(b.Options) > 0 }
 
-// Sweep judges customer c's open blockers that were not judged yet, one
-// digest for each agent that raised any, and returns how many it answered. A
-// digest that fails does not keep the others waiting.
+// Sweep judges customer c's open blockers that were not judged yet, in
+// digests that each hold the blockers of one agent and one level, and returns
+// how many it answered. A digest that fails does not keep the others waiting.
 func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	open, err := j.open(ctx, c)
 	if errors.Is(err, sealing.ErrKeyDestroyed) {
@@ -124,11 +124,13 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	slices.SortStableFunc(open, func(a, b blocker.Blocker) int { return cmp.Compare(a.Agent, b.Agent) })
+	slices.SortStableFunc(open, func(a, b blocker.Blocker) int {
+		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Level, b.Level))
+	})
 	n := 0
 	for len(open) > 0 {
 		k := 1
-		for k < min(len(open), maxQuestions) && open[k].Agent == open[0].Agent {
+		for k < min(len(open), maxQuestions) && open[k].Agent == open[0].Agent && open[k].Level == open[0].Level {
 			k++
 		}
 		answered, err := j.digest(ctx, c, open[:k])
@@ -189,8 +191,8 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	return out, nil
 }
 
-// digest judges bs, all raised by one agent of customer c, and returns how
-// many it answered. An error is the log's; anything that goes wrong with the
+// digest judges bs, all of one level and raised by one agent of customer c,
+// and returns how many it answered. An error is the log's; anything that goes wrong with the
 // digest itself leaves bs to people and is tried again later.
 func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (int, error) {
 	from, now := raiser{c, bs[0].Agent}, j.opts.Clock()
@@ -259,21 +261,25 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 	return n, nil
 }
 
-// newDigest is bs as the agent gets them, with c's notes and rules.
+// newDigest is bs, all of one level, as the agent gets them, with c's notes.
+// Those of level A come with c's rules too, which people confirm for level A
+// only.
 func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (agent.Digest, error) {
 	notes, err := j.notes.Read(ctx, c)
 	if err != nil {
 		return agent.Digest{}, err
 	}
-	have, err := j.rules.List(ctx, c)
-	if err != nil {
-		return agent.Digest{}, err
-	}
 	d := agent.Digest{Notes: notes.Text, Top: j.opts.Top != Model{}}
-	for _, st := range have {
-		if st.InForce != nil {
-			r := st.InForce.Rule
-			d.Rules = append(d.Rules, agent.Rule{Kind: r.Kind, Repo: r.Repo, Answer: r.Answer, Reason: r.Reason})
+	if bs[0].Level == blocker.LevelA {
+		have, err := j.rules.List(ctx, c)
+		if err != nil {
+			return agent.Digest{}, err
+		}
+		for _, st := range have {
+			if st.InForce != nil {
+				r := st.InForce.Rule
+				d.Rules = append(d.Rules, agent.Rule{Kind: r.Kind, Repo: r.Repo, Answer: r.Answer, Reason: r.Reason})
+			}
 		}
 	}
 	for i, b := range bs {

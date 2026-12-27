@@ -106,7 +106,7 @@ func instructionsOf(d Digest) string {
 	}
 	b.WriteString("\n\n# The team's rules\n\n")
 	if len(d.Rules) == 0 {
-		b.WriteString("None yet.")
+		b.WriteString("None for these questions.")
 	}
 	for _, r := range d.Rules {
 		b.WriteString("- ")

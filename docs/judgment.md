@@ -45,9 +45,10 @@ In the Helm chart, they are `plugins.judgment.model`, `topModel` and
 `callsAnHour`.
 
 **What the provider sees:** the blocker's question, options, evidence, kind and
-repository, and your rules in force. The broker masks what looks like a secret
-when a blocker is raised, before anything is sent. The agent's name, the
-customer's name and the blocker's id are not sent.
+repository, your notes for the agent and, with blockers of level A, your rules
+in force. The broker masks what looks like a secret when a blocker is raised,
+before anything is sent. The agent's name, the customer's name and the
+blocker's id are not sent.
 
 ## How it is kept in
 
@@ -61,8 +62,9 @@ customer's name and the blocker's id are not sent.
 - **The broker checks each proposal** before it signs anything: a question of
   that batch, one of its options, one answer each. If anything is wrong, it uses
   nothing of that batch.
-- **A batch holds one agent's blockers.** What an agent writes to sway the model
-  can reach its own blockers only.
+- **A batch holds one agent's blockers of one level.** What an agent writes to
+  sway the model can reach its own blockers only. Rules are confirmed for level
+  A, so only batches of level A hold them.
 
 A model can still be talked into a wrong answer to the very question that tries
 it. That is why it may answer levels A and B only: whatever guards a risky step
