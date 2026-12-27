@@ -134,6 +134,26 @@ func TestAnswerBlockerRefusals(t *testing.T) {
 	}
 }
 
+// An answer whose text was removed keeps none of the others from the list.
+func TestListAnswersWithARemovedOne(t *testing.T) {
+	w := newWorld(t)
+	gone, kept := w.raise(t, "C", "Roll back?", 0), w.raise(t, "C", "Tag it?", 0)
+	w.answerAs(t, gone)
+	w.answerAs(t, kept)
+	if err := w.keys.RemoveRecord(t.Context(), "local", gone); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := startAdmin(t, aViewer, w.backend).ListAnswers(t.Context(), &adminv1.ListAnswersRequest{CustomerId: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resp.GetAnswers()
+	if len(got) != 2 || got[0].GetBlockerId() != gone || got[0].GetLevel() != adminv1.Level_LEVEL_C || got[0].GetOption() != "" ||
+		got[1].GetBlockerId() != kept || got[1].GetOption() != "yes" {
+		t.Errorf("ListAnswers = %v", got)
+	}
+}
+
 func TestListAnswersInTheOrderGiven(t *testing.T) {
 	w := newWorld(t)
 	first := w.raise(t, "C", "Roll back?", 0)
