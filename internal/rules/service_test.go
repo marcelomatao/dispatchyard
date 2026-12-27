@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -139,7 +140,7 @@ func TestWhoMayChangeRules(t *testing.T) {
 			if err := s.Reject(t.Context(), tc.id, "acme", id, 1); !tc.propose && !errors.Is(err, rules.ErrForbidden) {
 				t.Errorf("reject: %v, want ErrForbidden", err)
 			}
-			if err := s.Remove(t.Context(), tc.id, "acme", id); !tc.propose && !errors.Is(err, rules.ErrForbidden) {
+			if err := s.Remove(t.Context(), tc.id, "acme", id, 1); !tc.propose && !errors.Is(err, rules.ErrForbidden) {
 				t.Errorf("remove: %v, want ErrForbidden", err)
 			}
 		})
@@ -184,14 +185,14 @@ func TestAChangedRuleWaitsBesideTheOneInForce(t *testing.T) {
 	if err := s.Confirm(t.Context(), operator, "acme", id, 3); !errors.Is(err, rules.ErrNotWaiting) {
 		t.Errorf("confirming a rejected version: %v", err)
 	}
-	if err := s.Remove(t.Context(), admin, "acme", id); err != nil {
+	if err := s.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := list(t, s); len(got) != 0 {
 		t.Errorf("after the removal: %+v", got)
 	}
 	for what, err := range map[string]error{
-		"confirm": s.Confirm(t.Context(), operator, "acme", id, 1), "remove": s.Remove(t.Context(), admin, "acme", id),
+		"confirm": s.Confirm(t.Context(), operator, "acme", id, 1), "remove": s.Remove(t.Context(), admin, "acme", id, 1),
 	} {
 		if !errors.Is(err, rules.ErrNotFound) {
 			t.Errorf("%s of a removed rule: %v", what, err)
@@ -270,6 +271,50 @@ func TestOneDecisionPerVersion(t *testing.T) {
 	}
 }
 
+// A removal and a rollback name the version that was read, and change nothing
+// once another took its place, or while the one named only waits.
+func TestRemoveAndRollbackNameTheVersion(t *testing.T) {
+	s, store := newService(t)
+	id := propose(t, s, admin, retry)[0].ID
+	refused := func(n int) {
+		t.Helper()
+		before, err := store.Head(t.Context(), "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, err := range map[string]error{
+			"remove": s.Remove(t.Context(), admin, "acme", id, n), "roll back": s.Rollback(t.Context(), operator, "acme", id, n),
+		} {
+			if !errors.Is(err, rules.ErrNotInForce) {
+				t.Errorf("%s version %d: %v, want ErrNotInForce", what, n, err)
+			}
+		}
+		if after, err := store.Head(t.Context(), "acme"); err != nil || after != before {
+			t.Errorf("the log went on to %d, %v", after.Seq, err)
+		}
+	}
+	refused(1) // it only waits
+	for n := 1; n <= 3; n++ {
+		r := retry
+		r.Reason = strings.Repeat("again ", n)
+		if n > 1 {
+			propose(t, s, admin, r)
+			refused(n)
+		}
+		if err := s.Confirm(t.Context(), operator, "acme", id, n); err != nil {
+			t.Fatal(err)
+		}
+		refused(n - 1)
+	}
+	if err := s.Rollback(t.Context(), operator, "acme", id, 3); err != nil {
+		t.Fatal(err)
+	}
+	refused(3)
+	if err := s.Remove(t.Context(), admin, "acme", id, 2); err != nil || len(list(t, s)) != 0 {
+		t.Errorf("removed: %v, %+v", err, list(t, s))
+	}
+}
+
 // A version sealed as one rule's does not open as another's, so nobody who
 // can write to the store can move a confirmed text to another rule.
 func TestASealedRuleOpensOnlyAsItself(t *testing.T) {
@@ -295,10 +340,10 @@ func TestASealedRuleOpensOnlyAsItself(t *testing.T) {
 func TestAnEndedRule(t *testing.T) {
 	b := newBroker(t)
 	id := b.confirm(t, "acme", retry)
-	if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+	if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.rules.Remove(t.Context(), admin, "acme", id); err == nil {
+	if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err == nil {
 		t.Error("removed twice")
 	}
 	if err := b.rules.Confirm(t.Context(), operator, "acme", id, 1); err == nil {
@@ -337,14 +382,11 @@ func TestRollback(t *testing.T) {
 		t.Fatalf("confirmed a second: %+v", got)
 	}
 	for name, by := range map[string]role.Identity{"an admin": admin, "a viewer": viewer} {
-		if err := s.Rollback(ctx, by, "acme", id, 1); !errors.Is(err, rules.ErrForbidden) {
+		if err := s.Rollback(ctx, by, "acme", id, 2); !errors.Is(err, rules.ErrForbidden) {
 			t.Errorf("%s rolled back: %v", name, err)
 		}
 	}
-	if err := s.Rollback(ctx, operator, "acme", id, 2); !errors.Is(err, rules.ErrNotBefore) {
-		t.Errorf("to the one in force: %v", err)
-	}
-	if err := s.Rollback(ctx, operator, "acme", id, 1); err != nil {
+	if err := s.Rollback(ctx, operator, "acme", id, 2); err != nil {
 		t.Fatal(err)
 	}
 	got := list(t, s)[0]

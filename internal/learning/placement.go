@@ -44,6 +44,11 @@ func NewPlacement(store eventlog.Store, clock func() time.Time) *Placement {
 	return &Placement{leases: lease.NewService(store, lease.Options{Clock: clock}), values: learned.NewService(store, clock), clock: clock}
 }
 
+// ReadLog is Reader's.
+func (p *Placement) ReadLog(ctx context.Context, c eventlog.CustomerID) error {
+	return readLog(ctx, c, p.leases, p.values)
+}
+
 // Name is lease.PlacementLoop.
 func (*Placement) Name() string { return lease.PlacementLoop }
 

@@ -106,7 +106,7 @@ func instructionsOf(d Digest) string {
 	}
 	b.WriteString("\n\n# The team's rules\n\n")
 	if len(d.Rules) == 0 {
-		b.WriteString("None yet.")
+		b.WriteString("None for these questions.")
 	}
 	for _, r := range d.Rules {
 		b.WriteString("- ")
@@ -115,6 +115,9 @@ func instructionsOf(d Digest) string {
 	}
 	return b.String()
 }
+
+// Size is how many bytes of text a model is sent to judge all of d.
+func Size(d Digest) int { return len(instructionsOf(d)) + len(inputOf(d.Questions)) }
 
 // inputOf is questions as one JSON document, so no question's text can end
 // it and start something else.
