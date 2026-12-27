@@ -12,6 +12,8 @@ import (
 // to grant it on, or, when neither is set, why it waits.
 type decision struct {
 	machine, account, reason string
+	// queue says that machine is a queue of another scheduler's.
+	queue bool
 	// room is what is held on the machine for the step.
 	room Room
 	// model is what the broker chose for a model call, if it chose, and

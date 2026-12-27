@@ -63,7 +63,9 @@ type Lease struct {
 	// machine measured it; nil until measured.
 	Peak *uint64 `json:"peak,omitempty"`
 	// StartedAt is when its step started, and EndedAt when it was measured
-	// or said how it went, or else released: zero until then.
+	// or said how it went, or else released: zero until then. The step of a
+	// lease that holds a queue starts once it is in its pod: what it waited
+	// in the queue is no part of its run.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
 	// Outcome is Succeeded or Failed, once known.
@@ -74,6 +76,9 @@ type Lease struct {
 	// Node is the node the pod is on, when the lease holds a queue, whose
 	// own scheduler picked it, and not the node itself.
 	Node string `json:"node,omitempty"`
+	// Queue says that Machine is a queue of another scheduler's, and not a
+	// machine.
+	Queue bool `json:"queue,omitempty"`
 	// KeyID is the vault's id of the key issued for its model account as
 	// its step started, never the key; KeyExpiresAt is when the key stops
 	// working by itself, and KeyRevoked whether it was revoked.
@@ -163,7 +168,7 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine, d.Account)
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
-		l.Model, l.Explored = d.Model, d.Explored
+		l.Model, l.Explored, l.Queue = d.Model, d.Explored, d.Queue
 		switch {
 		case d.Room != nil:
 			l.Room = *d.Room
@@ -176,7 +181,9 @@ func (v *View) Apply(e eventlog.Event) error {
 		if err != nil {
 			return err
 		}
-		l.StartedAt = e.Time
+		if !l.Queue {
+			l.StartedAt = e.Time
+		}
 	case TypeReleased:
 		var d releasedData
 		l, err := v.move(e, &d, &d.LeaseID, Released)
@@ -258,6 +265,9 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: lease %q placed in a pod on machine %q, which it does not hold, or twice", d.LeaseID, d.Machine)
 		}
 		l.Pod, l.Node = d.PodUID, d.Node
+		if l.Queue {
+			l.StartedAt = e.Time
+		}
 	case TypeKeyIssued, TypeKeyRevoked:
 		return v.applyKey(e)
 	case TypeKept:

@@ -173,6 +173,8 @@ type grantedData struct {
 	Room     *Room     `json:"room,omitempty"`
 	Model    string    `json:"model,omitempty"`
 	Explored bool      `json:"explored,omitempty"`
+	// Queue says that Machine is a queue of another scheduler's.
+	Queue bool `json:"queue,omitempty"`
 }
 
 type startedData struct {
@@ -197,7 +199,7 @@ func queued(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Eve
 }
 
 func granted(c eventlog.CustomerID, id string, d decision, lapsesAt, at time.Time) eventlog.Event {
-	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC(), Model: d.model, Explored: d.explored}
+	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC(), Model: d.model, Explored: d.explored, Queue: d.queue}
 	if d.room != (Room{}) {
 		g.Room = &d.room
 	}
