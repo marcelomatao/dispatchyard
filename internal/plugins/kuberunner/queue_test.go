@@ -25,7 +25,7 @@ func TestParseQueues(t *testing.T) {
 	if err != nil || len(got) != 2 || got["builders"] != "team-a" || got["acme/fast"] != "team-b" {
 		t.Errorf("queues = %v, %v", got, err)
 	}
-	for _, bad := range []string{"builders", "=team-a", "builders=", "builders=Team A", "builders=a/b", "a/b/c=q", "builders=a builders=b", "builder-1=team-a"} {
+	for _, bad := range []string{"builders", "=team-a", "builders=", "builders=Team A", "builders=a/b", "a/b/c=q", "builders=a builders=b", "builders=default", "acme/builders=default", "builder-1=team-a"} {
 		if got, err := parseQueues(bad, map[string]bool{"builder-1": true}); err == nil {
 			t.Errorf("queues %q = %v", bad, got)
 		}

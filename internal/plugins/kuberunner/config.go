@@ -135,6 +135,11 @@ func configure(g map[string]string, saDir string) (*config, error) {
 	return &config{client: client, namespace: g["namespace"], image: g["image"], nodes: nodes, queues: queues, steps: steps, floor: floor}, nil
 }
 
+// defaultQueue is the LocalQueue that Kueue puts every job in that names none.
+// In the steps' namespace that would be the jobs for nodes and the marks of
+// signatures too, so no steps go to a queue of that name.
+const defaultQueue = "default"
+
 // parseQueues reads the queues grant: NAME=LOCALQUEUE or
 // CUSTOMER/NAME=LOCALQUEUE, separated by spaces or lines. A name is a node's
 // or a queue's, never both.
@@ -146,6 +151,9 @@ func parseQueues(grant string, nodes map[string]bool) (map[string]string, error)
 		switch {
 		case !ok || len(validation.IsDNS1123Subdomain(name)) > 0 || len(validation.IsDNS1123Label(queue)) > 0:
 			return nil, fmt.Errorf("kuberunner: queue %q is not NAME=LOCALQUEUE, or customer/NAME=LOCALQUEUE", f)
+		case queue == defaultQueue:
+			return nil, fmt.Errorf("kuberunner: queue %q: Kueue puts every job of the namespace that names no queue in the LocalQueue "+
+				"called %s: give the queue another name", f, defaultQueue)
 		case queues[as] != "" || nodes[as]:
 			return nil, fmt.Errorf("kuberunner: %q is granted twice, as a queue or a node", as)
 		}

@@ -143,6 +143,10 @@ metadata: {name: team-a, namespace: steps}
 spec: {clusterQueue: builders}
 ```
 
+Don't call it `default`, and make no LocalQueue of that name in the steps' namespace: Kueue puts every job there
+that names no queue in it, which would hold back the steps that go to nodes and the marks of signatures. The
+runner refuses a grant of a queue called `default`.
+
 Give it a name for leases in the runner's grants, beside `nodes`, which is `none` when every step goes to a queue:
 
 ```json
