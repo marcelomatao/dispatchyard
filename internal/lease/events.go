@@ -46,9 +46,13 @@ const (
 	// the step made, as its agent says at release. A count left out is
 	// unknown.
 	TypeChangeClaimed = "dev.dispatchyard.lease.change_claimed"
-	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes"}, the most
-	// memory the step used, as the node agent of the machine the lease
-	// holds measured it, once the step ended.
+	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes",
+	// "without_caches"}, the most memory the step used, as the node agent of
+	// the machine the lease holds, or the runner that ran it there, measured
+	// it, once the step ended. With "without_caches" it is the most that was
+	// seen while the step ran, less the file caches the kernel can take
+	// back; without it, it may count those too, which fill whatever room a
+	// step has.
 	TypeMeasured = "dev.dispatchyard.lease.measured"
 	// TypeOutcome: {"lease_id", "outcome"}, whether the step did what it was
 	// for, "succeeded" or "failed": by the runner that ran it, from its
@@ -237,6 +241,7 @@ type measuredData struct {
 	LeaseID         string `json:"lease_id"`
 	Machine         string `json:"machine"`
 	PeakMemoryBytes uint64 `json:"peak_memory_bytes"`
+	WithoutCaches   bool   `json:"without_caches,omitempty"`
 }
 
 type placedData struct {
@@ -249,9 +254,9 @@ func placed(c eventlog.CustomerID, runner, machine, id, pod string, at time.Time
 	return newEvent(c, "runner:"+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
 }
 
-func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Time) eventlog.Event {
+func measured(c eventlog.CustomerID, machine, id string, peak uint64, withoutCaches bool, at time.Time) eventlog.Event {
 	return newEvent(c, "machine:"+machine, TypeMeasured, id, at,
-		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak})
+		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak, WithoutCaches: withoutCaches})
 }
 
 func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, at time.Time) eventlog.Event {

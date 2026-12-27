@@ -38,8 +38,9 @@ func (r refusal) Unwrap() error { return r.error }
 
 // with calls fn with c's runner, under its lock. When fn fails other than
 // by a refusal, the runner may have stopped, so it is dropped and the next
-// call starts a new one from the log.
-func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error) error {
+// call starts a new one from the log. One that ctx's end cut short did not
+// stop, and the next call goes on with it.
+func (l *logs) with(ctx context.Context, c eventlog.CustomerID, fn func(r *views.Runner[*View]) error) error {
 	l.mu.Lock()
 	cl, ok := l.byCustomer[c]
 	if !ok {
@@ -58,7 +59,7 @@ func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error
 	if errors.As(err, &ref) {
 		return ref.error
 	}
-	if err != nil {
+	if err != nil && (ctx.Err() == nil || cl.r.Err() != nil) {
 		cl.r = nil
 	}
 	return err
@@ -70,7 +71,7 @@ func (l *logs) with(c eventlog.CustomerID, fn func(r *views.Runner[*View]) error
 func (l *logs) append(ctx context.Context, c eventlog.CustomerID, decide func(*View) ([]eventlog.Event, error),
 	after func(*View)) ([]eventlog.Event, error) {
 	var appended []eventlog.Event
-	err := l.with(c, func(r *views.Runner[*View]) error {
+	err := l.with(ctx, c, func(r *views.Runner[*View]) error {
 		events, err := r.Append(ctx, func(v *View) ([]eventlog.Event, error) {
 			events, err := decide(v)
 			if err != nil {
@@ -90,7 +91,7 @@ func (l *logs) append(ctx context.Context, c eventlog.CustomerID, decide func(*V
 
 // read catches c's view up with the log and calls fn with it.
 func (l *logs) read(ctx context.Context, c eventlog.CustomerID, fn func(*View)) error {
-	return l.with(c, func(r *views.Runner[*View]) error {
+	return l.with(ctx, c, func(r *views.Runner[*View]) error {
 		if err := r.CatchUp(ctx); err != nil {
 			return err
 		}

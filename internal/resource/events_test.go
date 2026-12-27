@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -80,5 +81,29 @@ func TestEventDataIsTheDocumentedJSON(t *testing.T) {
 		`"resets_at":"2026-12-22T09:00:00Z"}]}`
 	if string(a.Data) != want {
 		t.Errorf("account data\n got %s\nwant %s", a.Data, want)
+	}
+}
+
+// A report's steps are in the event by lease, and a reader of the view
+// cannot change them there.
+func TestAReportHoldsItsStepsMemory(t *testing.T) {
+	m := builder()
+	m.Steps = []StepUse{{LeaseID: "lse_b", MemoryBytes: 7}, {LeaseID: "lse_a", MemoryBytes: 5}}
+	e, err := MachineReported(acme, "machine:builder-1", m, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"steps":[{"lease_id":"lse_a","memory_bytes":5},{"lease_id":"lse_b","memory_bytes":7}]}`
+	if !strings.HasSuffix(string(e.Data), want) {
+		t.Errorf("machine data %s, want it to end %s", e.Data, want)
+	}
+	v := NewView()
+	if err := v.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := v.Machine("builder-1")
+	got.Steps[0].MemoryBytes = 99
+	if again, _ := v.Machine("builder-1"); again.Steps[0].MemoryBytes != 5 {
+		t.Errorf("the view's steps were changed through its answer: %+v", again.Steps)
 	}
 }

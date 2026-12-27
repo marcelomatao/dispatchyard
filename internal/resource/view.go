@@ -124,7 +124,11 @@ func (v *View) Accounts() []AccountRoom {
 	return out
 }
 
-func clonedMachine(m MachineRoom) MachineRoom { m.GPUs = slices.Clone(m.GPUs); return m }
+func clonedMachine(m MachineRoom) MachineRoom {
+	m.GPUs, m.Steps = slices.Clone(m.GPUs), slices.Clone(m.Steps)
+	return m
+}
+
 func clonedAccount(a AccountRoom) AccountRoom { a.Quotas = slices.Clone(a.Quotas); return a }
 
 type snapshot struct {

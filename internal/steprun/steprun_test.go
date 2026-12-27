@@ -190,7 +190,7 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	} else if s := g.GetSignature(); s.GetSignedAtUnixNano() != 5_000_000_007 || string(s.GetEd25519()) != "sig" {
 		t.Errorf("the runner got the signature %v", s)
 	}
-	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.Pod != testPod || l.Outcome != lease.Failed {
+	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.PeakWithoutCaches || l.Pod != testPod || l.Outcome != lease.Failed {
 		t.Errorf("the lease: %s, peak %v, pod %q, outcome %q", l.State, l.Peak, l.Pod, l.Outcome)
 	}
 }

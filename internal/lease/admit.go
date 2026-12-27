@@ -42,7 +42,7 @@ func (v *View) admit(l Lease, now time.Time) decision {
 	if l.Step.Kind == "model_call" {
 		return v.admitCall(now)
 	}
-	return v.admitStep(v.size(l), now)
+	return v.admitStep(v.sizeFor(l, now), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
@@ -80,7 +80,7 @@ func (v *View) admitStep(size Room, now time.Time) decision {
 	}
 	best, bestLeft, anyEased, anyFresh := "", uint64(0), false, false
 	for _, m := range machines {
-		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
+		if v.stale(m, now) {
 			continue
 		}
 		anyFresh = true
@@ -113,17 +113,28 @@ func (v *View) admitStep(size Room, now time.Time) decision {
 		float64(size.MemoryBytes)/gib, float64(size.DiskBytes)/gib)}
 }
 
+// stale reports whether machine m's last report is too old at now to grant
+// on it; a zero now checks no age.
+func (v *View) stale(m resource.MachineRoom, now time.Time) bool {
+	return !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter
+}
+
 // free is the memory and disk machine m has free for a new step: what it
-// last reported, less the size of each lease on it whose use the report
-// cannot hold yet, because its step had not started, or was granted after
-// the report.
+// last reported, less the room of each lease on it that its step does not
+// use yet, until the lease is released. A step's memory use is the one in
+// the report; a step the report does not measure keeps its whole size. No
+// report measures a step's disk, so its whole size of disk is kept too.
 func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
 	mem, disk = m.Memory.Free, m.Disk.Free
+	used := make(map[string]uint64, len(m.Steps))
+	for _, s := range m.Steps {
+		used[s.LeaseID] = s.MemoryBytes
+	}
 	for _, l := range v.leases {
-		if l.Machine != m.Name || !l.State.HoldsRoom() || (l.State != Granted && !l.GrantedAt.After(m.ReportedAt)) {
+		if l.Machine != m.Name || !l.State.HoldsRoom() {
 			continue
 		}
-		mem -= min(mem, l.Room.MemoryBytes)
+		mem -= min(mem, l.Room.MemoryBytes-min(l.Room.MemoryBytes, used[l.ID]))
 		disk -= min(disk, l.Room.DiskBytes)
 	}
 	return mem, disk

@@ -68,10 +68,21 @@ func (s *Service) StartOn(ctx context.Context, c eventlog.CustomerID, machine, i
 }
 
 // Measured records the most memory the step of customer c's lease id
-// used, as the node agent of machine, the machine the lease holds,
-// measured it once the step ended. A lease measured already gives
+// used, as the node agent of machine, the machine the lease holds, or the
+// runner there, measured it once the step ended. It may count file caches
+// that the kernel can take back. A lease measured already gives
 // ErrMove; one that does not hold machine, ErrNoLease.
 func (s *Service) Measured(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error {
+	return s.measured(ctx, c, machine, id, peak, false /* withoutCaches */)
+}
+
+// MeasuredUse records as Measured does the most memory the step used
+// without the caches that the kernel can take back.
+func (s *Service) MeasuredUse(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error {
+	return s.measured(ctx, c, machine, id, peak, true /* withoutCaches */)
+}
+
+func (s *Service) measured(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64, withoutCaches bool) error {
 	_, err := s.logs.append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		l, ok := v.Lease(id)
 		switch {
@@ -82,7 +93,7 @@ func (s *Service) Measured(ctx context.Context, c eventlog.CustomerID, machine, 
 		case l.State == Granted || l.State == Requested || l.State == Queued:
 			return nil, fmt.Errorf("%w: lease %s is %s: its step never started", ErrMove, id, l.State)
 		}
-		return []eventlog.Event{measured(c, machine, id, peak, s.clock())}, nil
+		return []eventlog.Event{measured(c, machine, id, peak, withoutCaches, s.clock())}, nil
 	}, func(*View) {})
 	if err != nil {
 		return fmt.Errorf("lease: measured: %w", err)
