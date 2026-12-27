@@ -64,7 +64,9 @@ type run struct {
 // Learn is Loop's.
 func (s *Sizes) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	runs := map[string][]run{} // by the step, as sizeKey has it
+	var most lease.Room
 	if err := s.leases.Read(ctx, c, func(v *lease.View) {
+		most = v.MostForAStep()
 		for _, l := range v.Leases() {
 			if r, ok := runOf(l); ok {
 				k := strings.Join(lease.SizeOf(l.Step), "\x00")
@@ -79,7 +81,7 @@ func (s *Sizes) Learn(ctx context.Context, c eventlog.CustomerID) (int, error) {
 		for k, rs := range runs {
 			of := strings.Split(k, "\x00")
 			known, _ := v.Of(lease.SizesLoop, of...)
-			if n, ok := s.next(of, known, rs); ok {
+			if n, ok := s.next(of, known, rs, most); ok {
 				out = append(out, n)
 			}
 		}
@@ -108,8 +110,9 @@ func runOf(l lease.Lease) (run, bool) {
 }
 
 // next is the size to put in force from rs, a step's runs, given what is
-// known of it, if it is to change.
-func (s *Sizes) next(of []string, known learned.Learned, rs []run) (learned.New, bool) {
+// known of it, if it is to change. No size is raised above most, what
+// the customer's machines could give the step now.
+func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Room) (learned.New, bool) {
 	rs = slices.DeleteFunc(slices.Clone(rs), func(r run) bool { return !r.at.After(known.RolledBackAt) })
 	slices.SortStableFunc(rs, func(a, b run) int { return a.at.Compare(b.at) })
 	rs = rs[max(0, len(rs)-recentRuns):]
@@ -135,19 +138,27 @@ func (s *Sizes) next(of []string, known learned.Learned, rs []run) (learned.New,
 			why = fmt.Sprintf("the 95th percentile of the last %d runs, plus %.0f%%", len(rs), (margin-1)*100)
 		}
 	}
-	_, most := s.policy.Bounds(of[0])
+	is, inForce := s.inForce(of[0], known)
+	most = s.policy.Within(of[0], lease.Room{MemoryBytes: most.MemoryBytes / unit * unit, DiskBytes: most.DiskBytes / unit * unit})
+	most = lease.Room{MemoryBytes: max(most.MemoryBytes, is.MemoryBytes), DiskBytes: max(most.DiskBytes, is.DiskBytes)}
 	raised = min(raised, most.MemoryBytes)
-	size.MemoryBytes = max(size.MemoryBytes, raised)
-	size.MemoryBytes, size.DiskBytes = roundUp(size.MemoryBytes), roundUp(size.DiskBytes)
+	size.MemoryBytes = min(roundUp(max(size.MemoryBytes, raised)), most.MemoryBytes)
+	size.DiskBytes = min(roundUp(size.DiskBytes), most.DiskBytes)
 	size = s.policy.Within(of[0], size)
-	if now, ok := known.Now(); ok {
-		var is lease.Room
-		if json.Unmarshal(now.Data, &is) == nil && near(is.MemoryBytes, size.MemoryBytes) && near(is.DiskBytes, size.DiskBytes) &&
-			raised <= is.MemoryBytes {
-			return learned.New{}, false
-		}
+	if inForce && near(is.MemoryBytes, size.MemoryBytes) && near(is.DiskBytes, size.DiskBytes) && raised <= is.MemoryBytes {
+		return learned.New{}, false
 	}
 	return learned.New{Of: of, Data: size, Runs: len(rs), Why: why, After: known.Last, RolledBackAt: known.RolledBackAt}, true
+}
+
+// inForce is the size of steps of kind now: the learned one that known has,
+// if any, else the kind's floor.
+func (s *Sizes) inForce(kind string, known learned.Learned) (size lease.Room, isLearned bool) {
+	if now, ok := known.Now(); ok && json.Unmarshal(now.Data, &size) == nil {
+		return size, true
+	}
+	f := s.policy.Floors[kind]
+	return lease.Room{MemoryBytes: f.MemoryBytes, DiskBytes: f.DiskBytes}, false
 }
 
 // p95 is the 95th percentile of what of says of rs, by the nearest rank.

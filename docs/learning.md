@@ -20,6 +20,11 @@ and disk the step needs.
   even if it is the first run. The raise stays for at least 10 runs.
 - **The limits are fixed.** Memory stays between an eighth of the kind's floor and
   `estimate_times` times the floor. Disk is never less than the floor.
+- **A raise stops at what your machines can give.** That is what the machine with
+  the most room has free with no other step on it, by its last report, less a fifth
+  of its total. When no reporting machine could take a learned size even with
+  nothing on it, as after a large machine left, the step gets its kind's floor, or
+  its own estimate.
 
 Memory counts only as the node agent measured it. Disk is what agents say they
 used, so it can raise a step's room and never lowers it.

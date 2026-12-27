@@ -12,7 +12,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/learned"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
-	"github.com/marcelomatao/dispatchyard/internal/store/memory"
+	memstore "github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
 const (
@@ -35,15 +35,22 @@ type broker struct {
 
 func newBroker(t *testing.T) *broker {
 	t.Helper()
+	return newBrokerOn(t, 1000*gib, 9000*gib)
+}
+
+// newBrokerOn is newBroker with a machine of memory and disk, a tenth of
+// them in use.
+func newBrokerOn(t *testing.T, memory, disk uint64) *broker {
+	t.Helper()
 	b := &broker{now: time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)}
-	clock, store := func() time.Time { return b.now }, memory.New()
+	clock, store := func() time.Time { return b.now }, memstore.New()
 	policy := lease.DefaultPolicy()
 	policy.LearnedSizes = []string{"test"}
 	policy.StaleAfter = 1000 * time.Hour
 	b.leases = lease.NewService(store, lease.Options{Clock: clock, Policy: policy})
 	b.values, b.sizes = learned.NewService(store, clock), NewSizes(store, clock, policy)
 	if err := resource.NewService(store, clock).ReportMachine(t.Context(), acme, "node:big", resource.Machine{Name: "big",
-		Memory: resource.Amount{Total: 1000 * gib, Free: 900 * gib}, Disk: resource.Amount{Total: 9000 * gib, Free: 8000 * gib}}); err != nil {
+		Memory: resource.Amount{Total: memory, Free: memory / 10 * 9}, Disk: resource.Amount{Total: disk, Free: disk / 10 * 9}}); err != nil {
 		t.Fatal(err)
 	}
 	s, err := agentsession.New(store, agentsession.Options{Clock: clock}).Register(t.Context(), agentsession.Agent{Customer: acme, Name: "bot"}, "")
@@ -180,6 +187,25 @@ func TestAHitRaisesTheSizeAtOnce(t *testing.T) {
 	}
 	if r, _ := b.size(t, check); r.MemoryBytes >= raised.MemoryBytes {
 		t.Errorf("%d runs after a hit it is still %+v", recentHits, r)
+	}
+}
+
+// No size grows past what the customer's machine can give, beside what it
+// uses itself, however often a step hits its cap and whatever disk its agent
+// says it used: the step is always granted again.
+func TestSizesFitTheMachines(t *testing.T) {
+	b := newBrokerOn(t, 10*gib, 20*gib)
+	for range 2 * MinRuns {
+		if limit := b.run(t, check, 100*gib, 1<<50); limit > 7*gib {
+			t.Fatalf("a cap of %d MiB on a machine of 10 GiB", limit/mib)
+		}
+		b.learn(t)
+	}
+	if r, _ := b.size(t, check); r != (lease.Room{MemoryBytes: 7 * gib, DiskBytes: 14 * gib}) {
+		t.Errorf("the size is %+v, want what the machine can give and stay eased", r)
+	}
+	if n := b.learn(t); n != 0 {
+		t.Errorf("a batch with nothing new changed %d sizes", n)
 	}
 }
 

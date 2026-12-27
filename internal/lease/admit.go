@@ -42,7 +42,7 @@ func (v *View) admit(l Lease, now time.Time) decision {
 	if l.Step.Kind == "model_call" {
 		return v.admitCall(now)
 	}
-	return v.admitStep(v.size(l), now)
+	return v.admitStep(v.sizeFor(l, now), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
@@ -80,7 +80,7 @@ func (v *View) admitStep(size Room, now time.Time) decision {
 	}
 	best, bestLeft, anyEased, anyFresh := "", uint64(0), false, false
 	for _, m := range machines {
-		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
+		if v.stale(m, now) {
 			continue
 		}
 		anyFresh = true
@@ -111,6 +111,12 @@ func (v *View) admitStep(size Room, now time.Time) decision {
 	}
 	return decision{reason: fmt.Sprintf("no machine has %.1f GiB of memory and %.1f GiB of disk free",
 		float64(size.MemoryBytes)/gib, float64(size.DiskBytes)/gib)}
+}
+
+// stale reports whether machine m's last report is too old at now to grant
+// on it; a zero now checks no age.
+func (v *View) stale(m resource.MachineRoom, now time.Time) bool {
+	return !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter
 }
 
 // free is the memory and disk machine m has free for a new step: what it
