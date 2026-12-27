@@ -1,6 +1,7 @@
 package lease
 
 import (
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"testing"
@@ -110,6 +111,64 @@ func TestModelChoicesThatCannotBe(t *testing.T) {
 	p.Models = map[string]ModelChoice{"Code Review": choiceOf(good)}
 	if p.Check() == nil {
 		t.Error("a class that is no class passed")
+	}
+}
+
+// What the view keeps of the calls that explored says the same as all the
+// leases do, also once restored, and is no longer than what it is a share of.
+func TestExploredCallsAreCountedAsTheLeasesHaveThem(t *testing.T) {
+	v, rng := NewView(), rand.New(rand.NewPCG(4, 2))
+	count := func(class string) (calls, explored int) {
+		var last []Lease
+		for _, l := range v.Leases() {
+			if l.Step.TaskClass == class && l.Model != "" {
+				last = append(last, l)
+			}
+		}
+		last = last[max(0, len(last)-(exploreOver-1)):]
+		for _, l := range last {
+			if l.Explored {
+				explored++
+			}
+		}
+		return len(last), explored
+	}
+	yes := 0
+	for i := range 600 {
+		at := t0.Add(time.Duration(i) * time.Second)
+		id, class := fmt.Sprintf("l%d", i), []string{"review", "summary"}[rng.IntN(2)]
+		step := Step{Kind: "model_call", Repo: "r", Command: "c", TaskClass: class}
+		d := decision{account: "a", model: "m", explored: rng.IntN(8) == 0}
+		if rng.IntN(5) == 0 {
+			d.model, d.explored = "", false // its agent chose
+		}
+		applyAll(t, v, []eventlog.Event{requested(buildBot(), id, step, Amounts{}, "", at), granted(acme, id, d, at.Add(time.Hour), at)})
+		if i == 400 {
+			b, err := v.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			v = NewView()
+			if err := v.Restore(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		calls, explored := count(class)
+		for _, share := range []float64{0, 0.1, 0.12, 0.15, 0.2} {
+			got, want := v.mayExplore(class, share), float64(explored+1) <= share*float64(calls+1)
+			if got != want {
+				t.Fatalf("after %d calls, a share of %v of %s: %v, want %v", i+1, share, class, got, want)
+			}
+			if got {
+				yes++
+			}
+		}
+		if n := len(v.explored[class]); n >= exploreOver {
+			t.Fatalf("%d calls of %s are kept, want under %d", n, class, exploreOver)
+		}
+	}
+	if yes < 300 || yes > 2700 {
+		t.Errorf("%d of 3000 answers were yes: too few or too many to tell anything", yes)
 	}
 }
 

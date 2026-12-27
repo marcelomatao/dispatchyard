@@ -164,21 +164,21 @@ func pickModel(may []odds, likely func(odds) float64) odds {
 // mayExplore reports whether one more call of class to another model than
 // the best stays within share of its last calls.
 func (v *View) mayExplore(class string, share float64) bool {
-	var last []Lease
-	for _, l := range v.leases {
-		if l.Step.TaskClass == class && l.Model != "" {
-			last = append(last, *l)
-		}
-	}
-	slices.SortFunc(last, func(a, b Lease) int { return b.GrantedAt.Compare(a.GrantedAt) })
-	last = last[:min(len(last), exploreOver-1)]
-	explored := 1
-	for _, l := range last {
-		if l.Explored {
+	last, explored := v.explored[class], 1
+	for _, e := range last {
+		if e {
 			explored++
 		}
 	}
 	return float64(explored) <= share*float64(len(last)+1)
+}
+
+// noteExplored keeps whether the last call of class that the broker chose
+// the model of was explored, with those of the ones before it that
+// mayExplore counts.
+func (v *View) noteExplored(class string, explored bool) {
+	last := append(v.explored[class], explored)
+	v.explored[class] = last[max(0, len(last)-(exploreOver-1)):]
 }
 
 // quotaLeft reports whether the account called name was reported and has
