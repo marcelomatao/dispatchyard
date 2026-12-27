@@ -3,13 +3,18 @@ package a2a
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strconv"
+	"strings"
+	"syscall"
 )
 
 // The parts of A2A 1.0 that the plugin uses, as its JSON has them.
@@ -100,11 +105,7 @@ func (h *transport) do(ctx context.Context, method, path, contentType string, in
 	}
 	res, err := h.client.Do(req)
 	if err != nil {
-		var u *url.Error
-		if errors.As(err, &u) {
-			err = u.Err // without the address and its query
-		}
-		return 0, nil, fmt.Errorf("a2a: the agent did not answer: %w", err)
+		return 0, nil, errors.New("a2a: the agent did not answer: " + reason(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
@@ -118,6 +119,30 @@ func (h *transport) do(ctx context.Context, method, path, contentType string, in
 		return 0, nil, errors.New("a2a: the agent's reply is not the JSON that A2A 1.0 has")
 	}
 	return res.StatusCode, b, nil
+}
+
+// reason says in one of a few fixed words why a call failed: the error's own
+// may hold the address, its query or what the agent sent.
+func reason(err error) string {
+	var (
+		slow   net.Error
+		cert   *tls.CertificateVerificationError
+		record tls.RecordHeaderError
+		alert  tls.AlertError
+		header textproto.ProtocolError
+	)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &slow) && slow.Timeout():
+		return "timed out"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "the connection was refused"
+	case errors.As(err, &cert) || errors.As(err, &record) || errors.As(err, &alert) || errors.Is(err, http.ErrSchemeMismatch):
+		return "no TLS connection that can be trusted"
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.As(err, &header) || strings.Contains(err.Error(), "malformed HTTP"):
+		return "its answer was broken"
+	}
+	return "the call failed"
 }
 
 // rest is the HTTP+JSON binding.

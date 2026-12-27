@@ -1,10 +1,14 @@
 package a2a
 
 import (
+	"context"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -174,10 +178,60 @@ func TestGrants(t *testing.T) {
 		{"agents": "acme/planner=https://a.example.com acme/planner=https://b.example.com"},
 		{"agents": "acme/planner=https://a.example.com", "tokens": "hidden"},
 		{"agents": "acme/planner=https://a.example.com", "tokens": "acme/other=hidden"},
+		{"agents": "acme/planner=https://a.example.com", "tokens": "acme/planner=t part/hidden="},
+		{"agents": "acme/planner=https://a.example.com", "tokens": "part/hidden=t"},
 		{"agents": "acme/planner=https://a.example.com", "tokens": "acme/planner=hidden acme/planner=hidden"},
 	} {
 		if err := (&server{}).configure(t.Context(), bad); err == nil || strings.Contains(err.Error(), "hidden") {
 			t.Errorf("%v: %v", bad["agents"], err)
 		}
+	}
+}
+
+// An error of the call itself says one of a few fixed things, and nothing of
+// what the agent sent or of where it is.
+func TestATransportErrorIsOneOfAFewWords(t *testing.T) {
+	raw := func(reply string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(reply))
+			_ = c.Close()
+		}
+	}
+	plain := httptest.NewServer(raw(""))
+	defer plain.Close()
+	unknown := httptest.NewUnstartedServer(raw(""))
+	unknown.Config.ErrorLog = log.New(io.Discard, "", 0)
+	unknown.StartTLS()
+	defer unknown.Close()
+	noise := httptest.NewServer(raw("top-secret noise\r\n\r\n"))
+	defer noise.Close()
+	header := httptest.NewServer(raw("HTTP/1.1 200 OK\r\ntop-secret\r\n\r\n"))
+	defer header.Close()
+	gone := httptest.NewServer(raw(""))
+	gone.Close()
+	hangs := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer hangs.Close()
+	for name, tc := range map[string]struct{ base, want string }{
+		"nothing sent":   {plain.URL, "its answer was broken"},
+		"not HTTP":       {noise.URL, "its answer was broken"},
+		"a broken head":  {header.URL, "its answer was broken"},
+		"nobody there":   {gone.URL, "the connection was refused"},
+		"unknown issuer": {unknown.URL, "no TLS connection that can be trusted"},
+		"plain HTTP":     {"https://" + strings.TrimPrefix(noise.URL, "http://"), "no TLS connection that can be trusted"},
+		"hangs":          {hangs.URL, "timed out"},
+		"no such scheme": {"other://top-secret", "the call failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			_, _, err := (&transport{client: &http.Client{}, base: tc.base}).do(ctx, http.MethodGet, "/tasks?top-secret", restType, nil, nil)
+			if err == nil || err.Error() != "a2a: the agent did not answer: "+tc.want {
+				t.Errorf("got %v, want: %s", err, tc.want)
+			}
+		})
 	}
 }
