@@ -46,7 +46,8 @@ type Policy struct {
 	PerAgent, PerCustomer int
 	// QueuedPerAgent and QueuedPerCustomer are how many leases may wait
 	// in the queue at once for one agent and for one customer; a request
-	// that would queue past either is refused.
+	// that would queue past either is refused. The calls that LearnedQuota
+	// may hold back are counted by themselves, up to as many again.
 	QueuedPerAgent, QueuedPerCustomer int
 	// StaleAfter is how old a machine's last report may be for admission
 	// to grant on it: an older one may be from an agent that stopped.

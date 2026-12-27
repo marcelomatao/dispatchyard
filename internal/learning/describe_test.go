@@ -22,6 +22,9 @@ func TestDescribe(t *testing.T) {
 	if got := Describe("changes", learned.Value{Data: json.RawMessage(`{"median":40,"p95":300,"per_accepted":35}`)}); got != "40 lines in the middle one, and 95% within 300; 35 lines for each that succeeded" {
 		t.Errorf("a usual change: %q", got)
 	}
+	if got := Describe("models", learned.Value{Data: json.RawMessage(`{"succeeded":9,"failed":1,"high":{"succeeded":2,"failed":0}}`)}); got != "9 calls succeeded and 1 failed; of level C and D, 2 and 0" {
+		t.Errorf("a record with calls of level C and D: %q", got)
+	}
 	if got := Describe("quota", learned.Value{Data: json.RawMessage(`{"an_hour":1200}`)}); got != "1200 used in an hour" {
 		t.Errorf("a rate: %q", got)
 	}
