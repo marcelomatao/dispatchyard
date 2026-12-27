@@ -90,6 +90,10 @@ message Started {
   // as when the lease holds a queue whose own scheduler picks the node: the
   // agent of this node holds the pod.
   string node = 3;
+  // Whether the pod itself is limited to the lease's memory. A step on
+  // another node than the lease's machine needs it where the lease's customer
+  // has no node agent: the broker stops it otherwise.
+  bool memory_limited = 4;
 }
 
 // Output is what the step wrote, in the order it wrote it on each stream.

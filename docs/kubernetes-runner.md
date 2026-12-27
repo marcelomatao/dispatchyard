@@ -168,8 +168,12 @@ Name the runner that serves it, as for a machine, and say in the lease policy wh
   week.
 - A step runs once. When Kueue takes its room back for another job, the run ends with an error and the step does
   not wait again: its agent asks for a new lease.
-- Run the [node agents](kubernetes-nodes.md) on the queue's nodes too: the one on the step's node holds the step at
-  its lease's memory, and measures it. Name machines and queues differently.
+- The step's pod has its lease's memory as its limit, so a step from a queue that uses more is killed, where one
+  on a machine is slowed. That holds each step to its lease on any node, also when several customers share the
+  queue and its nodes: a node agent works for one customer and holds no other's steps.
+- Where the step's node has a [node agent](kubernetes-nodes.md) of the lease's own customer, it holds and measures
+  the step as well. With none, the broker does not learn how much memory the step used. Name machines and queues
+  differently.
 - For the gate, the runner may also patch jobs and pods in the steps' namespace. Add this to its Role:
 
   ```yaml
@@ -190,7 +194,8 @@ it after 20 minutes ([Signed steps](runners.md#signed-steps)).
   affinity names by the node's own name.
 - The step's command is its arguments, with no shell between them.
 - The lease's memory and processor time are the pod's requests, and its
-  processor time is its limit too. It has no memory limit: a memory limit
+  processor time is its limit too. It has no memory limit unless it is
+  [from a queue](#let-kueue-decide-when-steps-start): a memory limit
   would kill the step when it reached it. The node agent of the step's
   node holds the pod at its memory instead ([Node agents on
   Kubernetes](kubernetes-nodes.md)); on a node with none, a step can use

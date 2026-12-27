@@ -65,7 +65,8 @@ func jobName(lease string) string {
 // suspended: Kueue lets it start once the queue has room, on the nodes that the
 // queue's flavor says, and nothing else does, even where Kueue is not running.
 // Its pods have the gate gateRun, which the runner takes off one of them, once,
-// so its step runs once and only while a runner watches it.
+// so its step runs once and only while a runner watches it. It has a memory
+// limit too, since its node may have no agent of its lease's customer.
 func jobFor(cfg *config, r *runnerv1.RunRequest, queue string) *batchv1.Job {
 	name := jobName(r.GetLeaseId())
 	labels := map[string]string{labelManaged: "dispatchyard", labelLease: name}
@@ -126,6 +127,9 @@ func jobFor(cfg *config, r *runnerv1.RunRequest, queue string) *batchv1.Job {
 		job.Spec.Suspend, job.Spec.Template.Spec.Affinity = &yes, nil
 		job.Spec.ActiveDeadlineSeconds = seconds(queuedStart)
 		job.Spec.Template.Spec.SchedulingGates = []corev1.PodSchedulingGate{{Name: gateRun}}
+		if m, ok := res.Requests[corev1.ResourceMemory]; ok {
+			res.Limits[corev1.ResourceMemory] = m
+		}
 	}
 	return job
 }

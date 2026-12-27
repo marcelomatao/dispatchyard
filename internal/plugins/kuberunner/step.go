@@ -71,7 +71,7 @@ func (s *step) run(ctx context.Context, stop <-chan time.Duration) error {
 		return s.send(exitedEvent(&runnerv1.Exited{Code: -1, Signal: s.stopped}))
 	}
 	if err := s.send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "job/" + s.job,
-		PodUid: at.uid, Node: at.node}}}); err != nil {
+		PodUid: at.uid, Node: at.node, MemoryLimited: s.queued}}}); err != nil {
 		return err
 	}
 	logs, stopLogs := context.WithCancel(context.WithoutCancel(ctx))

@@ -59,10 +59,10 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	if mode == "bad pod" {
 		pod = "not-a-pod"
 	}
-	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod, Node: "pool-7"}}}); err != nil {
+	if err := s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Started{Started: &runnerv1.Started{Unit: "u", PodUid: pod, Node: "pool-7", MemoryLimited: mode != "no limit"}}}); err != nil {
 		// A run cancelled before the step started is cancelled all the
 		// same: say so, as a held step would.
-		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf" || mode == "bad pod") {
+		if s.Context().Err() != nil && (mode == "hold" || mode == "deaf" || mode == "bad pod" || mode == "no limit") {
 			f.cancelled <- r.GetLeaseId()
 		}
 		return err
@@ -70,7 +70,7 @@ func (f *fakeRunner) Run(r *runnerv1.RunRequest, s grpc.ServerStreamingServer[ru
 	switch mode {
 	case "eof":
 		return nil
-	case "hold", "deaf", "bad pod":
+	case "hold", "deaf", "bad pod", "no limit":
 		select {
 		case <-f.stopped:
 			return s.Send(&runnerv1.RunEvent{Event: &runnerv1.RunEvent_Exited{Exited: &runnerv1.Exited{Code: -1, Signal: "TERM"}}})
@@ -350,20 +350,26 @@ func TestRunRefusesALeaseNotGranted(t *testing.T) {
 // A step whose pod cannot be recorded, so that no node agent would hold
 // it at its memory, is stopped: its run is cancelled and Run says why.
 func TestRunStopsAStepWhosePodCannotBeHeld(t *testing.T) {
-	w := newWorld(t)
-	w.runner.mode = "bad pod"
-	h := w.holder(t, "build-bot")
-	id := w.granted(t, h, "builder-1")
-	err := w.svc.Run(t.Context(), h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
-	if !errors.Is(err, ErrRunner) || !strings.Contains(err.Error(), "could not be recorded") {
-		t.Fatalf("Run = %v, want ErrRunner saying the pod could not be recorded", err)
-	}
-	select {
-	case got := <-w.runner.cancelled:
-		if got != id {
-			t.Errorf("cancelled %s, want %s", got, id)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the runner's run was not cancelled")
+	for _, mode := range []string{"bad pod", "no limit"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorld(t)
+			w.runner.mode = mode
+			h := w.holder(t, "build-bot")
+			id := w.granted(t, h, "builder-1")
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			err := w.svc.Run(ctx, h, id, Step{Argv: []string{"make"}}, func(*runnerv1.RunEvent) error { return nil })
+			if !errors.Is(err, ErrRunner) || !strings.Contains(err.Error(), "could not be recorded") {
+				t.Fatalf("Run = %v, want ErrRunner saying the pod could not be recorded", err)
+			}
+			select {
+			case got := <-w.runner.cancelled:
+				if got != id {
+					t.Errorf("cancelled %s, want %s", got, id)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the runner's run was not cancelled")
+			}
+		})
 	}
 }

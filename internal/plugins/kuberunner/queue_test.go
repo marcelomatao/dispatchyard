@@ -97,6 +97,9 @@ func TestAQueuedStepWaitsForKueue(t *testing.T) {
 	if g := j.Spec.Template.Spec.SchedulingGates; len(g) != 1 || g[0].Name != gateRun || *j.Spec.ActiveDeadlineSeconds != 600 {
 		t.Errorf("the gates %v, and %d seconds to begin", g, *j.Spec.ActiveDeadlineSeconds)
 	}
+	if res := j.Spec.Template.Spec.Containers[0].Resources; res.Limits.Memory().Value() != 64<<20 || res.Requests.Memory().Value() != 64<<20 {
+		t.Errorf("its memory: %v, want the lease's as its request and its limit", res)
+	}
 	if j.Spec.Template.Labels[labelQueue] != "" {
 		t.Error("the pod names a queue too: Kueue would queue it by itself")
 	}
@@ -110,7 +113,7 @@ func TestAQueuedStepWaitsForKueue(t *testing.T) {
 	w.made[jobA1+"-x1"] = true
 	w.pod(t, jobA1, terminated(0, "Completed"))
 	r := wait(t, done)
-	if r.err != nil || r.pod != testPodUID || r.node != "pool-7" || r.exited.GetCode() != 0 {
+	if r.err != nil || r.pod != testPodUID || r.node != "pool-7" || !r.limited || r.exited.GetCode() != 0 {
 		t.Errorf("ran %+v, %v", r, r.exited)
 	}
 	if deleted, _ := w.deletedJob(); !deleted {

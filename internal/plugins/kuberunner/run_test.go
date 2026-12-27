@@ -86,12 +86,13 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 
 // ran is what a Run streamed.
 type ran struct {
-	unit   string
-	pod    string
-	node   string
-	out    strings.Builder
-	exited *runnerv1.Exited
-	err    error
+	unit    string
+	pod     string
+	node    string
+	limited bool
+	out     strings.Builder
+	exited  *runnerv1.Exited
+	err     error
 }
 
 // start runs a step of lease on builder-1 and returns what it streams
@@ -124,6 +125,7 @@ func (w *kubeWorld) startOn(t *testing.T, machine, lease string, argv ...string)
 			out.unit += e.GetStarted().GetUnit()
 			out.pod += e.GetStarted().GetPodUid()
 			out.node += e.GetStarted().GetNode()
+			out.limited = out.limited || e.GetStarted().GetMemoryLimited()
 			out.out.Write(e.GetOutput().GetData())
 			if e.GetExited() != nil {
 				out.exited = e.GetExited()

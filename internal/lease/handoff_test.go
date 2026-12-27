@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -50,7 +51,11 @@ func TestAStepGoesToAQueueInPlaceOfAMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.now = t0.Add(time.Minute)
-	if err := svc.Placed(t.Context(), acme, "kubernetes", "builders", first.ID, Pod{UID: testPod, Node: "pool-7"}); err != nil {
+	// No node agent of acme's is there: its pod needs a memory limit of its own.
+	if err := svc.Placed(t.Context(), acme, "kubernetes", "builders", first.ID, Pod{UID: testPod, Node: "pool-7"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a pod that nothing holds: %v, want ErrInvalid", err)
+	}
+	if err := svc.Placed(t.Context(), acme, "kubernetes", "builders", first.ID, Pod{UID: testPod, Node: "pool-7", Limited: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, node := range []string{"pool-7", "builders"} {
@@ -94,7 +99,7 @@ func TestTheWaitInAQueueIsNoPartOfTheRun(t *testing.T) {
 	svc, clock, _, start := queuedBuilds(t)
 	ran, waited := start(), start()
 	clock.Advance(2 * time.Hour)
-	if err := svc.Placed(t.Context(), acme, "kubernetes", "builders", ran.ID, Pod{UID: testPod, Node: "pool-7"}); err != nil {
+	if err := svc.Placed(t.Context(), acme, "kubernetes", "builders", ran.ID, Pod{UID: testPod, Node: "pool-7", Limited: true}); err != nil {
 		t.Fatal(err)
 	}
 	clock.Advance(time.Minute)
@@ -109,6 +114,33 @@ func TestTheWaitInAQueueIsNoPartOfTheRun(t *testing.T) {
 	}
 	if l := lease(t, svc, waited.ID); l.State != Running || !l.StartedAt.IsZero() {
 		t.Errorf("a step that only waited: %s, from %s", l.State, l.StartedAt)
+	}
+}
+
+// The step of a lease on a queue is held by a limit of its pod, or by the
+// node agent of its customer on the node it is on; with neither it is not
+// placed.
+func TestAQueuedStepsPodIsHeld(t *testing.T) {
+	svc, clock, store, start := queuedBuilds(t)
+	room := resource.Amount{Total: 1 << 30, Free: 1 << 30}
+	if err := resource.NewService(store, clock.Now).ReportMachine(t.Context(), acme, "machine:ours",
+		resource.Machine{Name: "ours", Memory: room, Disk: room}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		pod  Pod
+		want error
+	}{
+		{Pod{Node: "ours"}, nil},
+		{Pod{Node: "theirs"}, ErrInvalid},
+		{Pod{Node: "theirs", Limited: true}, nil},
+		{Pod{}, ErrInvalid},
+	} {
+		pod := c.pod
+		pod.UID = testPod
+		if err := svc.Placed(t.Context(), acme, "kubernetes", "builders", start().ID, pod); !errors.Is(err, c.want) {
+			t.Errorf("%+v: %v, want %v", c.pod, err, c.want)
+		}
 	}
 }
 

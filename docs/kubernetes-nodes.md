@@ -19,7 +19,8 @@ Kubernetes runner's pods do not hold themselves.
 4. For each one of its leases' pods, it finds the pod's own cgroup, which the kubelet named by
    the pod's uid, and writes the lease's memory there as `memory.high`.
    Above it the pod is slowed and its memory reclaimed. It is never killed
-   for it.
+   for it. A step that came [from a queue](kubernetes-runner.md#let-kueue-decide-when-steps-start)
+   has a memory limit of the same size on its pod too, and is killed at that.
 5. Once the lease is no longer running, or the pod is gone, the agent
    sends the most memory the pod used, as it would a capped step's.
 
