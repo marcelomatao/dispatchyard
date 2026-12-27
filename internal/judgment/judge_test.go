@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -62,18 +63,57 @@ func first(r *modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse,
 	return says(`{"answers":[` + strings.Join(out, ",") + `]}`)(r)
 }
 
-// within runs run as the judgment agent, in this process.
+// within runs run as the judgment agent, in this process. The two talk over
+// the system's pipes, as with a process, so either may write before the
+// other reads.
 func within(run func(io.Reader, io.Writer) error) Runner {
 	return func(_ context.Context, talk func(io.Writer, io.Reader) error) error {
-		inR, inW := io.Pipe()
-		outR, outW := io.Pipe()
+		inR, inW, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		outR, outW, err := os.Pipe()
+		if err != nil {
+			return errors.Join(err, inR.Close(), inW.Close())
+		}
 		done := make(chan struct{})
-		go func() { defer close(done); _ = outW.CloseWithError(run(inR, outW)) }()
-		err := talk(inW, outR)
-		_ = inW.Close()
-		_ = outR.Close()
+		go func() {
+			defer close(done)
+			_ = run(inR, outW)
+			_, _ = inR.Close(), outW.Close()
+		}()
+		err = talk(inW, outR)
+		_, _ = inW.Close(), outR.Close()
 		<-done
 		return err
+	}
+}
+
+// The agent of the tests judges a digest of any length, and one that reads
+// nothing holds nobody up.
+func TestWithin(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for n := range 1200 {
+			s := session{judge: &Judge{models: &models{complete: first}, opts: Options{Small: Model{"claude", "small"}, Agent: within(agent.Run)}}}
+			q := agent.Question{N: 1, Question: strings.Repeat("q", n), Options: []string{"yes", "no"}}
+			if got, err := s.run(ctx, agent.Digest{Questions: []agent.Question{q}}); err != nil || len(got) != 1 {
+				t.Errorf("a question of %d bytes: %+v, %v", n, got, err)
+				return
+			}
+		}
+		s := session{judge: &Judge{opts: Options{Agent: within(func(io.Reader, io.Writer) error { return nil })}}}
+		if _, err := s.run(ctx, agent.Digest{Notes: strings.Repeat("n", 1<<20)}); err == nil {
+			t.Error("an agent that reads nothing judged a digest")
+		}
+	}()
+	select {
+	case <-ended:
+	case <-ctx.Done():
+		t.Fatal("the agent and the broker wait for each other")
 	}
 }
 
