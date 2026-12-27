@@ -170,7 +170,8 @@ func (w *world) nothingStarted(t *testing.T) {
 }
 
 func TestIntegrationAPluginGetsOnlyWhatWasApproved(t *testing.T) {
-	w := newWorld(t, fakeManifest, grants(t))
+	optional := `,{"name":"colour","kind":"setting","optional":true,"why":"blue when not granted"}]}`
+	w := newWorld(t, strings.Replace(fakeManifest, `]}`, optional, 1), grants(t))
 	if err := w.host.Check(); err != nil {
 		t.Fatalf("Check = %v", err)
 	}
@@ -191,6 +192,9 @@ func TestIntegrationAPluginGetsOnlyWhatWasApproved(t *testing.T) {
 	}
 	if strings.Contains(log, "extra") {
 		t.Errorf("the plugin got a grant its manifest does not need:\n%s", log)
+	}
+	if strings.Contains(log, "grant colour") {
+		t.Errorf("the plugin got a need that was not granted:\n%s", log)
 	}
 	if err := p.Stop(); err != nil {
 		t.Fatal(err)
