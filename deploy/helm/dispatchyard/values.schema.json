@@ -258,7 +258,7 @@
           "properties": {
             "model": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
             "topModel": {"type": "string", "pattern": "^([^/\\s]+/\\S+)?$"},
-            "callsAnHour": {"type": "integer", "minimum": 0, "maximum": 10000}
+            "callsAnHour": {"type": "integer", "anyOf": [{"const": 0}, {"minimum": 2, "maximum": 10000}]}
           },
           "additionalProperties": false
         },
