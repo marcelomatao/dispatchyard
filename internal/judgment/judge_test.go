@@ -536,6 +536,31 @@ func TestCallsAnHour(t *testing.T) {
 	}
 }
 
+// Each sweep begins with the next agent, so the hour's calls go round.
+func TestAgentsTakeTurns(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.CallsAnHour = 2 })
+	var got []string
+	for range 4 {
+		clear(f.sessions) // an hour later they are stale
+		for _, who := range []string{"c", "a", "b"} {
+			f.raises(t, who, blocker.LevelA, "for "+who, "no")
+		}
+		if n := f.sweep(t); n == 0 {
+			t.Fatal("nothing was answered")
+		}
+		in := f.models.asked[len(f.models.asked)-1].GetInput()
+		for _, who := range []string{"a", "b", "c"} {
+			if strings.Contains(in, `"for `+who+`"`) {
+				got = append(got, who)
+			}
+		}
+		f.now = f.now.Add(callsKept)
+	}
+	if want := []string{"a", "b", "c", "a"}; !slices.Equal(got, want) || len(f.models.asked) != 4 {
+		t.Errorf("%d calls, for %v, want one each for %v", len(f.models.asked), got, want)
+	}
+}
+
 // deafLog is a log that takes no digest while deaf is set.
 type deafLog struct {
 	eventlog.Store

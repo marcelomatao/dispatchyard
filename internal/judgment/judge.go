@@ -81,6 +81,8 @@ type Judge struct {
 	mu    sync.Mutex
 	left  map[eventlog.CustomerID]map[string]bool
 	waits map[raiser]wait
+	// began is the agent whose blockers each customer's last sweep began with.
+	began map[eventlog.CustomerID]string
 	// made is when this Judge made the model calls of the last hour, those
 	// that could not be recorded too.
 	made map[eventlog.CustomerID][]time.Time
@@ -118,7 +120,7 @@ func NewJudge(store eventlog.Store, keys blocker.Keys, rs *rules.Service, blocke
 	return &Judge{logs: views.NewLogs(store, NewView), blockers: blockers, rules: rs, byRule: rules.NewAnswers(rs, blockers),
 		notes: NewNotesService(store, keys, opts.Clock), models: models, opts: opts,
 		left: make(map[eventlog.CustomerID]map[string]bool), waits: make(map[raiser]wait),
-		made: make(map[eventlog.CustomerID][]time.Time)}
+		began: make(map[eventlog.CustomerID]string), made: make(map[eventlog.CustomerID][]time.Time)}
 }
 
 // Judges reports whether a Judge judges blockers like b: of a level it may
@@ -138,9 +140,7 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	slices.SortStableFunc(open, func(a, b blocker.Blocker) int {
-		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Level, b.Level))
-	})
+	open = j.inTurn(c, open)
 	n := 0
 	for len(open) > 0 {
 		k := 1
@@ -158,6 +158,23 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// inTurn puts each agent's blockers together, by level, and begins with the
+// agent after the one that c's last sweep began with, so that no agent always
+// gets the hour's calls first.
+func (j *Judge) inTurn(c eventlog.CustomerID, bs []blocker.Blocker) []blocker.Blocker {
+	if len(bs) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(bs, func(a, b blocker.Blocker) int {
+		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Level, b.Level))
+	})
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	i := max(0, slices.IndexFunc(bs, func(b blocker.Blocker) bool { return b.Agent > j.began[c] }))
+	j.began[c] = bs[i].Agent
+	return slices.Concat(bs[i:], bs[:i])
 }
 
 // open returns customer c's blockers to judge, in the order they were
