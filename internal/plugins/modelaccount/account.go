@@ -1,13 +1,10 @@
 package modelaccount
 
 import (
-	"context"
 	"net/url"
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/marcelomatao/dispatchyard/internal/plugins/openbao"
 )
 
 // account is one model account: how to call it, its key and its quotas as
@@ -76,72 +73,4 @@ func (a *account) known(now time.Time) (_ []quota, noLimit bool) {
 		return 1
 	})
 	return out, a.noLimit
-}
-
-const (
-	// keepStored is how long a key from a key/value store is used before it
-	// is read again, so that one changed there is taken up.
-	keepStored = 5 * time.Minute
-	// keyMargin is how long before its end a key is no longer used: longer
-	// than a call takes.
-	keyMargin = callTimeout + 30*time.Second
-)
-
-// keySource gives an account's key, from OpenBao, and keeps it in memory for
-// as long as it holds.
-type keySource struct {
-	keys        *openbao.Keys
-	path, field string
-
-	mu    sync.Mutex
-	key   openbao.Key
-	until time.Time
-}
-
-// get returns the key at now, reading a new one when the last no longer
-// holds.
-func (s *keySource) get(ctx context.Context, now time.Time) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.key.Value != "" && now.Before(s.until) {
-		return s.key.Value, nil
-	}
-	s.drop(ctx)
-	k, err := s.keys.Read(ctx, s.path, s.field)
-	if err != nil {
-		_ = s.keys.Revoke(context.WithoutCancel(ctx), k)
-		return "", err
-	}
-	s.key, s.until = k, now.Add(keepStored)
-	if k.ID != "" {
-		// One that ends sooner than that serves the call it is read for.
-		s.until = now.Add(k.Holds - keyMargin)
-	}
-	return k.Value, nil
-}
-
-// refused forgets value, a key the provider refused, so the next call reads
-// another.
-func (s *keySource) refused(ctx context.Context, value string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.key.Value == value {
-		s.drop(ctx)
-	}
-}
-
-// close ends the key, when its engine made it.
-func (s *keySource) close(ctx context.Context) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.drop(ctx)
-}
-
-// drop ends and forgets the key. One that OpenBao does not revoke now ends
-// at its own time.
-func (s *keySource) drop(ctx context.Context) {
-	if s.key.Value != "" {
-		_ = s.keys.Revoke(context.WithoutCancel(ctx), s.key)
-	}
-	s.key, s.until = openbao.Key{}, time.Time{}
 }

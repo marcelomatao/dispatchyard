@@ -235,9 +235,9 @@ func TestKeysAreRenewed(t *testing.T) {
 		}
 	}
 	check("claude", "claude-small", "made-key-1")
-	*at = at.Add(7 * time.Minute)
+	*at = at.Add(8 * time.Minute)
 	check("claude", "claude-large", "made-key-1")
-	*at = at.Add(time.Minute) // under three minutes of its ten are left
+	*at = at.Add(30 * time.Second) // 90 seconds of its ten minutes are left, and the call may take 67.5
 	check("claude", "claude-small", "made-key-2")
 	if _, revoked := f.Keys(); !slices.Equal(revoked, []string{"made-key-1"}) {
 		t.Errorf("ended %v", revoked)

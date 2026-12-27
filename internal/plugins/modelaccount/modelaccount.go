@@ -35,10 +35,11 @@ const (
 )
 
 const (
-	callTimeout  = 2 * time.Minute
 	askTimeout   = 15 * time.Second
-	maxText      = 1 << 20 // bytes of instructions, input or schema
-	maxAnswer    = 4 << 20 // bytes read of one answer
+	callTimeout  = time.Minute           // of one call, and for each token it may write
+	tokenTimeout = 15 * time.Millisecond // so at most nine minutes, with maxOutTokens
+	maxText      = 1 << 20               // bytes of instructions, input or schema
+	maxAnswer    = 4 << 20               // bytes read of one answer
 	maxOutTokens = 32000
 )
 
@@ -118,7 +119,7 @@ func (p *Accounts) Complete(ctx context.Context, r *modelaccountv1.CompleteReque
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "modelaccount: the call does not encode")
 	}
-	b, err := p.do(ctx, a, http.MethodPost, a.api.path(), body, callTimeout)
+	b, err := p.do(ctx, a, http.MethodPost, a.api.path(), body, callTime(r.GetMaxOutputTokens()))
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +135,11 @@ func (p *Accounts) Complete(ctx context.Context, r *modelaccountv1.CompleteReque
 		}[out.outcome],
 		Text: out.text, Model: out.model, InputTokens: out.input, CachedInputTokens: out.cached, OutputTokens: out.output,
 	}, nil
+}
+
+// callTime is how long a call that may write tokens may take.
+func callTime(tokens uint32) time.Duration {
+	return callTimeout + time.Duration(tokens)*tokenTimeout
 }
 
 // check returns r as a call, or why it cannot be made.
@@ -163,17 +169,19 @@ func check(r *modelaccountv1.CompleteRequest) (call, error) {
 func (p *Accounts) do(ctx context.Context, a *account, method, path string, body []byte, within time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
-	key, err := a.key.get(ctx, p.clock())
+	key, err := a.key.get(ctx, p.clock(), within)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "modelaccount: the key of account %q: %v", a.name, err)
 	}
+	badKey := false
+	defer func() { a.key.done(ctx, key, badKey) }()
 	// The host is the provider's, or one an admin granted, and the path the
 	// plugin's own.
 	req, err := http.NewRequestWithContext(ctx, method, a.base.JoinPath(path).String(), bytes.NewReader(body)) //nolint:gosec // see above
 	if err != nil {
 		return nil, status.Error(codes.Internal, "modelaccount: the request cannot be made")
 	}
-	a.api.auth(req.Header, key)
+	a.api.auth(req.Header, key.Value)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.http.Do(req) //nolint:gosec // see above
 	if err != nil {
@@ -191,7 +199,7 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 	code := codes.InvalidArgument
 	switch s := resp.StatusCode; {
 	case s == http.StatusUnauthorized:
-		a.key.refused(ctx, key)
+		badKey = true
 		code = codes.FailedPrecondition
 	case s == http.StatusForbidden:
 		// The key is good: it is the model or what was sent that is refused.
@@ -267,11 +275,14 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	return out, nil
 }
 
-// Close ends the keys that OpenBao made for the plugin.
+// Close ends the keys that OpenBao made for the plugin, all at the same time
+// and until ctx ends, also those that a call still uses.
 func (p *Accounts) Close(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, a := range p.accounts {
-		a.key.close(ctx)
+		wg.Go(func() { a.key.close(ctx) })
 	}
+	wg.Wait()
 }

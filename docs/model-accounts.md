@@ -20,7 +20,11 @@ key/value store of version 2:
 bao kv put secret/models/anthropic value='...'
 ```
 
-The plugin ends a key that an engine made when it is done with it. It reads a
+The plugin ends a key that an engine made once a newer one took its place, or
+its provider refused it, and the last call with it is over. A call may take a
+minute and 15 ms for each token it may write, and uses a key only if it holds
+half a minute longer than that. So give an engine's keys a lifetime of an hour
+or so: one of a few minutes makes a new key for each call. The plugin reads a
 stored key again every five minutes, and at once when the provider refuses it,
 so you can change it there at any time.
 
