@@ -66,7 +66,7 @@ func TestReplay(t *testing.T) {
 	for _, c := range r.Changes {
 		if c.Class == "test" {
 			found = true
-			if c.Repo != "shop" || c.Claimed != 400 || c.Marked < 8 || c.MarkedFailed != 1 || c.OthersFailed > 0.01 || c.Pairs != 399 || math.Abs(c.Memory) > 0.15 {
+			if c.Repo != "shop" || c.Claimed != 400 || c.Marked < 8 || c.MarkedFailed != 1 || c.OthersFailed > 0.01 || c.Pairs != 398 || math.Abs(c.Memory) > 0.15 {
 				t.Errorf("changes: %+v", c)
 			}
 		}

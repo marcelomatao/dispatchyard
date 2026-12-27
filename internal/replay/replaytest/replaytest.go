@@ -33,7 +33,7 @@ func Policy() lease.Policy {
 }
 
 // Record writes to store customer c's log of rounds rounds, 10 minutes
-// apart. In each, a test runs that needs about 1 GiB, on one of two machines
+// apart. In each, one of two bots runs a test that needs about 1 GiB, on one of two machines
 // of which one takes twice as long, and one of six reviewers asks a review of
 // a model, of which the cheap one does better than the evaluation says. Every fortieth
 // change is large, and only its test fails. A call that can wait is asked for every
@@ -57,7 +57,7 @@ func Record(t *testing.T, store eventlog.Store, c eventlog.CustomerID, rounds in
 		must(err)
 		return lease.Holder{Customer: c, SessionID: s.ID, Agent: name, Owner: "ana"}
 	}
-	h := holder("bot")
+	bots := []lease.Holder{holder("bot"), holder("bot-2")}
 	var reviewers []lease.Holder
 	for i := range 6 {
 		reviewers = append(reviewers, holder(fmt.Sprintf("reviewer-%d", i)))
@@ -65,6 +65,7 @@ func Record(t *testing.T, store eventlog.Store, c eventlog.CustomerID, rounds in
 	resets, used := now.Add(5*time.Hour), 0.0
 	for i := range rounds {
 		now = now.Add(9 * time.Minute)
+		h := bots[i%len(bots)]
 		if !now.Before(resets) {
 			resets, used = resets.Add(5*time.Hour), 0
 		}
@@ -117,7 +118,7 @@ func Record(t *testing.T, store eventlog.Store, c eventlog.CustomerID, rounds in
 		if i%40 == 39 {
 			lines, outcome = 5000, lease.Failed
 		}
-		must(leases.Measured(ctx, c, l.Machine, l.ID, (900+rng.Uint64N(200))*mib))
+		must(leases.MeasuredUse(ctx, c, l.Machine, l.ID, (900+rng.Uint64N(200))*mib))
 		must(leases.OutcomeOn(ctx, c, "ssh", l.Machine, l.ID, outcome))
 		_, err = leases.Release(ctx, h, l.ID, lease.Amounts{DiskBytes: gib}, lease.Change{LinesAdded: &lines, LinesRemoved: &none})
 		must(err)
