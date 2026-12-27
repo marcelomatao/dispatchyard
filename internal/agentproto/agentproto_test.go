@@ -447,13 +447,17 @@ func TestAnAgentThatTakesNoAnswerHoldsUpNoOther(t *testing.T) {
 		w.answer(b.ID, "", "Yes.")
 	}
 	w.plugin.fail, w.plugin.failing = status.Error(codes.Unavailable, "away"), "planner"
+	w.plugin.questions = append([]*agentprotocolv1.Question{question("0", "Zero?")}, w.plugin.questions...)
 	if err := w.Sync(t.Context()); err == nil || w.plugin.calls != 2 || len(w.plugin.given) != 1 || w.plugin.given[0].GetAgent() != "writer" {
 		t.Errorf("%d calls, handed over %+v, %v; want one call for each agent", w.plugin.calls, w.plugin.given, err)
 	}
+	if n := len(w.raised()); n != 4 {
+		t.Errorf("%d questions, want the new one of that agent to wait too", n)
+	}
 	w.plugin.fail = nil
 	w.sync()
-	if len(w.plugin.given) != 4 {
-		t.Errorf("%d answers in the end, want 4", len(w.plugin.given))
+	if n := len(w.raised()); len(w.plugin.given) != 4 || n != 5 {
+		t.Errorf("%d answers and %d questions in the end, want 4 and 5", len(w.plugin.given), n)
 	}
 }
 
