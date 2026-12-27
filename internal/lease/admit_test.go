@@ -240,6 +240,29 @@ func TestFreeKeepsWhatStepsDoNotUseYet(t *testing.T) {
 	}
 }
 
+// A step's room is the one its grant holds, below its kind's floor or above
+// it, not the size the policy would give it.
+func TestFreeKeepsTheRoomOfTheGrant(t *testing.T) {
+	const mem, disk = 40 * gib, 100 * gib
+	floor := DefaultPolicy().Floors["test"]
+	for name, held := range map[string]Room{
+		"below the floor": {MemoryBytes: floor.MemoryBytes / 4, DiskBytes: floor.DiskBytes / 5},
+		"above the floor": {MemoryBytes: 3 * floor.MemoryBytes, DiskBytes: 2 * floor.DiskBytes},
+	} {
+		for used, kept := range map[uint64]uint64{0: held.MemoryBytes, gib / 2: held.MemoryBytes - gib/2} {
+			v := NewView()
+			d := decision{machine: "builder-1", room: held}
+			applyAll(t, v, []eventlog.Event{requested(buildBot(), "l1", testStep(), Amounts{}, "", t0),
+				granted(acme, "l1", d, t0.Add(time.Minute), t0), moveEvent("l1", Running, t0.Add(time.Second)),
+				machineReport(t, "builder-1", mem, 64*gib, disk, 200*gib, t0.Add(time.Hour), resource.StepUse{LeaseID: "l1", MemoryBytes: used})})
+			m, _ := v.resources.Machine("builder-1")
+			if gotMem, gotDisk := v.free(m); gotMem != mem-kept || gotDisk != disk-held.DiskBytes {
+				t.Errorf("%s, %d used: free = %d, %d; want %d, %d", name, used, gotMem, gotDisk, mem-kept, disk-held.DiskBytes)
+			}
+		}
+	}
+}
+
 // Within the limits on leases per agent and per customer.
 func TestAdmitKeepsThePerAgentAndPerCustomerLimits(t *testing.T) {
 	v := newView(Policy{Floors: DefaultPolicy().Floors, EnterTight: 0.9, LeaveTight: 0.8, PerAgent: 2, PerCustomer: 3})
