@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
@@ -58,11 +59,14 @@ type Lease struct {
 	Peak              *uint64 `json:"peak,omitempty"`
 	PeakWithoutCaches bool    `json:"peak_without_caches,omitempty"`
 	// StartedAt is when its step started, and EndedAt when it was measured
-	// or said how it went, or else released: zero until then.
+	// or said how it went, or else released: zero until then. Where a
+	// runner's outcome took the place of its agent's, it is that one's time.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
-	// Outcome is Succeeded or Failed, once known.
-	Outcome string `json:"outcome,omitempty"`
+	// Outcome is Succeeded or Failed, once known, and OutcomeBy the actor
+	// who said so.
+	Outcome   string `json:"outcome,omitempty"`
+	OutcomeBy string `json:"outcome_by,omitempty"`
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
@@ -212,10 +216,13 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l, ok := v.leases[d.LeaseID]
-		if !ok || !l.takesOutcome() || (d.Outcome != Succeeded && d.Outcome != Failed) {
+		if !ok || !l.takesOutcome(e.Actor) || (d.Outcome != Succeeded && d.Outcome != Failed) {
 			return fmt.Errorf("lease: an outcome %q of lease %q, whose step never started, or that has one", d.Outcome, d.LeaseID)
 		}
-		l.Outcome = d.Outcome
+		if l.OutcomeBy != "" {
+			l.EndedAt = e.Time // the runner saw the step end
+		}
+		l.Outcome, l.OutcomeBy = d.Outcome, e.Actor
 		l.ended(e.Time)
 	case TypePlaced:
 		var d placedData
@@ -259,8 +266,12 @@ func (l *Lease) ended(at time.Time) {
 	}
 }
 
-// takesOutcome reports whether l's step started and nobody said how it went.
-func (l Lease) takesOutcome() bool { return !l.StartedAt.IsZero() && l.Outcome == "" }
+// takesOutcome reports whether l's step started and actor may say how it
+// went: anyone while nobody has, and then a runner in place of the agent.
+func (l Lease) takesOutcome(actor string) bool {
+	isRunner := func(a string) bool { return strings.HasPrefix(a, runnerActor) }
+	return !l.StartedAt.IsZero() && (l.OutcomeBy == "" || isRunner(actor) && !isRunner(l.OutcomeBy))
+}
 
 // held decodes e's data into d and returns the lease its id names, which
 // must hold room.

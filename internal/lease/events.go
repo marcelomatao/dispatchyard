@@ -56,7 +56,8 @@ const (
 	TypeMeasured = "dev.dispatchyard.lease.measured"
 	// TypeOutcome: {"lease_id", "outcome"}, whether the step did what it was
 	// for, "succeeded" or "failed": by the runner that ran it, from its
-	// exit code, or else as its agent claims.
+	// exit code, or as its agent claims. A lease takes one of each, the
+	// agent's only before the runner's, which then takes its place.
 	TypeOutcome = "dev.dispatchyard.lease.outcome"
 	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
 	// running lease's step runs in on its machine, by the uid the cluster
@@ -70,6 +71,9 @@ const (
 	Succeeded = "succeeded"
 	Failed    = "failed"
 )
+
+// runnerActor begins the actor of what a runner records.
+const runnerActor = "runner:"
 
 // The reasons a lease is released.
 const (
@@ -251,7 +255,7 @@ type placedData struct {
 }
 
 func placed(c eventlog.CustomerID, runner, machine, id, pod string, at time.Time) eventlog.Event {
-	return newEvent(c, "runner:"+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
+	return newEvent(c, runnerActor+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
 }
 
 func measured(c eventlog.CustomerID, machine, id string, peak uint64, withoutCaches bool, at time.Time) eventlog.Event {

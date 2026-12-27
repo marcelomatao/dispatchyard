@@ -137,9 +137,10 @@ func (s *Service) Outcome(ctx context.Context, h Holder, id, outcome string) (Le
 }
 
 // OutcomeOn records as Outcome does how the step of customer c's lease id
-// went on machine, as the runner that ran it there saw it end.
+// went on machine, as the runner that ran it there saw it end. It takes the
+// place of an outcome that the agent gave.
 func (s *Service) OutcomeOn(ctx context.Context, c eventlog.CustomerID, runner, machine, id, outcome string) error {
-	_, err := s.outcome(ctx, c, "runner:"+runner, id, outcome, func(l Lease) bool { return machine != "" && l.Machine == machine })
+	_, err := s.outcome(ctx, c, runnerActor+runner, id, outcome, func(l Lease) bool { return machine != "" && l.Machine == machine })
 	return err
 }
 
@@ -153,7 +154,7 @@ func (s *Service) outcome(ctx context.Context, c eventlog.CustomerID, actor, id,
 		switch {
 		case !ok || !theirs(l):
 			return nil, ErrNoLease
-		case !l.takesOutcome():
+		case !l.takesOutcome(actor):
 			return nil, fmt.Errorf("%w: lease %s has its outcome, or its step never started", ErrMove, id)
 		}
 		return []eventlog.Event{outcomeOf(c, actor, id, outcome, s.clock())}, nil
@@ -223,7 +224,7 @@ func (s *Service) StartOnRunner(ctx context.Context, h Holder, runner, machine, 
 			return nil, fmt.Errorf("%w: lease %s is %s, not granted", ErrMove, id, l.State)
 		}
 		limit = Amounts{MemoryBytes: l.Room.MemoryBytes, DiskBytes: l.Room.DiskBytes}
-		return []eventlog.Event{started(h.Customer, "runner:"+runner, id, s.clock())}, nil
+		return []eventlog.Event{started(h.Customer, runnerActor+runner, id, s.clock())}, nil
 	}, func(v *View) { out, _ = v.Lease(id) })
 	if err != nil {
 		return Lease{}, Amounts{}, fmt.Errorf("lease: start: %w", err)
