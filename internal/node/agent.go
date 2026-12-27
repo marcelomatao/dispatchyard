@@ -210,7 +210,9 @@ func (a *Agent) setIdentity(id *join.Identity) {
 // report measures the steps and the machine and posts the report. The
 // steps come first: what one takes in between is then missing from the
 // machine's free memory and still counts as not used by the step, so the
-// brokers reserve it twice for a moment, and never too little.
+// brokers reserve it twice until the next report. What one gives back in
+// between is free on the machine and still counts as used by the step, so
+// they reserve that much too little until then.
 func (a *Agent) report(ctx context.Context) error {
 	steps := a.stepUse()
 	m, err := a.Meter.Measure(ctx)

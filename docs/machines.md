@@ -78,6 +78,13 @@ lease is released, so a step that starts small can still grow to its
 size. A step that no report measures keeps its whole size reserved, and so
 does every step's disk, which is not measured.
 
+That has a cost. What such a step already uses is missing from what the machine
+reports as free, and its whole size is kept beside that. So a step that uses all of
+its disk, or all of its memory with no node agent to measure it, takes up to twice
+its size until its lease is released, and fewer steps fit on the machine at once. If
+steps wait for disk that looks free, lower the disk floors in the lease policy to
+what your steps need, or give the machine more disk.
+
 Update the brokers before the node agents. An older broker refuses a
 report with steps, and the node agent then sends it the machine's room
 alone; but an older broker beside a newer one on the same database cannot

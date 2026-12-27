@@ -6,7 +6,12 @@ why it is so. It is learned for each customer apart, and nothing learned from on
 reaches another.
 
 Learning never sits in the way of a step. The broker keeps granting leases while a
-learning loop is slow, stuck or broken.
+learning loop is slow, stuck or broken. After a start or a change of leader it first
+reads the whole log, for as long as that takes, and then learns.
+
+Update all brokers that share a database together. A grant now records the room it
+holds, and a step's peak how it was measured. An older broker cannot read such a
+record, and refuses every lease of that customer from then on, until it is updated.
 
 ## Step sizes
 
