@@ -61,6 +61,14 @@ func (a *Agent) AskAgain(id string, parts ...map[string]any) {
 	a.wait(a.find(id), parts)
 }
 
+// Reword has the task id wait on parts in place of what it said, in the same
+// message.
+func (a *Agent) Reword(id string, parts ...map[string]any) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.find(id).message["parts"] = parts
+}
+
 func (a *Agent) wait(t *task, parts []map[string]any) {
 	t.state, t.at = "TASK_STATE_INPUT_REQUIRED", time.Now().UTC()
 	t.message = nil

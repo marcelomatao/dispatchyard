@@ -56,7 +56,7 @@ type (
 const (
 	inputRequired = "TASK_STATE_INPUT_REQUIRED"
 	version       = "1.0"
-	// maxBody is how much of an agent's reply is read.
+	// maxBody is how much is read of an agent's reply that is no list.
 	maxBody = 8 << 20
 	// taskNotFound is A2A's JSON-RPC error for a task that is not there.
 	taskNotFound = -32001
@@ -65,10 +65,14 @@ const (
 // errNoTask is a task that the agent does not have, or that waits for nothing.
 var errNoTask = errors.New("a2a: no such task waits")
 
+// errTooLong is a reply that is longer than what is read of it.
+var errTooLong = errors.New("a2a: the agent's reply is too long")
+
 // wire is one of A2A's protocol bindings.
 type wire interface {
-	// list gives a page of the tasks that wait for input.
-	list(ctx context.Context, page string) (taskPage, error)
+	// list gives a page of the tasks that wait for input. It reads at most
+	// left bytes, and takes what it read off it.
+	list(ctx context.Context, page string, left *int) (taskPage, error)
 	get(ctx context.Context, id string) (task, error)
 	send(ctx context.Context, m message) error
 }
@@ -80,20 +84,21 @@ type transport struct {
 	base, token string
 }
 
-// do makes one call and reads its reply into out, or returns the HTTP status
-// of a refusal with the body it came with.
-func (h *transport) do(ctx context.Context, method, path, contentType string, in, out any) (int, []byte, error) {
+// do makes one call and reads its reply, of at most left bytes, into out, or
+// returns the HTTP status of a refusal. It takes what it read off left; nil
+// means maxBody.
+func (h *transport) do(ctx context.Context, method, path, contentType string, in, out any, left *int) (int, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return 0, nil, err
+			return 0, err
 		}
 		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, h.base+path, body)
 	if err != nil {
-		return 0, nil, errors.New("a2a: the address cannot be called")
+		return 0, errors.New("a2a: the address cannot be called")
 	}
 	req.Header.Set("A2A-Version", version)
 	req.Header.Set("Accept", contentType+", application/json")
@@ -105,20 +110,28 @@ func (h *transport) do(ctx context.Context, method, path, contentType string, in
 	}
 	res, err := h.client.Do(req)
 	if err != nil {
-		return 0, nil, errors.New("a2a: the agent did not answer: " + reason(err))
+		return 0, errors.New("a2a: the agent did not answer: " + reason(err))
 	}
 	defer func() { _ = res.Body.Close() }()
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
-	if err != nil || len(b) > maxBody {
-		return 0, nil, errors.New("a2a: the agent's reply broke off, or is too long")
+	if left == nil {
+		most := maxBody
+		left = &most
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, int64(*left)+1))
+	switch *left -= len(b); {
+	case err != nil:
+		return 0, errors.New("a2a: the agent's reply broke off")
+	case *left < 0:
+		*left = 0
+		return 0, errTooLong
 	}
 	if res.StatusCode != http.StatusOK {
-		return res.StatusCode, b, fmt.Errorf("a2a: the agent refused with HTTP status %d", res.StatusCode)
+		return res.StatusCode, fmt.Errorf("a2a: the agent refused with HTTP status %d", res.StatusCode)
 	}
 	if out != nil && json.Unmarshal(b, out) != nil {
-		return 0, nil, errors.New("a2a: the agent's reply is not the JSON that A2A 1.0 has")
+		return 0, errors.New("a2a: the agent's reply is not the JSON that A2A 1.0 has")
 	}
-	return res.StatusCode, b, nil
+	return res.StatusCode, nil
 }
 
 // reason says in one of a few fixed words why a call failed: the error's own
@@ -150,19 +163,19 @@ type rest struct{ *transport }
 
 const restType = "application/a2a+json"
 
-func (r rest) list(ctx context.Context, page string) (taskPage, error) {
+func (r rest) list(ctx context.Context, page string, left *int) (taskPage, error) {
 	q := url.Values{"status": {inputRequired}, "pageSize": {strconv.Itoa(pageSize)}, "historyLength": {"0"}}
 	if page != "" {
 		q.Set("pageToken", page)
 	}
 	var out taskPage
-	_, _, err := r.do(ctx, http.MethodGet, "/tasks?"+q.Encode(), restType, nil, &out)
+	_, err := r.do(ctx, http.MethodGet, "/tasks?"+q.Encode(), restType, nil, &out, left)
 	return out, err
 }
 
 func (r rest) get(ctx context.Context, id string) (task, error) {
 	var out task
-	code, _, err := r.do(ctx, http.MethodGet, "/tasks/"+url.PathEscape(id)+"?historyLength=0", restType, nil, &out)
+	code, err := r.do(ctx, http.MethodGet, "/tasks/"+url.PathEscape(id)+"?historyLength=0", restType, nil, &out, nil)
 	if code == http.StatusNotFound {
 		return out, errNoTask
 	}
@@ -172,7 +185,7 @@ func (r rest) get(ctx context.Context, id string) (task, error) {
 func (r rest) send(ctx context.Context, m message) error {
 	in := sendRequest{Message: m}
 	in.Configuration.ReturnImmediately = true
-	code, _, err := r.do(ctx, http.MethodPost, "/message:send", restType, in, nil)
+	code, err := r.do(ctx, http.MethodPost, "/message:send", restType, in, nil, nil)
 	if code == http.StatusNotFound {
 		return errNoTask
 	}
@@ -182,7 +195,7 @@ func (r rest) send(ctx context.Context, m message) error {
 // jsonrpc is the JSON-RPC binding.
 type jsonrpc struct{ *transport }
 
-func (j jsonrpc) call(ctx context.Context, method string, params, result any) error {
+func (j jsonrpc) call(ctx context.Context, method string, params, result any, left *int) error {
 	in := map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
 	var out struct {
 		Result json.RawMessage `json:"result"`
@@ -190,7 +203,7 @@ func (j jsonrpc) call(ctx context.Context, method string, params, result any) er
 			Code int `json:"code"`
 		} `json:"error"`
 	}
-	_, _, err := j.do(ctx, http.MethodPost, "", "application/json", in, &out)
+	_, err := j.do(ctx, http.MethodPost, "", "application/json", in, &out, left)
 	switch {
 	case err != nil:
 		return err
@@ -204,24 +217,24 @@ func (j jsonrpc) call(ctx context.Context, method string, params, result any) er
 	return nil
 }
 
-func (j jsonrpc) list(ctx context.Context, page string) (taskPage, error) {
+func (j jsonrpc) list(ctx context.Context, page string, left *int) (taskPage, error) {
 	params := map[string]any{"status": inputRequired, "pageSize": pageSize, "historyLength": 0}
 	if page != "" {
 		params["pageToken"] = page
 	}
 	var out taskPage
-	err := j.call(ctx, "ListTasks", params, &out)
+	err := j.call(ctx, "ListTasks", params, &out, left)
 	return out, err
 }
 
 func (j jsonrpc) get(ctx context.Context, id string) (task, error) {
 	var out task
-	err := j.call(ctx, "GetTask", map[string]any{"id": id, "historyLength": 0}, &out)
+	err := j.call(ctx, "GetTask", map[string]any{"id": id, "historyLength": 0}, &out, nil)
 	return out, err
 }
 
 func (j jsonrpc) send(ctx context.Context, m message) error {
 	in := sendRequest{Message: m}
 	in.Configuration.ReturnImmediately = true
-	return j.call(ctx, "SendMessage", in, nil)
+	return j.call(ctx, "SendMessage", in, nil, nil)
 }

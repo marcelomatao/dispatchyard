@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -16,6 +17,7 @@ type agent struct {
 	customer, name string
 	wire           wire
 	saidDown       atomic.Bool
+	saidID         sync.Once // that an id is too long
 }
 
 // say writes to the broker's log when the agent goes out of reach, and when it

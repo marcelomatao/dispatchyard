@@ -2,18 +2,23 @@ package a2a
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	agentprotocolv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/agentprotocol/v1"
+	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/a2a/fakes"
 	"github.com/marcelomatao/dispatchyard/sdk/go/plugin"
@@ -112,20 +117,138 @@ func TestAnAnswerIsForOneQuestion(t *testing.T) {
 	}
 }
 
-// A task that waits without a word still shows, and one page is not all.
+// A task that waits without a word still shows.
 func TestEveryWaitingTaskShows(t *testing.T) {
 	a := &fakes.Agent{}
 	s := serving(t, "", "", a)
 	a.Ask()
-	for range 120 {
+	for range 9 {
 		a.Ask(text("More?"))
 	}
 	qs := s.asked(t).GetQuestions()
-	if len(qs) != 121 || !strings.Contains(qs[0].GetQuestion(), "did not say what it needs") {
+	if len(qs) != 10 || !strings.Contains(qs[0].GetQuestion(), "did not say what it needs") {
 		t.Errorf("%d questions, the first %v", len(qs), qs[0])
 	}
 	if _, err := s.Answer(t.Context(), answerTo(qs[0])); err != nil {
 		t.Errorf("answer a task that said nothing: %v", err)
+	}
+}
+
+// Other words or options are another question, also in the same message of the
+// same task, and an answer to the ones before is not theirs. The same words
+// said once more have another id and the same subject.
+func TestAQuestionsIdHoldsItsWords(t *testing.T) {
+	a := &fakes.Agent{}
+	s := serving(t, "", "", a)
+	options := func(o ...string) map[string]any {
+		return map[string]any{"mediaType": QuestionType, "data": map[string]any{"options": o}}
+	}
+	id := a.Ask(text("Delete the old index?"), options("yes", "no"))
+	first := s.asked(t).GetQuestions()[0]
+	if want := questionID(id, "m-1", []string{"Delete the old index?", "yes", "no"}); first.GetId() != want {
+		t.Errorf("the id = %s, want %s as docs/a2a.md has it", first.GetId(), want)
+	}
+	for _, parts := range [][]map[string]any{{text("Delete the whole database?"), options("yes", "no")}, {text("Delete the old index?"), options("no", "maybe")}} {
+		a.Reword(id, parts...)
+		if q := s.asked(t).GetQuestions()[0]; q.GetId() == first.GetId() || q.GetSubject() == first.GetSubject() {
+			t.Errorf("other words, one question: %v and %v", first, q)
+		}
+		if _, err := s.Answer(t.Context(), answerTo(first)); status.Code(err) != codes.NotFound || len(a.Sent()) != 0 {
+			t.Errorf("an answer to other words: %v", err)
+		}
+	}
+	a.AskAgain(id, text("Delete the old index?"), options("yes", "no"))
+	if q := s.asked(t).GetQuestions()[0]; q.GetId() == first.GetId() || q.GetSubject() != first.GetSubject() {
+		t.Errorf("the same words once more: %v, then %v", first, q)
+	}
+}
+
+// What one agent says is cut to what the broker takes, and however much it
+// says, the other agent's question comes back in the same response.
+func TestOneAgentLeavesRoomForTheOther(t *testing.T) {
+	loud, quiet := &fakes.Agent{}, &fakes.Agent{}
+	long := strings.Repeat("é", 5000)
+	for range 60 {
+		loud.Ask(text(long), map[string]any{"mediaType": QuestionType, "data": map[string]any{"options": slices.Repeat([]string{long}, 12),
+			"holds_up": long, "level": long, "kind": long, "repo": long}})
+	}
+	quiet.Ask(text("Ship it?"))
+	s := &server{}
+	first, second := httptest.NewServer(loud), httptest.NewServer(quiet)
+	defer first.Close()
+	defer second.Close()
+	for name, tc := range map[string]struct {
+		body string // of the loud agent, in place of its tasks
+		want int    // of its questions
+	}{
+		"many questions, each long": {"", 10}, // two pages: with a third over 2 MiB are read
+		"one reply too long":        {`{"tasks":[]` + strings.Repeat(" ", maxListed) + `}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.body != "" {
+					_, _ = w.Write([]byte(tc.body))
+					return
+				}
+				q := r.URL.Query()
+				q.Set("pageSize", "5")
+				r.URL.RawQuery = q.Encode()
+				loud.ServeHTTP(w, r)
+			})
+			if err := s.configure(t.Context(), plugin.Grants{"agents": "acme/loud=" + first.URL + " acme/quiet=" + second.URL}); err != nil {
+				t.Fatal(err)
+			}
+			res, of := s.asked(t), map[string]int{}
+			for _, q := range res.GetQuestions() {
+				of[q.GetAgent()]++
+				if q.GetAgent() == "loud" && (utf8.RuneCountInString(q.GetQuestion()) != maxQuestion || len(q.GetOptions()) != maxOptions+1 ||
+					utf8.RuneCountInString(q.GetOptions()[10]) != maxOption || utf8.RuneCountInString(q.GetHoldsUp()) != maxHoldsUp ||
+					utf8.RuneCountInString(q.GetKind()) != maxKind || utf8.RuneCountInString(q.GetRepo()) != maxRepo) {
+					t.Fatalf("not cut: %v", q)
+				}
+			}
+			if of["quiet"] != 1 || of["loud"] != tc.want || len(res.GetUnreachable()) != min(1, len(tc.body)) {
+				t.Errorf("questions of each = %v, unreachable %v; want %d of loud and one of quiet", of, res.GetUnreachable(), tc.want)
+			}
+		})
+	}
+}
+
+// Questions are taken from each agent in turn, for as long as they fit.
+func TestAResponseHasRoomForEveryAgent(t *testing.T) {
+	big := &agentprotocolv1.Question{Agent: "big", Question: strings.Repeat("x", 100<<10)}
+	small := &agentprotocolv1.Question{Agent: "small", Question: "Ship it?"}
+	res := &agentprotocolv1.ListQuestionsResponse{Questions: inTurn([][]*agentprotocolv1.Question{slices.Repeat([]*agentprotocolv1.Question{big}, 50), {small}})}
+	if n := proto.Size(res); n > maxResponse || n < maxResponse-(200<<10) || res.GetQuestions()[1] != small {
+		t.Errorf("%d questions in %d bytes, the second of %s", len(res.GetQuestions()), n, res.GetQuestions()[1].GetAgent())
+	}
+}
+
+// At most 50 questions of an agent are listed, and none with an id that is
+// too long.
+func TestWhatIsListedOfAnAgentIsLimited(t *testing.T) {
+	a := &fakes.Agent{}
+	s := serving(t, "", "", a)
+	for range 60 {
+		a.Ask(text("More?"))
+	}
+	if n := len(s.asked(t).GetQuestions()); n != maxQuestions {
+		t.Errorf("%d questions, want %d", n, maxQuestions)
+	}
+	s = serving(t, "", "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"tasks":[{"id":%q,"status":{"state":%q}},{"id":"t2","status":{"state":%q}}]}`, strings.Repeat("t", maxID), inputRequired, inputRequired)
+	}))
+	if qs := s.asked(t).GetQuestions(); len(qs) != 1 || !strings.HasPrefix(qs[0].GetId(), "t2/") {
+		t.Errorf("listed %v, want t2's alone", qs)
+	}
+}
+
+// The plugin cuts to the broker's own limits.
+func TestTheLimitsAreTheBrokers(t *testing.T) {
+	got := []int{maxQuestion, maxOption, maxOptions, maxHoldsUp, maxKind, maxRepo, maxID}
+	want := []int{blocker.MaxQuestionLen, blocker.MaxOptionLen, blocker.MaxOptions, blocker.MaxHoldsUpLen, blocker.MaxKindLen, blocker.MaxRepoLen, blocker.MaxSourceLen}
+	if !slices.Equal(got, want) {
+		t.Errorf("limits %v, want %v", got, want)
 	}
 }
 
@@ -228,7 +351,7 @@ func TestATransportErrorIsOneOfAFewWords(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			_, _, err := (&transport{client: &http.Client{}, base: tc.base}).do(ctx, http.MethodGet, "/tasks?top-secret", restType, nil, nil)
+			_, err := (&transport{client: &http.Client{}, base: tc.base}).do(ctx, http.MethodGet, "/tasks?top-secret", restType, nil, nil, nil)
 			if err == nil || err.Error() != "a2a: the agent did not answer: "+tc.want {
 				t.Errorf("got %v, want: %s", err, tc.want)
 			}
