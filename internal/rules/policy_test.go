@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -18,21 +20,28 @@ import (
 // choose, "" for none, "bad" for one that Check refuses, "refused" for one
 // that Decide refuses, and "fails" and "down" for one that fails on every
 // blocker and one whose plugin is gone. What goes wrong quotes the question.
+// "hangs" never answers.
 type toy struct{ asked []*policyv1.Blocker }
 
-func (*toy) Check(_ context.Context, r *policyv1.CheckRequest, _ ...grpc.CallOption) (*policyv1.CheckResponse, error) {
+func (*toy) Check(ctx context.Context, r *policyv1.CheckRequest, _ ...grpc.CallOption) (*policyv1.CheckResponse, error) {
 	switch r.GetPolicy() {
 	case "bad":
 		return &policyv1.CheckResponse{Problem: "line 1: " + strings.Repeat("x", 5000)}, nil
+	case "hangs at once":
+		<-ctx.Done()
+		return nil, status.FromContextError(ctx.Err()).Err()
 	case "gone":
 		return nil, status.Error(codes.Unavailable, "no plugin for "+r.GetPolicy())
 	}
 	return &policyv1.CheckResponse{}, nil
 }
 
-func (p *toy) Decide(_ context.Context, r *policyv1.DecideRequest, _ ...grpc.CallOption) (*policyv1.DecideResponse, error) {
+func (p *toy) Decide(ctx context.Context, r *policyv1.DecideRequest, _ ...grpc.CallOption) (*policyv1.DecideResponse, error) {
 	p.asked = append(p.asked, r.GetBlocker())
 	switch r.GetPolicy() {
+	case "hangs":
+		<-ctx.Done()
+		return nil, status.FromContextError(ctx.Err()).Err()
 	case "none":
 		return &policyv1.DecideResponse{}, nil
 	case "fails":
@@ -127,6 +136,24 @@ func TestSweepWithPolicies(t *testing.T) {
 			t.Errorf("%q: the plugin was asked %d times, want %d", text, len(plugin.asked), want)
 		}
 	}
+}
+
+// A call to a policy plugin has two seconds.
+func TestACallToAPolicyHasALimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBrokerWith(t, rules.Policies{"toy": &toy{}})
+		b.confirm(t, "acme", withPolicy("hangs"))
+		bl := b.raise(t, "acme", nil)
+		start := time.Now()
+		if ok, err := b.byRule.Answer(t.Context(), bl); ok || err == nil || time.Since(start) != 2*time.Second {
+			t.Errorf("Answer = %v, %v after %v", ok, err, time.Since(start))
+		}
+		start = time.Now()
+		_, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{withPolicy("hangs at once")})
+		if err == nil || errors.Is(err, rules.ErrInvalid) || time.Since(start) != 2*time.Second {
+			t.Errorf("Propose = %v after %v", err, time.Since(start))
+		}
+	})
 }
 
 // A policy is refused before anyone is asked to confirm it: by its form, or

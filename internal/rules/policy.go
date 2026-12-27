@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
@@ -19,6 +20,10 @@ import (
 
 // MaxPolicyLen is the longest policy a rule may hold, in characters.
 const MaxPolicyLen = 20_000
+
+// policyWait is how long one call to a policy plugin may take. An agent that
+// raises a blocker waits for one such call.
+const policyWait = 2 * time.Second
 
 // Policy chooses a rule's answer, in place of one option that is always the
 // same: a text in Language, such as "cedar", that the policy plugin for it
@@ -59,6 +64,8 @@ func (ps Policies) check(ctx context.Context, p Policy) error {
 	if !ok {
 		return invalidf("this broker has no policy plugin for %q", p.Language)
 	}
+	ctx, cancel := context.WithTimeout(ctx, policyWait)
+	defer cancel()
 	r, err := c.Check(ctx, &policyv1.CheckRequest{Policy: p.Text})
 	if err != nil {
 		return fmt.Errorf("rules: the %s policy plugin did not check a policy: %s", p.Language, status.Code(err))
@@ -82,6 +89,8 @@ func (ps Policies) decide(ctx context.Context, p Policy, b blocker.Blocker) (str
 	for _, e := range b.Evidence {
 		in.Evidence = append(in.Evidence, &policyv1.Evidence{Text: e.Text, Source: e.Source, SeenAt: timestamppb.New(e.SeenAt)})
 	}
+	ctx, cancel := context.WithTimeout(ctx, policyWait)
+	defer cancel()
 	r, err := c.Decide(ctx, &policyv1.DecideRequest{Policy: p.Text, Blocker: in})
 	switch code := status.Code(err); {
 	case code == codes.InvalidArgument:
