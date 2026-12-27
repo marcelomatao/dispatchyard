@@ -7,14 +7,17 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
 // toy is a policy plugin whose language has one-line policies: the option to
-// choose, "" for none, "bad" for one that is refused, and "fails" and "down"
-// for one that fails on every blocker and one whose plugin is gone.
+// choose, "" for none, "bad" for one that Check refuses, "refused" for one
+// that Decide refuses, and "fails" and "down" for one that fails on every
+// blocker and one whose plugin is gone. What goes wrong quotes the question.
 type toy struct{ asked []*policyv1.Blocker }
 
 func (*toy) Check(_ context.Context, r *policyv1.CheckRequest, _ ...grpc.CallOption) (*policyv1.CheckResponse, error) {
@@ -22,7 +25,7 @@ func (*toy) Check(_ context.Context, r *policyv1.CheckRequest, _ ...grpc.CallOpt
 	case "bad":
 		return &policyv1.CheckResponse{Problem: "line 1: " + strings.Repeat("x", 5000)}, nil
 	case "gone":
-		return nil, errors.New("no plugin")
+		return nil, status.Error(codes.Unavailable, "no plugin for "+r.GetPolicy())
 	}
 	return &policyv1.CheckResponse{}, nil
 }
@@ -33,9 +36,11 @@ func (p *toy) Decide(_ context.Context, r *policyv1.DecideRequest, _ ...grpc.Cal
 	case "none":
 		return &policyv1.DecideResponse{}, nil
 	case "fails":
-		return &policyv1.DecideResponse{Problem: "divided by zero"}, nil
+		return &policyv1.DecideResponse{Problem: "divided by zero: " + r.GetBlocker().GetQuestion()}, nil
+	case "refused":
+		return nil, status.Error(codes.InvalidArgument, "not a policy for: "+r.GetBlocker().GetQuestion())
 	case "down":
-		return nil, errors.New("connection refused")
+		return nil, status.Error(codes.Unavailable, "not sent: "+r.GetBlocker().GetQuestion())
 	}
 	return &policyv1.DecideResponse{Option: r.GetPolicy()}, nil
 }
@@ -53,7 +58,7 @@ func TestAPolicyChoosesTheAnswer(t *testing.T) {
 		option string
 		fails  bool
 	}{
-		"stop": {option: "stop"}, "none": {}, "rm -rf": {fails: true}, "fails": {fails: true}, "down": {fails: true},
+		"stop": {option: "stop"}, "none": {}, "rm -rf": {fails: true}, "fails": {fails: true}, "refused": {fails: true}, "down": {fails: true},
 	} {
 		plugin := &toy{}
 		b := newBrokerWith(t, rules.Policies{"toy": plugin})
@@ -80,10 +85,34 @@ func TestAPolicyChoosesTheAnswer(t *testing.T) {
 	}
 }
 
-// A sweep passes over a blocker that a policy failed on, and tries again one
-// whose plugin was away.
+// The error of a policy that did not decide, which is logged, says which
+// plugin and its code, and nothing that the plugin wrote.
+func TestPolicyErrorsHoldNoneOfThePluginsWords(t *testing.T) {
+	b := newBrokerWith(t, rules.Policies{"toy": &toy{}})
+	for text, says := range map[string]string{"fails": "failed on this blocker", "refused": "InvalidArgument", "down": "Unavailable"} {
+		b.confirm(t, "acme", withPolicy(text))
+		bl := b.raise(t, "acme", nil)
+		_, err := b.byRule.Answer(t.Context(), bl)
+		if err == nil || !strings.Contains(err.Error(), says) || !strings.Contains(err.Error(), "the toy policy plugin") {
+			t.Errorf("%q: %v, want it to say %q and which plugin", text, err, says)
+			continue
+		}
+		for _, theirs := range []string{bl.Question, "divided", "not a policy for", "not sent"} {
+			if strings.Contains(err.Error(), theirs) {
+				t.Errorf("%q: %v holds %q", text, err, theirs)
+			}
+		}
+	}
+	_, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{withPolicy("gone")})
+	if err == nil || !strings.Contains(err.Error(), "Unavailable") || strings.Contains(err.Error(), "no plugin for") {
+		t.Errorf("a check that got no answer: %v", err)
+	}
+}
+
+// A sweep passes over a blocker that a policy failed on, or that its plugin
+// refused, and tries again one whose plugin was away.
 func TestSweepWithPolicies(t *testing.T) {
-	for text, want := range map[string]int{"fails": 1, "down": 2} {
+	for text, want := range map[string]int{"fails": 1, "refused": 1, "down": 2} {
 		plugin := &toy{}
 		b := newBrokerWith(t, rules.Policies{"toy": plugin})
 		b.confirm(t, "acme", withPolicy(text))

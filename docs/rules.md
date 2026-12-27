@@ -63,7 +63,9 @@ A policy plugin reads the language. It is given the policy and the blocker (the
 agent, kind, repository, question, options and evidence), and it returns one of
 the options or none. The broker checks a policy with its plugin before anyone is
 asked to confirm it, and a person confirms its text like any other rule. When the
-policy chooses nothing or fails, the blocker waits for a person. The
+policy chooses nothing or fails, the blocker waits for a person. The broker's log
+then says which plugin it was and the gRPC code, and not the plugin's own message.
+The
 [judgment agent](judgment.md) leaves it alone, so that a model never decides what
 a policy left open.
 

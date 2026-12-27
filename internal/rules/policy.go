@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
@@ -46,7 +48,8 @@ func (p Policy) Check() string {
 type Policies map[string]policyv1.PolicyClient
 
 // errPolicy is why a policy chose nothing for a blocker, though its plugin
-// answered.
+// answered. No error of a decision holds the plugin's own words, which may
+// quote the blocker: errors are logged, and what a blocker says is sealed.
 var errPolicy = errors.New("rules: the policy failed on this blocker")
 
 // check returns ErrInvalid, with what the plugin says, for a policy that
@@ -58,7 +61,7 @@ func (ps Policies) check(ctx context.Context, p Policy) error {
 	}
 	r, err := c.Check(ctx, &policyv1.CheckRequest{Policy: p.Text})
 	if err != nil {
-		return fmt.Errorf("rules: check a policy with the %s plugin: %w", p.Language, err)
+		return fmt.Errorf("rules: the %s policy plugin did not check a policy: %s", p.Language, status.Code(err))
 	}
 	if problem := r.GetProblem(); problem != "" {
 		return invalidf("the %s policy: %s", p.Language, clip(problem))
@@ -67,8 +70,8 @@ func (ps Policies) check(ctx context.Context, p Policy) error {
 }
 
 // decide returns the option p chooses for b, or "" for none: errPolicy when
-// it failed on b, and any other error when its plugin did not answer. What
-// the plugin returns is held to b's options.
+// it failed on b or its plugin refused it, and any other error when the
+// plugin did not answer. What the plugin returns is held to b's options.
 func (ps Policies) decide(ctx context.Context, p Policy, b blocker.Blocker) (string, error) {
 	c, ok := ps[p.Language]
 	if !ok {
@@ -80,11 +83,13 @@ func (ps Policies) decide(ctx context.Context, p Policy, b blocker.Blocker) (str
 		in.Evidence = append(in.Evidence, &policyv1.Evidence{Text: e.Text, Source: e.Source, SeenAt: timestamppb.New(e.SeenAt)})
 	}
 	r, err := c.Decide(ctx, &policyv1.DecideRequest{Policy: p.Text, Blocker: in})
-	switch {
+	switch code := status.Code(err); {
+	case code == codes.InvalidArgument:
+		return "", fmt.Errorf("%w: the %s policy plugin says %s", errPolicy, p.Language, code)
 	case err != nil:
-		return "", fmt.Errorf("rules: decide with the %s plugin: %w", p.Language, err)
+		return "", fmt.Errorf("rules: the %s policy plugin did not decide: %s", p.Language, code)
 	case r.GetProblem() != "":
-		return "", fmt.Errorf("%w: %s", errPolicy, clip(r.GetProblem()))
+		return "", fmt.Errorf("%w: the %s policy plugin found a problem", errPolicy, p.Language)
 	case r.GetOption() != "" && !slices.Contains(b.Options, r.GetOption()):
 		return "", fmt.Errorf("%w: the plugin chose an option that the blocker does not offer", errPolicy)
 	}

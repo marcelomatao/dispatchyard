@@ -181,7 +181,7 @@ func (a *Answers) open(ctx context.Context, c eventlog.CustomerID, id string) (b
 	}
 	ok, err := a.Answer(ctx, b)
 	if errors.Is(err, errPolicy) {
-		return false, nil // it would fail again; it was logged when b was raised
+		return false, nil // it would fail again
 	}
 	return ok, err
 }
