@@ -162,6 +162,33 @@ func TestReportForgetsAnAccountThatIsNoLongerListed(t *testing.T) {
 	}
 }
 
+// An account is for agents' model calls only when the plugin says so, and a
+// change of that is recorded at once, with the quotas last known.
+func TestReportSaysWhoMayUseAnAccount(t *testing.T) {
+	resources := resource.NewService(memory.New(), func() time.Time { return now })
+	f := &fakePlugin{}
+	r := NewReporter(f, resources, nil)
+	shared := func(a *modelaccountv1.Account) *modelaccountv1.Account { a.Agents = true; return a }
+	for _, step := range []struct {
+		account    *modelaccountv1.Account
+		brokerOnly bool
+	}{
+		{account("", "main", 7), true}, {shared(account("", "main", 7)), false}, {account("", "main"), true}, {shared(account("", "main")), false},
+	} {
+		f.accounts = []*modelaccountv1.Account{step.account}
+		if err := r.Report(t.Context(), []eventlog.CustomerID{"acme"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := resources.Read(t.Context(), "acme", func(v *resource.View) {
+			if a, ok := v.Account("main"); !ok || a.BrokerOnly != step.brokerOnly || len(a.Quotas) != 1 || a.Quotas[0].Used != 7 {
+				t.Errorf("after %v: %+v, %v", step.account, a, ok)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Run reports at once and at each tick, goes on after a failure, and ends
 // with its context.
 func TestRun(t *testing.T) {

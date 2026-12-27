@@ -240,7 +240,8 @@ func (p *Accounts) ListAccounts(ctx context.Context, _ *modelaccountv1.ListAccou
 	out := &modelaccountv1.ListAccountsResponse{}
 	for _, a := range all {
 		quotas, noLimit := a.known(p.clock())
-		acc := &modelaccountv1.Account{Customer: a.customer, Name: a.name, Provider: a.provider, Models: a.models, NoLimit: noLimit}
+		acc := &modelaccountv1.Account{Customer: a.customer, Name: a.name, Provider: a.provider, Models: a.models,
+			NoLimit: noLimit, Agents: a.agents}
 		for _, q := range quotas {
 			acc.Quotas = append(acc.Quotas, &modelaccountv1.Quota{
 				Name: q.name, Limit: q.limit, Used: q.used, ResetsAt: timestamppb.New(q.resetsAt)})

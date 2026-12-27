@@ -91,6 +91,10 @@ message Account {
   // The provider said that it sets the account no limit. Then quotas is
   // empty, and any known before no longer hold.
   bool no_limit = 6;
+  // Agents' model calls may use the account too, with keys of their own from
+  // the vault, which has it under the same name. Without it, only the
+  // broker's own calls do.
+  bool agents = 7;
 }
 
 // Quota is one limit of an account, as its provider last gave it.

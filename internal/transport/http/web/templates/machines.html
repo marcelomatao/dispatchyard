@@ -24,20 +24,20 @@
 <h2>Model accounts</h2>
 {{with .Accounts}}
 <table id="accounts">
-<thead><tr><th>Account</th><th>Provider</th><th>Quota</th><th>Left</th><th>Resets</th><th>Reported</th><th>By</th></tr></thead>
+<thead><tr><th>Account</th><th>Provider</th><th>For</th><th>Quota</th><th>Left</th><th>Resets</th><th>Reported</th><th>By</th></tr></thead>
 <tbody>
 {{- range .}}
 {{- $a := .}}
 {{- range $i, $q := .Quotas}}
 <tr{{if not $i}} id="account-{{$a.Name}}"{{end}}>
-<td>{{$a.Name}}</td><td>{{$a.Provider}}</td><td>{{$q.Name}}</td><td>{{$q.Room}}</td>
+<td>{{$a.Name}}</td><td>{{$a.Provider}}</td><td>{{$a.For}}</td><td>{{$q.Name}}</td><td>{{$q.Room}}</td>
 <td>{{with $q.Resets}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
 <td>{{with $a.Reported}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
 <td>{{$a.ReportedBy}}</td>
 </tr>
 {{- else}}
 <tr id="account-{{$a.Name}}">
-<td>{{$a.Name}}</td><td>{{$a.Provider}}</td><td></td><td>no limit</td><td></td>
+<td>{{$a.Name}}</td><td>{{$a.Provider}}</td><td>{{$a.For}}</td><td></td><td>no limit</td><td></td>
 <td>{{with $a.Reported}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
 <td>{{$a.ReportedBy}}</td>
 </tr>

@@ -18,6 +18,7 @@ type account struct {
 	api    provider
 	base   *url.URL
 	models []string
+	agents bool // whether agents' model calls may use it too
 	key    keySource
 
 	mu      sync.Mutex

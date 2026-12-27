@@ -46,10 +46,14 @@ func (v *View) admit(l Lease, now time.Time) decision {
 // admitCall picks the model account whose scarcest quota has the most
 // left, among those with every quota left. A quota that has reset by now,
 // when now is given, is all there, and an account with no quotas has no
-// limit, so more left than any other.
+// limit, so more left than any other. One that only the broker's own calls
+// may use is passed over.
 func (v *View) admitCall(now time.Time) decision {
 	best, bestLeft := "", -1.0
 	for _, a := range v.resources.Accounts() {
+		if a.BrokerOnly {
+			continue
+		}
 		left := math.Inf(1)
 		for _, q := range a.Quotas {
 			if now.IsZero() || now.Before(q.ResetsAt) {

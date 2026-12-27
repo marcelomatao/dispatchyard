@@ -8,7 +8,8 @@ account's quotas is left. The plugin gets each account's key from
 calls only the models you list for an account.
 
 This is for the broker's own calls. Agents' steps get their keys from OpenBao
-on their own; see [The OpenBao vault plugin](vault.md).
+on their own; see [The OpenBao vault plugin](vault.md). An account may be for
+both: see [Accounts that agents use too](#accounts-that-agents-use-too).
 
 ## Set up OpenBao
 
@@ -71,6 +72,7 @@ In the Helm chart, name it in `plugins.modelAccounts`.
 | `key`      | the path of its key at OpenBao: an engine's, or a stored one's with `/data/` in it      |
 | `field`    | the field that holds the key there; `value` when left out                               |
 | `models`   | the models the broker may call, as the provider names them                              |
+| `agents`   | `true` when agents' steps may use the account too; see below                            |
 | `address`  | used in place of the provider's own, such as a proxy's: `https`, or `http` on loopback   |
 
 An account named `acme/claude` is customer `acme`'s alone, and is used in place
@@ -78,6 +80,15 @@ of one named `claude` for that customer.
 
 `servers` lists the host and port of OpenBao and of each provider you use:
 `api.anthropic.com:443`, `api.openai.com:443` or `openrouter.ai:443`.
+
+## Accounts that agents use too
+
+The broker leases agents' model calls on the accounts it knows the quotas of,
+and leaves out those of this plugin unless their entry has `"agents": true`.
+Set that only for an account that agents can get a key for, and give it the
+same name here as in the vault plugin's `accounts` grant, customer included.
+The account's quotas should be the same ones too: keys of the same
+organization at its provider, for example.
 
 ## What providers are sent
 
@@ -98,4 +109,6 @@ none, and counts as all free when the broker picks an account for a step.
 An account that you take out of `accounts`, or give to another customer alone,
 is off the board and gets no more steps once the broker has started with the new
 grant. The plugin is what says so: a broker that runs without it keeps every
-account as last reported.
+account as last reported. So before you stop using the plugin, start the broker
+once with a grant of one account without `agents`. That one stays on the board,
+and no step gets an account that nothing reports any more.

@@ -304,6 +304,34 @@ func TestListAccountsWithNoLimit(t *testing.T) {
 	}
 }
 
+// Only an account that its grant gives to agents too is listed as theirs.
+func TestListAccountsSaysWhichAreForAgents(t *testing.T) {
+	g := fakes.New(t).Grants()
+	var accounts map[string]map[string]any
+	if err := json.Unmarshal([]byte(g["accounts"]), &accounts); err != nil {
+		t.Fatal(err)
+	}
+	accounts["gpt"]["agents"] = true
+	b, err := json.Marshal(accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g["accounts"] = string(b)
+	p := New()
+	if _, err := p.Configure(t.Context(), grants(g)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.ListAccounts(t.Context(), &modelaccountv1.ListAccountsRequest{})
+	if err != nil || len(out.GetAccounts()) != 4 {
+		t.Fatalf("ListAccounts = %v, %v", out, err)
+	}
+	for _, a := range out.GetAccounts() {
+		if a.GetAgents() != (a.GetName() == "gpt") {
+			t.Errorf("%s is listed for agents: %v", a.GetName(), a.GetAgents())
+		}
+	}
+}
+
 func TestNextReset(t *testing.T) {
 	day := func(s string) time.Time {
 		d, err := time.Parse("2006-01-02T15:04", s)

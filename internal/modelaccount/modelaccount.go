@@ -105,7 +105,7 @@ func accountsOf(all []*modelaccountv1.Account, c eventlog.CustomerID) []listed {
 		if a.GetCustomer() != string(c) && (a.GetCustomer() != "" || own[a.GetName()]) {
 			continue
 		}
-		acc := listed{Account: resource.Account{Name: a.GetName(), Provider: a.GetProvider()},
+		acc := listed{Account: resource.Account{Name: a.GetName(), Provider: a.GetProvider(), BrokerOnly: !a.GetAgents()},
 			known: a.GetNoLimit() || len(a.GetQuotas()) > 0}
 		for _, q := range a.GetQuotas() {
 			acc.Quotas = append(acc.Quotas, resource.Quota{
@@ -123,7 +123,8 @@ func accountsOf(all []*modelaccountv1.Account, c eventlog.CustomerID) []listed {
 }
 
 // changes are the reports that bring v to accounts: of each that is known
-// and is not as v has it, and of each in v that this package reported and
+// and is not as v has it, with the quotas v has of one that is not known but
+// is for other calls now, and of each in v that this package reported and
 // that is not in accounts, or has another provider there, as gone.
 func changes(v *resource.View, accounts []listed) []resource.Account {
 	var out []resource.Account
@@ -131,7 +132,10 @@ func changes(v *resource.View, accounts []listed) []resource.Account {
 	for _, a := range accounts {
 		last, ok := v.Account(a.Name)
 		there[a.Name] = a.known || last.Provider == a.Provider
-		if a.known && !(ok && same(last.Account, a.Account)) {
+		if ok && !a.known && there[a.Name] {
+			a.Quotas, a.known = last.Quotas, true
+		}
+		if a.known && (!ok || !same(last.Account, a.Account)) {
 			out = append(out, a.Account)
 		}
 	}
@@ -145,7 +149,7 @@ func changes(v *resource.View, accounts []listed) []resource.Account {
 
 // same reports whether a and b, their quotas in order, say the same.
 func same(a, b resource.Account) bool {
-	return a.Provider == b.Provider && slices.EqualFunc(a.Quotas, b.Quotas, func(x, y resource.Quota) bool {
+	return a.Provider == b.Provider && a.BrokerOnly == b.BrokerOnly && slices.EqualFunc(a.Quotas, b.Quotas, func(x, y resource.Quota) bool {
 		return x.Name == y.Name && x.Limit == y.Limit && x.Used == y.Used && x.ResetsAt.Equal(y.ResetsAt)
 	})
 }

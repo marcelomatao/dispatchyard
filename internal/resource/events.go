@@ -29,7 +29,8 @@ const (
 	// "provider", "quotas": [{"name", "limit", "used", "resets_at"}]},
 	// with resets_at RFC 3339 in UTC. No quotas means that its provider
 	// sets it no limit. With "gone": true it is no account any more, and
-	// is forgotten until it is reported again.
+	// is forgotten until it is reported again. With "broker_only": true,
+	// agents' model calls may not use it.
 	TypeAccountReported = "dev.dispatchyard.resource.account.reported"
 )
 
@@ -75,6 +76,9 @@ type Account struct {
 	Name     string  `json:"account"`
 	Provider string  `json:"provider"`
 	Quotas   []Quota `json:"quotas"`
+	// BrokerOnly says that only the broker's own calls may use the account,
+	// never an agent's leased step.
+	BrokerOnly bool `json:"broker_only,omitempty"`
 	// Gone says that the account is no longer there. It has no Quotas, and
 	// no View holds it.
 	Gone bool `json:"gone,omitempty"`

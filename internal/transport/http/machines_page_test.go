@@ -38,7 +38,7 @@ func TestMachinesPage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.resources.ReportAccount(ctx, "local", "broker", resource.Account{Name: "router", Provider: "openrouter"}); err != nil {
+	if err := w.resources.ReportAccount(ctx, "local", "broker", resource.Account{Name: "router", Provider: "openrouter", BrokerOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.resources.ReportMachine(ctx, "acme", "node:acme-1", resource.Machine{
@@ -64,13 +64,13 @@ func TestMachinesPage(t *testing.T) {
 		t.Fatalf("no row for the account:\n%s", p.text())
 	}
 	text = textOf(quota)
-	for _, want := range []string{"anthropic-main", "anthropic", "tokens per day", "3750000 of 5000000", "2026-12-19 00:00 UTC"} {
+	for _, want := range []string{"anthropic-main", "anthropic", "agents", "tokens per day", "3750000 of 5000000", "2026-12-19 00:00 UTC"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the account's row does not show %q: %s", want, text)
 		}
 	}
-	if row := p.byID("account-router"); row == nil || !strings.Contains(textOf(row), "no limit") {
-		t.Errorf("no row says that router has no limit:\n%s", p.text())
+	if row := p.byID("account-router"); row == nil || !strings.Contains(textOf(row), "no limit") || !strings.Contains(textOf(row), "the broker only") {
+		t.Errorf("no row says that router has no limit and is for the broker only:\n%s", p.text())
 	}
 	if strings.Contains(p.text(), "acme-1") {
 		t.Error("the page shows another customer's machine")
