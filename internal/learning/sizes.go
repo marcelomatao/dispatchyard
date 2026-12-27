@@ -56,7 +56,7 @@ func (*Sizes) Name() string { return lease.SizesLoop }
 
 // run is what one run of a step used.
 type run struct {
-	at           time.Time
+	granted, at  time.Time
 	memory, disk uint64
 	hit          bool
 	// caches is whether memory may count file caches, which fill whatever
@@ -105,7 +105,7 @@ func runOf(l lease.Lease) (run, bool) {
 	if l.State != lease.Released || l.Machine == "" || l.Peak == nil || *l.Peak == 0 || l.Room.MemoryBytes == 0 {
 		return run{}, false
 	}
-	r := run{at: l.MovedAt, memory: *l.Peak, disk: l.Used.DiskBytes, caches: !l.PeakWithoutCaches}
+	r := run{granted: l.GrantedAt, at: l.MovedAt, memory: *l.Peak, disk: l.Used.DiskBytes, caches: !l.PeakWithoutCaches}
 	// A step held at its cap is measured a little under it: the caches that
 	// the kernel has not taken back yet are left out. One measured with its
 	// caches may be at its cap for them alone.
@@ -117,9 +117,11 @@ func runOf(l lease.Lease) (run, bool) {
 
 // next is the size to put in force from rs, a step's runs, given what is
 // known of it, if it is to change. No size is raised above most, what
-// the customer's machines could give the step now.
+// the customer's machines could give the step now. A run granted before the
+// last rollback had a size that an admin has since taken back, so it does
+// not count.
 func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Room) (learned.New, bool) {
-	rs = slices.DeleteFunc(slices.Clone(rs), func(r run) bool { return !r.at.After(known.RolledBackAt) })
+	rs = slices.DeleteFunc(slices.Clone(rs), func(r run) bool { return !r.granted.After(known.RolledBackAt) })
 	slices.SortStableFunc(rs, func(a, b run) int { return a.at.Compare(b.at) })
 	rs = rs[max(0, len(rs)-recentRuns):]
 	raised, hits, caches := uint64(0), 0, 0
@@ -137,7 +139,9 @@ func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Ro
 	if len(rs) < MinRuns && raised == 0 {
 		return learned.New{}, false
 	}
-	var size lease.Room
+	is, inForce := s.inForce(of[0], known)
+	// Fewer runs than MinRuns only raise the memory that is in force.
+	size := is
 	why := fmt.Sprintf("a run hit its cap; %d of the last %d runs did", hits, len(rs))
 	if len(rs) >= MinRuns {
 		margin := 1.1 + 1/math.Sqrt(float64(len(rs)))
@@ -156,10 +160,12 @@ func (s *Sizes) next(of []string, known learned.Learned, rs []run, most lease.Ro
 			}
 		}
 	}
-	is, inForce := s.inForce(of[0], known)
 	most = s.policy.Within(of[0], lease.Room{MemoryBytes: most.MemoryBytes / unit * unit, DiskBytes: most.DiskBytes / unit * unit})
 	most = lease.Room{MemoryBytes: max(most.MemoryBytes, is.MemoryBytes), DiskBytes: max(most.DiskBytes, is.DiskBytes)}
 	raised = min(raised, most.MemoryBytes)
+	if len(rs) < MinRuns && raised <= is.MemoryBytes {
+		return learned.New{}, false
+	}
 	size.MemoryBytes = min(roundUp(max(size.MemoryBytes, raised)), most.MemoryBytes)
 	size.DiskBytes = min(roundUp(size.DiskBytes), most.DiskBytes)
 	size = s.policy.Within(of[0], size)

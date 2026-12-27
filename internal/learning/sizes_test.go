@@ -30,6 +30,7 @@ var check = lease.Step{Kind: "test", Repo: "acme/shop", Command: "make check"}
 type broker struct {
 	now    time.Time
 	leases *lease.Service
+	fixed  *lease.Service // of a policy that uses no learned sizes
 	values *learned.Service
 	sizes  *Sizes
 	holder lease.Holder
@@ -50,6 +51,9 @@ func newBrokerOn(t *testing.T, memory, disk uint64) *broker {
 	policy.LearnedSizes = []string{"test"}
 	policy.StaleAfter = 1000 * time.Hour
 	b.leases = lease.NewService(store, lease.Options{Clock: clock, Policy: policy})
+	unlearned := policy
+	unlearned.LearnedSizes = nil
+	b.fixed = lease.NewService(store, lease.Options{Clock: clock, Policy: unlearned})
 	b.values, b.sizes = learned.NewService(store, clock), NewSizes(store, clock, policy)
 	if err := resource.NewService(store, clock).ReportMachine(t.Context(), acme, "node:big", resource.Machine{Name: "big",
 		Memory: resource.Amount{Total: memory, Free: memory / 10 * 9}, Disk: resource.Amount{Total: disk, Free: disk / 10 * 9}}); err != nil {
@@ -292,6 +296,63 @@ func TestARolledBackSizeIsLearnedAnew(t *testing.T) {
 	}
 	if r, v := b.size(t, check); r.MemoryBytes < 2*gib || v.Version != 2 {
 		t.Errorf("learned %+v, %+v", r, v)
+	}
+}
+
+// A step still running when its size is rolled back was held at that size, so
+// what it hit then teaches nothing, below the floor or above it.
+func TestARunGrantedBeforeARollbackTeachesNothing(t *testing.T) {
+	for _, size := range []uint64{gib, 8 * gib} {
+		b := newBroker(t)
+		in := learned.New{Of: lease.SizeOf(check), Data: lease.Room{MemoryBytes: size, DiskBytes: 5 * gib}, Runs: 12}
+		if n, err := b.values.Put(t.Context(), acme, lease.SizesLoop, []learned.New{in}); err != nil || n != 1 {
+			t.Fatalf("Put = %d, %v", n, err)
+		}
+		l, err := b.leases.Request(t.Context(), b.holder, check, lease.Amounts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, limit, err := b.leases.StartOn(t.Context(), acme, "big", l.ID, ""); err != nil || limit.MemoryBytes != size {
+			t.Fatalf("StartOn = %+v, %v; want the learned size", limit, err)
+		}
+		b.now = b.now.Add(time.Second)
+		admin := role.NewIdentity("root@example.test", role.LevelD, role.Admin)
+		if err := b.values.RollBack(t.Context(), admin, acme, lease.SizesLoop, lease.SizeOf(check), 1); err != nil {
+			t.Fatal(err)
+		}
+		b.now = b.now.Add(time.Second)
+		if err := b.leases.MeasuredUse(t.Context(), acme, "big", l.ID, size); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.leases.Release(t.Context(), b.holder, l.ID, lease.Amounts{}, lease.Change{}); err != nil {
+			t.Fatal(err)
+		}
+		if n := b.learn(t); n != 0 {
+			r, v := b.size(t, check)
+			t.Errorf("the run at %d GiB put %+v in force: %q", size/gib, r, v.Why)
+		}
+	}
+}
+
+// While few runs count, one that hit its cap only raises the size: above the
+// one in force, and with its disk as it is.
+func TestAFewRunsOnlyRaise(t *testing.T) {
+	b := newBroker(t)
+	in := lease.Room{MemoryBytes: 8 * gib, DiskBytes: 9 * gib}
+	if n, err := b.values.Put(t.Context(), acme, lease.SizesLoop, []learned.New{{Of: lease.SizeOf(check), Data: in, Runs: 12}}); err != nil || n != 1 {
+		t.Fatalf("Put = %d, %v", n, err)
+	}
+	b.leases, b.fixed = b.fixed, b.leases
+	if limit := b.run(t, check, 100*gib, 0); limit != 4*gib || b.learn(t) != 0 {
+		r, _ := b.size(t, check)
+		t.Errorf("a hit at the floor's cap of %d put %+v in force", limit, r)
+	}
+	b.leases = b.fixed
+	if limit := b.run(t, check, 100*gib, 0); limit != 8*gib || b.learn(t) != 1 {
+		t.Errorf("a hit at the learned cap, %d, raised nothing", limit)
+	}
+	if r, _ := b.size(t, check); r != (lease.Room{MemoryBytes: 12 * gib, DiskBytes: 9 * gib}) {
+		t.Errorf("raised to %+v", r)
 	}
 }
 

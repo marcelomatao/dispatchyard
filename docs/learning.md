@@ -17,7 +17,8 @@ and disk the step needs.
 - **After that**, the size is the 95th percentile of the last 50 runs plus a
   margin: 42% after 10 runs, down to 24% after 50.
 - **A run that reaches its cap** raises the size to one and a half times that cap,
-  even if it is the first run. The raise stays for at least 10 runs.
+  even if it is the first run. The raise stays for at least 10 runs. Before 10
+  runs were measured, such a run only ever raises the size in force.
 - **The limits are fixed.** Memory stays between an eighth of the kind's floor and
   `estimate_times` times the floor. Disk is never less than the floor.
 - **A raise stops at what your machines can give.** That is what the machine with
@@ -49,4 +50,4 @@ keeps the room it was granted with, whatever is learned while it runs.
 
 An admin can put any learned value back to the version before it, and further back,
 until nothing is learned and the floor applies again. The broker then learns that
-value anew, only from runs after the rollback.
+value anew, only from runs granted after the rollback.
