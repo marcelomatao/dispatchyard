@@ -6,6 +6,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -29,6 +31,11 @@ func TestParseChannels(t *testing.T) {
 		"C0123ABCD,C0456EFGH", "acme=C0123ABCD=C0456EFGH"} {
 		if got, err := parseChannels(v); err == nil {
 			t.Errorf("parseChannels(%q) = %v, want an error", v, got)
+		}
+	}
+	for _, c := range []string{"*", "Acme", "acme globex"} {
+		if _, err := parseChannels("acme=C0123ABCD, " + c + "=C0456EFGH"); err == nil || !strings.Contains(err.Error(), strconv.Quote(c)) {
+			t.Errorf("customer %q: %v, want an error that names it", c, err)
 		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -65,12 +66,13 @@ type managerBroker struct {
 	clock       *fakeClock
 	store       eventlog.Store
 	keys        *answer.Keys
+	sealed      *sealing.Keyring
 	delegations *delegation.Service
 }
 
 func newManagerBroker(t *testing.T) *managerBroker {
 	t.Helper()
-	store, clock := memory.New(), &fakeClock{now: t0}
+	store, clock, sealed := memory.New(), &fakeClock{now: t0}, testKeys(t)
 	seed := sha256.Sum256([]byte("test answer key"))
 	signer, err := answer.NewSigner(seed[:])
 	if err != nil {
@@ -83,9 +85,9 @@ func newManagerBroker(t *testing.T) *managerBroker {
 	b := &managerBroker{
 		ts: newToolSet(ServerOptions{
 			Log: store, Clock: clock.Now, HeartbeatEvery: 10 * time.Second, MissedBeats: 3,
-			Keys: testKeys(t), Signer: signer, AnswerWait: time.Second,
+			Keys: sealed, Signer: signer, AnswerWait: time.Second,
 		}),
-		clock: clock, store: store, keys: trusted,
+		clock: clock, store: store, keys: trusted, sealed: sealed,
 		delegations: delegation.NewService(store, delegation.Options{Clock: clock.Now,
 			Registered: func(c eventlog.CustomerID, name string) bool {
 				return slices.Contains(answerToolAgents[c], name)
@@ -253,6 +255,19 @@ func TestAnswerToolRefuses(t *testing.T) {
 		answerIn{BlockerID: "blk_nope", Option: "yes", Reason: "r"})
 	if strings.ReplaceAll(other.Error(), globexBlocker, "X") != strings.ReplaceAll(missing.Error(), "blk_nope", "X") {
 		t.Errorf("another customer's blocker: %q; a missing one: %q", other, missing)
+	}
+}
+
+// A blocker whose text was removed takes no answer, and the tool says so.
+func TestAnswerToolRemovedText(t *testing.T) {
+	b := newManagerBroker(t)
+	id := b.raise(t, buildBot, "C")
+	if err := b.sealed.RemoveRecord(t.Context(), buildBot.Customer, id); err != nil {
+		t.Fatal(err)
+	}
+	_, err := callWithToken(t, b.ts.answer(), releaseManager, tokenOf(releaseManager), answerIn{BlockerID: id, Option: "yes", Reason: "r"})
+	if err == nil || !strings.Contains(err.Error(), "was removed for good: it takes no answer") {
+		t.Errorf("answer: %v", err)
 	}
 }
 

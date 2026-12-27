@@ -77,6 +77,23 @@ func ReversedOf(e eventlog.Event) (Reversed, error) {
 	return *d.Reverses, nil
 }
 
+// GivenBy returns the blocker and the answerer of the answer that e, a
+// RecordedType or ReversedType event, records, which are in clear.
+func GivenBy(e eventlog.Event) (blockerID string, by Answerer, err error) {
+	var d recordedData
+	if e.Type != RecordedType && e.Type != ReversedType || e.SchemaVersion != recordedVersion {
+		return "", Answerer{}, malformedf("event type %q version %d", e.Type, e.SchemaVersion)
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil || d.BlockerID != e.Subject {
+		return "", Answerer{}, malformedf("the data does not decode or names another blocker")
+	}
+	a := Answer{By: Answerer{Name: d.AnsweredBy}}
+	if err := parseToken(d.Signature, &a); err != nil {
+		return "", Answerer{}, err
+	}
+	return d.BlockerID, a.By, nil
+}
+
 // sealedAnswer is what may hold anything the answerer or the agent wrote.
 type sealedAnswer struct {
 	Option string `json:"option,omitempty"`

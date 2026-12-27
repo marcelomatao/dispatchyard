@@ -175,7 +175,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 			}
 		}
 		if x := e.GetExited(); x != nil && x.GetPeakMemoryBytes() > 0 {
-			// The runner's measure, as a node agent's would be.
+			// The runner's measure, which may count file caches.
 			if err := s.leases.Measured(context.WithoutCancel(ctx), h.Customer, l.Machine, id, x.GetPeakMemoryBytes()); err != nil &&
 				!errors.Is(err, lease.ErrMove) {
 				// The step ended all the same: say so.
@@ -187,7 +187,7 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 			if x.GetCode() != 0 {
 				outcome = lease.Failed
 			}
-			if err := s.leases.OutcomeOn(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, outcome); err != nil && !errors.Is(err, lease.ErrMove) {
+			if err := s.leases.OutcomeOn(context.WithoutCancel(ctx), h.Customer, r.Name, l.Machine, id, outcome); err != nil {
 				s.log.WarnContext(ctx, "steprun: record how a step went", "lease_id", id, "err", err)
 			}
 		}

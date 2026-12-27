@@ -200,6 +200,8 @@ func Run(ctx context.Context, cfg Config) error {
 		here := cfg.Sessions.here(cfg.Machine)
 		stopReports := cfg.Machine.report(ctx, cfg.customer(), cfg.Sessions, log)
 		defer stopReports()
+		stopEraser := cfg.Sessions.startEraser(ctx, backend.Customers, nil, log)
+		defer stopEraser()
 		// The event stream is served on the MCP socket, the one HTTP
 		// listener that knows who is calling: the admin API's
 		// authenticator names its callers by the socket's peer.

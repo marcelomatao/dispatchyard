@@ -242,7 +242,7 @@ func (g *guardedMux) HandleFunc(pattern string, f func(http.ResponseWriter, *htt
 // context, when the groups of the session RequireSignIn found give a role
 // that allows p, and otherwise answers 403. The identity carries the
 // session's sign-in: OpenID Connect, by its issuer and subject, at its
-// auth_time. A request that names a customer is allowed by the roles held for
+// auth_time and until the session ends. A request that names a customer is allowed by the roles held for
 // that customer, and next gets the identity narrowed to it. One that names
 // none is allowed to whoever may for some customer, with the identity as it
 // signed in, which holds only what counts for every customer.
@@ -254,7 +254,7 @@ func requireRole(roles role.Mapping, p role.Permission, next http.Handler) http.
 			return
 		}
 		id := roles.Identity(displayName(s), s.Groups).WithSignIn(role.SignIn{
-			Method: role.SignInOIDC, Issuer: s.Issuer, Subject: s.Subject, At: s.AuthTime,
+			Method: role.SignInOIDC, Issuer: s.Issuer, Subject: s.Subject, At: s.AuthTime, Expires: s.ExpiresAt,
 		})
 		id, allowed := narrowed(r, id, p)
 		if !allowed {

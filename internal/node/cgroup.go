@@ -108,11 +108,12 @@ func (g *cgroups) capped() map[string]string {
 }
 
 // waitEmpty returns once no process is left in the cgroup dir, or ctx is
-// done.
-func waitEmpty(ctx context.Context, dir string) error {
+// done. It calls look each time before it looks.
+func waitEmpty(ctx context.Context, dir string, look func()) error {
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
 	for {
+		look()
 		b, err := os.ReadFile(filepath.Join(dir, "cgroup.events")) //nolint:gosec // the agent's own cgroup
 		if err != nil {
 			return err
@@ -128,13 +129,86 @@ func waitEmpty(ctx context.Context, dir string) error {
 	}
 }
 
-// peak returns the most memory the cgroup dir's processes used, in bytes.
+// stepPeak follows the most memory that the step in the cgroup dir uses.
+type stepPeak struct {
+	dir string
+	// whole is whether the step was followed since it started.
+	whole bool
+	// use is the most seen that memoryUse gave in looks readings, and
+	// kernel the most the kernel counted, file caches included.
+	use, kernel uint64
+	looks       int
+}
+
+// minLooks is how many readings it takes to know what a step used: the most
+// of fewer may be far below what it reached in between.
+const minLooks = 5
+
+// look measures the step once more. Its error is that of the kernel's count.
+func (s *stepPeak) look() error {
+	if n, err := memoryUse(s.dir); err == nil {
+		s.use = max(s.use, n)
+		s.looks++
+	}
+	n, err := peak(s.dir)
+	s.kernel = max(s.kernel, n)
+	return err
+}
+
+// most is the step's peak: the most seen without the caches that can be
+// taken back, or, for a step that was not followed from its start, or for
+// too short a time, the kernel's count, which is never too low.
+func (s *stepPeak) most() Peak {
+	if s.whole && s.use > 0 && s.looks >= minLooks {
+		return Peak{MemoryBytes: s.use, WithoutCaches: true}
+	}
+	return Peak{MemoryBytes: s.kernel}
+}
+
+// peak returns the most memory the cgroup dir's processes used, in bytes,
+// file caches included.
 func peak(dir string) (uint64, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "memory.peak")) //nolint:gosec // the agent's own cgroup
 	if err != nil {
 		return 0, fmt.Errorf("node: read the step's peak (memory.peak needs Linux 5.19): %w", err)
 	}
 	return strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+}
+
+// memoryUse returns the memory the cgroup dir's processes use now, in
+// bytes, without the file pages and the kernel's caches that can be taken
+// back: the machine's available memory counts those as free already.
+func memoryUse(dir string) (uint64, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "memory.current")) //nolint:gosec // the agent's own cgroup
+	if err != nil {
+		return 0, fmt.Errorf("node: read the step's memory: %w", err)
+	}
+	use, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: memory.current", errFormat)
+	}
+	b, err = os.ReadFile(filepath.Join(dir, "memory.stat")) //nolint:gosec // the agent's own cgroup
+	if err != nil {
+		return 0, fmt.Errorf("node: read the step's memory: %w", err)
+	}
+	seen := 0
+	for line := range strings.Lines(string(b)) {
+		name, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch name {
+		case "active_file", "inactive_file", "slab_reclaimable":
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("%w: memory.stat %s", errFormat, name)
+			}
+			use -= min(use, n)
+			seen++
+		}
+	}
+	if seen != 3 {
+		// Not knowing the caches, the use would look too large.
+		return 0, fmt.Errorf("%w: memory.stat has no file pages or no caches", errFormat)
+	}
+	return use, nil
 }
 
 func write(path, v string) error {

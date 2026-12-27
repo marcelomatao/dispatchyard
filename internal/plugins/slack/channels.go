@@ -2,7 +2,11 @@ package slack
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+
+	"github.com/marcelomatao/dispatchyard/internal/customer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // errChannel says how the grant channel is written.
@@ -21,15 +25,19 @@ func parseChannels(v string) (channels, error) {
 	out := channels{}
 	for pair := range strings.SplitSeq(v, ",") {
 		pair = strings.TrimSpace(pair)
-		customer, id, named := strings.Cut(pair, "=")
+		customerID, id, named := strings.Cut(pair, "=")
 		if !named {
-			customer, id = "", pair
+			customerID, id = "", pair
 		}
-		customer, id = strings.TrimSpace(customer), strings.TrimSpace(id)
-		if _, twice := out[customer]; twice || named && customer == "" || !channelPattern.MatchString(id) {
+		customerID, id = strings.TrimSpace(customerID), strings.TrimSpace(id)
+		if named && customerID != "" && !customer.ValidID(eventlog.CustomerID(customerID)) {
+			return nil, fmt.Errorf("slack: channel names %q, which is not a customer's id: 1 to 63 lower-case "+
+				"letters, digits and hyphens, starting with a letter and not ending with a hyphen", customerID)
+		}
+		if _, twice := out[customerID]; twice || named && customerID == "" || !channelPattern.MatchString(id) {
 			return nil, errChannel
 		}
-		out[customer] = id
+		out[customerID] = id
 	}
 	return out, nil
 }

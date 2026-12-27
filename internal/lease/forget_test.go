@@ -73,7 +73,7 @@ func TestViewForgetsOldReleasedLeases(t *testing.T) {
 
 	// What an older broker still says of a forgotten lease is no fault of
 	// the log; moving one is.
-	applyAll(t, v, []eventlog.Event{outcomeOf(acme, "agent:build-bot", "often-0", Succeeded, at), measured(acme, "builder-1", "often-0", 5, at),
+	applyAll(t, v, []eventlog.Event{outcomeOf(acme, "agent:build-bot", "often-0", Succeeded, at), measured(acme, "builder-1", "often-0", 5, true, at),
 		changeClaimed(acme, "agent:build-bot", "often-0", Change{}, 0, at)})
 	if err := v.Apply(moveEvent("often-0", Granted, at)); err == nil {
 		t.Error("a forgotten lease was granted")
@@ -105,7 +105,7 @@ func TestViewKeepsAStepsMeasuredRuns(t *testing.T) {
 	for i := range keptPerStep {
 		at = at.Add(time.Second)
 		id := "measured-" + strconv.Itoa(i)
-		applyAll(t, v, append(path(id, Running), measured(acme, "builder-1", id, 5, at), moveEvent(id, Released, at)))
+		applyAll(t, v, append(path(id, Running), measured(acme, "builder-1", id, 5, true, at), moveEvent(id, Released, at)))
 	}
 	for i := range 3 * (keptLatest + keptSlack) {
 		at = at.Add(time.Second)

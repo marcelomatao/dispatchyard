@@ -435,6 +435,25 @@ func TestLiveStreamsAreBoundedAndClose(t *testing.T) {
 	}
 }
 
+// A live page's stream ends with the person's session.
+func TestALiveStreamEndsWithTheSession(t *testing.T) {
+	w := newWorld(t)
+	who := aViewerNow
+	who.session.ExpiresAt = boardNow.Add(3 * time.Minute)
+	lives := make(chan time.Duration, 1)
+	lb := startLive(t, w, who, EventsOptions{
+		now: func() time.Time { return boardNow },
+		timer: func(d time.Duration) (<-chan time.Time, func()) {
+			lives <- d
+			return nil, func() {}
+		},
+	})
+	lb.open(t, "/board/live?customer=local&view=events", "").next(t)
+	if got := <-lives; got != 3*time.Minute {
+		t.Errorf("the stream goes on for %v, want the session's three minutes", got)
+	}
+}
+
 // The machines page shows a machine's new report as it is recorded.
 func TestLiveMachinesFollowTheLog(t *testing.T) {
 	w := newWorld(t)

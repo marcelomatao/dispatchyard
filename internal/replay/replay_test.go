@@ -2,11 +2,13 @@ package replay
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/replay/replaytest"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
@@ -64,13 +66,38 @@ func TestReplay(t *testing.T) {
 	for _, c := range r.Changes {
 		if c.Class == "test" {
 			found = true
-			if c.Repo != "shop" || c.Claimed != 400 || c.Marked < 8 || c.MarkedFailed != 1 || c.OthersFailed > 0.01 || c.Pairs != 399 || math.Abs(c.Memory) > 0.15 {
+			if c.Repo != "shop" || c.Claimed != 400 || c.Marked < 8 || c.MarkedFailed != 1 || c.OthersFailed > 0.01 || c.Pairs != 398 || math.Abs(c.Memory) > 0.15 {
 				t.Errorf("changes: %+v", c)
 			}
 		}
 	}
 	if !found {
 		t.Errorf("no changes of tests: %+v", r.Changes)
+	}
+}
+
+// The time of a run that failed, or that only its agent said had ended,
+// tells nothing of a machine; the run counts for the share that failed.
+func TestPlacesCountTheTimeThatTellsSomething(t *testing.T) {
+	r, at := &run{judged: map[string]judged{}}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	var leases []lease.Lease
+	add := func(machine string, took time.Duration, seen bool, outcome string) {
+		l := lease.Lease{ID: fmt.Sprint(len(leases)), Machine: machine, Step: lease.Step{Kind: "test", Repo: "r", Command: "c"},
+			StartedAt: at, EndedAt: at.Add(took), Outcome: outcome}
+		if seen {
+			l.EndSeenAt = l.EndedAt
+		}
+		leases = append(leases, l)
+		r.judged[l.ID] = judged{fixed: lease.Would{Machine: "broken"}, learned: lease.Would{Machine: "works"}}
+	}
+	for range 5 {
+		add("works", time.Minute, true, lease.Succeeded)
+		add("works", time.Second, false, lease.Succeeded)
+		add("broken", time.Second, true, lease.Failed)
+	}
+	want := Places{Kind: "test", Fixed: PlacesSide{Runs: 5, Failed: 1}, Learned: PlacesSide{Runs: 10, Timed: 5, Slowness: 1}}
+	if got := r.places(leases); len(got) != 1 || got[0] != want {
+		t.Errorf("places: %+v, want %+v", got, want)
 	}
 }
 

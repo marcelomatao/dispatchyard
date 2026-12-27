@@ -44,8 +44,11 @@ func TestLoadMachineClusters(t *testing.T) {
 		"another key":    {writeFile(t, `{"Clusters": []}`), "unknown key"},
 		"an unknown key": {file(func(e map[string]string) { e["trust"] = "all" }), "unknown key"},
 		"no customer":    {file(func(e map[string]string) { delete(e, "customer") }), "customer is not set"},
-		"no audience":    {file(func(e map[string]string) { delete(e, "audience") }), "audience"},
-		"no keys file":   {file(func(e map[string]string) { e["keys_file"] = "/nonexistent" }), "keys_file"},
+		"a customer in upper case": {
+			file(func(e map[string]string) { e["customer"] = "Acme" }), `cluster 1: customer "Acme" is not a customer's id`,
+		},
+		"no audience":  {file(func(e map[string]string) { delete(e, "audience") }), "audience"},
+		"no keys file": {file(func(e map[string]string) { e["keys_file"] = "/nonexistent" }), "keys_file"},
 	} {
 		if v, err := LoadMachineClusters(tt.path); v != nil || !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tt.why) {
 			t.Errorf("%s: %v, %v; want ErrInvalid with %q", name, v, err, tt.why)

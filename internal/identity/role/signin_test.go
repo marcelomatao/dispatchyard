@@ -11,7 +11,7 @@ func TestIdentityCarriesItsSignIn(t *testing.T) {
 		t.Error("a new identity has a sign-in")
 	}
 	at := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
-	in := SignIn{Method: SignInOIDC, Issuer: "https://idp.example.test", Subject: "u1", At: at}
+	in := SignIn{Method: SignInOIDC, Issuer: "https://idp.example.test", Subject: "u1", At: at, Expires: at.Add(time.Hour)}
 	got, ok := id.WithSignIn(in).SignIn()
 	if !ok || got != in {
 		t.Errorf("SignIn() = %+v, %v, want %+v", got, ok, in)

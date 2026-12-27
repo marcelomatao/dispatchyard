@@ -467,6 +467,61 @@ func TestEventsOutlivesTheServerTimeouts(t *testing.T) {
 	}
 }
 
+// A stream goes on for MaxAge, or until its caller's sign-in ends when that
+// is sooner, and one opened again after the last id goes on from there.
+func TestEventsEndAndGoOnFromTheLastID(t *testing.T) {
+	now := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	until := func(end time.Time) role.Identity {
+		return viewer.WithSignIn(role.SignIn{Method: role.SignInOIDC, Issuer: "https://idp.example.test", Subject: "v", Expires: end})
+	}
+	for _, tc := range []struct {
+		name   string
+		caller role.Identity
+		maxAge time.Duration
+		want   time.Duration
+	}{
+		{name: "a sign-in without an end", caller: viewer, want: DefaultMaxAge},
+		{name: "a sign-in that ends later", caller: until(now.Add(time.Hour)), want: DefaultMaxAge},
+		{name: "a sign-in that ends sooner", caller: until(now.Add(5 * time.Minute)), want: 5 * time.Minute},
+		{name: "an age of its own", caller: until(now.Add(time.Hour)), maxAge: time.Minute, want: time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := twoCustomers(t)
+			ends, lives := make(chan time.Time), make(chan time.Duration, 2) // one for each stream opened
+			s := startEvents(t, &tc.caller, EventsOptions{Log: store, Customers: knownCustomers{"acme"}, MaxAge: tc.maxAge,
+				now: func() time.Time { return now },
+				timer: func(d time.Duration) (<-chan time.Time, func()) {
+					lives <- d
+					return ends, func() {}
+				}})
+			st := s.open(t, "", "")
+			last := st.next(t).id
+			if got := <-lives; got != tc.want {
+				t.Errorf("the stream goes on for %v, want %v", got, tc.want)
+			}
+			select {
+			case ends <- now:
+			case <-time.After(failsafe):
+				t.Fatal("the stream does not wait for its end")
+			}
+			select {
+			case m, ok := <-st.msgs:
+				if ok {
+					t.Fatalf("a message at the end: %+v", m)
+				}
+			case <-time.After(failsafe):
+				t.Fatal("the stream goes on")
+			}
+			appendEvents(t, store, "acme", blocker.RaisedType)
+			st = s.open(t, "", last)
+			st.next(t)
+			if ce, _ := st.event(t); placeOf(ce) != "acme:5" {
+				t.Errorf("after opening it again: %v, want the event in between", ce)
+			}
+		})
+	}
+}
+
 // statusOf requests the stream of h and returns its status; a stream let
 // through ends at once.
 func statusOf(t *testing.T, h http.Handler) int {

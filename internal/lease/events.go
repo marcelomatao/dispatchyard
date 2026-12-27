@@ -50,13 +50,18 @@ const (
 	// unknown. "over_usual" is the lines that 95% of its class's changes
 	// stay within, when this one is far above what is usual.
 	TypeChangeClaimed = "dev.dispatchyard.lease.change_claimed"
-	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes"}, the most
-	// memory the step used, as the node agent of the machine the lease
-	// holds measured it, once the step ended.
+	// TypeMeasured: {"lease_id", "machine", "peak_memory_bytes",
+	// "without_caches"}, the most memory the step used, as the node agent of
+	// the machine the lease holds, or the runner that ran it there, measured
+	// it, once the step ended. With "without_caches" it is the most that was
+	// seen while the step ran, less the file caches the kernel can take
+	// back; without it, it may count those too, which fill whatever room a
+	// step has.
 	TypeMeasured = "dev.dispatchyard.lease.measured"
 	// TypeOutcome: {"lease_id", "outcome"}, whether the step did what it was
 	// for, "succeeded" or "failed": by the runner that ran it, from its
-	// exit code, or else as its agent claims.
+	// exit code, or as its agent claims. A lease takes one of each, the
+	// agent's only before the runner's, which then takes its place.
 	TypeOutcome = "dev.dispatchyard.lease.outcome"
 	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
 	// running lease's step runs in on its machine, by the uid the cluster
@@ -90,6 +95,9 @@ const (
 	source = "/leases"
 	// brokerActor is the actor of the moves the broker makes by itself.
 	brokerActor = "broker"
+	// runnerActor is what the actor of a runner's events starts with; its
+	// name follows.
+	runnerActor = "runner:"
 )
 
 // Step is the step a lease is for.
@@ -248,6 +256,7 @@ type measuredData struct {
 	LeaseID         string `json:"lease_id"`
 	Machine         string `json:"machine"`
 	PeakMemoryBytes uint64 `json:"peak_memory_bytes"`
+	WithoutCaches   bool   `json:"without_caches,omitempty"`
 }
 
 type placedData struct {
@@ -263,12 +272,12 @@ func placed(c eventlog.CustomerID, runner, machine, id string, pod Pod, at time.
 	if d.Node == machine {
 		d.Node = ""
 	}
-	return newEvent(c, "runner:"+runner, TypePlaced, id, at, d)
+	return newEvent(c, runnerActor+runner, TypePlaced, id, at, d)
 }
 
-func measured(c eventlog.CustomerID, machine, id string, peak uint64, at time.Time) eventlog.Event {
+func measured(c eventlog.CustomerID, machine, id string, peak uint64, withoutCaches bool, at time.Time) eventlog.Event {
 	return newEvent(c, "machine:"+machine, TypeMeasured, id, at,
-		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak})
+		measuredData{LeaseID: id, Machine: machine, PeakMemoryBytes: peak, WithoutCaches: withoutCaches})
 }
 
 func changeClaimed(c eventlog.CustomerID, actor, id string, ch Change, over uint64, at time.Time) eventlog.Event {
