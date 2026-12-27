@@ -33,13 +33,27 @@ it.
 
 - **Backups of the keys folder** made before the removal still open the text. Delete
   them, and make a new backup.
+- **What you moved.** After a [move](moving.md), the old broker's data folder and the
+  export with its transfer key hold the log and the keys as they were then. Delete them.
+- **Copies in other records.** Each record is removed by itself, and another may repeat
+  what it said:
+  - the answers a rule gave hold its reason, each in its own blocker;
+  - a rule proposed from the answers to a blocker holds its options and the answer;
+  - an older or newer version of the notes may hold the same sentences;
+  - an answer, a rule or a note may repeat in other words what someone read elsewhere.
+
+  `log remove` ends with the ids of the records of the first three kinds. Read them, and
+  remove those that should go too. The last kind only a person can find.
 - **What left the broker**, such as a blocker posted to Slack or a question sent to a
   model's provider.
 - **What the log keeps in the clear:** the names of agents, their owners and the people
   who answered, repositories, the commands of steps, kinds of blocker and all times. Keep
   personal data out of commands and names.
-- **The signature of an answer.** Someone who guesses the whole question and the whole
-  answer exactly could check the guess against it.
+- **The signature of an answer**, which the log keeps with a hash of the blocker. Neither
+  can be turned back into text, but someone with the log and the broker's public key can
+  check a guess. A guess at the answer alone is enough for the signature, so an answer
+  that was one of a few options can be found. For the hash, a guess must be right in every
+  word of the blocker: its question, what it holds up, its options and its evidence.
 - **A customer whose key an early build made**, before records had keys of their own.
   For such a customer only `--everything` works.
 

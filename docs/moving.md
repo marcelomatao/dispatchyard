@@ -54,12 +54,13 @@ The log then goes on in the cluster, after an event that says where it came from
 
 - **The key goes in last.** An import that fails leaves no events, and no key either
   unless it failed at its very end. If a newer export is then refused because the
-  customer has another key here, import the first file.
+  customer has another key here, import the first file, and then
+  [remove](removing.md) again what was removed since.
 - **Finish open work first.** Agents' sessions do not move with their processes. In
   the cluster the broker marks them stale and takes back what they held.
 - **Answers given before the move** are signed with the old broker's key. Let agents
   collect them before you stop it: afterwards they trust the cluster's key.
 - **Old checkpoints** stay with the old broker. The export checked the log against
   them, and the cluster signs its own from then on.
-- **A customer whose key was destroyed** moves without it, and gets no new one. Records that were
-  removed stay removed.
+- **A customer whose key was destroyed** moves without it, and gets no new one. Records
+  that were removed stay removed.
