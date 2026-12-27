@@ -200,6 +200,9 @@ func TestNotesPage(t *testing.T) {
 		if form := p.byID("notes") != nil && len(p.all("textarea")) == 1; form != (name == "operator") {
 			t.Errorf("the form is shown to a %s: %v", name, form)
 		}
+		if !strings.Contains(p.text(), "nothing confidential belongs in them") {
+			t.Errorf("a %s is not told what to keep out of the notes", name)
+		}
 	}
 	text := "Retry once.\n</textarea><script>alert(1)</script>"
 	if code := w.post(t, anOperatorNow, notesOfLocal, url.Values{"version": {"0"}, "notes": {text}}); code != http.StatusSeeOther {
