@@ -156,7 +156,8 @@ func newFixture(t *testing.T, change func(*Options)) *fixture {
 	return f
 }
 
-func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...string) string {
+// session is the id of acme's agent who's session, opened the first time.
+func (f *fixture) session(t *testing.T, who string) string {
 	t.Helper()
 	if f.sessions[who] == "" {
 		s, err := agentsession.New(f.store, agentsession.Options{Clock: f.opts.Clock}).Register(t.Context(), agentsession.Agent{Customer: acme, Name: who}, "")
@@ -165,9 +166,14 @@ func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...s
 		}
 		f.sessions[who] = s.ID
 	}
+	return f.sessions[who]
+}
+
+func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...string) string {
+	t.Helper()
 	f.raised++
 	kind, repo := "retry-flaky-test", "acme/shop"
-	r, err := f.raise.Raise(t.Context(), blocker.Caller{Customer: acme, Agent: who}, blocker.Input{SessionID: f.sessions[who], Level: l.String(),
+	r, err := f.raise.Raise(t.Context(), blocker.Caller{Customer: acme, Agent: who}, blocker.Input{SessionID: f.session(t, who), Level: l.String(),
 		Question: fmt.Sprintf("Retry test %d?", f.raised), HoldsUp: "the build", Options: options, Kind: &kind, Repo: &repo,
 		Evidence: []blocker.EvidenceInput{{SeenAt: f.now.Format(time.RFC3339), Text: "it failed once"}}})
 	if err != nil {
@@ -297,9 +303,8 @@ func TestDigestsHoldOneLevel(t *testing.T) {
 // does not fit alone, beside the notes and the rules, is left to people, once.
 func TestDigestsEndAtALength(t *testing.T) {
 	f := newFixture(t, nil)
-	f.raises(t, "bot", blocker.LevelC) // gives bot a session
 	long := func(question string) string {
-		in := blocker.Input{SessionID: f.sessions["bot"], Level: "A", Question: question, HoldsUp: "the build", Options: []string{"yes", "no"}}
+		in := blocker.Input{SessionID: f.session(t, "bot"), Level: "A", Question: question, HoldsUp: "the build", Options: []string{"yes", "no"}}
 		for range 6 {
 			// In JSON, "<" takes six bytes, so the blocker is 140 KB.
 			in.Evidence = append(in.Evidence, blocker.EvidenceInput{SeenAt: f.now.Format(time.RFC3339), Text: strings.Repeat("<", 3900)})
