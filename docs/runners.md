@@ -82,7 +82,8 @@ any step.
   starting the lease, and exec says the program is missing.
 
 The most memory the step used, as the runner reads it, is recorded on
-the lease, as a node agent's reading would be.
+the lease, as a node agent's reading would be, and is taken to count file
+caches the kernel can take back.
 
 ## Signed steps
 

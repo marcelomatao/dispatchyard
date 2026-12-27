@@ -34,12 +34,12 @@ func newPending(agentDir string, log *slog.Logger) (*pending, error) {
 }
 
 // keep saves lease id's peak until it is sent.
-func (p *pending) keep(id string, peak uint64) error {
+func (p *pending) keep(id string, peak Peak) error {
 	name, err := leaseName(id)
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(Peak{MemoryBytes: peak})
+	b, err := json.Marshal(peak)
 	if err != nil {
 		return err
 	}

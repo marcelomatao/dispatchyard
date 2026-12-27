@@ -195,14 +195,18 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				if _, err := keys.RevokeReleased(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: revoke the keys of released model calls", "customer", string(c), "err", err)
 				}
-				if byRule == nil {
+				if proposer == nil {
 					continue
-				}
-				if _, err := byRule.Sweep(ctx, c); err != nil && ctx.Err() == nil {
-					log.WarnContext(ctx, "rules: answer the open blockers they cover", "customer", string(c), "err", err)
 				}
 				if _, err := proposer.Sweep(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "rules: propose from people's answers", "customer", string(c), "err", err)
+				}
+			}
+			// One sweep for all, after the leases of every customer: it
+			// bounds the time that policies take.
+			if byRule != nil {
+				if _, err := byRule.Sweep(ctx, customers...); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "rules: answer the open blockers they cover", "err", err)
 				}
 			}
 		}

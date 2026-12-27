@@ -12,11 +12,21 @@ import (
 
 const learnedOfLocal = "/board/learned?customer=local"
 
+// learnedStep is the step whose size the tests learn: its command has two
+// lines.
+var learnedStep = []string{"test", "acme/shop", "make <b>check</b>\n\tmake \"race\""}
+
+// asSent is a field's value as a browser sends it in a form: with every line
+// break as CR LF.
+func asSent(v string) string {
+	return strings.ReplaceAll(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(v), "\n", "\r\n")
+}
+
 // learn puts version after+1 of a test's size in force for customer local,
 // from runs.
 func (w *world) learn(t *testing.T, after, runs int, gib uint64) {
 	t.Helper()
-	n := learned.New{Of: []string{"test", "acme/shop", "make <b>check</b>"}, Data: lease.Room{MemoryBytes: gib << 30, DiskBytes: 5 << 30},
+	n := learned.New{Of: learnedStep, Data: lease.Room{MemoryBytes: gib << 30, DiskBytes: 5 << 30},
 		Runs: runs, Why: "a reason", After: after}
 	if put, err := w.board.Learned.(*learned.Service).Put(t.Context(), "local", lease.SizesLoop, []learned.New{n}); err != nil || put != 1 {
 		t.Fatalf("Put = %d, %v", put, err)
@@ -47,7 +57,7 @@ func TestLearnedPage(t *testing.T) {
 		if p := w.okPage(t, who, learnedOfLocal); len(elements(p.byID("learned-1"), "form")) != 0 {
 			t.Errorf("%s has a form", name)
 		}
-		form := url.Values{"loop": {"sizes"}, "of": {"test", "acme/shop", "make <b>check</b>"}, "version": {"2"}}
+		form := url.Values{"loop": {"sizes"}, "of": {`["test","acme/shop","make"]`}, "version": {"2"}}
 		if code := w.post(t, who, "/board/learned/rollback?customer=local", form); code != http.StatusForbidden {
 			t.Errorf("%s rolled back: %d", name, code)
 		}
@@ -57,7 +67,7 @@ func TestLearnedPage(t *testing.T) {
 		f := elements(w.okPage(t, anAdminNow, learnedOfLocal).byID("learned-1"), "form")[0]
 		form := url.Values{}
 		for _, in := range elements(f, "input") {
-			form.Add(attr(in, "name"), attr(in, "value"))
+			form.Add(attr(in, "name"), asSent(attr(in, "value")))
 		}
 		if rec := w.serve(t, anAdminNow, http.MethodPost, attr(f, "action"), form, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != learnedOfLocal {
 			t.Fatalf("roll back = %d:\n%s", rec.Code, rec.Body)
@@ -79,7 +89,8 @@ func TestLearnedPage(t *testing.T) {
 
 func TestLearnedPageRefuses(t *testing.T) {
 	w := newWorld(t)
-	for name, form := range map[string]url.Values{"a version that is no number": {"loop": {"sizes"}, "of": {"x"}, "version": {"x"}}, "nothing": nil} {
+	for name, form := range map[string]url.Values{"a version that is no number": {"loop": {"sizes"}, "of": {"x"}, "version": {"x"}},
+		"a key that is no JSON": {"loop": {"sizes"}, "of": {"test"}, "version": {"1"}}, "nothing": nil} {
 		if code := w.post(t, anAdminNow, "/board/learned/rollback?customer=local", form); code != http.StatusConflict {
 			t.Errorf("%s = %d, want 409", name, code)
 		}

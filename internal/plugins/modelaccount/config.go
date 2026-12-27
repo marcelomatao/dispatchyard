@@ -31,6 +31,9 @@ type accountConfig struct {
 	Field string `json:"field"`
 	// Models are the ones the broker may call, as the provider names them.
 	Models []string `json:"models"`
+	// Agents says that agents' model calls may use it too, with keys that
+	// the vault plugin has under the same name.
+	Agents bool `json:"agents"`
 	// Address is used in place of the provider's own, such as a proxy's:
 	// https, or http on a loopback address.
 	Address string `json:"address"`
@@ -89,7 +92,7 @@ func newAccount(id string, c accountConfig, keys *openbao.Keys) (*account, error
 		field = "value"
 	}
 	return &account{
-		customer: customer, name: name, provider: c.Provider, api: p, base: base, models: c.Models,
+		customer: customer, name: name, provider: c.Provider, api: p, base: base, models: c.Models, agents: c.Agents,
 		key: keySource{keys: keys, path: c.Key, field: field},
 	}, nil
 }
