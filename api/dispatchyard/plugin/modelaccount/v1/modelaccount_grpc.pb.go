@@ -39,8 +39,14 @@ type ModelAccountClient interface {
 	// account the plugin does not have, or not for that customer;
 	// PERMISSION_DENIED a model the account may not call, or a call that the
 	// provider does not allow; RESOURCE_EXHAUSTED the provider's quota, or a
-	// spending limit; UNAVAILABLE a provider or vault that did not
-	// answer; and FAILED_PRECONDITION a key the provider refused.
+	// spending limit; FAILED_PRECONDITION a key the provider refused; and
+	// UNAVAILABLE a vault or provider that was not reached, or one that says it
+	// failed. None of those should have cost anything. DEADLINE_EXCEEDED,
+	// CANCELLED and UNKNOWN are calls with no answer, or one that cannot be
+	// read, after the request may have been sent: the provider may have made
+	// them, and they may have cost as much as one that is done. A plugin gives
+	// a call more time the larger max_output_tokens is, and no more than ten
+	// minutes.
 	Complete(ctx context.Context, in *CompleteRequest, opts ...grpc.CallOption) (*CompleteResponse, error)
 	// ListAccounts lists every account the plugin has, and their quotas as
 	// last known. A provider that only says so beside an answer is known from
@@ -86,8 +92,14 @@ type ModelAccountServer interface {
 	// account the plugin does not have, or not for that customer;
 	// PERMISSION_DENIED a model the account may not call, or a call that the
 	// provider does not allow; RESOURCE_EXHAUSTED the provider's quota, or a
-	// spending limit; UNAVAILABLE a provider or vault that did not
-	// answer; and FAILED_PRECONDITION a key the provider refused.
+	// spending limit; FAILED_PRECONDITION a key the provider refused; and
+	// UNAVAILABLE a vault or provider that was not reached, or one that says it
+	// failed. None of those should have cost anything. DEADLINE_EXCEEDED,
+	// CANCELLED and UNKNOWN are calls with no answer, or one that cannot be
+	// read, after the request may have been sent: the provider may have made
+	// them, and they may have cost as much as one that is done. A plugin gives
+	// a call more time the larger max_output_tokens is, and no more than ten
+	// minutes.
 	Complete(context.Context, *CompleteRequest) (*CompleteResponse, error)
 	// ListAccounts lists every account the plugin has, and their quotas as
 	// last known. A provider that only says so beside an answer is known from

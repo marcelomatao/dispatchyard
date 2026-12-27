@@ -13,8 +13,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -125,7 +127,7 @@ func (p *Accounts) Complete(ctx context.Context, r *modelaccountv1.CompleteReque
 	}
 	out, err := a.api.read(b)
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "modelaccount: %s gave an answer that cannot be read: %v", a.provider, err)
+		return nil, status.Errorf(codes.Unknown, "modelaccount: %s gave an answer that cannot be read: %v", a.provider, err)
 	}
 	return &modelaccountv1.CompleteResponse{
 		Outcome: map[outcome]modelaccountv1.CompleteResponse_Outcome{
@@ -175,9 +177,12 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 	}
 	badKey := false
 	defer func() { a.key.done(ctx, key, badKey) }()
+	// From when it has a connection, the request may have been sent.
+	var sent atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent.Store(true) }}
 	// The host is the provider's, or one an admin granted, and the path the
 	// plugin's own.
-	req, err := http.NewRequestWithContext(ctx, method, a.base.JoinPath(path).String(), bytes.NewReader(body)) //nolint:gosec // see above
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), method, a.base.JoinPath(path).String(), bytes.NewReader(body)) //nolint:gosec // see above
 	if err != nil {
 		return nil, status.Error(codes.Internal, "modelaccount: the request cannot be made")
 	}
@@ -185,12 +190,12 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.http.Do(req) //nolint:gosec // see above
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "modelaccount: call %s: %v", a.provider, err)
+		return nil, status.Errorf(lostCode(ctx, sent.Load()), "modelaccount: call %s: %v", a.provider, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "modelaccount: read the answer of %s: %v", a.provider, err)
+		return nil, status.Errorf(lostCode(ctx, sent.Load()), "modelaccount: read the answer of %s: %v", a.provider, err)
 	}
 	a.learn(a.api.quotas(resp.Header, p.clock()))
 	if resp.StatusCode == http.StatusOK && len(b) <= maxAnswer {
@@ -198,6 +203,8 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 	}
 	code := codes.InvalidArgument
 	switch s := resp.StatusCode; {
+	case s == http.StatusOK: // longer than any answer should be
+		code = codes.Unknown
 	case s == http.StatusUnauthorized:
 		badKey = true
 		code = codes.FailedPrecondition
@@ -210,6 +217,19 @@ func (p *Accounts) do(ctx context.Context, a *account, method, path string, body
 		code = codes.Unavailable
 	}
 	return nil, status.Errorf(code, "modelaccount: %s answered %d%s", a.provider, resp.StatusCode, errorKind(b))
+}
+
+// lostCode is the code of a call whose answer did not come: UNAVAILABLE only
+// when the request was surely not sent, or else the provider may have made
+// the call and counted it.
+func lostCode(ctx context.Context, sent bool) codes.Code {
+	switch {
+	case !sent:
+		return codes.Unavailable
+	case ctx.Err() != nil:
+		return status.FromContextError(ctx.Err()).Code()
+	}
+	return codes.Unknown
 }
 
 // overSpendLimit reports whether api answered with status and b because the

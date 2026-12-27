@@ -1,6 +1,7 @@
 package modelaccount
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -167,9 +168,57 @@ func TestCompleteErrors(t *testing.T) {
 		for account, model := range map[string]string{"claude": "claude-small", "gpt": "gpt-small", "router": "acme/small"} {
 			p, f, _ := newPlugin(t)
 			f.Answers(func(fakes.Request) fakes.Answer { return fakes.Answer{Body: body} })
-			if out, err := p.Complete(t.Context(), request(account, model)); status.Code(err) != codes.Unavailable {
+			if out, err := p.Complete(t.Context(), request(account, model)); status.Code(err) != codes.Unknown {
 				t.Errorf("%s, an answer that is %s: %v, %v", account, name, out, err)
 			}
+		}
+	}
+}
+
+// A call whose answer did not come says whether the provider may have made
+// it: UNAVAILABLE is only for one that was never sent.
+func TestCompleteWithNoAnswer(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	arrived, hang := make(chan struct{}), make(chan struct{})
+	defer close(hang)
+	f.Answers(func(fakes.Request) fakes.Answer { arrived <- struct{}{}; <-hang; return fakes.Answer{} })
+	for want, end := range map[codes.Code]func(cancel func()){
+		codes.Canceled: func(cancel func()) { cancel() },
+		codes.Unknown:  func(func()) { f.OpenAI.CloseClientConnections() },
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		got := make(chan error)
+		go func() { _, err := p.Complete(ctx, request("gpt", "gpt-small")); got <- err }()
+		<-arrived
+		end(cancel)
+		if err := <-got; status.Code(err) != want {
+			t.Errorf("%v, want %v", err, want)
+		}
+		cancel()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	go func() { <-arrived }()
+	if _, err := p.Complete(ctx, request("gpt", "gpt-small")); status.Code(err) != codes.DeadlineExceeded {
+		t.Errorf("a call that took too long: %v", err)
+	}
+
+	p, f, _ = newPlugin(t)
+	f.OpenAI.Close()
+	if _, err := p.Complete(t.Context(), request("gpt", "gpt-small")); status.Code(err) != codes.Unavailable {
+		t.Errorf("a provider that cannot be reached: %v", err)
+	}
+	f.Bao.Close()
+	if _, err := p.Complete(t.Context(), request("router", "acme/small")); status.Code(err) != codes.Unavailable {
+		t.Errorf("a vault that cannot be reached: %v", err)
+	}
+}
+
+// How long a call may take grows with what it may write.
+func TestCallTime(t *testing.T) {
+	for tokens, want := range map[uint32]time.Duration{1000: 75 * time.Second, maxOutTokens: 9 * time.Minute} {
+		if got := callTime(tokens); got != want {
+			t.Errorf("%d tokens may take %v, want %v", tokens, got, want)
 		}
 	}
 }
