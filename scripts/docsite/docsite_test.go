@@ -96,6 +96,21 @@ func TestRender(t *testing.T) {
 	}
 }
 
+// A link is http, https or mailto, a file or a heading; any other stops the
+// build.
+func TestOnlySomeKindsOfLinkAreTaken(t *testing.T) {
+	for to, want := range map[string]struct{ out, bad bool }{
+		"https://example.com/a?b=c#d": {out: true}, "http://127.0.0.1:8080": {out: true}, "HTTPS://example.com": {out: true}, "mailto:a@example.com": {out: true},
+		"b.md": {}, "../a/b.md#c": {}, "#c": {},
+		"javascript://example.com/%0ax": {bad: true}, "JavaScript:x": {bad: true}, "data:text/html,x": {bad: true}, "file:///etc": {bad: true}, "ftp://example.com": {bad: true},
+		"//example.com/a": {bad: true}, "https:a": {bad: true}, "java\tscript:x": {bad: true},
+	} {
+		if out, err := outside(to); (err != nil) != want.bad || out != (want.out || want.bad) {
+			t.Errorf("outside(%q) = %v, %v; want %+v", to, out, err, want)
+		}
+	}
+}
+
 // A link that leads nowhere, or to a heading that is not there, stops the
 // build, and so does a page that nobody would find.
 func TestCheckFindsWhatIsWrong(t *testing.T) {
@@ -106,7 +121,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		}
 	}
 	put("docs/README.md", "# Contents\n## All\n- [A](a.md)\n- [Chart](../deploy/helm/README.md)\n- [Security](../SECURITY.md)\n")
-	put("docs/a.md", "# A\n[gone](b.md) [no heading](#nope) [out](../../x.md) [good](#a) [web](https://example.com)")
+	put("docs/a.md", "# A\n[gone](b.md) [no heading](#nope) [out](../../x.md) [good](#a) [web](https://example.com) [odd](javascript://example.com/x)")
 	put("docs/lost.md", "# Lost")
 	put("deploy/helm/README.md", "# Chart")
 	put("SECURITY.md", "# Security")
@@ -114,12 +129,13 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 	if err == nil {
 		t.Fatal("the site was built")
 	}
-	for _, want := range []string{"links to b.md, which is not there", "links to #nope", "links to ../../x.md", "docs/lost.md is not in the contents"} {
+	for _, want := range []string{"links to b.md, which is not there", "links to #nope", "links to ../../x.md", "docs/a.md links to javascript://example.com/x, which is not an http",
+		"docs/lost.md is not in the contents"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%v: lacks %q", err, want)
 		}
 	}
-	if n := strings.Count(err.Error(), "\n") + 1; n != 4 {
-		t.Errorf("%d problems, want 4: %v", n, err)
+	if n := strings.Count(err.Error(), "\n") + 1; n != 5 {
+		t.Errorf("%d problems, want 5: %v", n, err)
 	}
 }

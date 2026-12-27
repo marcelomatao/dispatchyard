@@ -1,7 +1,8 @@
 // Command docsite makes the docs site: every page of docs/ as plain HTML with
 // one stylesheet and no script, so it can be read from a folder, a web server
-// or GitHub Pages alike. It fails on a link that leads nowhere, and on a page
-// that the contents, docs/README.md, leave out.
+// or GitHub Pages alike. It fails on a link that leads nowhere or is not http,
+// https, mailto, a file or a heading, and on a page that the contents,
+// docs/README.md, leave out.
 //
 //	go run ./scripts/docsite -out site      # make the site
 //	go run ./scripts/docsite -reference     # make docs/reference again
@@ -16,6 +17,7 @@ import (
 	"html"
 	"html/template"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -156,10 +158,25 @@ func inSite(name string) bool {
 	return strings.HasPrefix(name, "docs/") || slices.Contains(extra, name)
 }
 
+// outside reports whether a link leads out of the repository, to an http or
+// https address or a mailbox. One with any other scheme, or a host with none,
+// is an error.
+func outside(to string) (bool, error) {
+	u, err := url.Parse(to)
+	switch {
+	case err != nil:
+	case u.Scheme == "" && u.Host == "":
+		return false, nil
+	case u.Scheme == "mailto", (u.Scheme == "http" || u.Scheme == "https") && u.Host != "":
+		return true, nil
+	}
+	return true, errors.New("not an http, https or mailto address, a file or a heading")
+}
+
 // target is the repository's file that a link on page leads to, and the
-// heading there; file is empty for an address on the web.
+// heading there; file is empty for an address outside it.
 func target(page, to string) (file, anchor string) {
-	if strings.Contains(to, "://") || strings.HasPrefix(to, "mailto:") {
+	if out, _ := outside(to); out { // check says what is wrong with it
 		return "", ""
 	}
 	file, anchor, _ = strings.Cut(to, "#")
@@ -200,6 +217,10 @@ func check(root string, pages map[string]doc) error {
 	listed := map[string]bool{contents: true}
 	for name, d := range pages {
 		for _, to := range d.links {
+			if _, err := outside(to); err != nil {
+				wrong = append(wrong, fmt.Errorf("%s links to %s, which is %w", name, to, err))
+				continue
+			}
 			file, anchor := target(name, to)
 			if file == "" {
 				continue
@@ -248,7 +269,7 @@ func nav(d doc, page, up string) string {
 		if html.UnescapeString(to) == sitePath(page) {
 			here = ` aria-current="page"`
 		}
-		if !strings.Contains(to, "://") {
+		if out, _ := outside(html.UnescapeString(to)); !out {
 			to = up + to
 		}
 		fmt.Fprintf(&b, "<li><a href=\"%s\"%s>%s</a></li>\n", to, here, text)
