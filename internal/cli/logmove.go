@@ -33,11 +33,11 @@ both can read everything in the log. Delete the key file once the import is done
 Flags:
 `
 
-const logImportUsage = `usage: dispatchyard log import (--config FILE | --data-dir DIR) --in FILE --key FILE
+const logImportUsage = `usage: dispatchyard log import (--config FILE | --data-dir DIR) --customer ID --in FILE --key FILE
 
 Take in a log that log export wrote, under the same customer id. The customer
-must have no log here yet. The whole file is checked before anything changes, and
-an import that stopped halfway goes on when you run it again.
+must have no log here yet, so import it before anyone uses the id here. The whole
+file is checked before anything changes, and it goes in whole or not at all.
 
 Flags:
 `
@@ -47,7 +47,8 @@ type moveFlags struct {
 	dataDir, config string
 	customer        string
 	file, key       string
-	by, record      string // of log remove
+	by, record      string // of log remove, as confirm and all are
+	confirm         string
 	all             bool
 }
 
@@ -114,7 +115,13 @@ func runLogImport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return moveCommand("log import", logImportUsage, args, stderr, func(fs *flag.FlagSet, fl *moveFlags) {
 		fs.StringVar(&fl.file, "in", "", "the `file` that log export wrote the log to")
 		fs.StringVar(&fl.key, "key", "", "the `file` that log export wrote the transfer key to")
-	}, twoFiles, func(fl moveFlags) error { return fl.take(ctx, stdout, stderr) })
+		fs.StringVar(&fl.customer, "customer", "", "the `id` of the customer whose log it is")
+	}, func(fl moveFlags) string {
+		if bad := twoFiles(fl); bad != "" || fl.customer != "" {
+			return bad
+		}
+		return "name the customer whose log it is with --customer"
+	}, func(fl moveFlags) error { return fl.take(ctx, stdout, stderr) })
 }
 
 // openOld opens a broker that is there already: opening a local broker's
@@ -187,7 +194,7 @@ func (fl moveFlags) take(ctx context.Context, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer closeBroker()
-	about, err := move.Import(ctx, to, transfer, in, time.Now())
+	about, err := move.Import(ctx, to, eventlog.CustomerID(fl.customer), transfer, in, time.Now())
 	if err != nil {
 		return err
 	}

@@ -81,13 +81,17 @@ func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 }
 
 // customerFor returns the customer the flags name, or, over a local socket,
-// the install's own, which its broker lists first.
+// the install's own, which its broker lists first. A broker of an older
+// build has only localCustomer and does not list it to its owner.
 func (c *connFlags) customerFor(ctx context.Context, conn *adminConn) (string, error) {
 	switch {
 	case c.customer != "":
 		return c.customer, nil
 	case conn.local:
 		resp, err := conn.client.ListCustomers(ctx, &adminv1.ListCustomersRequest{PageSize: 1})
+		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unimplemented {
+			return localCustomer, nil
+		}
 		if err != nil {
 			return "", conn.describe(err)
 		}

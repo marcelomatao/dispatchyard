@@ -1,11 +1,15 @@
 package rules_test
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/erase"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
@@ -15,8 +19,8 @@ import (
 func (b *broker) reply(t *testing.T, bl blocker.Blocker, by answer.Answerer, option, text string) {
 	t.Helper()
 	method := answer.OIDC
-	if by.Kind == answer.ManagerAgent {
-		method = answer.AgentToken
+	if by.Kind == answer.Rule {
+		method = answer.ConfirmedRule
 	}
 	if _, err := b.answers.Answer(t.Context(), answer.Given{
 		Customer: bl.Customer, BlockerID: bl.ID, Option: option, Text: text, By: by,
@@ -98,7 +102,7 @@ func TestRepeatedAnswersBecomeAProposal(t *testing.T) {
 // What is not the same answer by people, to the same choice, proposes
 // nothing.
 func TestWhatIsNotARepeatedAnswerProposesNothing(t *testing.T) {
-	lead := answer.Answerer{Kind: answer.ManagerAgent, Name: "lead-bot", Issuer: "acme", Subject: "lead-bot", MaxLevel: blocker.LevelC}
+	rule := answer.Answerer{Kind: answer.Rule, Name: "rule rul_x, version 1", Issuer: "dispatchyard", Subject: "rul_x/1", MaxLevel: blocker.LevelA}
 	upToD := answer.PersonAnswerer(role.NewIdentity("lee@example.com", role.LevelD, role.Operator), "https://id.example.com", "lee")
 	other := func(s string) *string { return &s }
 	each := func(change func(int, *blocker.Input), by answer.Answerer, option, text string) func(*testing.T, *broker) {
@@ -117,11 +121,11 @@ func TestWhatIsNotARepeatedAnswerProposesNothing(t *testing.T) {
 		"answers that change": func(t *testing.T, b *broker) {
 			b.history(t, "acme", "retry", "retry", "stop", "retry", "retry", "stop")
 		},
-		"a manager agent's answers": each(func(_ int, in *blocker.Input) { in.Level = "C" }, lead, "retry", ""),
-		"level B":                   each(func(_ int, in *blocker.Input) { in.Level = "B" }, upToD, "retry", ""),
-		"answers with a text":       each(nil, ana, "retry", "but only once"),
-		"no kind":                   each(func(_ int, in *blocker.Input) { in.Kind = nil }, ana, "retry", ""),
-		"no repository":             each(func(_ int, in *blocker.Input) { in.Repo = nil }, ana, "retry", ""),
+		"answers nobody gave": each(nil, rule, "retry", ""),
+		"level B":             each(func(_ int, in *blocker.Input) { in.Level = "B" }, upToD, "retry", ""),
+		"answers with a text": each(nil, ana, "retry", "but only once"),
+		"no kind":             each(func(_ int, in *blocker.Input) { in.Kind = nil }, ana, "retry", ""),
+		"no repository":       each(func(_ int, in *blocker.Input) { in.Repo = nil }, ana, "retry", ""),
 		"a repository each": each(func(i int, in *blocker.Input) {
 			in.Repo = other("acme/" + string(rune('a'+i)))
 		}, ana, "retry", ""),
@@ -141,7 +145,7 @@ func TestWhatIsNotARepeatedAnswerProposesNothing(t *testing.T) {
 					t.Fatal(ok, err)
 				}
 			}
-			if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+			if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -170,7 +174,7 @@ func TestADecisionAgainstARuleHoldsUntilNewAnswers(t *testing.T) {
 			if err := b.rules.Confirm(t.Context(), operator, "acme", id, 1); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+			if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -227,11 +231,23 @@ func TestRemovedTextProposesNothing(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("the rules: %+v", all)
 	}
-	if err := b.keys.RemoveRecord(t.Context(), "acme", all[0].ID); err != nil {
+	if err := erase.NewService(b.store, b.keys, nil).Record(t.Context(), "ana", "acme", all[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	if all := b.list(t, "acme"); len(all) != 0 {
 		t.Errorf("a removed rule is listed: %+v", all)
+	}
+	// Neither this proposer nor a new one proposes it again from the answers
+	// given before, only from as many given since.
+	for _, answers := range []int{0, 1, 1} {
+		b.history(t, "acme", slices.Repeat([]string{"retry"}, answers)...)
+		sweep(t, p, "acme", 0)
+		sweep(t, rules.NewProposer(b.rules, b.answers), "acme", 0)
+	}
+	b.history(t, "acme", "retry")
+	sweep(t, rules.NewProposer(b.rules, b.answers), "acme", 1)
+	if err := erase.NewService(b.store, b.keys, nil).Record(t.Context(), "ana", "acme", b.list(t, "acme")[0].ID); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{retry}); err != nil {
 		t.Errorf("another in its place: %v", err)
@@ -239,4 +255,146 @@ func TestRemovedTextProposesNothing(t *testing.T) {
 	if all := b.list(t, "acme"); len(all) != 1 {
 		t.Errorf("the rules after: %+v", all)
 	}
+}
+
+// A proposer that runs on forgets the answers to a blocker whose text was
+// removed, and all of them once the customer's were.
+func TestAProposerForgetsRemovedBlockers(t *testing.T) {
+	b := newBroker(t)
+	erased := erase.NewService(b.store, b.keys, nil)
+	p := rules.NewProposer(b.rules, b.answers)
+	for _, c := range []eventlog.CustomerID{"acme", "globex"} {
+		ids := b.history(t, c, "retry", "retry")
+		sweep(t, p, c, 0)
+		if err := erased.Record(t.Context(), "ana", c, ids[0]); err != nil {
+			t.Fatal(err)
+		}
+		b.history(t, c, "retry")
+		sweep(t, p, c, 0)
+		if n := p.Holds(c); n != 2 {
+			t.Errorf("%s: it holds %d answers, want 2", c, n)
+		}
+	}
+	b.history(t, "acme", "retry")
+	sweep(t, p, "acme", 1)
+	if err := erased.Customer(t.Context(), "ana", "globex"); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, p, "globex", 0)
+	if n := p.Holds("globex"); n != 0 {
+		t.Errorf("it holds %d answers of a removed customer", n)
+	}
+}
+
+// A blocker removed between being read and the proposal makes none.
+func TestNoProposalFromABlockerJustRemoved(t *testing.T) {
+	b := newBroker(t)
+	ids := b.history(t, "acme", "retry", "retry", "retry")
+	store := &beforeAppend{Store: b.store, do: func() {
+		if err := erase.NewService(b.store, b.keys, nil).Record(t.Context(), "ana", "acme", ids[2]); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	p := rules.NewProposer(rules.NewService(store, b.keys, rules.Options{Clock: func() time.Time { return now }}), b.answers)
+	sweep(t, p, "acme", 0)
+	if all := b.list(t, "acme"); len(all) != 0 {
+		t.Errorf("proposed: %+v", all)
+	}
+}
+
+// Only blockers of the last 90 days count.
+func TestOldAnswersProposeNothing(t *testing.T) {
+	for days, want := range map[int]int{89: 1, 91: 0} {
+		b := newBroker(t)
+		b.history(t, "acme", "retry", "retry", "retry")
+		later := func() time.Time { return now.AddDate(0, 0, days) }
+		p := rules.NewProposer(rules.NewService(b.store, b.keys, rules.Options{Clock: later}), b.answers)
+		sweep(t, p, "acme", want)
+	}
+}
+
+// A customer with as many rules as it may have gets no more proposed.
+func TestAFullCustomerGetsNoProposal(t *testing.T) {
+	b := newBroker(t)
+	many := make([]rules.Rule, rules.MaxRules)
+	for i := range many {
+		many[i] = retry
+		many[i].Repo = fmt.Sprintf("acme/repo-%d", i)
+	}
+	if _, err := b.rules.Propose(t.Context(), admin, "acme", many); err != nil {
+		t.Fatal(err)
+	}
+	b.history(t, "acme", "retry", "retry", "retry")
+	sweep(t, rules.NewProposer(b.rules, b.answers), "acme", 0)
+}
+
+// hookKeys calls hook before it opens the record that comes after skip others.
+type hookKeys struct {
+	blocker.Keys
+	skip int
+	hook func()
+}
+
+func (k *hookKeys) Decrypt(ctx context.Context, c eventlog.CustomerID, record string, sealed, binding []byte) ([]byte, error) {
+	if k.skip--; k.skip == -1 {
+		k.hook()
+	}
+	return k.Keys.Decrypt(ctx, c, record, sealed, binding)
+}
+
+// An answer overruled while the proposer reads it counts once, as what it
+// says now, whenever that happens.
+func TestAnAnswerOverruledMeanwhileCountsOnce(t *testing.T) {
+	for skip := range 5 { // after the fifth, the proposer has the answer already
+		b := newBroker(t)
+		b.history(t, "acme", "retry", "retry")
+		last := b.raise(t, "acme", nil)
+		b.reply(t, last, ana, "retry", "")
+		keys := &hookKeys{Keys: b.keys, skip: skip, hook: func() { b.overrule(t, last) }}
+		answers := answer.NewService(b.store, keys, b.signer, answer.ServiceOptions{Clock: func() time.Time { return now }})
+		p := rules.NewProposer(b.rules, answers)
+		sweep(t, p, "acme", 0)
+		if keys.skip >= 0 {
+			t.Fatalf("only %d records were opened", skip-keys.skip)
+		}
+		sweep(t, p, "acme", 0)
+		b.history(t, "acme", "stop")
+		sweep(t, p, "acme", 0) // two blockers, not three
+		b.history(t, "acme", "stop")
+		sweep(t, p, "acme", 1)
+		if got := b.list(t, "acme")[0].Waiting.Answers; len(got) != 3 || got[0] != last.ID {
+			t.Errorf("proposed from %v", got)
+		}
+	}
+}
+
+// A blocker whose answer went away and came back is still one blocker.
+func TestAnAnswerThatCameBackCountsOnce(t *testing.T) {
+	b := newBroker(t)
+	p := rules.NewProposer(b.rules, b.answers)
+	first := b.raise(t, "acme", nil)
+	b.reply(t, first, ana, "retry", "")
+	b.history(t, "acme", "retry")
+	sweep(t, p, "acme", 0)
+	b.change(t, first, "stop")
+	b.change(t, first, "retry")
+	sweep(t, p, "acme", 0)
+	b.history(t, "acme", "retry")
+	sweep(t, p, "acme", 1)
+}
+
+// With more answers than one sweep reads, the proposer decides once it has
+// read them all, so an old run that later answers contradict proposes
+// nothing.
+func TestALongHistoryIsReadInParts(t *testing.T) {
+	b := newBroker(t)
+	for i := range 197 {
+		b.history(t, "acme", []string{"stop", "retry"}[i%2])
+	}
+	b.history(t, "acme", "retry", "retry", "retry", "stop")
+	p := rules.NewProposer(b.rules, b.answers)
+	sweep(t, p, "acme", 0)
+	sweep(t, p, "acme", 0)
+	b.history(t, "acme", "retry", "retry", "retry")
+	sweep(t, p, "acme", 1)
 }

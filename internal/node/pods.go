@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,14 +35,25 @@ type podHolder struct {
 	log     *slog.Logger
 	// held are the pods held now, by lease: their cgroup and the most
 	// memory they were seen to use.
-	held map[string]*heldPod
+	held map[string]*stepPeak
+	// listed is whether the brokers' list was read before: a pod new in a
+	// later one just started, unless it is in missed, the leases whose pods
+	// were there in an earlier one and not held then.
+	listed bool
+	missed map[string]bool
 	// refused are the listed leases whose pods run no step, each logged once.
 	refused map[string]bool
+	// dirs are the held pods' cgroups, by lease, as of the last pass, for
+	// the agent's report, which runs beside it.
+	dirs atomic.Pointer[map[string]string]
 }
 
-type heldPod struct {
-	dir  string
-	peak uint64
+// heldDirs are the held pods' cgroups, by lease.
+func (p *podHolder) heldDirs() map[string]string {
+	if d := p.dirs.Load(); d != nil {
+		return *d
+	}
+	return nil
 }
 
 // podsRootOK checks root is a cgroup v2 folder with the memory
@@ -109,6 +121,14 @@ func qosClass(name string) bool {
 // not yet held at its memory, if StepPods says it runs a step, notes each held one's peak so far, and, for
 // a pod gone from the list or from the node, keeps the peak it saw.
 func (p *podHolder) hold(ctx context.Context) {
+	// The held pods are measured first, also while the brokers are out of
+	// reach. One whose cgroup is gone has ended.
+	ended := map[string]bool{}
+	for id, h := range p.held {
+		if err := h.look(); errors.Is(err, os.ErrNotExist) {
+			ended[id] = true
+		}
+	}
 	var pods Pods
 	if err := p.agent.get(ctx, PodsPath, &pods); err != nil {
 		if ctx.Err() == nil {
@@ -120,6 +140,9 @@ func (p *podHolder) hold(ctx context.Context) {
 	var steps map[string]bool // the steps' pods, read once a pass, when one is new
 	for _, l := range pods.Pods {
 		if _, err := leaseName(l.LeaseID); err != nil {
+			continue
+		}
+		if ended[l.LeaseID] {
 			continue
 		}
 		listed[l.LeaseID] = true
@@ -137,13 +160,15 @@ func (p *podHolder) hold(ctx context.Context) {
 				}
 			}
 			if !steps[l.PodUID] {
+				p.missed[l.LeaseID] = true
 				if len(steps) > 0 && !p.refused[l.LeaseID] {
 					p.log.WarnContext(ctx, "the brokers name a pod that runs no step; it is not held", "lease", l.LeaseID, "pod", l.PodUID)
 					p.refused[l.LeaseID] = true
 				}
 				continue
 			}
-			h = &heldPod{dir: dir}
+			h = &stepPeak{dir: dir, whole: p.listed && !p.missed[l.LeaseID]}
+			_ = h.look()
 			p.held[l.LeaseID] = h
 		}
 		// A lease granted no memory holds none: the pod is only measured.
@@ -154,30 +179,35 @@ func (p *podHolder) hold(ctx context.Context) {
 				p.log.ErrorContext(ctx, "hold a pod at its lease's memory", "lease", l.LeaseID, "err", err)
 			}
 		}
-		if m, err := peak(h.dir); err == nil && m > h.peak {
-			h.peak = m
-		} else if errors.Is(err, os.ErrNotExist) {
-			// The pod is gone: its step ended.
-			delete(listed, l.LeaseID)
-		}
 	}
 	for id := range p.refused {
 		if !listed[id] {
 			delete(p.refused, id)
 		}
 	}
+	for id := range p.missed {
+		if !listed[id] {
+			delete(p.missed, id)
+		}
+	}
 	for id, h := range p.held {
 		if listed[id] {
 			continue
 		}
-		if h.peak > 0 {
-			if err := p.pending.keep(id, h.peak); err != nil {
+		if most := h.most(); most.MemoryBytes > 0 {
+			if err := p.pending.keep(id, most); err != nil {
 				p.log.ErrorContext(ctx, "keep a pod's peak", "lease", id, "err", err)
 				continue
 			}
 		}
 		delete(p.held, id)
 	}
+	p.listed = true
+	dirs := make(map[string]string, len(p.held))
+	for id, h := range p.held {
+		dirs[id] = h.dir
+	}
+	p.dirs.Store(&dirs)
 	p.pending.flush(ctx, p.agent.sendPeak)
 }
 

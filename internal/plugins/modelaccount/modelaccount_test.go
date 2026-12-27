@@ -1,7 +1,9 @@
 package modelaccount
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/modelaccount/fakes"
+	"github.com/marcelomatao/dispatchyard/internal/resource"
 )
 
 var now = time.Date(2026, 12, 26, 9, 30, 0, 0, time.UTC)
@@ -79,6 +82,28 @@ func TestCompleteAtEachProvider(t *testing.T) {
 				t.Errorf("the provider got %s", raw)
 			}
 		})
+	}
+}
+
+// OpenRouter is told to use only endpoints of zero data retention, at
+// providers that do not train on what they are sent.
+func TestOpenRouterKeepsNothing(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	if _, err := p.Complete(t.Context(), request("router", "acme/small")); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Provider map[string]any }
+	if err := json.Unmarshal(f.Seen()[0].Raw, &got); err != nil || got.Provider["zdr"] != true || got.Provider["data_collection"] != "deny" {
+		t.Errorf("OpenRouter got the provider settings %v, %v", got.Provider, err)
+	}
+}
+
+// Connections that nothing uses are closed, and one that is in use is
+// checked while its answer takes long.
+func TestConnectionsAreChecked(t *testing.T) {
+	tr, ok := New().http.Transport.(*http.Transport)
+	if !ok || tr.IdleConnTimeout <= 0 || tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
+		t.Errorf("the transport is %+v", tr)
 	}
 }
 
@@ -147,7 +172,7 @@ func TestCompleteRefuses(t *testing.T) {
 func TestCompleteErrors(t *testing.T) {
 	for st, want := range map[int]codes.Code{
 		http.StatusBadRequest: codes.InvalidArgument, http.StatusTooManyRequests: codes.ResourceExhausted,
-		http.StatusPaymentRequired: codes.ResourceExhausted, http.StatusForbidden: codes.FailedPrecondition,
+		http.StatusPaymentRequired: codes.ResourceExhausted, http.StatusForbidden: codes.PermissionDenied,
 		http.StatusRequestTimeout: codes.Unavailable, http.StatusInternalServerError: codes.Unavailable, 529: codes.Unavailable,
 		http.StatusFound: codes.Unavailable,
 	} {
@@ -167,9 +192,99 @@ func TestCompleteErrors(t *testing.T) {
 		for account, model := range map[string]string{"claude": "claude-small", "gpt": "gpt-small", "router": "acme/small"} {
 			p, f, _ := newPlugin(t)
 			f.Answers(func(fakes.Request) fakes.Answer { return fakes.Answer{Body: body} })
-			if out, err := p.Complete(t.Context(), request(account, model)); status.Code(err) != codes.Unavailable {
+			if out, err := p.Complete(t.Context(), request(account, model)); status.Code(err) != codes.Unknown {
 				t.Errorf("%s, an answer that is %s: %v, %v", account, name, out, err)
 			}
+		}
+	}
+}
+
+// A call whose answer did not come says whether the provider may have made
+// it: UNAVAILABLE is only for one that was never sent.
+func TestCompleteWithNoAnswer(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	arrived, hang := make(chan struct{}), make(chan struct{})
+	defer close(hang)
+	f.Answers(func(fakes.Request) fakes.Answer { arrived <- struct{}{}; <-hang; return fakes.Answer{} })
+	for want, end := range map[codes.Code]func(cancel func()){
+		codes.Canceled: func(cancel func()) { cancel() },
+		codes.Unknown:  func(func()) { f.OpenAI.CloseClientConnections() },
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		got := make(chan error)
+		go func() { _, err := p.Complete(ctx, request("gpt", "gpt-small")); got <- err }()
+		<-arrived
+		end(cancel)
+		if err := <-got; status.Code(err) != want {
+			t.Errorf("%v, want %v", err, want)
+		}
+		cancel()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	go func() { <-arrived }()
+	if _, err := p.Complete(ctx, request("gpt", "gpt-small")); status.Code(err) != codes.DeadlineExceeded {
+		t.Errorf("a call that took too long: %v", err)
+	}
+
+	p, f, _ = newPlugin(t)
+	f.OpenAI.Close()
+	if _, err := p.Complete(t.Context(), request("gpt", "gpt-small")); status.Code(err) != codes.Unavailable {
+		t.Errorf("a provider that cannot be reached: %v", err)
+	}
+	f.Bao.Close()
+	if _, err := p.Complete(t.Context(), request("router", "acme/small")); status.Code(err) != codes.Unavailable {
+		t.Errorf("a vault that cannot be reached: %v", err)
+	}
+}
+
+// How long a call may take grows with what it may write.
+func TestCallTime(t *testing.T) {
+	for tokens, want := range map[uint32]time.Duration{1000: 75 * time.Second, maxOutTokens: 9 * time.Minute} {
+		if got := callTime(tokens); got != want {
+			t.Errorf("%d tokens may take %v, want %v", tokens, got, want)
+		}
+	}
+}
+
+// Only a key that the provider does not know is read again: a call that it
+// refuses for another reason leaves the key as it is.
+func TestCompleteRefusedByTheProvider(t *testing.T) {
+	const moderation = `{"error":{"code":403,"message":"SECRET INPUT","metadata":{"reasons":["violence"]}}}`
+	for name, tc := range map[string]struct{ account, model, body string }{
+		"by kind":    {"claude", "claude-small", `{"type":"error","error":{"type":"permission_error","message":"SECRET INPUT"}}`},
+		"moderation": {"router", "acme/small", moderation},
+	} {
+		p, f, _ := newPlugin(t)
+		f.Answers(func(fakes.Request) fakes.Answer { return fakes.Answer{Status: http.StatusForbidden, Body: tc.body} })
+		for range 2 {
+			_, err := p.Complete(t.Context(), request(tc.account, tc.model))
+			if status.Code(err) != codes.PermissionDenied || strings.Contains(err.Error(), "SECRET") ||
+				name == "by kind" && !strings.Contains(err.Error(), "permission_error") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if issued, revoked := f.Keys(); len(issued) > 1 || len(revoked) != 0 {
+			t.Errorf("%s: made the keys %v and ended %v", name, issued, revoked)
+		}
+	}
+}
+
+// An account that reached the spending limit its owner set at Anthropic has
+// no quota left, though the status is that of a bad request.
+func TestCompleteOverTheSpendingLimit(t *testing.T) {
+	for message, want := range map[string]codes.Code{
+		"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.":           codes.ResourceExhausted,
+		"You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.": codes.ResourceExhausted,
+		"messages.0: You have reached your specified end":                                                                codes.InvalidArgument,
+	} {
+		p, f, _ := newPlugin(t)
+		f.Answers(func(fakes.Request) fakes.Answer {
+			return fakes.Answer{Status: http.StatusBadRequest, Body: `{"type":"error","error":{"type":"invalid_request_error","message":"` + message + `"}}`}
+		})
+		_, err := p.Complete(t.Context(), request("claude", "claude-small"))
+		if status.Code(err) != want || !strings.Contains(err.Error(), "invalid_request_error") || strings.Contains(err.Error(), "You have") {
+			t.Errorf("%s: %v, want %v", message, err, want)
 		}
 	}
 }
@@ -193,9 +308,9 @@ func TestKeysAreRenewed(t *testing.T) {
 		}
 	}
 	check("claude", "claude-small", "made-key-1")
-	*at = at.Add(7 * time.Minute)
+	*at = at.Add(8 * time.Minute)
 	check("claude", "claude-large", "made-key-1")
-	*at = at.Add(time.Minute) // under three minutes of its ten are left
+	*at = at.Add(30 * time.Second) // 90 seconds of its ten minutes are left, and the call may take 67.5
 	check("claude", "claude-small", "made-key-2")
 	if _, revoked := f.Keys(); !slices.Equal(revoked, []string{"made-key-1"}) {
 		t.Errorf("ended %v", revoked)
@@ -258,13 +373,115 @@ func TestListAccounts(t *testing.T) {
 	})
 	_, _ = p.Complete(t.Context(), request("claude", "claude-small"))
 	_, _ = p.Complete(t.Context(), request("gpt", "gpt-small"))
-	want("/claude anthropic", `["requests",50,50,"2026-12-26T09:31:00Z"]`)
-	want("/gpt openai", `["requests",60,1,"2026-12-26T09:30:01Z"]`, `["tokens",150000,16,"2026-12-26T09:36:00Z"]`)
+	want("/claude anthropic", `["claude-small requests",50,50,"2026-12-26T09:31:00Z"]`)
+	want("/gpt openai", `["gpt-small requests",60,1,"2026-12-26T09:30:01Z"]`, `["gpt-small tokens",150000,16,"2026-12-26T09:36:00Z"]`)
 	*at = at.Add(2 * time.Minute)
-	want("/claude anthropic", `["requests",50,0,"2026-12-26T09:31:00Z"]`)
+	want("/claude anthropic", `["claude-small requests",50,0,"2026-12-26T09:31:00Z"]`)
 
 	f.OpenRouter.Close() // a provider that does not answer changes nothing
 	want("/router openrouter", `["spend-cents",2000,450,"2027-01-01T00:00:00Z"]`)
+}
+
+// The quotas of each model an account may call are its own, whatever the
+// other models' are, and the broker takes them all.
+func TestQuotasAreOfOneModel(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	limit := map[string]string{"claude-small": "50", "claude-large": "5"}
+	f.Answers(func(r fakes.Request) fakes.Answer {
+		return fakes.Answer{Text: "{}", Header: map[string]string{"anthropic-ratelimit-requests-limit": limit[r.Model],
+			"anthropic-ratelimit-requests-remaining": "0", "anthropic-ratelimit-requests-reset": "2026-12-26T09:31:00Z"}}
+	})
+	for model := range limit {
+		if _, err := p.Complete(t.Context(), request("claude", model)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := p.accounts["claude"].known(now)
+	if len(got) != 2 || got[0].name != "claude-large requests" || got[0].limit != 5 || got[1].name != "claude-small requests" || got[1].limit != 50 {
+		t.Errorf("the account has %+v", got)
+	}
+
+	a, long := &account{}, strings.Repeat("m", 125)
+	for i := range maxModels {
+		var qs []quota
+		for _, name := range []string{"requests", "tokens", "input-tokens", "output-tokens"} {
+			qs = append(qs, quota{name: name, limit: 1, resetsAt: now.Add(time.Minute)})
+		}
+		a.learn(ofModel(fmt.Sprintf("%s-%02d", long, i), qs))
+	}
+	r := resource.Account{Name: "a", Provider: "anthropic"}
+	quotas, _ := a.known(now)
+	for _, q := range quotas {
+		r.Quotas = append(r.Quotas, resource.Quota{Name: q.name, Limit: q.limit, ResetsAt: q.resetsAt})
+	}
+	if _, err := resource.AccountReported("acme", "plugin", r, now); err != nil || len(quotas) != 4*maxModels {
+		t.Errorf("%d quotas of %d models: %v", len(quotas), maxModels, err)
+	}
+}
+
+// An account whose provider sets it no limit any more has none of the quotas
+// known before, and says so. One whose provider said nothing yet does not.
+func TestListAccountsWithNoLimit(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	router := func() (quotas int, noLimit bool) {
+		t.Helper()
+		out, err := p.ListAccounts(t.Context(), &modelaccountv1.ListAccountsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range out.GetAccounts() {
+			if a.GetName() == "router" {
+				quotas, noLimit = len(a.GetQuotas()), a.GetNoLimit()
+			} else if a.GetNoLimit() {
+				t.Errorf("%s has no limit", a.GetName())
+			}
+		}
+		return quotas, noLimit
+	}
+	for _, tc := range []struct {
+		limit   string
+		quotas  int
+		noLimit bool
+	}{
+		{`"limit":5,"limit_remaining":0,"limit_reset":null`, 1, false},
+		{`"limit":null,"limit_remaining":null,"limit_reset":null`, 0, true},
+		{`"other":1`, 0, true}, // it says nothing of a limit, which changes nothing
+		{`"limit":5,"limit_remaining":5,"limit_reset":null`, 1, false},
+		{`"other":1`, 1, false},
+	} {
+		f.Limit(tc.limit)
+		if quotas, noLimit := router(); quotas != tc.quotas || noLimit != tc.noLimit {
+			t.Errorf("with %s: %d quotas, no limit %v", tc.limit, quotas, noLimit)
+		}
+	}
+}
+
+// Only an account that its grant gives to agents too is listed as theirs.
+func TestListAccountsSaysWhichAreForAgents(t *testing.T) {
+	g := fakes.New(t).Grants()
+	var accounts map[string]map[string]any
+	if err := json.Unmarshal([]byte(g["accounts"]), &accounts); err != nil {
+		t.Fatal(err)
+	}
+	accounts["gpt"]["agents"] = true
+	b, err := json.Marshal(accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g["accounts"] = string(b)
+	p := New()
+	if _, err := p.Configure(t.Context(), grants(g)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.ListAccounts(t.Context(), &modelaccountv1.ListAccountsRequest{})
+	if err != nil || len(out.GetAccounts()) != 4 {
+		t.Fatalf("ListAccounts = %v, %v", out, err)
+	}
+	for _, a := range out.GetAccounts() {
+		if a.GetAgents() != (a.GetName() == "gpt") {
+			t.Errorf("%s is listed for agents: %v", a.GetName(), a.GetAgents())
+		}
+	}
 }
 
 func TestNextReset(t *testing.T) {
@@ -296,6 +513,11 @@ func TestNextReset(t *testing.T) {
 	} {
 		if qs, err := (openRouter{}).readQuotas([]byte(json), now); err != nil || len(qs) != want || want == 1 && qs[0].used != 500 {
 			t.Errorf("%s: %+v, %v", json, qs, err)
+		}
+	}
+	for _, json := range []string{`{}`, `{"data":{"limit":5}}`, `{"data":{"limit":"5","limit_remaining":5}}`} {
+		if qs, err := (openRouter{}).readQuotas([]byte(json), now); err == nil {
+			t.Errorf("%s: %+v", json, qs)
 		}
 	}
 }

@@ -32,8 +32,10 @@ import (
 
 const (
 	format = "dispatchyard-log/1"
-	// page is how many events are read and appended at a time.
-	page = 200
+	// page is how many events are read and appended at a time, and maxBatch
+	// about how many bytes of data are appended at a time.
+	page     = 200
+	maxBatch = 4 << 20
 	// maxLine bounds the first line, maxKey the second, whose key grows with
 	// each record that was removed, and maxEvent one event: its data, and
 	// room for its other fields.
@@ -46,9 +48,12 @@ var (
 	// ErrFile is returned for a file that is not a whole move, or that was
 	// changed.
 	ErrFile = errors.New("move: not a whole export")
-	// ErrNotEmpty is returned by Import when the customer has another log
-	// here.
-	ErrNotEmpty = errors.New("move: the customer has another log here")
+	// ErrNotEmpty is returned by Import when the customer has a log here that
+	// is not this one, imported before.
+	ErrNotEmpty = errors.New("move: the customer has a log of their own here")
+	// ErrCustomer is returned for an id that no customer to move can have,
+	// and by Import for a file of another customer than the one named.
+	ErrCustomer = errors.New("move: not the customer to move")
 	// ErrEmpty is returned by Export for a customer with no events.
 	ErrEmpty = errors.New("move: the customer's log is empty")
 )
@@ -73,9 +78,13 @@ type About struct {
 
 // Export writes customer c's log and key to w, with the key sealed by
 // transfer. It checks the log's chain first, and against its checkpoints
-// when check has them. Events appended meanwhile stay behind, so stop the
-// broker first.
+// when check has them. It fails when the log has sealed fields and the
+// customer has no key here. Events appended meanwhile stay behind, so stop
+// the broker first.
 func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *sealing.MasterKey, w io.Writer, now time.Time, check verify.Options) (About, error) {
+	if err := checkCustomer(c); err != nil {
+		return About{}, err
+	}
 	head, err := verify.Log(ctx, from.Log, c, check)
 	switch {
 	case err != nil:
@@ -92,6 +101,10 @@ func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *s
 	if err != nil {
 		return About{}, fmt.Errorf("move: %w", err)
 	}
+	hasKey, err := from.Keys.HasKey(ctx, c)
+	if err != nil {
+		return About{}, fmt.Errorf("move: %w", err)
+	}
 	out := bufio.NewWriter(w)
 	_, _ = fmt.Fprintf(out, "%s\n%s\n", line, base64.StdEncoding.EncodeToString(key)) // Flush returns its error
 	for next := uint64(1); next <= head.Seq; {
@@ -103,6 +116,9 @@ func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *s
 			return About{}, fmt.Errorf("move: the log ends at %d, and had %d events", next-1, head.Seq)
 		}
 		for _, e := range events[:min(uint64(len(events)), head.Seq-next+1)] {
+			if !hasKey && sealing.HasField(e) {
+				return About{}, fmt.Errorf("move: event %d is sealed, and the key store here has no key of %q: use the broker's own keys folder: %w", e.Seq, c, sealing.ErrNoKey)
+			}
 			b := e.MarshalCanonical()
 			_, _ = out.Write(binary.BigEndian.AppendUint32(nil, uint32(len(b)))) //nolint:gosec // far below 4 GiB
 			_, _ = out.Write(b)
@@ -115,65 +131,76 @@ func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *s
 	return about, nil
 }
 
-// Import reads what Export wrote from r into a broker where the customer has
-// no log yet, and appends the event that says so. It reads all of r and
-// checks it before it changes anything. An import that stopped halfway goes
-// on where it was when it is repeated; one that is done already changes
-// nothing.
-func Import(ctx context.Context, to Broker, transfer *sealing.MasterKey, r io.ReadSeeker, now time.Time) (About, error) {
+// Import reads what Export wrote from r into a broker where customer c has no
+// log yet, and appends the event that says so. It reads all of r and checks
+// it before it changes anything, and appends all of it or nothing. An import
+// that is done already changes nothing.
+func Import(ctx context.Context, to Broker, c eventlog.CustomerID, transfer *sealing.MasterKey, r io.ReadSeeker, now time.Time) (About, error) {
+	if err := checkCustomer(c); err != nil {
+		return About{}, err
+	}
+	store, ok := to.Log.(eventlog.Importer)
+	if !ok {
+		return About{}, fmt.Errorf("move: %T takes in no log", to.Log)
+	}
 	about, err := readAll(r, nil)
-	if err != nil {
+	switch {
+	case err != nil:
 		return About{}, err
+	case about.Customer != c:
+		return About{}, fmt.Errorf("%w: the file is of %q, not of %q", ErrCustomer, about.Customer, c)
 	}
-	c := about.Customer
-	has, err := to.Log.Head(ctx, c)
-	if err != nil {
-		return About{}, fmt.Errorf("move: read the log here: %w", err)
-	}
-	if _, err := readAll(r, func(e eventlog.Event) error {
-		if e.Seq == min(has.Seq, about.Events) {
-			return same(ctx, to.Log, e)
-		}
-		return nil
-	}); err != nil {
-		return About{}, err
-	}
-	if err := to.Keys.TakeMoved(ctx, c, transfer, about.line, about.key); err != nil {
-		return About{}, fmt.Errorf("move: %w", err)
-	}
-	if has.Seq > about.Events {
-		return about, nil // it was imported before, and goes on here
-	}
-	var batch []eventlog.Event
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		if err := to.Log.Append(ctx, eventlog.Anchor{Seq: batch[0].Seq - 1, Hash: batch[0].PrevHash}, batch); err != nil {
-			return fmt.Errorf("move: append the log: %w", err)
-		}
-		batch = batch[:0]
-		return nil
-	}
-	if _, err := readAll(r, func(e eventlog.Event) error {
-		if e.Seq > has.Seq {
-			batch = append(batch, e)
-		}
-		if len(batch) == page || e.Seq == about.Events {
-			return flush()
-		}
-		return nil
-	}); err != nil {
-		return About{}, err
-	}
-	e, err := customer.NewImported(c, about.head, now)
+	imported, err := customer.NewImported(c, about.head, now)
 	if err != nil {
 		return About{}, fmt.Errorf("move: %w", err)
 	}
-	if err := to.Log.Append(ctx, about.head, []eventlog.Event{e.Seal(about.head)}); err != nil {
+	var why error // what stopped the import here, without what the store says around it
+	err = store.Import(ctx, c, func(add func([]eventlog.Event) error) error {
+		if why = appendAll(r, imported, add); why != nil {
+			return why
+		}
+		// The key goes last, so an import that stops before leaves none.
+		if err := to.Keys.TakeMoved(ctx, c, transfer, about.line, about.key); err != nil {
+			why = fmt.Errorf("move: %w", err)
+		}
+		return why
+	})
+	switch {
+	case why != nil:
+		return About{}, why
+	case errors.Is(err, eventlog.ErrConflict):
+		return about, isImported(ctx, to.Log, about)
+	case err != nil:
 		return About{}, fmt.Errorf("move: append the log: %w", err)
 	}
 	return about, nil
+}
+
+// checkCustomer refuses an id that no customer can have. The registry's own
+// log has such a one.
+func checkCustomer(c eventlog.CustomerID) error {
+	if !customer.ValidID(c) {
+		return fmt.Errorf("%w: %q is not a customer's id", ErrCustomer, c)
+	}
+	return nil
+}
+
+// appendAll adds the events of r, and then last, in batches.
+func appendAll(r io.ReadSeeker, last eventlog.Event, add func([]eventlog.Event) error) error {
+	batch, size := make([]eventlog.Event, 0, page), 0
+	about, err := readAll(r, func(e eventlog.Event) error {
+		batch, size = append(batch, e), size+len(e.Data)
+		if len(batch) < page && size < maxBatch {
+			return nil
+		}
+		err := add(batch)
+		batch, size = batch[:0], 0
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return add(append(batch, last.Seal(about.head)))
 }
 
 // readAll reads r from its start, checks that its events are one unbroken
@@ -268,13 +295,14 @@ func readEvent(in *bufio.Reader) (eventlog.Event, error) {
 	return e, nil
 }
 
-// same reports, as an error, a log here that has another event in e's place.
-func same(ctx context.Context, log eventlog.Store, e eventlog.Event) error {
-	got, err := log.Read(ctx, e.Customer, e.Seq, 1)
+// isImported returns ErrNotEmpty unless the customer's log here starts with
+// the one that about names and says that it was imported.
+func isImported(ctx context.Context, log eventlog.Store, about About) error {
+	got, err := log.Read(ctx, about.Customer, about.Events, 2)
 	if err != nil {
 		return fmt.Errorf("move: read the log here: %w", err)
 	}
-	if len(got) != 1 || got[0].Anchor() != e.Anchor() {
+	if len(got) != 2 || got[0].Anchor() != about.head || got[1].Type != customer.ImportedType {
 		return ErrNotEmpty
 	}
 	return nil

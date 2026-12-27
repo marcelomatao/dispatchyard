@@ -74,7 +74,7 @@ func TestIntegrationALocalLogMovesToACluster(t *testing.T) {
 	t.Setenv("DISPATCHYARD_POSTGRES_DSN", appDSN)
 	t.Setenv("DISPATCHYARD_POSTGRES_SCHEMA", schema)
 	for range 2 { // the second time it is there already
-		if code, out, stderr := runCLI(t, "log", "import", "--config", settings, "--in", log, "--key", key); code != 0 || !strings.Contains(out, "is sound") {
+		if code, out, stderr := runCLI(t, "log", "import", "--config", settings, "--customer", string(c), "--in", log, "--key", key); code != 0 || !strings.Contains(out, "is sound") {
 			t.Fatalf("import: exit %d: %s%s", code, out, stderr)
 		}
 	}

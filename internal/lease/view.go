@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
@@ -61,14 +62,22 @@ type Lease struct {
 	// lease requested without one.
 	StartHash string `json:"start_hash,omitempty"`
 	// Peak is the most memory its step used, as the node agent of its
-	// machine measured it; nil until measured.
-	Peak *uint64 `json:"peak,omitempty"`
+	// machine, or its runner, measured it; nil until measured. It may count
+	// file caches the kernel can take back, unless PeakWithoutCaches.
+	Peak              *uint64 `json:"peak,omitempty"`
+	PeakWithoutCaches bool    `json:"peak_without_caches,omitempty"`
 	// StartedAt is when its step started, and EndedAt when it was measured
-	// or said how it went, or else released: zero until then.
+	// or said how it went, or else released: zero until then. Where a
+	// runner's outcome took the place of its agent's, it is that one's time.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
-	// Outcome is Succeeded or Failed, once known.
-	Outcome string `json:"outcome,omitempty"`
+	// EndSeenAt is when its machine's node agent or its runner first said
+	// that its step had ended: zero while only its agent did.
+	EndSeenAt time.Time `json:"end_seen_at,omitzero"`
+	// Outcome is Succeeded or Failed, once known, and OutcomeBy the actor
+	// who said so.
+	Outcome   string `json:"outcome,omitempty"`
+	OutcomeBy string `json:"outcome_by,omitempty"`
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
@@ -92,6 +101,9 @@ type View struct {
 	resources *resource.View
 	tight     map[string]bool
 	learned   *learned.View
+	// explored says of each class's last calls that the broker chose the
+	// model of, oldest first, which it explored with.
+	explored map[string][]bool
 }
 
 var _ views.View = (*View)(nil)
@@ -101,7 +113,8 @@ func NewView() *View { return newView(DefaultPolicy()) }
 
 func newView(p Policy) *View {
 	return &View{policy: p, leases: make(map[string]*Lease), sessions: agentsession.NewView(),
-		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView()}
+		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView(),
+		explored: make(map[string][]bool)}
 }
 
 // Apply changes the view by one event. The agent sessions' events go to
@@ -155,6 +168,9 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
 		l.Model, l.Explored = d.Model, d.Explored
+		if d.Model != "" {
+			v.noteExplored(l.Step.TaskClass, d.Explored)
+		}
 		switch {
 		case d.Room != nil:
 			l.Room = *d.Room
@@ -213,19 +229,26 @@ func (v *View) Apply(e eventlog.Event) error {
 			return fmt.Errorf("lease: lease %q measured by machine %q, which it does not hold, or twice",
 				d.LeaseID, d.Machine)
 		}
-		l.Peak = &d.PeakMemoryBytes
+		l.Peak, l.PeakWithoutCaches = &d.PeakMemoryBytes, d.WithoutCaches
 		l.ended(e.Time)
+		l.endSeen(e.Time)
 	case TypeOutcome:
 		var d outcomeData
 		if err := decode(e, &d); err != nil {
 			return err
 		}
 		l, ok := v.leases[d.LeaseID]
-		if !ok || !l.takesOutcome() || (d.Outcome != Succeeded && d.Outcome != Failed) {
+		if !ok || !l.takesOutcome(e.Actor) || (d.Outcome != Succeeded && d.Outcome != Failed) {
 			return fmt.Errorf("lease: an outcome %q of lease %q, whose step never started, or that has one", d.Outcome, d.LeaseID)
 		}
-		l.Outcome = d.Outcome
+		if l.OutcomeBy != "" {
+			l.EndedAt = e.Time // the runner saw the step end
+		}
+		l.Outcome, l.OutcomeBy = d.Outcome, e.Actor
 		l.ended(e.Time)
+		if strings.HasPrefix(e.Actor, runnerActor) {
+			l.endSeen(e.Time)
+		}
 	case TypePlaced:
 		var d placedData
 		if err := decode(e, &d); err != nil {
@@ -268,8 +291,20 @@ func (l *Lease) ended(at time.Time) {
 	}
 }
 
-// takesOutcome reports whether l's step started and nobody said how it went.
-func (l Lease) takesOutcome() bool { return !l.StartedAt.IsZero() && l.Outcome == "" }
+// endSeen notes when l's step ended, by the first event of its node agent or
+// its runner that says so.
+func (l *Lease) endSeen(at time.Time) {
+	if l.EndSeenAt.IsZero() && !l.StartedAt.IsZero() {
+		l.EndSeenAt = at
+	}
+}
+
+// takesOutcome reports whether l's step started and actor may say how it
+// went: anyone while nobody has, and then a runner in place of the agent.
+func (l Lease) takesOutcome(actor string) bool {
+	isRunner := func(a string) bool { return strings.HasPrefix(a, runnerActor) }
+	return !l.StartedAt.IsZero() && (l.OutcomeBy == "" || isRunner(actor) && !isRunner(l.OutcomeBy))
+}
 
 // held decodes e's data into d and returns the lease its id names, which
 // must hold room.
@@ -366,11 +401,12 @@ func (v *View) Tight(name string) bool { return v.tight[name] }
 func (v *View) Session(id string) (agentsession.Session, bool) { return v.sessions.Session(id) }
 
 type snapshot struct {
-	Sessions  json.RawMessage `json:"sessions"`
-	Resources json.RawMessage `json:"resources"`
-	Tight     []string        `json:"tight"`
-	Leases    []Lease         `json:"leases"`
-	Learned   json.RawMessage `json:"learned"`
+	Sessions  json.RawMessage   `json:"sessions"`
+	Resources json.RawMessage   `json:"resources"`
+	Tight     []string          `json:"tight"`
+	Leases    []Lease           `json:"leases"`
+	Learned   json.RawMessage   `json:"learned"`
+	Explored  map[string][]bool `json:"explored,omitempty"`
 }
 
 // Snapshot returns the whole state.
@@ -394,7 +430,7 @@ func (v *View) Snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values})
+	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values, Explored: v.explored})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -429,6 +465,9 @@ func (v *View) Restore(b []byte) error {
 		}
 		leases[l.ID] = &l
 	}
-	v.leases, v.sessions, v.resources, v.tight, v.learned = leases, sessions, resources, tight, values
+	if snap.Explored == nil {
+		snap.Explored = make(map[string][]bool)
+	}
+	v.leases, v.sessions, v.resources, v.tight, v.learned, v.explored = leases, sessions, resources, tight, values, snap.Explored
 	return nil
 }

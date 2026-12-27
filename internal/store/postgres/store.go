@@ -32,7 +32,7 @@ type Store struct {
 	done chan struct{}
 }
 
-var _ eventlog.Store = (*Store)(nil)
+var _ eventlog.Importer = (*Store)(nil)
 
 // New returns a store on the tables Setup made in schema. It checks the
 // schema version and starts the connection that listens for appends. The
@@ -79,6 +79,25 @@ func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []even
 	return s.append(ctx, after, events, nil)
 }
 
+// Import implements eventlog.Importer, in one transaction as Append does,
+// with one INSERT for each batch.
+func (s *Store) Import(ctx context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error {
+	return s.inAppend(ctx, c, eventlog.Anchor{}, nil, func(tx pgx.Tx) error {
+		var at eventlog.Anchor
+		return fill(func(events []eventlog.Event) error {
+			if err := eventlog.CheckImport(c, at, events); err != nil {
+				return err
+			}
+			cols, err := newColumns(events)
+			if err != nil {
+				return err
+			}
+			at = events[len(events)-1].Anchor()
+			return s.insert(ctx, tx, cols)
+		})
+	})
+}
+
 // AppendFenced implements leader.FencedAppender: it appends as Append
 // does, in a transaction that first checks f's lease is held at f's term
 // and has not run out, or returns leader.ErrFenced. The check holds the
@@ -91,14 +110,17 @@ func (s *Store) append(ctx context.Context, after eventlog.Anchor, events []even
 	if err := eventlog.CheckBatch(after, events); err != nil {
 		return err
 	}
-	if last := events[len(events)-1].Seq; last > math.MaxInt64 {
-		return fmt.Errorf("%w: seq %d does not fit in a bigint", eventlog.ErrInvalid, last)
+	cols, err := newColumns(events)
+	if err != nil {
+		return err
 	}
-	c := events[0].Customer
-	cols := newColumns(len(events))
-	for _, e := range events {
-		cols.add(e)
-	}
+	return s.inAppend(ctx, events[0].Customer, after, f, func(tx pgx.Tx) error { return s.insert(ctx, tx, cols) })
+}
+
+// inAppend runs fn in a transaction that locks c's log and has checked that
+// f, unless nil, is held and that after is the log's head, and then notifies
+// the waiters.
+func (s *Store) inAppend(ctx context.Context, c eventlog.CustomerID, after eventlog.Anchor, f *leader.Fence, fn func(pgx.Tx) error) error {
 	err := s.inTx(ctx, c, func(tx pgx.Tx) error {
 		if f != nil {
 			var held bool
@@ -122,21 +144,27 @@ func (s *Store) append(ctx context.Context, after eventlog.Anchor, events []even
 		if head != after {
 			return fmt.Errorf("%w: head of %s is seq %d", eventlog.ErrConflict, c, head.Seq)
 		}
-		// One INSERT of arrays, not COPY: COPY FROM refuses tables with row-level security.
-		if _, err := tx.Exec(ctx, "INSERT INTO "+s.events+" (customer, seq, id, type, time, hash, body)"+
-			" SELECT * FROM unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::timestamptz[], $6::bytea[], $7::bytea[])",
-			cols.customer, cols.seq, cols.id, cols.typ, cols.time, cols.hash, cols.body); err != nil {
+		if err := fn(tx); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "SELECT pg_notify($1, $2)", s.schema, notifyKey(c))
 		return err
 	})
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return fmt.Errorf("%w: %s already has seq %d", eventlog.ErrConflict, c, events[0].Seq)
+		return fmt.Errorf("%w: %s already has an event after seq %d", eventlog.ErrConflict, c, after.Seq)
 	}
 	if err != nil && !errors.Is(err, eventlog.ErrConflict) && !errors.Is(err, leader.ErrFenced) {
 		return fmt.Errorf("postgres: append to %s: %w", c, err)
 	}
+	return err
+}
+
+// insert adds a checked batch in tx: one INSERT of arrays, not COPY, because
+// COPY FROM refuses tables with row-level security.
+func (s *Store) insert(ctx context.Context, tx pgx.Tx, cols *columns) error {
+	_, err := tx.Exec(ctx, "INSERT INTO "+s.events+" (customer, seq, id, type, time, hash, body)"+
+		" SELECT * FROM unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::timestamptz[], $6::bytea[], $7::bytea[])",
+		cols.customer, cols.seq, cols.id, cols.typ, cols.time, cols.hash, cols.body)
 	return err
 }
 
@@ -223,23 +251,26 @@ type columns struct {
 	hash, body        [][]byte
 }
 
-func newColumns(n int) *columns {
-	return &columns{
+func newColumns(events []eventlog.Event) (*columns, error) {
+	n := len(events)
+	if last := events[n-1].Seq; last > math.MaxInt64 {
+		return nil, fmt.Errorf("%w: seq %d does not fit in a bigint", eventlog.ErrInvalid, last)
+	}
+	c := &columns{
 		customer: make([]string, 0, n), id: make([]string, 0, n), typ: make([]string, 0, n),
 		seq: make([]int64, 0, n), time: make([]time.Time, 0, n),
 		hash: make([][]byte, 0, n), body: make([][]byte, 0, n),
 	}
-}
-
-// add appends one event; Append has checked that its seq fits in an int64.
-func (c *columns) add(e eventlog.Event) {
-	c.customer = append(c.customer, string(e.Customer))
-	c.seq = append(c.seq, int64(e.Seq)) //nolint:gosec // checked by Append
-	c.id = append(c.id, e.ID)
-	c.typ = append(c.typ, e.Type)
-	c.time = append(c.time, e.Time)
-	c.hash = append(c.hash, e.Hash[:])
-	c.body = append(c.body, e.MarshalCanonical())
+	for _, e := range events {
+		c.customer = append(c.customer, string(e.Customer))
+		c.seq = append(c.seq, int64(e.Seq)) //nolint:gosec // the last one, the largest, is checked above
+		c.id = append(c.id, e.ID)
+		c.typ = append(c.typ, e.Type)
+		c.time = append(c.time, e.Time)
+		c.hash = append(c.hash, e.Hash[:])
+		c.body = append(c.body, e.MarshalCanonical())
+	}
+	return c, nil
 }
 
 // inTx runs fn in a transaction that names customer c, so row-level security

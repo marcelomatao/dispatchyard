@@ -74,6 +74,9 @@ func TestRunAsksTheBetterModelOnlyOnDoubt(t *testing.T) {
 			t.Errorf("the instructions lack %q", s)
 		}
 	}
+	if got, want := Size(d), len(asks[0].Instructions)+len(asks[0].Input); got != want {
+		t.Errorf("Size is %d, and it sent %d", got, want)
+	}
 	if strings.Contains(asks[0].Instructions, "Question 1?") || strings.Contains(asks[1].Input, "Question 1?") || !strings.Contains(asks[1].Input, "Question 3?") {
 		t.Errorf("the second ask holds %s", asks[1].Input)
 	}
@@ -84,9 +87,13 @@ func TestRunAsksTheBetterModelOnlyOnDoubt(t *testing.T) {
 	if asks, got := play(t, d, func(Ask) string { return sure }); len(asks) != 1 || len(got) != 1 {
 		t.Errorf("sure of all: %d asks, %+v", len(asks), got)
 	}
-	d.Top, d.Questions = false, questions(2)
-	if asks, got := play(t, d, func(Ask) string { return sure }); len(asks) != 1 || len(got) != 1 {
+	d.Top, d.Questions, d.Rules = false, questions(2), nil
+	asks, got = play(t, d, func(Ask) string { return sure })
+	if len(asks) != 1 || len(got) != 1 {
 		t.Errorf("no better model: %d asks, %+v", len(asks), got)
+	}
+	if !strings.HasSuffix(asks[0].Instructions, "None for these questions.") {
+		t.Errorf("with no rules it is told %s", asks[0].Instructions)
 	}
 }
 

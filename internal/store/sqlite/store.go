@@ -15,7 +15,7 @@ import (
 // eventlog.ErrMalformed, which the Postgres store returns for the same rows.
 var ErrCorrupt = fmt.Errorf("sqlite: corrupt event row: %w", eventlog.ErrMalformed)
 
-var _ eventlog.Store = (*Store)(nil)
+var _ eventlog.Importer = (*Store)(nil)
 
 // Append implements eventlog.Store. The head check and the inserts are one
 // transaction on the single write connection, so appends never interleave.
@@ -23,10 +23,29 @@ func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []even
 	if err := eventlog.CheckBatch(after, events); err != nil {
 		return err
 	}
-	if last := events[len(events)-1].Seq; last > math.MaxInt64 {
-		return fmt.Errorf("%w: seq %d is past the largest SQLite can store", eventlog.ErrInvalid, last)
-	}
-	c := events[0].Customer
+	return s.inAppend(ctx, events[0].Customer, after, func(tx *sql.Tx) error { return insert(ctx, tx, events) })
+}
+
+// Import implements eventlog.Importer, in one transaction as Append does.
+// SQLite writes a transaction larger than its cache to the log file beside
+// the database, so memory holds one batch.
+func (s *Store) Import(ctx context.Context, c eventlog.CustomerID, fill func(add func([]eventlog.Event) error) error) error {
+	return s.inAppend(ctx, c, eventlog.Anchor{}, func(tx *sql.Tx) error {
+		var at eventlog.Anchor
+		return fill(func(events []eventlog.Event) error {
+			if err := eventlog.CheckImport(c, at, events); err != nil {
+				return err
+			}
+			at = events[len(events)-1].Anchor()
+			return insert(ctx, tx, events)
+		})
+	})
+}
+
+// inAppend runs fn in the one write transaction, after checking that after
+// is c's head, keeps what it inserted when it returns no error, and wakes
+// the waiters.
+func (s *Store) inAppend(ctx context.Context, c eventlog.CustomerID, after eventlog.Anchor, fn func(*sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.writer.BeginTx(ctx, nil)
@@ -41,15 +60,8 @@ func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []even
 	if h != after {
 		return fmt.Errorf("%w: head of %s is seq %d", eventlog.ErrConflict, c, h.Seq)
 	}
-	insert, err := tx.PrepareContext(ctx, "INSERT INTO events (customer, seq, hash, body) VALUES (?, ?, ?, ?)")
-	if err != nil {
-		return fmt.Errorf("sqlite: prepare insert: %w", err)
-	}
-	defer insert.Close() //nolint:errcheck // closed with the transaction anyway
-	for _, e := range events {
-		if _, err := insert.ExecContext(ctx, string(c), int64(e.Seq), e.Hash[:], e.MarshalCanonical()); err != nil { //nolint:gosec // checked above to be at most MaxInt64
-			return fmt.Errorf("sqlite: insert %s seq %d: %w", c, e.Seq, err)
-		}
+	if err := fn(tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("sqlite: commit append: %w", err)
@@ -58,6 +70,24 @@ func (s *Store) Append(ctx context.Context, after eventlog.Anchor, events []even
 	close(s.notify)
 	s.notify = make(chan struct{})
 	s.notifyMu.Unlock()
+	return nil
+}
+
+// insert adds a checked batch in tx.
+func insert(ctx context.Context, tx *sql.Tx, events []eventlog.Event) error {
+	if last := events[len(events)-1].Seq; last > math.MaxInt64 {
+		return fmt.Errorf("%w: seq %d is past the largest SQLite can store", eventlog.ErrInvalid, last)
+	}
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO events (customer, seq, hash, body) VALUES (?, ?, ?, ?)")
+	if err != nil {
+		return fmt.Errorf("sqlite: prepare insert: %w", err)
+	}
+	defer stmt.Close() //nolint:errcheck // closed with the transaction anyway
+	for _, e := range events {
+		if _, err := stmt.ExecContext(ctx, string(e.Customer), int64(e.Seq), e.Hash[:], e.MarshalCanonical()); err != nil { //nolint:gosec // checked above to be at most MaxInt64
+			return fmt.Errorf("sqlite: insert %s seq %d: %w", e.Customer, e.Seq, err)
+		}
+	}
 	return nil
 }
 

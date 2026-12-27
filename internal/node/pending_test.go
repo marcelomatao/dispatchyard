@@ -20,11 +20,11 @@ func TestPendingPeaks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, peak := range map[string]uint64{"lse_1": 100, "lse_2": 200, "lse_3": 300} {
-		if err := p.keep(id, peak); err != nil {
+		if err := p.keep(id, Peak{MemoryBytes: peak}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := p.keep("../x", 1); err == nil {
+	if err := p.keep("../x", Peak{MemoryBytes: 1}); err == nil {
 		t.Error("a lease id that is not one was kept")
 	}
 	down := errors.New("connection refused")

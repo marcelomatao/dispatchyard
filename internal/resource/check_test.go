@@ -2,6 +2,7 @@ package resource
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,13 @@ func TestReportsAreChecked(t *testing.T) {
 				m.GPUs[i] = GPU{Name: "gpu" + strings.Repeat("x", i), Memory: Amount{Total: 1}}
 			}
 		},
+		"a step of no lease": func(m *Machine) { m.Steps = []StepUse{{MemoryBytes: 1}} },
+		"a step twice":       func(m *Machine) { m.Steps = []StepUse{{LeaseID: "lse_1"}, {LeaseID: "lse_1"}} },
+		"too many steps": func(m *Machine) {
+			for i := range MaxSteps + 1 {
+				m.Steps = append(m.Steps, StepUse{LeaseID: "lse_" + strconv.Itoa(i)})
+			}
+		},
 	}
 	for name, edit := range machines {
 		m := builder()
@@ -36,9 +44,14 @@ func TestReportsAreChecked(t *testing.T) {
 		}
 	}
 	accounts := map[string]func(*Account){
-		"no name":               func(a *Account) { a.Name = "" },
-		"no provider":           func(a *Account) { a.Provider = "" },
-		"no quota":              func(a *Account) { a.Quotas = nil },
+		"no name":            func(a *Account) { a.Name = "" },
+		"no provider":        func(a *Account) { a.Provider = "" },
+		"quotas though gone": func(a *Account) { a.Gone = true },
+		"too many quotas": func(a *Account) {
+			for i := range maxQuotas {
+				a.Quotas = append(a.Quotas, Quota{Name: "q" + strconv.Itoa(i), Limit: 1, ResetsAt: t0})
+			}
+		},
 		"a quota unnamed":       func(a *Account) { a.Quotas[0].Name = "" },
 		"two quotas of a name":  func(a *Account) { a.Quotas[1].Name = a.Quotas[0].Name },
 		"a quota with no limit": func(a *Account) { a.Quotas[0].Limit = 0 },
@@ -57,5 +70,13 @@ func TestReportsAreChecked(t *testing.T) {
 	a.Quotas[0].Used = a.Quotas[0].Limit + 1
 	if _, err := AccountReported(acme, "broker", a, t0); err != nil {
 		t.Errorf("an account over its quota: %v, want it taken", err)
+	}
+	// 32 models with four quotas each.
+	a = Account{Name: "a", Provider: "anthropic"}
+	for i := range 4 * 32 {
+		a.Quotas = append(a.Quotas, Quota{Name: "q" + strconv.Itoa(i), Limit: 1, ResetsAt: t0})
+	}
+	if _, err := AccountReported(acme, "broker", a, t0); err != nil {
+		t.Errorf("an account with %d quotas: %v, want it taken", len(a.Quotas), err)
 	}
 }
