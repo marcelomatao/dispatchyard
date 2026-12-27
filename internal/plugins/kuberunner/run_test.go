@@ -30,10 +30,12 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 	"github.com/marcelomatao/dispatchyard/internal/stepsign"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 // kubeWorld is a runner served on a socket over a fake cluster.
 type kubeWorld struct {
+	conn   *grpc.ClientConn
 	client *fake.Clientset
 	runner runnerv1.RunnerClient
 	made   map[string]bool
@@ -77,7 +79,7 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &kubeWorld{client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}}
+	return &kubeWorld{conn: conn, client: client, runner: runnerv1.NewRunnerClient(conn), made: map[string]bool{}}
 }
 
 // ran is what a Run streamed.
@@ -339,6 +341,7 @@ func TestRunRefusesAStepNoAgentSigned(t *testing.T) {
 	if err == nil {
 		_, err = s.Recv()
 	}
+	contract.SignedOnly(t, w.conn, "acme", "builder-1", key)
 	if status.Code(err) != codes.PermissionDenied || len(w.client.Actions()) != 0 {
 		t.Errorf("unsigned: %v, want PermissionDenied; the cluster was asked %v", err, w.client.Actions())
 	}

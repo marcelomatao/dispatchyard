@@ -235,11 +235,15 @@ go test ./...
 |---|---|---|
 | `notifier` | `contract.Notifier` | `notifier/v1` |
 | `vault` | `contract.Vault` | `vault/v1` |
-| `runner` | `contract.Runner`, and `contract.SignedOnce` when it checks signed steps | `runner/v1` |
+| `runner` | `contract.Runner` and `contract.RunnerUnconfigured`; `contract.SignedOnly` and `contract.SignedOnce` when it checks signed steps | `runner/v1` |
 | `model_account` | `contract.ModelAccount` | `modelaccount/v1` |
 | `policy` | `contract.Policy` | `policy/v1` |
 
 The kinds `identity` and `agent_protocol` have no service yet.
+
+A runner that takes `step_keys` refuses with `PERMISSION_DENIED` a step that no key of its customer signed,
+for that lease, that machine and that command: see [Signed steps](runners.md#signed-steps).
+`contract.RunnerUnconfigured` takes a plugin that `plugintest.StartUnconfigured` started.
 
 ## 3. Sign it
 
