@@ -74,5 +74,11 @@ must ask for level C or D.
 
 If a provider does not answer or a quota is used up, people are told of the
 blockers, and the agent tries again later, a minute at first and then less
-often. A blocker is judged once: a restart does not pay for it again. The page
+often. It does the same when it cannot record what a batch took.
+
+A blocker is judged once: that is recorded before its answer, so a restart does
+not pay again for a batch that was done. A batch that a restart cuts short is
+judged again, and the calls it had made still count towards the hour's, unless
+the broker was killed, or lost its database or its lead, before it could record
+them. The page
 of measures shows the model calls an hour.

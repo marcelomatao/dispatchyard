@@ -434,6 +434,71 @@ func TestCallsAnHour(t *testing.T) {
 	}
 }
 
+// deafLog is a log that takes no digest while deaf is set.
+type deafLog struct {
+	eventlog.Store
+	deaf bool
+}
+
+func (s *deafLog) Append(ctx context.Context, after eventlog.Anchor, events []eventlog.Event) error {
+	if s.deaf && events[0].Type == JudgedType {
+		return errors.New("the disk is full")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.Store.Append(ctx, after, events)
+}
+
+// Calls that could not be recorded count towards the hour's too, and their
+// agent's blockers wait as after a digest that failed.
+func TestCallsThatCouldNotBeRecorded(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.CallsAnHour = 3 })
+	log := &deafLog{Store: f.store, deaf: true}
+	j := NewJudge(log, f.notes.keys, f.rules, f.blockers, f.models, f.opts)
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	sweep := func(after time.Duration, fails bool, answered, calls int) {
+		t.Helper()
+		f.now = f.now.Add(after)
+		if n, err := j.Sweep(t.Context(), acme); n != answered || (err != nil) != fails || len(f.models.asked) != calls {
+			t.Fatalf("answered %d, %v, %d calls in all; want %d answered and %d calls", n, err, len(f.models.asked), answered, calls)
+		}
+	}
+	sweep(0, true, 0, 1)
+	sweep(firstWait-time.Second, false, 0, 1)
+	sweep(time.Second, true, 0, 2)
+	log.deaf = false
+	sweep(2*firstWait, false, 0, 2) // the hour's calls are used up
+	sweep(callsKept, false, 1, 3)
+}
+
+// A digest that is cut short when the broker stops has its calls recorded,
+// and its blockers are judged by the next broker.
+func TestAStoppedDigestRecordsItsCalls(t *testing.T) {
+	f := newFixture(t, nil)
+	j := NewJudge(&deafLog{Store: f.store}, f.notes.keys, f.rules, f.blockers, f.models, f.opts)
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	ctx, stop := context.WithCancel(t.Context())
+	f.models.complete = func(*modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse, error) {
+		stop()
+		return nil, ctx.Err()
+	}
+	if n, err := j.Sweep(ctx, acme); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("answered %d, %v", n, err)
+	}
+	es := f.events(t, JudgedType)
+	if len(es) != 1 {
+		t.Fatalf("%d digests recorded", len(es))
+	}
+	if d, err := readJudged(es[0]); err != nil || len(d.Blockers) != 0 || !slices.Equal(d.Calls, []Call{{Account: "claude", Model: "small", Outcome: Failed}}) {
+		t.Errorf("recorded %+v, %v", d, err)
+	}
+	f.models.complete = first
+	if n := f.sweep(t); n != 1 {
+		t.Errorf("the next broker answered %d", n)
+	}
+}
+
 // The notes as they stand reach the next digest.
 func TestNotesReachTheNextDigest(t *testing.T) {
 	f := newFixture(t, nil)
