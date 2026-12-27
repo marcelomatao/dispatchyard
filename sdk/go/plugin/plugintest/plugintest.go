@@ -36,6 +36,13 @@ func Start(t *testing.T, p Plugin) grpc.ClientConnInterface {
 	return internal.Start(t, approve(t, p)).Conn
 }
 
+// StartUnconfigured is Start for a plugin that is not handed its grants, to
+// test that it refuses its kind's calls until it is.
+func StartUnconfigured(t *testing.T, p Plugin) grpc.ClientConnInterface {
+	t.Helper()
+	return internal.StartUnconfigured(t, approve(t, p))
+}
+
 func approve(t *testing.T, p Plugin) plugins.Approvals {
 	t.Helper()
 	if (p.Package == "") == (p.Program == "") {

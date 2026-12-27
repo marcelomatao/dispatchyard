@@ -91,6 +91,54 @@ func Runner(t *testing.T, conn grpc.ClientConnInterface, machine string) {
 	refused(t, "a Stop of a lease whose step's call was cancelled", err, codes.NotFound)
 }
 
+// RunnerUnconfigured checks that a runner that has not taken its grants runs
+// no step: a Run is FailedPrecondition. plugintest.StartUnconfigured starts
+// one.
+func RunnerUnconfigured(t *testing.T, conn grpc.ClientConnInterface) {
+	t.Helper()
+	refused(t, "a step before Configure", firstEvent(t, runnerv1.NewRunnerClient(conn), &runnerv1.RunRequest{
+		LeaseId: "lse_UNCONFIGURED", Machine: "builder-1", Argv: []string{"true"}}), codes.FailedPrecondition)
+}
+
+// SignedOnly checks that a runner that was granted customer's key runs only
+// what that key signed: a step with no signature, one signed with another
+// key, for another machine or for another lease, and one whose command is not
+// the signed one are each PermissionDenied.
+func SignedOnly(t *testing.T, conn grpc.ClientConnInterface, customer, machine string, key ed25519.PrivateKey) {
+	t.Helper()
+	_, other, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := stepsign.Step{Lease: "lse_SIGNED_" + rand.Text()[:8], Machine: machine, Argv: []string{"true"}}
+	elsewhere, another, changed := step, step, step
+	elsewhere.Machine = "not-" + machine
+	another.Lease += "X"
+	changed.Argv = []string{"true", "changed"}
+	c := runnerv1.NewRunnerClient(conn)
+	for _, tt := range []struct {
+		what   string
+		signed stepsign.Step
+		key    ed25519.PrivateKey
+	}{
+		{"a step with no signature", step, nil},
+		{"a step signed with a key that was not granted", step, other},
+		{"a step signed for another machine", elsewhere, key},
+		{"a step signed for another lease", another, key},
+		{"a step with another command than the signed one", changed, key},
+	} {
+		r := &runnerv1.RunRequest{LeaseId: step.Lease, Customer: customer, Machine: machine, Argv: step.Argv}
+		if tt.key != nil {
+			r.Signature = signature(stepsign.Sign(tt.key, tt.signed, time.Now()))
+		}
+		refused(t, tt.what, firstEvent(t, c, r), codes.PermissionDenied)
+	}
+}
+
+func signature(s stepsign.Signature) *runnerv1.StepSignature {
+	return &runnerv1.StepSignature{SignedAtUnixNano: s.At.UnixNano(), Ed25519: s.Sig}
+}
+
 // SignedOnce checks that a step that an agent of customer signed with key runs
 // once on machine, though two runners are sent it: first and second, each one
 // broker's, both granted the key. It returns the signature's mark.
@@ -100,7 +148,7 @@ func SignedOnce(t *testing.T, first, second grpc.ClientConnInterface, customer, 
 	s := stepsign.Sign(key, step, time.Now())
 	send := func(conn grpc.ClientConnInterface) error {
 		stream, err := runnerv1.NewRunnerClient(conn).Run(ctx(t), &runnerv1.RunRequest{LeaseId: step.Lease, Customer: customer,
-			Machine: machine, Argv: step.Argv, Signature: &runnerv1.StepSignature{SignedAtUnixNano: s.At.UnixNano(), Ed25519: s.Sig}})
+			Machine: machine, Argv: step.Argv, Signature: signature(s)})
 		for err == nil {
 			_, err = stream.Recv()
 		}
