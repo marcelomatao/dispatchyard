@@ -162,11 +162,21 @@ Name the runner that serves it, as for a machine, and say in the lease policy wh
 - `customer/NAME=LOCALQUEUE` in the grants keeps a queue to one customer, as for nodes.
 - The step's job is made suspended, with its lease's memory and processor time as its requests, so nothing but
   Kueue starts it. A step waits for up to a day, and stopping it or releasing its lease takes it out of the queue.
+- Its pod has a scheduling gate, `dispatchyard.dev/run`, which the runner takes off once, as Kueue lets the job
+  start. So a step begins only while a runner watches it. A job whose runner stopped before that never runs its
+  step: it ends ten minutes after Kueue lets it start, and gives its room back. A step that began may run for a
+  week.
 - A step runs once. When Kueue takes its room back for another job, the run ends with an error and the step does
   not wait again: its agent asks for a new lease.
 - Run the [node agents](kubernetes-nodes.md) on the queue's nodes too: the one on the step's node holds the step at
   its lease's memory, and measures it. Name machines and queues differently.
-- The runner needs no more rights than above.
+- For the gate, the runner may also patch jobs and pods in the steps' namespace. Add this to its Role:
+
+  ```yaml
+  - {apiGroups: [batch], resources: [jobs], verbs: [patch]}
+  - {apiGroups: [""], resources: [pods], verbs: [patch]}
+  ```
+
 - Upgrade every broker before you turn this on: an older one can't read the leases it makes.
 
 ## What a step's job looks like
@@ -191,7 +201,10 @@ it after 20 minutes ([Signed steps](runners.md#signed-steps)).
 - Its log is both of the step's streams together.
 - Stopping a step deletes its pod with the grace asked for. The kubelet
   sends the step TERM, then KILL once the grace has passed.
-- The job and its pod are deleted once the step has ended. Should the
+- The job and its pod are deleted once the step has ended. A job that the
+  cluster does not delete then, the runner goes on trying to delete, and the
+  lease runs no other step meanwhile. A stopped step that may still run then
+  ends its run with an error. Should the
   runner not be there to, the cluster deletes a finished job after ten
   minutes. A job whose runner stopped while its step ran keeps running
   until the step ends; the broker's log names any job or pod it could not

@@ -65,7 +65,7 @@ func newKubeWorldWith(t *testing.T, keys string) *kubeWorld {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), r) }()
-	t.Cleanup(func() { cancel(); <-served })
+	t.Cleanup(func() { cancel(); <-served; r.Close() })
 	// The first call would fail if made before the runner listens, which
 	// is a moment after its socket's file is there.
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {

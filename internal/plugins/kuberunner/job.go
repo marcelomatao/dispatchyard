@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -24,6 +25,18 @@ const (
 	labelQueue = "kueue.x-k8s.io/queue-name"
 	// container is the step's container in its pod.
 	container = "step"
+	// gateRun is the scheduling gate of a queued job's pods: the cluster starts
+	// none of them until the runner takes it off.
+	gateRun = "dispatchyard.dev/run"
+)
+
+// How long a queued job may go on, from when Kueue lets it start.
+const (
+	// queuedStart is that time until the runner lets its step begin. A job
+	// whose runner is gone gives its room in the queue back after it.
+	queuedStart = 10 * time.Minute
+	// queuedRun is that time from then on.
+	queuedRun = 7 * 24 * time.Hour
 )
 
 // stepUser is the user and group every step runs as: not root, so the
@@ -51,6 +64,8 @@ func jobName(lease string) string {
 // A job for queue, a local queue of Kueue, names no node and is made
 // suspended: Kueue lets it start once the queue has room, on the nodes that the
 // queue's flavor says, and nothing else does, even where Kueue is not running.
+// Its pods have the gate gateRun, which the runner takes off one of them, once,
+// so its step runs once and only while a runner watches it.
 func jobFor(cfg *config, r *runnerv1.RunRequest, queue string) *batchv1.Job {
 	name := jobName(r.GetLeaseId())
 	labels := map[string]string{labelManaged: "dispatchyard", labelLease: name}
@@ -109,6 +124,10 @@ func jobFor(cfg *config, r *runnerv1.RunRequest, queue string) *batchv1.Job {
 	if queue != "" {
 		job.Labels = map[string]string{labelManaged: "dispatchyard", labelLease: name, labelQueue: queue}
 		job.Spec.Suspend, job.Spec.Template.Spec.Affinity = &yes, nil
+		job.Spec.ActiveDeadlineSeconds = seconds(queuedStart)
+		job.Spec.Template.Spec.SchedulingGates = []corev1.PodSchedulingGate{{Name: gateRun}}
 	}
 	return job
 }
+
+func seconds(d time.Duration) *int64 { s := int64(d / time.Second); return &s }
