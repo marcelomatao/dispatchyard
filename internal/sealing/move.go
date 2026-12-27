@@ -3,6 +3,7 @@ package sealing
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -22,6 +23,28 @@ const (
 // ErrMove is returned for a moved key that does not open: another transfer
 // key sealed it, or it, or what it was bound to, was changed.
 var ErrMove = errors.New("sealing: the moved key does not open with this transfer key")
+
+// HasKey reports whether the key store has a key for customer, or had one
+// that was destroyed.
+func (k *Keyring) HasKey(ctx context.Context, customer eventlog.CustomerID) (bool, error) {
+	_, err := k.store.Get(ctx, customer)
+	switch {
+	case errors.Is(err, ErrNoKey):
+		return false, nil
+	case err != nil && !errors.Is(err, ErrKeyDestroyed):
+		return false, fmt.Errorf("sealing: key for %q: %w", customer, err)
+	}
+	return true, nil
+}
+
+// HasField reports whether e has a field that a Keyring sealed. Every type
+// of event that has one keeps it in its JSON data as "sealed".
+func HasField(e eventlog.Event) bool {
+	var d struct {
+		Sealed []byte `json:"sealed"`
+	}
+	return json.Unmarshal(e.Data, &d) == nil && len(d.Sealed) > 0
+}
 
 // SealForMove returns customer's data key sealed by transfer, for the keyring
 // of another broker to take in with TakeMoved. A customer with no key yet, or

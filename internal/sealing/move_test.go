@@ -4,6 +4,8 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 )
 
 // A moved key opens with the transfer key and the binding it was sealed
@@ -60,5 +62,31 @@ func TestTakeMoved(t *testing.T) {
 	}
 	if err := other.TakeMoved(t.Context(), "acme", transfer, []byte("b"), moved); !errors.Is(err, ErrKeyDestroyed) {
 		t.Errorf("over a destroyed key: %v", err)
+	}
+}
+
+// HasKey tells a customer who never had a key from one who has it or had it
+// destroyed, and HasField an event with a sealed field from others.
+func TestHasKeyAndHasField(t *testing.T) {
+	k := NewKeyring(testMaster(t), NewMemoryKeyStore())
+	has := func(want bool, when string) {
+		t.Helper()
+		if got, err := k.HasKey(t.Context(), "acme"); err != nil || got != want {
+			t.Errorf("%s: %v, %v", when, got, err)
+		}
+	}
+	has(false, "no key yet")
+	if err := k.EnsureKey(t.Context(), "acme"); err != nil {
+		t.Fatal(err)
+	}
+	has(true, "a key")
+	if err := k.DestroyKey(t.Context(), "acme"); err != nil {
+		t.Fatal(err)
+	}
+	has(true, "a destroyed key")
+	for data, want := range map[string]bool{`{"sealed":"AAEC"}`: true, `{"sealed":""}`: false, `{"id":"x"}`: false, "": false, "[]": false} {
+		if got := HasField(eventlog.Event{Data: []byte(data)}); got != want {
+			t.Errorf("HasField of %s: %v", data, got)
+		}
 	}
 }

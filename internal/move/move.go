@@ -71,8 +71,9 @@ type About struct {
 
 // Export writes customer c's log and key to w, with the key sealed by
 // transfer. It checks the log's chain first, and against its checkpoints
-// when check has them. Events appended meanwhile stay behind, so stop the
-// broker first.
+// when check has them. It fails when the log has sealed fields and the
+// customer has no key here. Events appended meanwhile stay behind, so stop
+// the broker first.
 func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *sealing.MasterKey, w io.Writer, now time.Time, check verify.Options) (About, error) {
 	head, err := verify.Log(ctx, from.Log, c, check)
 	switch {
@@ -90,6 +91,10 @@ func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *s
 	if err != nil {
 		return About{}, fmt.Errorf("move: %w", err)
 	}
+	hasKey, err := from.Keys.HasKey(ctx, c)
+	if err != nil {
+		return About{}, fmt.Errorf("move: %w", err)
+	}
 	out := bufio.NewWriter(w)
 	_, _ = fmt.Fprintf(out, "%s\n%s\n", line, base64.StdEncoding.EncodeToString(key)) // Flush returns its error
 	for next := uint64(1); next <= head.Seq; {
@@ -101,6 +106,9 @@ func Export(ctx context.Context, from Broker, c eventlog.CustomerID, transfer *s
 			return About{}, fmt.Errorf("move: the log ends at %d, and had %d events", next-1, head.Seq)
 		}
 		for _, e := range events[:min(uint64(len(events)), head.Seq-next+1)] {
+			if !hasKey && sealing.HasField(e) {
+				return About{}, fmt.Errorf("move: event %d is sealed, and the key store here has no key of %q: use the broker's own keys folder: %w", e.Seq, c, sealing.ErrNoKey)
+			}
 			b := e.MarshalCanonical()
 			_, _ = out.Write(binary.BigEndian.AppendUint32(nil, uint32(len(b)))) //nolint:gosec // far below 4 GiB
 			_, _ = out.Write(b)

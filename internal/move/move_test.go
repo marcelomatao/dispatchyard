@@ -115,6 +115,36 @@ func TestImportGoesOn(t *testing.T) {
 	}
 }
 
+// A log with sealed fields is exported with the key that opens them or not
+// at all.
+func TestExportNeedsTheKey(t *testing.T) {
+	from := broker(t)
+	e := storetest.Events(acme, eventlog.Anchor{}, 1)[0]
+	e.Data = []byte(`{"sealed":"AAEC"}`)
+	if err := from.Log.Append(t.Context(), eventlog.Anchor{}, []eventlog.Event{e.Seal(eventlog.Anchor{})}); err != nil {
+		t.Fatal(err)
+	}
+	export := func() error {
+		_, err := Export(t.Context(), from, acme, master(t), &bytes.Buffer{}, now, verify.Options{})
+		return err
+	}
+	if err := export(); !errors.Is(err, sealing.ErrNoKey) {
+		t.Errorf("with no key: %v", err)
+	}
+	if err := from.Keys.EnsureKey(t.Context(), acme); err != nil {
+		t.Fatal(err)
+	}
+	if err := export(); err != nil {
+		t.Errorf("with the key: %v", err)
+	}
+	if err := from.Keys.DestroyKey(t.Context(), acme); err != nil {
+		t.Fatal(err)
+	}
+	if err := export(); err != nil {
+		t.Errorf("with a destroyed key: %v", err)
+	}
+}
+
 // Whatever is wrong with the file, the key or the customer's log here is
 // refused before anything changes.
 func TestImportRefuses(t *testing.T) {
