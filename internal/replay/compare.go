@@ -140,7 +140,7 @@ type Models struct {
 
 // ModelsSide is one side of Models: the calls that went to the model it
 // would have chosen and said how they went, the share that succeeded, and
-// what each success cost, 0 when none did.
+// what each success cost, which means nothing when none did.
 type ModelsSide struct {
 	Calls               int
 	Succeeded, CostEach float64

@@ -16,7 +16,8 @@ const logReplayUsage = `usage: dispatchyard log replay (--sqlite FILE | --postgr
 Run the learning loops over a customer's recorded log, as if they had run while
 it was written, and compare what they would have chosen with the fixed values.
 Read the report before you let the broker use what it learned. It changes
-nothing: run it on a copy of the log, so that it takes nothing from the broker.
+nothing in the log. A SQLite file is copied to the temporary folder first, and
+the copy is removed at the end, so the broker may go on running.
 
 For Postgres, the DSN comes from $` + dsnEnv + ` or from the file
 --postgres-dsn-file names, never from a flag. Connect as the app role.
@@ -26,7 +27,7 @@ Flags:
 
 // runLogReplay runs log replay.
 func runLogReplay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	var fl logVerifyFlags // the same store, and one customer in it
+	fl := logVerifyFlags{copied: true} // the same store, and one customer in it
 	var policyFile string
 	fs := flag.NewFlagSet("dispatchyard log replay", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -116,7 +117,12 @@ func printReplay(w io.Writer, r replay.Report) {
 			name string
 			replay.ModelsSide
 		}{{"fixed  ", m.Fixed}, {"learned", m.Learned}} {
-			printf(w, "    %s  %d calls%s, %s succeeded, a cost of %.2f for each success\n", side.name, side.Calls, few(side.Calls), percent(side.Succeeded), side.CostEach)
+			printf(w, "    %s  %d calls%s, ", side.name, side.Calls, few(side.Calls))
+			if side.Succeeded == 0 {
+				printf(w, "no successes\n")
+				continue
+			}
+			printf(w, "%s succeeded, a cost of %.2f for each success\n", percent(side.Succeeded), side.CostEach)
 		}
 	}
 	none(w, len(r.Models))
