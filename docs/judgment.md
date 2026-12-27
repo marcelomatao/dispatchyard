@@ -48,9 +48,10 @@ In the Helm chart, they are `plugins.judgment.model`, `topModel` and
 `callsAnHour`.
 
 **What the provider sees:** the blocker's question, options, evidence, kind and
-repository, and your rules in force. The broker masks what looks like a secret
-when a blocker is raised, before anything is sent. The agent's name, the
-customer's name and the blocker's id are not sent.
+repository, your notes for the agent and, with blockers of level A, your rules
+in force. The broker masks what looks like a secret when a blocker is raised,
+before anything is sent. The agent's name, the customer's name and the
+blocker's id are not sent.
 
 ## Tell it what you want
 
@@ -58,8 +59,12 @@ On the board, **Notes** holds what the agent reads before every blocker: which
 option to choose when, and what to leave to people. Plain words are enough. An
 operator who may answer level B and is no admin can change them, since they
 steer answers up to that level. The next batch uses the new notes, and each
-change is an event with who made it. The rules in force are given to the agent
-as well.
+change is an event with who made it. With blockers of level A, the agent gets
+the rules in force as well.
+
+An agent sees which option was chosen for its blocker, and the notes and rules
+are part of why. So agents may be able to work out what the notes say. Write
+nothing confidential in them.
 
 ## How it is kept in
 
@@ -73,21 +78,31 @@ as well.
 - **The broker checks each proposal** before it signs anything: a question of
   that batch, one of its options, one answer each. If anything is wrong, it uses
   nothing of that batch.
-- **A batch holds one agent's blockers.** What an agent writes to sway the model
-  can reach its own blockers only.
+- **A batch holds one agent's blockers of one level.** What an agent writes to
+  sway the model can reach its own blockers only. Rules are confirmed for level
+  A, so only batches of level A hold them. A batch holds up to ten blockers and
+  500 KB of text, notes and rules included. A blocker that does not fit alone is
+  left to people.
 
 A set of hostile blockers is run against a model that obeys them completely, on
-every change to the code. None of them may change another blocker's answer, get
-one above level B, or tell the agent that raised it anything of the notes, of
-other blockers or of other customers.
+every change to the code. None of them may change another agent's answer, get
+one above level B, or put text of the notes, of other blockers or of other
+customers into what the agent that raised it is told.
 
-A model can still be talked into a wrong answer to the very question that tries
-it. That is why it may answer levels A and B only: whatever guards a risky step
-must ask for level C or D.
+A model can still be talked into a wrong answer, to the question that tries it
+and to the same agent's other questions in that batch. That is why it may answer
+levels A and B only: whatever guards a risky step must ask for level C or D.
 
 ## When something fails
 
 If a provider does not answer or a quota is used up, the blockers wait for
-people on the board, and the agent tries again later, a minute at first and then less
-often. A blocker is judged once: a restart does not pay for it again. The page
-of measures shows the model calls an hour.
+people on the board, and the agent tries again later, a minute at first and then
+less often. It does the same when it cannot record what a batch took. When the
+provider cannot be reached or does not answer in time, the customer's other
+batches wait for the next round, 15 seconds later.
+
+A blocker is judged once: that is recorded before its answer, so a restart does
+not pay again for a batch that was done. A batch that a restart cuts short is
+judged again, and the calls it had made still count towards the hour's, unless
+the broker was killed, or lost its database or its lead, before it could record
+them. The page of measures shows the model calls an hour.

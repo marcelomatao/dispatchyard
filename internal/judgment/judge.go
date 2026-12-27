@@ -30,10 +30,16 @@ const (
 	DefaultCallsAnHour = 60
 	// maxQuestions is the most blockers in one digest.
 	maxQuestions = 10
+	// maxDigestBytes is the most text a model is sent for one digest. It is
+	// well under what the model-account plugin takes.
+	maxDigestBytes = 500_000
 	// A digest that failed is tried again after firstWait, and then after
 	// twice as long each time, up to lastWait.
 	firstWait = time.Minute
 	lastWait  = 30 * time.Minute
+	// recordTimeout bounds recording one digest, which goes on when the
+	// broker stops: its calls were made.
+	recordTimeout = 5 * time.Second
 )
 
 // Model is a model to call, and the account to call it with, as the
@@ -51,7 +57,9 @@ type Options struct {
 	// Agent runs the judgment agent; required.
 	Agent Runner
 	// Left, when set, is called once with each blocker that judgment leaves
-	// to people, now or for a while: the notifier, for one.
+	// to people, now or for a while: the notifier, for one. A Judge's first
+	// sweep calls it for those left before it too, since the broker that
+	// judged them may have stopped before it said so.
 	Left func(context.Context, blocker.Blocker)
 	// Clock gives the time. Nil means time.Now.
 	Clock func() time.Time
@@ -73,6 +81,11 @@ type Judge struct {
 	mu    sync.Mutex
 	left  map[eventlog.CustomerID]map[string]bool
 	waits map[raiser]wait
+	// began is the agent whose blockers each customer's last sweep began with.
+	began map[eventlog.CustomerID]string
+	// made is when this Judge made the model calls of the last hour, those
+	// that could not be recorded too.
+	made map[eventlog.CustomerID][]time.Time
 }
 
 // raiser is one agent of one customer.
@@ -82,7 +95,7 @@ type raiser struct {
 }
 
 // wait is until when the blockers of one agent are left alone after a digest
-// of them failed, and for how long that is.
+// of them failed or could not be recorded, and for how long that is.
 type wait struct {
 	until time.Time
 	last  time.Duration
@@ -106,16 +119,19 @@ func NewJudge(store eventlog.Store, keys blocker.Keys, rs *rules.Service, blocke
 	}
 	return &Judge{logs: views.NewLogs(store, NewView), blockers: blockers, rules: rs, byRule: rules.NewAnswers(rs, blockers),
 		notes: NewNotesService(store, keys, opts.Clock), models: models, opts: opts,
-		left: make(map[eventlog.CustomerID]map[string]bool), waits: make(map[raiser]wait)}
+		left: make(map[eventlog.CustomerID]map[string]bool), waits: make(map[raiser]wait),
+		began: make(map[eventlog.CustomerID]string), made: make(map[eventlog.CustomerID][]time.Time)}
 }
 
 // Judges reports whether a Judge judges blockers like b: of a level it may
 // answer, with options to choose from. Any other is for people at once.
 func Judges(b blocker.Blocker) bool { return b.Level <= MaxLevel && len(b.Options) > 0 }
 
-// Sweep judges customer c's open blockers that were not judged yet, one
-// digest for each agent that raised any, and returns how many it answered. A
-// digest that fails does not keep the others waiting.
+// Sweep judges customer c's open blockers that were not judged yet, in
+// digests that each hold the blockers of one agent and one level, and returns
+// how many it answered. A digest that fails does not keep the others waiting,
+// unless the provider was out: then the rest is left to people until the next
+// sweep.
 func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	open, err := j.open(ctx, c)
 	if errors.Is(err, sealing.ErrKeyDestroyed) {
@@ -124,24 +140,46 @@ func (j *Judge) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	slices.SortStableFunc(open, func(a, b blocker.Blocker) int { return cmp.Compare(a.Agent, b.Agent) })
+	open = j.inTurn(c, open)
 	n := 0
 	for len(open) > 0 {
 		k := 1
-		for k < min(len(open), maxQuestions) && open[k].Agent == open[0].Agent {
+		for k < min(len(open), maxQuestions) && open[k].Agent == open[0].Agent && open[k].Level == open[0].Level {
 			k++
 		}
-		answered, err := j.digest(ctx, c, open[:k])
+		d, err := j.digest(ctx, c, open[:k])
 		if err != nil {
 			return n, err
 		}
-		n, open = n+answered, open[k:]
+		n, open = n+d.answered, open[d.taken:]
+		if d.providerOut {
+			j.leave(ctx, c, open)
+			break
+		}
 	}
 	return n, nil
 }
 
+// inTurn puts each agent's blockers together, by level, and begins with the
+// agent after the one that c's last sweep began with, so that no agent always
+// gets the hour's calls first.
+func (j *Judge) inTurn(c eventlog.CustomerID, bs []blocker.Blocker) []blocker.Blocker {
+	if len(bs) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(bs, func(a, b blocker.Blocker) int {
+		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Level, b.Level))
+	})
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	i := max(0, slices.IndexFunc(bs, func(b blocker.Blocker) bool { return b.Agent > j.began[c] }))
+	j.began[c] = bs[i].Agent
+	return slices.Concat(bs[i:], bs[:i])
+}
+
 // open returns customer c's blockers to judge, in the order they were
-// raised, and forgets those left to people that are open no more.
+// raised, and forgets those left to people that are open no more. The first
+// time, it tells Left of those that were judged and are still open.
 func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Blocker, error) {
 	all, err := j.blockers.Blockers(ctx, c)
 	if err != nil {
@@ -151,16 +189,25 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	all = slices.DeleteFunc(all, func(st blocker.Status) bool {
 		return st.Level > MaxLevel || st.AnswerSeq != 0 || !st.Deadline.IsZero() && !now.Before(st.Deadline)
 	})
+	j.mu.Lock()
+	firstTime := j.left[c] == nil
+	j.mu.Unlock()
+	judged := make(map[string]bool)
 	err = j.logs.Read(ctx, c, func(v *View) error {
-		all = slices.DeleteFunc(all, func(st blocker.Status) bool { return v.judged[st.ID] })
+		for _, st := range all {
+			judged[st.ID] = v.judged[st.ID]
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("judgment: read what was judged: %w", err)
 	}
-	var out, theirs []blocker.Blocker
+	var out, theirs, before []blocker.Blocker
 	still := make(map[string]bool)
 	for _, st := range all {
+		if judged[st.ID] && !firstTime {
+			continue
+		}
 		b, _, err := j.blockers.Blocker(ctx, c, st.ID)
 		if err != nil {
 			return nil, err
@@ -177,6 +224,10 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 		if byRule {
 			continue
 		}
+		if judged[b.ID] {
+			before = append(before, b)
+			continue
+		}
 		// Where the team has a rule for the blocker, or a policy for its kind
 		// and repository, no model chooses in its place.
 		ruled, err := j.byRule.Covers(ctx, b)
@@ -190,9 +241,7 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 			out = append(out, b)
 		}
 	}
-	defer func() { j.leave(ctx, c, theirs) }() // once j.mu is free
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	kept := make(map[string]bool)
 	for id := range j.left[c] {
 		if still[id] {
@@ -200,46 +249,64 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 		}
 	}
 	j.left[c] = kept
+	j.mu.Unlock()
+	j.leave(ctx, c, slices.Concat(before, theirs))
 	return out, nil
 }
 
-// digest judges bs, all raised by one agent of customer c, and returns how
-// many it answered. An error is the log's; anything that goes wrong with the
-// digest itself leaves bs to people and is tried again later.
-func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (int, error) {
+// digested is how a digest went: how many blockers it took and answered, and
+// whether the provider was unavailable or did not answer in time.
+type digested struct {
+	taken, answered int
+	providerOut     bool
+}
+
+// digest judges bs, all of one level and raised by one agent of customer c,
+// or as many of the first as fit in one digest. One that does not fit alone
+// is left to people for good.
+// An error is the log's; anything that goes wrong with the digest itself
+// leaves bs to people and is tried again later.
+func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (digested, error) {
 	from, now := raiser{c, bs[0].Agent}, j.opts.Clock()
 	j.mu.Lock()
 	w := j.waits[from]
 	j.mu.Unlock()
 	if now.Before(w.until) {
 		j.leave(ctx, c, bs)
-		return 0, nil
+		return digested{taken: len(bs)}, nil
 	}
-	calls := 0
-	if err := j.logs.Read(ctx, c, func(v *View) error { calls = v.callsSince(now.Add(-callsKept)); return nil }); err != nil {
-		return 0, fmt.Errorf("judgment: read the calls: %w", err)
+	calls, err := j.callsSince(ctx, c, now.Add(-callsKept))
+	if err != nil {
+		return digested{}, err
 	}
 	if calls+agent.MaxAsks > j.opts.CallsAnHour {
 		j.leave(ctx, c, bs)
-		return 0, nil
+		return digested{taken: len(bs)}, nil
 	}
 	d, err := j.newDigest(ctx, c, bs)
 	if err != nil {
-		return 0, err
+		return digested{}, err
 	}
+	if len(d.Questions) == 0 {
+		j.opts.Logger.WarnContext(ctx, "judgment: a blocker is too long to judge", "customer", string(c), "blocker", bs[0].ID)
+		if err := j.record(ctx, c, judgedData{Blockers: []string{bs[0].ID}}); err != nil {
+			return digested{}, err
+		}
+		j.leave(ctx, c, bs[:1])
+		return digested{taken: 1}, nil
+	}
+	bs = bs[:len(d.Questions)]
 	s := session{judge: j, customer: c}
 	proposals, failed := s.run(ctx, d)
-	if ctx.Err() != nil {
-		return 0, ctx.Err()
-	}
 	j.mu.Lock()
-	if failed == nil {
-		delete(j.waits, from)
-	} else {
-		last := min(max(2*w.last, firstWait), lastWait)
-		j.waits[from] = wait{until: now.Add(last), last: last}
+	for range s.calls {
+		j.made[c] = append(j.made[c], j.opts.Clock())
 	}
 	j.mu.Unlock()
+	if ctx.Err() != nil {
+		// Cut short: only its calls count, and bs are judged again.
+		return digested{}, errors.Join(ctx.Err(), j.record(ctx, c, judgedData{Calls: s.calls}))
+	}
 	var ids []string
 	if failed != nil {
 		j.opts.Logger.WarnContext(ctx, "judgment: a digest failed", "customer", string(c), "agent", from.agent, "err", failed)
@@ -250,10 +317,19 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 	}
 	// It is recorded before any answer: a broker that stops in between
 	// leaves the blockers to people, and pays for no digest twice.
-	if err := j.record(ctx, c, judgedData{Blockers: ids, Calls: s.calls}); err != nil {
-		return 0, err
+	recorded := j.record(ctx, c, judgedData{Blockers: ids, Calls: s.calls})
+	j.mu.Lock()
+	if failed == nil && recorded == nil {
+		delete(j.waits, from)
+	} else {
+		last := min(max(2*w.last, firstWait), lastWait)
+		j.waits[from] = wait{until: j.opts.Clock().Add(last), last: last}
 	}
-	n := 0
+	j.mu.Unlock()
+	if recorded != nil {
+		return digested{}, recorded
+	}
+	out := digested{taken: len(bs), providerOut: s.providerOut}
 	for i, b := range bs {
 		k := slices.IndexFunc(proposals, func(p agent.Proposal) bool { return p.N == i+1 })
 		if k >= 0 {
@@ -262,7 +338,7 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 				j.opts.Logger.WarnContext(ctx, "judgment: record an answer", "customer", string(c), "blocker", b.ID, "err", err)
 			}
 			if ok {
-				n++
+				out.answered++
 			}
 			if err == nil {
 				continue
@@ -270,24 +346,43 @@ func (j *Judge) digest(ctx context.Context, c eventlog.CustomerID, bs []blocker.
 		}
 		j.leave(ctx, c, bs[i:i+1])
 	}
-	return n, nil
+	return out, nil
 }
 
-// newDigest is bs as the agent gets them, with c's notes and rules.
+// callsSince counts the model calls made for customer c after at, which is at
+// most callsKept ago: those its log holds, or those this Judge made if they
+// are more.
+func (j *Judge) callsSince(ctx context.Context, c eventlog.CustomerID, at time.Time) (int, error) {
+	n := 0
+	if err := j.logs.Read(ctx, c, func(v *View) error { n = v.callsSince(at); return nil }); err != nil {
+		return 0, fmt.Errorf("judgment: read the calls: %w", err)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.made[c] = slices.DeleteFunc(j.made[c], func(t time.Time) bool { return !t.After(at) })
+	return max(n, len(j.made[c])), nil
+}
+
+// newDigest is the first of bs, all of one level, that maxDigestBytes has
+// room for, none if not even one, as the agent gets them, with c's notes.
+// Those of level A come with c's rules too, which people confirm for level A
+// only.
 func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []blocker.Blocker) (agent.Digest, error) {
 	notes, err := j.notes.Read(ctx, c)
 	if err != nil {
 		return agent.Digest{}, err
 	}
-	have, err := j.rules.List(ctx, c)
-	if err != nil {
-		return agent.Digest{}, err
-	}
 	d := agent.Digest{Notes: notes.Text, Top: j.opts.Top != Model{}}
-	for _, st := range have {
-		if st.InForce != nil && st.InForce.Rule.Policy == nil {
-			r := st.InForce.Rule
-			d.Rules = append(d.Rules, agent.Rule{Kind: r.Kind, Repo: r.Repo, Answer: r.Answer, Reason: r.Reason})
+	if bs[0].Level == blocker.LevelA {
+		have, err := j.rules.List(ctx, c)
+		if err != nil {
+			return agent.Digest{}, err
+		}
+		for _, st := range have {
+			if st.InForce != nil && st.InForce.Rule.Policy == nil {
+				r := st.InForce.Rule
+				d.Rules = append(d.Rules, agent.Rule{Kind: r.Kind, Repo: r.Repo, Answer: r.Answer, Reason: r.Reason})
+			}
 		}
 	}
 	for i, b := range bs {
@@ -296,10 +391,15 @@ func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []block
 			q.Evidence = append(q.Evidence, agent.Evidence{Text: ev.Text, Source: ev.Source, SeenAt: ev.SeenAt.UTC().Format(time.RFC3339)})
 		}
 		d.Questions = append(d.Questions, q)
+		if agent.Size(d) > maxDigestBytes {
+			d.Questions = d.Questions[:i]
+			break
+		}
 	}
 	return d, nil
 }
 
+// record records d, also when ctx has ended.
 func (j *Judge) record(ctx context.Context, c eventlog.CustomerID, d judgedData) error {
 	if len(d.Blockers) == 0 && len(d.Calls) == 0 {
 		return nil
@@ -308,6 +408,8 @@ func (j *Judge) record(ctx context.Context, c eventlog.CustomerID, d judgedData)
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
 	err = j.logs.Append(ctx, c, func(*View) ([]eventlog.Event, error) { return []eventlog.Event{e}, nil })
 	if err != nil {
 		return fmt.Errorf("judgment: record a digest: %w", err)

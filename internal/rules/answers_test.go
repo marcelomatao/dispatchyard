@@ -235,7 +235,7 @@ func TestARemovedRuleAnswersNothing(t *testing.T) {
 	id := b.confirm(t, "acme", retry)
 	bl := b.raise(t, "acme", nil)
 	store := &beforeAppend{Store: b.store, do: func() {
-		if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+		if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 			t.Error(err)
 		}
 	}}
@@ -289,12 +289,18 @@ func TestSweepAnswersWhatWaited(t *testing.T) {
 // overrule records ana's answer "stop" in place of bl's.
 func (b *broker) overrule(t *testing.T, bl blocker.Blocker) {
 	t.Helper()
+	b.change(t, bl, "stop")
+}
+
+// change records ana's answer option in place of bl's.
+func (b *broker) change(t *testing.T, bl blocker.Blocker, option string) {
+	t.Helper()
 	_, st, err := b.answers.Blocker(t.Context(), bl.Customer, bl.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.answers.Reverse(t.Context(), answer.Given{
-		Customer: bl.Customer, BlockerID: bl.ID, Option: "stop", Reason: "it fails each time",
+		Customer: bl.Customer, BlockerID: bl.ID, Option: option, Reason: "it fails each time",
 		By:     answer.PersonAnswerer(operator, "https://id.example.com", "ana"),
 		SignIn: answer.SignIn{Method: answer.OIDC, At: now},
 	}, st.AnswerSeq); err != nil {
@@ -334,6 +340,9 @@ func TestTwoReversalsDropARule(t *testing.T) {
 	b.overrule(t, second)
 	if st := stored(); st.InForce != nil || st.Dropped == nil || st.Dropped.Reversed != rules.ReversalsToDrop {
 		t.Fatalf("after two reversals: %+v", st)
+	}
+	if err := b.rules.Rollback(t.Context(), operator, "acme", id, 1); !errors.Is(err, rules.ErrNotBefore) {
+		t.Errorf("a dropped version with none before it: %v, want ErrNotBefore", err)
 	}
 	open, ok := byRule()
 	if ok {

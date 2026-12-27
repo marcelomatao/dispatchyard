@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	modelaccountv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/modelaccount/v1"
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
@@ -63,18 +66,57 @@ func first(r *modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse,
 	return says(`{"answers":[` + strings.Join(out, ",") + `]}`)(r)
 }
 
-// within runs run as the judgment agent, in this process.
+// within runs run as the judgment agent, in this process. The two talk over
+// the system's pipes, as with a process, so either may write before the
+// other reads.
 func within(run func(io.Reader, io.Writer) error) Runner {
 	return func(_ context.Context, talk func(io.Writer, io.Reader) error) error {
-		inR, inW := io.Pipe()
-		outR, outW := io.Pipe()
+		inR, inW, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		outR, outW, err := os.Pipe()
+		if err != nil {
+			return errors.Join(err, inR.Close(), inW.Close())
+		}
 		done := make(chan struct{})
-		go func() { defer close(done); _ = outW.CloseWithError(run(inR, outW)) }()
-		err := talk(inW, outR)
-		_ = inW.Close()
-		_ = outR.Close()
+		go func() {
+			defer close(done)
+			_ = run(inR, outW)
+			_, _ = inR.Close(), outW.Close()
+		}()
+		err = talk(inW, outR)
+		_, _ = inW.Close(), outR.Close()
 		<-done
 		return err
+	}
+}
+
+// The agent of the tests judges a digest of any length, and one that reads
+// nothing holds nobody up.
+func TestWithin(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for n := range 1200 {
+			s := session{judge: &Judge{models: &models{complete: first}, opts: Options{Small: Model{"claude", "small"}, Agent: within(agent.Run)}}}
+			q := agent.Question{N: 1, Question: strings.Repeat("q", n), Options: []string{"yes", "no"}}
+			if got, err := s.run(ctx, agent.Digest{Questions: []agent.Question{q}}); err != nil || len(got) != 1 {
+				t.Errorf("a question of %d bytes: %+v, %v", n, got, err)
+				return
+			}
+		}
+		s := session{judge: &Judge{opts: Options{Agent: within(func(io.Reader, io.Writer) error { return nil })}}}
+		if _, err := s.run(ctx, agent.Digest{Notes: strings.Repeat("n", 1<<20)}); err == nil {
+			t.Error("an agent that reads nothing judged a digest")
+		}
+	}()
+	select {
+	case <-ended:
+	case <-ctx.Done():
+		t.Fatal("the agent and the broker wait for each other")
 	}
 }
 
@@ -115,7 +157,8 @@ func newFixture(t *testing.T, change func(*Options)) *fixture {
 	return f
 }
 
-func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...string) string {
+// session is the id of acme's agent who's session, opened the first time.
+func (f *fixture) session(t *testing.T, who string) string {
 	t.Helper()
 	if f.sessions[who] == "" {
 		s, err := agentsession.New(f.store, agentsession.Options{Clock: f.opts.Clock}).Register(t.Context(), agentsession.Agent{Customer: acme, Name: who}, "")
@@ -124,15 +167,37 @@ func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...s
 		}
 		f.sessions[who] = s.ID
 	}
+	return f.sessions[who]
+}
+
+func (f *fixture) raises(t *testing.T, who string, l blocker.Level, options ...string) string {
+	t.Helper()
 	f.raised++
 	kind, repo := "retry-flaky-test", "acme/shop"
-	r, err := f.raise.Raise(t.Context(), blocker.Caller{Customer: acme, Agent: who}, blocker.Input{SessionID: f.sessions[who], Level: l.String(),
+	r, err := f.raise.Raise(t.Context(), blocker.Caller{Customer: acme, Agent: who}, blocker.Input{SessionID: f.session(t, who), Level: l.String(),
 		Question: fmt.Sprintf("Retry test %d?", f.raised), HoldsUp: "the build", Options: options, Kind: &kind, Repo: &repo,
 		Evidence: []blocker.EvidenceInput{{SeenAt: f.now.Format(time.RFC3339), Text: "it failed once"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r.ID
+}
+
+// confirms puts rs in force, as acme's only rules.
+func (f *fixture) confirms(t *testing.T, rs ...rules.Rule) {
+	t.Helper()
+	if _, err := f.rules.Propose(t.Context(), ana, acme, rs); err != nil {
+		t.Fatal(err)
+	}
+	have, err := f.rules.List(t.Context(), acme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range have {
+		if err := f.rules.Confirm(t.Context(), ana, acme, r.ID, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (f *fixture) sweep(t *testing.T) int {
@@ -175,17 +240,17 @@ func TestSweepAnswersWhatAModelMay(t *testing.T) {
 			t.Errorf("%s: %+v, %v", id, rec, err)
 		}
 	}
-	if len(f.models.asked) != 1 || strings.Count(f.models.asked[0].GetInput(), "Retry test ") != 2 {
+	if len(f.models.asked) != 2 || strings.Count(f.models.asked[0].GetInput()+f.models.asked[1].GetInput(), "Retry test ") != 2 {
 		t.Fatalf("asked %v", f.models.asked)
 	}
 	if r := f.models.asked[0]; r.GetCustomer() != "acme" || r.GetAccount() != "claude" || r.GetModel() != "small" {
 		t.Errorf("called %v", r)
 	}
-	if f.sweep(t) != 0 || len(f.models.asked) != 1 || len(f.left) != 0 {
+	if f.sweep(t) != 0 || len(f.models.asked) != 2 || len(f.left) != 0 {
 		t.Errorf("a second sweep asked again: %d calls, left %v", len(f.models.asked), f.left)
 	}
 	es := f.events(t, JudgedType)
-	if len(es) != 1 {
+	if len(es) != 2 {
 		t.Fatalf("%d digests recorded", len(es))
 	}
 	if calls, err := CallsOf(es[0]); err != nil || len(calls) != 1 || calls[0] != (Call{"claude", "small", Done, 100, 0, 10}) {
@@ -211,6 +276,77 @@ func TestDigestsHoldOneAgentsBlockers(t *testing.T) {
 	}
 }
 
+// A digest holds blockers of one level, and a rule, which people confirm for
+// level A, is told to the model with those of level A only. The notes come
+// with both.
+func TestDigestsHoldOneLevel(t *testing.T) {
+	f := newFixture(t, nil)
+	f.confirms(t, rules.Rule{Kind: "deploy", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no", Reason: "Not on a Friday."})
+	if err := f.notes.Write(t.Context(), ana, acme, 0, "Retry at most once."); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		f.raises(t, "bot", blocker.LevelB, "go", "stop")
+		f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	}
+	if n := f.sweep(t); n != 4 || len(f.models.asked) != 2 {
+		t.Fatalf("answered %d in %d calls, want 4 in 2", n, len(f.models.asked))
+	}
+	for _, r := range f.models.asked {
+		a, b := strings.Contains(r.GetInput(), `"yes"`), strings.Contains(r.GetInput(), `"go"`)
+		if a == b || strings.Contains(r.GetInstructions(), "Not on a Friday.") != a || !strings.Contains(r.GetInstructions(), "at most once") {
+			t.Errorf("level A: %v, level B: %v, told %s", a, b, r.GetInstructions())
+		}
+	}
+}
+
+// A digest ends where its text gets too long to send, and a blocker that
+// does not fit alone, beside the notes and the rules, is left to people, once.
+func TestDigestsEndAtALength(t *testing.T) {
+	f := newFixture(t, nil)
+	long := func(question string) string {
+		in := blocker.Input{SessionID: f.session(t, "bot"), Level: "A", Question: question, HoldsUp: "the build", Options: []string{"yes", "no"}}
+		for range 6 {
+			// In JSON, "<" takes six bytes, so the blocker is 140 KB.
+			in.Evidence = append(in.Evidence, blocker.EvidenceInput{SeenAt: f.now.Format(time.RFC3339), Text: strings.Repeat("<", 3900)})
+		}
+		r, err := f.raise.Raise(t.Context(), blocker.Caller{Customer: acme, Agent: "bot"}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	for i := range 4 {
+		long(fmt.Sprintf("Go on with %d?", i))
+	}
+	if n := f.sweep(t); n != 4 || len(f.models.asked) != 2 {
+		t.Fatalf("answered %d in %d calls, want 4 in 2", n, len(f.models.asked))
+	}
+	for _, r := range f.models.asked {
+		if n := len(r.GetInstructions()) + len(r.GetInput()); n > maxDigestBytes {
+			t.Errorf("a call of %d bytes", n)
+		}
+	}
+
+	var rs []rules.Rule
+	for i := range 130 {
+		rs = append(rs, rules.Rule{Kind: fmt.Sprintf("kind-%d", i), Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no", Reason: strings.Repeat("<", rules.MaxReasonLen)})
+	}
+	f.confirms(t, rs...)
+	id := long("Go on with the rules?")
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	if n := f.sweep(t); n != 1 || len(f.models.asked) != 3 || !slices.Equal(f.left, []string{id}) {
+		t.Fatalf("answered %d, %d calls, left %v", n, len(f.models.asked), f.left)
+	}
+	f.now = f.now.Add(lastWait)
+	if n := f.sweep(t); n != 0 || len(f.models.asked) != 3 || len(f.left) != 1 {
+		t.Errorf("later: answered %d, %d calls, left %v", n, len(f.models.asked), f.left)
+	}
+	if es := f.events(t, JudgedType); len(es) != 4 {
+		t.Errorf("%d digests recorded, want one for each call and one for the blocker that did not fit", len(es))
+	}
+}
+
 // What no model is sure of is left to people, who hear of it once.
 func TestDoubtIsLeftToPeople(t *testing.T) {
 	f := newFixture(t, func(o *Options) { o.Top = Model{"claude", "top"} })
@@ -222,26 +358,26 @@ func TestDoubtIsLeftToPeople(t *testing.T) {
 	if len(f.models.asked) != 2 || f.models.asked[1].GetModel() != "top" || !slices.Equal(f.left, []string{id}) {
 		t.Errorf("%d calls, left %v", len(f.models.asked), f.left)
 	}
-	// A broker that starts later does not judge it again.
+	// A broker that starts later does not judge it again, and says once that
+	// it is left to people, but not of one that has its answer.
+	f.models.complete = first
+	f.raises(t, "bot", blocker.LevelA, "go", "stop")
+	f.sweep(t)
 	again := NewJudge(f.store, f.notes.keys, f.rules, f.blockers, f.models, f.opts)
-	if n, err := again.Sweep(t.Context(), acme); n != 0 || err != nil || len(f.models.asked) != 2 {
-		t.Errorf("another broker: %d, %v, %d calls", n, err, len(f.models.asked))
+	for range 2 {
+		if n, err := again.Sweep(t.Context(), acme); n != 0 || err != nil || len(f.models.asked) != 3 {
+			t.Errorf("another broker: %d, %v, %d calls", n, err, len(f.models.asked))
+		}
+	}
+	if !slices.Equal(f.left, []string{id, id}) {
+		t.Errorf("another broker left %v", f.left[1:])
 	}
 }
 
 // A rule in force answers before any model is asked.
 func TestARuleComesFirst(t *testing.T) {
 	f := newFixture(t, nil)
-	if _, err := f.rules.Propose(t.Context(), ana, acme, []rules.Rule{{Kind: "retry-flaky-test", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no"}}); err != nil {
-		t.Fatal(err)
-	}
-	have, err := f.rules.List(t.Context(), acme)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.rules.Confirm(t.Context(), ana, acme, have[0].ID, 1); err != nil {
-		t.Fatal(err)
-	}
+	f.confirms(t, rules.Rule{Kind: "retry-flaky-test", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "no"})
 	id := f.raises(t, "bot", blocker.LevelA, "yes", "no")
 	f.raises(t, "bot", blocker.LevelA, "another", "question")
 	f.sweep(t)
@@ -374,6 +510,47 @@ func TestAFailedDigestWaits(t *testing.T) {
 	}
 }
 
+// The wait after a failed digest counts from its end, however long it took.
+func TestTheWaitStartsWhenTheDigestEnds(t *testing.T) {
+	f := newFixture(t, nil)
+	f.models.complete = func(*modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse, error) {
+		f.now = f.now.Add(2 * firstWait)
+		return nil, errors.New("no quota")
+	}
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	f.sweep(t)
+	f.sweep(t)
+	if len(f.models.asked) != 1 {
+		t.Errorf("%d calls, want no second one at once", len(f.models.asked))
+	}
+	f.now = f.now.Add(firstWait)
+	if f.sweep(t); len(f.models.asked) != 2 {
+		t.Errorf("%d calls after the wait, want 2", len(f.models.asked))
+	}
+}
+
+// A provider that is out ends the sweep: the other agents' blockers are left
+// to people until the next one. Any other failure is its own digest's.
+func TestAProviderThatIsOutEndsTheSweep(t *testing.T) {
+	for code, calls := range map[codes.Code]int{codes.Unavailable: 1, codes.DeadlineExceeded: 1, codes.InvalidArgument: 3} {
+		f := newFixture(t, nil)
+		f.models.complete = func(*modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse, error) {
+			return nil, status.Error(code, "no")
+		}
+		var ids []string
+		for _, who := range []string{"a", "b", "c"} {
+			ids = append(ids, f.raises(t, who, blocker.LevelA, "yes", "no"))
+		}
+		if f.sweep(t); len(f.models.asked) != calls || !slices.Equal(f.left, ids) {
+			t.Errorf("%s: %d calls, want %d; left %v of %v", code, len(f.models.asked), calls, f.left, ids)
+		}
+		f.models.complete = first
+		if n := f.sweep(t); n != 3-calls {
+			t.Errorf("%s: the next sweep answered %d, want %d", code, n, 3-calls)
+		}
+	}
+}
+
 // A refusal and an unfinished answer say nothing, and end the matter.
 func TestOutcomes(t *testing.T) {
 	for outcome, want := range map[modelaccountv1.CompleteResponse_Outcome]string{
@@ -405,6 +582,96 @@ func TestCallsAnHour(t *testing.T) {
 	f.now = f.now.Add(callsKept)
 	if n := f.sweep(t); n != 2 || len(f.left) != 2 {
 		t.Errorf("an hour later: answered %d, left %v", n, f.left)
+	}
+}
+
+// Each sweep begins with the next agent, so the hour's calls go round.
+func TestAgentsTakeTurns(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.CallsAnHour = 2 })
+	var got []string
+	for range 4 {
+		clear(f.sessions) // an hour later they are stale
+		for _, who := range []string{"c", "a", "b"} {
+			f.raises(t, who, blocker.LevelA, "for "+who, "no")
+		}
+		if n := f.sweep(t); n == 0 {
+			t.Fatal("nothing was answered")
+		}
+		in := f.models.asked[len(f.models.asked)-1].GetInput()
+		for _, who := range []string{"a", "b", "c"} {
+			if strings.Contains(in, `"for `+who+`"`) {
+				got = append(got, who)
+			}
+		}
+		f.now = f.now.Add(callsKept)
+	}
+	if want := []string{"a", "b", "c", "a"}; !slices.Equal(got, want) || len(f.models.asked) != 4 {
+		t.Errorf("%d calls, for %v, want one each for %v", len(f.models.asked), got, want)
+	}
+}
+
+// deafLog is a log that takes no digest while deaf is set.
+type deafLog struct {
+	eventlog.Store
+	deaf bool
+}
+
+func (s *deafLog) Append(ctx context.Context, after eventlog.Anchor, events []eventlog.Event) error {
+	if s.deaf && events[0].Type == JudgedType {
+		return errors.New("the disk is full")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.Store.Append(ctx, after, events)
+}
+
+// Calls that could not be recorded count towards the hour's too, and their
+// agent's blockers wait as after a digest that failed.
+func TestCallsThatCouldNotBeRecorded(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.CallsAnHour = 3 })
+	log := &deafLog{Store: f.store, deaf: true}
+	j := NewJudge(log, f.notes.keys, f.rules, f.blockers, f.models, f.opts)
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	sweep := func(after time.Duration, fails bool, answered, calls int) {
+		t.Helper()
+		f.now = f.now.Add(after)
+		if n, err := j.Sweep(t.Context(), acme); n != answered || (err != nil) != fails || len(f.models.asked) != calls {
+			t.Fatalf("answered %d, %v, %d calls in all; want %d answered and %d calls", n, err, len(f.models.asked), answered, calls)
+		}
+	}
+	sweep(0, true, 0, 1)
+	sweep(firstWait-time.Second, false, 0, 1)
+	sweep(time.Second, true, 0, 2)
+	log.deaf = false
+	sweep(2*firstWait, false, 0, 2) // the hour's calls are used up
+	sweep(callsKept, false, 1, 3)
+}
+
+// A digest that is cut short when the broker stops has its calls recorded,
+// and its blockers are judged by the next broker.
+func TestAStoppedDigestRecordsItsCalls(t *testing.T) {
+	f := newFixture(t, nil)
+	j := NewJudge(&deafLog{Store: f.store}, f.notes.keys, f.rules, f.blockers, f.models, f.opts)
+	f.raises(t, "bot", blocker.LevelA, "yes", "no")
+	ctx, stop := context.WithCancel(t.Context())
+	f.models.complete = func(*modelaccountv1.CompleteRequest) (*modelaccountv1.CompleteResponse, error) {
+		stop()
+		return nil, ctx.Err()
+	}
+	if n, err := j.Sweep(ctx, acme); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("answered %d, %v", n, err)
+	}
+	es := f.events(t, JudgedType)
+	if len(es) != 1 {
+		t.Fatalf("%d digests recorded", len(es))
+	}
+	if d, err := readJudged(es[0]); err != nil || len(d.Blockers) != 0 || !slices.Equal(d.Calls, []Call{{Account: "claude", Model: "small", Outcome: Failed}}) {
+		t.Errorf("recorded %+v, %v", d, err)
+	}
+	f.models.complete = first
+	if n := f.sweep(t); n != 1 {
+		t.Errorf("the next broker answered %d", n)
 	}
 }
 

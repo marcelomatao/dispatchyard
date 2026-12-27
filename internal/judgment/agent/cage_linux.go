@@ -37,7 +37,7 @@ func Enter() error {
 
 // allowed are the system calls that need no look at their arguments.
 var allowed = append([]uint32{
-	unix.SYS_READ, unix.SYS_WRITE, unix.SYS_CLOSE, unix.SYS_FCNTL,
+	unix.SYS_READ, unix.SYS_WRITE, unix.SYS_CLOSE,
 	unix.SYS_MUNMAP, unix.SYS_MADVISE, unix.SYS_BRK, unix.SYS_FUTEX,
 	unix.SYS_NANOSLEEP, unix.SYS_CLOCK_NANOSLEEP, unix.SYS_CLOCK_GETTIME, unix.SYS_GETTIMEOFDAY, unix.SYS_GETRANDOM,
 	unix.SYS_RT_SIGACTION, unix.SYS_RT_SIGPROCMASK, unix.SYS_RT_SIGRETURN, unix.SYS_SIGALTSTACK, unix.SYS_RESTART_SYSCALL,
@@ -87,11 +87,13 @@ func program(pid uint32) []unix.SockFilter {
 		p = append(p, jump(unix.BPF_JEQ, nr, 0, 4), load(arg(i)), jump(test, k, t, f), ret(yes), ret(no))
 	}
 	// A new thread, never a new process; memory, never to run as code; a
-	// signal to itself, never to another.
+	// signal to itself, never to another; how a file it has open is open,
+	// which Go asks, and no other fcntl.
 	only(unix.SYS_CLONE, 0, unix.BPF_JSET, unix.CLONE_THREAD, true)
 	only(unix.SYS_MMAP, 2, unix.BPF_JSET, unix.PROT_EXEC, false)
 	only(unix.SYS_MPROTECT, 2, unix.BPF_JSET, unix.PROT_EXEC, false)
 	only(unix.SYS_TGKILL, 0, unix.BPF_JEQ, pid, true)
+	only(unix.SYS_FCNTL, 1, unix.BPF_JEQ, unix.F_GETFL, true)
 	// clone3 keeps its flags where a filter can't look. The C library, where
 	// it is linked, uses clone when the kernel says there is no clone3.
 	p = append(p, jump(unix.BPF_JEQ, unix.SYS_CLONE3, 0, 1), ret(noSuchCall))

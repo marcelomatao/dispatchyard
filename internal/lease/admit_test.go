@@ -111,6 +111,26 @@ func TestAdmit(t *testing.T) {
 			want:  decision{account: "a2"},
 		},
 		{
+			name: "a model call on the account with no limit",
+			events: func(t *testing.T) []eventlog.Event {
+				return []eventlog.Event{accountReport(t, "a1", 0), accountReport(t, "a2"), accountReport(t, "a3", 0)}
+			},
+			lease: leaseOf("l", "a", "model_call", Amounts{}),
+			want:  decision{account: "a2"},
+		},
+		{
+			name: "an account of the broker's own calls is never used",
+			events: func(t *testing.T) []eventlog.Event {
+				own, err := resource.AccountReported(acme, "broker", resource.Account{Name: "own", Provider: "anthropic", BrokerOnly: true}, t0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return []eventlog.Event{own, accountReport(t, "z", 99)}
+			},
+			lease: leaseOf("l", "a", "model_call", Amounts{}),
+			want:  decision{account: "z"},
+		},
+		{
 			name: "no account has quota left",
 			events: func(t *testing.T) []eventlog.Event {
 				return []eventlog.Event{accountReport(t, "a1", 100, 10), accountReport(t, "a2", 0, 150)}

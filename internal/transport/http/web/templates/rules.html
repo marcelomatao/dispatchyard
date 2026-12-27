@@ -28,7 +28,7 @@
 <p>Version {{.N}}, confirmed by {{.ConfirmedBy}} on {{template "when" .Confirmed}}.
 {{- with .Overruled}} People overruled {{.}} of its answers.{{end}}</p>
 {{template "earlier" .}}
-{{template "decide" (decision .Rollback $.FormToken .BeforeN "Roll back")}}
+{{template "decide" (decision .Rollback $.FormToken .N "Roll back")}}
 {{template "decide" (decision .Remove $.FormToken .N "Remove")}}
 </section>
 {{- else}}
@@ -44,7 +44,7 @@
 {{template "rule" .}}
 <p>It answers nothing any more: people overruled {{.Overruled}} of its answers. To use it again, add it below and confirm it.</p>
 {{template "earlier" .}}
-{{template "decide" (decision .Rollback $.FormToken .BeforeN "Roll back")}}
+{{template "decide" (decision .Rollback $.FormToken .N "Roll back")}}
 {{template "decide" (decision .Remove $.FormToken .N "Remove")}}
 </section>
 {{- end}}

@@ -118,5 +118,8 @@ admin who is an operator as well.
 - **Roll back** puts the version before the last one back in force.
 - **Remove** ends the rule.
 
+Every button is for the version that the page shows. If the rule changed since the
+page was opened, nothing is recorded, and the board asks to open the rules again.
+
 After any of these, the broker proposes the rule again only from answers that
 people gave since. Every step is an event with who took it.

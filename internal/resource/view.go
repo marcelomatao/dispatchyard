@@ -75,6 +75,10 @@ func (v *View) Apply(e eventlog.Event) error {
 		if err := a.check(); err != nil {
 			return fmt.Errorf("resource: the log holds a report that cannot be made: %w", err)
 		}
+		if a.Gone {
+			delete(v.accounts, a.Name)
+			return nil
+		}
 		v.accounts[a.Name] = AccountRoom{Account: a, ReportedAt: e.Time, ReportedBy: e.Actor}
 	}
 	return nil
@@ -109,13 +113,15 @@ func (v *View) Machines() []MachineRoom {
 	return out
 }
 
-// Account returns the model account called name, as it last reported.
+// Account returns the model account called name, as it last reported. One
+// that is gone is not found.
 func (v *View) Account(name string) (AccountRoom, bool) {
 	a, ok := v.accounts[name]
 	return clonedAccount(a), ok
 }
 
-// Accounts returns every model account that has reported, by name.
+// Accounts returns every model account that has reported and is not gone,
+// by name.
 func (v *View) Accounts() []AccountRoom {
 	out := make([]AccountRoom, 0, len(v.accounts))
 	for _, name := range slices.Sorted(maps.Keys(v.accounts)) {
