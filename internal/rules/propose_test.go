@@ -141,7 +141,7 @@ func TestWhatIsNotARepeatedAnswerProposesNothing(t *testing.T) {
 					t.Fatal(ok, err)
 				}
 			}
-			if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+			if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -170,7 +170,7 @@ func TestADecisionAgainstARuleHoldsUntilNewAnswers(t *testing.T) {
 			if err := b.rules.Confirm(t.Context(), operator, "acme", id, 1); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+			if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 				t.Fatal(err)
 			}
 		},

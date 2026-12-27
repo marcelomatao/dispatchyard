@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -25,9 +26,12 @@ var (
 	// ErrNotWaiting is returned when the version named does not wait to be
 	// confirmed: it was decided already, or a newer one took its place.
 	ErrNotWaiting = errors.New("rules: that version of the rule does not wait to be confirmed")
-	// ErrNotBefore is returned when the version named was not in force right
-	// before the one that is.
-	ErrNotBefore = errors.New("rules: that version of the rule was not in force before this one")
+	// ErrNotInForce is returned when the version named is not the one in
+	// force, or the one that was dropped.
+	ErrNotInForce = errors.New("rules: that version of the rule is not in force, and was not dropped")
+	// ErrNotBefore is returned when no version was in force before the one
+	// named.
+	ErrNotBefore = errors.New("rules: no version of the rule was in force before this one")
 )
 
 // Options configure NewService.
@@ -185,9 +189,11 @@ func (s *Service) Confirm(ctx context.Context, by role.Identity, c eventlog.Cust
 	return s.decide(ctx, ConfirmedType, by, c, id, n)
 }
 
-// Rollback puts version n of customer c's rule id, the one that was in force
-// before the last one confirmed (ErrNotBefore for any other), back in force
-// in that one's place, by a person who may confirm it.
+// Rollback puts the version of customer c's rule id that was in force before
+// version n (ErrNotBefore when there was none) back in force in its place, by
+// a person who may confirm it. Version n must be the one in force or the one
+// that was dropped (ErrNotInForce), so nobody rolls back another than the one
+// they read.
 func (s *Service) Rollback(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error {
 	if err := s.mayConfirm(by); err != nil {
 		return err
@@ -213,29 +219,38 @@ func (s *Service) Reject(ctx context.Context, by role.Identity, c eventlog.Custo
 	return s.decide(ctx, RejectedType, by, c, id, n)
 }
 
-// Remove ends customer c's rule id: it answers nothing more.
-func (s *Service) Remove(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string) error {
+// Remove ends customer c's rule id, whose version n must be the one in force
+// or the one that was dropped (ErrNotInForce): it answers nothing more.
+func (s *Service) Remove(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error {
 	if !mayPropose(by) {
 		return fmt.Errorf("%w: only an admin or an operator removes a rule", ErrForbidden)
 	}
-	return s.decide(ctx, RemovedType, by, c, id, 0)
+	return s.decide(ctx, RemovedType, by, c, id, n)
 }
 
-// decide records what by decided about rule id, or its version n.
+// decide records what by decided about version n of rule id.
 func (s *Service) decide(ctx context.Context, typ string, by role.Identity, c eventlog.CustomerID, id string, n int) error {
 	err := s.logs.Append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		r, ok := v.byID[id]
+		last := cmp.Or(r.InForce, r.Dropped) // one of them at most is set
+		d := eventData{ID: id}
 		switch {
 		case !ok || !r.live():
 			return nil, views.Refusal(ErrNotFound)
+		case typ == ConfirmedType || typ == RejectedType:
+			if r.Waiting == nil || r.Waiting.N != n {
+				return nil, views.Refusal(ErrNotWaiting)
+			}
+			d.Version = n
+		case last == nil || last.N != n:
+			return nil, views.Refusal(ErrNotInForce)
 		case typ == RolledBackType:
-			if r.Before == nil || r.Before.N != n {
+			if r.Before == nil {
 				return nil, views.Refusal(ErrNotBefore)
 			}
-		case typ != RemovedType && (r.Waiting == nil || r.Waiting.N != n):
-			return nil, views.Refusal(ErrNotWaiting)
+			d.Version = r.Before.N
 		}
-		e, err := newEvent(c, typ, eventData{ID: id, Version: n}, by.Name, s.now())
+		e, err := newEvent(c, typ, d, by.Name, s.now())
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +352,7 @@ func mayPropose(id role.Identity) bool {
 
 // wrap says what failed, but leaves this package's own errors as they are.
 func wrap(what string, err error) error {
-	for _, own := range []error{ErrInvalid, ErrNotFound, ErrNotWaiting, ErrNotBefore, ErrMalformed} {
+	for _, own := range []error{ErrInvalid, ErrNotFound, ErrNotWaiting, ErrNotInForce, ErrNotBefore, ErrMalformed} {
 		if errors.Is(err, own) {
 			return err
 		}

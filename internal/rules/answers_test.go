@@ -194,7 +194,7 @@ func TestARemovedRuleAnswersNothing(t *testing.T) {
 	id := b.confirm(t, "acme", retry)
 	bl := b.raise(t, "acme", nil)
 	store := &beforeAppend{Store: b.store, do: func() {
-		if err := b.rules.Remove(t.Context(), admin, "acme", id); err != nil {
+		if err := b.rules.Remove(t.Context(), admin, "acme", id, 1); err != nil {
 			t.Error(err)
 		}
 	}}
@@ -293,6 +293,9 @@ func TestTwoReversalsDropARule(t *testing.T) {
 	b.overrule(t, second)
 	if st := stored(); st.InForce != nil || st.Dropped == nil || st.Dropped.Reversed != rules.ReversalsToDrop {
 		t.Fatalf("after two reversals: %+v", st)
+	}
+	if err := b.rules.Rollback(t.Context(), operator, "acme", id, 1); !errors.Is(err, rules.ErrNotBefore) {
+		t.Errorf("a dropped version with none before it: %v, want ErrNotBefore", err)
 	}
 	open, ok := byRule()
 	if ok {

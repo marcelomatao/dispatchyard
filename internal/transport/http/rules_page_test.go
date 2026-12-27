@@ -107,6 +107,12 @@ func TestRulesPage(t *testing.T) {
 	if n := len(elements(w.okPage(t, anAdminNow, rulesOfLocal).byID(force), "button")); n != 1 {
 		t.Errorf("an admin has %d buttons on a rule in force, want Remove alone", n)
 	}
+	for _, what := range []string{"rollback", "remove"} {
+		// As from a page that was opened before the second version.
+		if code := w.post(t, anOperatorNow, "/board/rules/"+id+"/"+what+"?customer=local", url.Values{"version": {"1"}}); code != http.StatusConflict {
+			t.Errorf("%s of a version no longer in force = %d, want 409", what, code)
+		}
+	}
 	w.press(t, anOperatorNow, p, force, "Roll back")
 	p = w.okPage(t, anOperatorNow, rulesOfLocal)
 	if text := textOf(p.byID(force)); !strings.Contains(text, "Version 1,") || strings.Contains(text, "before it") {
