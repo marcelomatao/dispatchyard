@@ -98,8 +98,11 @@ organization at its provider, for example.
 
 A call has the instructions and the input the broker gives, and the JSON
 Schema of the answer. The model gets no tools. OpenAI is told to store
-nothing, and OpenRouter to use only providers that don't keep what they are
-sent. What Anthropic keeps is set by your agreement with it.
+nothing, and OpenRouter to use only endpoints that it lists as having zero data
+retention, at providers that don't train on what they are sent, so a model with
+none of these cannot be called. OpenRouter also uses endpoints that keep a call to look for
+abuse (Safety Retention), unless your privacy settings there leave them out,
+which only you can set. What Anthropic keeps is set by your agreement with it.
 
 ## Quotas
 

@@ -85,6 +85,28 @@ func TestCompleteAtEachProvider(t *testing.T) {
 	}
 }
 
+// OpenRouter is told to use only endpoints of zero data retention, at
+// providers that do not train on what they are sent.
+func TestOpenRouterKeepsNothing(t *testing.T) {
+	p, f, _ := newPlugin(t)
+	if _, err := p.Complete(t.Context(), request("router", "acme/small")); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Provider map[string]any }
+	if err := json.Unmarshal(f.Seen()[0].Raw, &got); err != nil || got.Provider["zdr"] != true || got.Provider["data_collection"] != "deny" {
+		t.Errorf("OpenRouter got the provider settings %v, %v", got.Provider, err)
+	}
+}
+
+// Connections that nothing uses are closed, and one that is in use is
+// checked while its answer takes long.
+func TestConnectionsAreChecked(t *testing.T) {
+	tr, ok := New().http.Transport.(*http.Transport)
+	if !ok || tr.IdleConnTimeout <= 0 || tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
+		t.Errorf("the transport is %+v", tr)
+	}
+}
+
 // An answer that the model declined or did not finish has no text.
 func TestCompleteThatDidNotFinish(t *testing.T) {
 	const refusedOut, cut = modelaccountv1.CompleteResponse_OUTCOME_REFUSED, modelaccountv1.CompleteResponse_OUTCOME_UNFINISHED

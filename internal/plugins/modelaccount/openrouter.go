@@ -10,8 +10,8 @@ import (
 )
 
 // openRouter calls the chat completions API, and lets OpenRouter pass a
-// call on only to providers that keep nothing of it and that hold the
-// answer to its schema.
+// call on only to endpoints of zero data retention, at providers that don't
+// train on it, and that hold the answer to its schema.
 type openRouter struct{}
 
 func (openRouter) address() string { return "https://openrouter.ai" }
@@ -23,6 +23,7 @@ func (openRouter) body(c call) any {
 	type route struct {
 		RequireParameters bool   `json:"require_parameters"`
 		DataCollection    string `json:"data_collection"`
+		ZeroRetention     bool   `json:"zdr"`
 	}
 	type format struct {
 		Type       string     `json:"type"`
@@ -37,7 +38,7 @@ func (openRouter) body(c call) any {
 		ResponseFormat format            `json:"response_format"`
 	}{
 		Model: c.model, MaxTokens: c.maxOutputTokens, Messages: messages(c),
-		Provider: route{RequireParameters: true, DataCollection: "deny"},
+		Provider: route{RequireParameters: true, DataCollection: "deny", ZeroRetention: true},
 		ResponseFormat: format{Type: "json_schema",
 			JSONSchema: jsonFormat{Name: formatName, Strict: true, Schema: c.schema}},
 	}

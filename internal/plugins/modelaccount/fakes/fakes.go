@@ -343,6 +343,7 @@ func (s *Services) openRouter(w http.ResponseWriter, r *http.Request) {
 		Provider struct {
 			RequireParameters bool   `json:"require_parameters"`
 			DataCollection    string `json:"data_collection"`
+			ZeroRetention     bool   `json:"zdr"`
 		} `json:"provider"`
 		ResponseFormat struct {
 			Type       string `json:"type"`
@@ -358,7 +359,7 @@ func (s *Services) openRouter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := in.ResponseFormat
-	if in.MaxTokens < 1 || !in.Provider.RequireParameters || in.Provider.DataCollection != "deny" || f.Type != "json_schema" ||
+	if in.MaxTokens < 1 || !in.Provider.RequireParameters || in.Provider.DataCollection != "deny" || !in.Provider.ZeroRetention || f.Type != "json_schema" ||
 		f.JSONSchema.Name == "" || !f.JSONSchema.Strict {
 		s.t.Errorf("openrouter: %s", raw)
 	}
