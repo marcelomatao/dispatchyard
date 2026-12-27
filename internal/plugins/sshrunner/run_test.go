@@ -203,6 +203,7 @@ func TestRunNeedsAnAgentsSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub))
+	contract.SignedOnly(t, w.conn, "acme", "builder-1", key)
 	mark := filepath.Join(t.TempDir(), "ran")
 	argv := []string{"sh", "-c", "echo x >> " + mark}
 	sig := stepsign.Sign(key, stepsign.Step{Lease: "lse_A1", Machine: "builder-1", Argv: argv}, time.Now())

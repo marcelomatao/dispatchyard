@@ -58,7 +58,9 @@ func TestIntegrationKubernetesRunnerRunsStepsAsJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.Plugins[0].Grants["step_keys"] = "acme=" + plugins.PublicKeyText(pub)
-		mark := contract.SignedOnce(t, plugintest.Start(t, a).Conn, plugintest.Start(t, a).Conn, "acme", node, key)
+		first := plugintest.Start(t, a).Conn
+		contract.SignedOnly(t, first, "acme", node, key)
+		mark := contract.SignedOnce(t, first, plugintest.Start(t, a).Conn, "acme", node, key)
 		// The mark's job is finished at once, so the cluster deletes it in time.
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 			j, err := cfg.client.BatchV1().Jobs(ns).Get(t.Context(), "dy-used-"+mark, metav1.GetOptions{})

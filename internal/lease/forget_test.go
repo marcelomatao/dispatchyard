@@ -97,6 +97,33 @@ func TestViewKeepsNoMoreThanItsMost(t *testing.T) {
 	}
 }
 
+// Leases released with no word of how their run went take no place of those
+// of the same step that were measured.
+func TestViewKeepsAStepsMeasuredRuns(t *testing.T) {
+	v := NewView()
+	at := t0
+	for i := range keptPerStep {
+		at = at.Add(time.Second)
+		id := "measured-" + strconv.Itoa(i)
+		applyAll(t, v, append(path(id, Running), measured(acme, "builder-1", id, 5, at), moveEvent(id, Released, at)))
+	}
+	for i := range 3 * (keptLatest + keptSlack) {
+		at = at.Add(time.Second)
+		applyRun(t, v, "l"+strconv.Itoa(i), testStep().Command, at)
+	}
+	kept, rest := 0, 0
+	for _, l := range v.Leases() {
+		if l.Peak != nil {
+			kept++
+		} else {
+			rest++
+		}
+	}
+	if kept != keptPerStep || rest > keptLatest+keptPerStep+keptSlack {
+		t.Errorf("the view holds %d measured runs, want all %d, and %d others", kept, keptPerStep, rest)
+	}
+}
+
 // A view that keeps all, for a replay, forgets nothing.
 func TestViewThatKeepsAll(t *testing.T) {
 	v := NewView()

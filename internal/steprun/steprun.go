@@ -199,8 +199,8 @@ func (s *Service) Run(ctx context.Context, h lease.Holder, id string, step Step,
 	}
 }
 
-// watch stops the step of lease id once the lease is released, until ctx
-// ends; when the runner cannot stop it, as when it has not yet begun the
+// watch stops the step of lease id once the lease is released, or no longer
+// known, as one released long ago is not, until ctx ends; when the runner cannot stop it, as when it has not yet begun the
 // step, it cancels the run, which stops the step too. A lease taken back
 // is not stopped: its owner is asked to hold or stop the step, as on a
 // node agent's machine.
@@ -214,10 +214,11 @@ func (s *Service) watch(ctx context.Context, cancel context.CancelFunc, c eventl
 		case <-t.C:
 		}
 		var state lease.State
-		if err := s.leases.Read(ctx, c, func(v *lease.View) { l, _ := v.Lease(id); state = l.State }); err != nil {
+		var known bool
+		if err := s.leases.Read(ctx, c, func(v *lease.View) { l, ok := v.Lease(id); state, known = l.State, ok }); err != nil {
 			continue
 		}
-		if state == lease.Released {
+		if !known || state == lease.Released {
 			if _, err := r.Client.Stop(ctx, &runnerv1.StopRequest{LeaseId: id, Grace: durationpb.New(StopGrace)}); err != nil {
 				cancel()
 			}
