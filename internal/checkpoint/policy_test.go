@@ -226,6 +226,28 @@ func TestCheckpointerRefusesToSignABrokenChain(t *testing.T) {
 	}
 }
 
+// A log that ends before its latest checkpoint, as after a restore that lost
+// events, is an error at every look, whether or not a checkpoint is due.
+func TestCheckpointerSaysThatALogEndsEarly(t *testing.T) {
+	events := sealedEvents(acme, eventlog.Anchor{}, 5)
+	log := &sliceLog{events: events}
+	clk := &fakeClock{now: testTime}
+	c := newTestCheckpointer(t, log, NewMemoryStore(), newTestSigner(t, "broker-1"), Policy{Every: 100}, clk)
+	if _, ok, err := c.Tick(t.Context(), acme); err != nil || !ok {
+		t.Fatalf("first tick: ok = %v, err = %v", ok, err)
+	}
+	for _, left := range []int{4, 0} {
+		log.events = events[:left]
+		for name, take := range map[string]func(context.Context, eventlog.CustomerID) (Checkpoint, bool, error){"tick": c.Tick, "flush": c.Flush} {
+			_, ok, err := take(t.Context(), acme)
+			if ok {
+				t.Errorf("%s with %d events left took a checkpoint", name, left)
+			}
+			wantCheckpointError(t, err, ErrTruncated, 5)
+		}
+	}
+}
+
 func TestNewCheckpointerRefusesABadPolicy(t *testing.T) {
 	clk := &fakeClock{now: testTime}
 	if _, err := NewCheckpointer(memory.New(), NewMemoryStore(), newTestSigner(t, "k"), Policy{}, clk.Now); !errors.Is(err, ErrInvalid) {

@@ -25,7 +25,7 @@ Turn on `metrics.enabled` in the chart, let your Prometheus in, and scrape `/met
 | Metric | What it tells you |
 |---|---|
 | `dispatchyard_leading` | 1 on the broker that leads. The sum over all of them is 1, but for the seconds of a takeover |
-| `dispatchyard_checkpoint_errors_total` | checkpoints that could not be signed or copied; each is in the log |
+| `dispatchyard_checkpoint_errors_total` | checkpoints that could not be signed or copied, a log that ends before its last one among them; each is in the log |
 | `dispatchyard_requests_total` | requests by route and result code |
 | `dispatchyard_request_duration_seconds` | how long they took; `/mcp` holds calls that wait for an answer, so its long ones are normal |
 | `go_memstats_heap_inuse_bytes` | the broker's memory, which should level off within minutes of a steady load |
@@ -73,8 +73,42 @@ dispatchyard log verify --postgres-schema dispatchyard --customer acme \
   --checkpoints checkpoints --checkpoint-key cp1.pub
 ```
 
-A database older than the last checkpoint is reported as a log with its end missing. That is right: events were lost.
-Deleting old backups matters too, after [removing someone's data](removing.md).
+Do it for each customer, and for `_customers`, the log of the customers themselves. Deleting old backups matters too,
+after [removing someone's data](removing.md).
+
+### After a restore that lost events
+
+A database older than the last checkpoint is a log with its end missing, and `log verify` says so:
+
+```text
+customer "acme": broken at seq 5: checkpoint: log ends before a checkpoint: the log ends at seq 3
+```
+
+This line also says that the log agrees with every checkpoint up to its end: event 3 is the last one restored, and what
+came after it, up to event 5 at least, is lost. Any other break is not what a restore does: go to
+[When something breaks](#when-something-breaks).
+
+A broker signs no checkpoint of such a log. If one runs, `dispatchyard_checkpoint_errors_total` grows every ten seconds,
+and its log says "log ends before a checkpoint", or "broken hash chain" once new events went past it. To start new
+checkpoints and keep the old ones, which show what was signed of the lost events:
+
+1. Stop the brokers, or leave them stopped, and check every log as above.
+2. Move the folder of the checkpoints away, on the data volume. With the chart it is
+   `/var/lib/dispatchyard/checkpoints`, which a pod that mounts the release's volume can reach:
+
+   ```sh
+   mv checkpoints checkpoints-until-2026-12-27
+   ```
+
+   Keep it, and `cp1.pub`, with your backups.
+3. With a locked copy, make another bucket with object lock turned on, and set `checkpointCopy.bucket` to it. The copies
+   are named by customer and event, and one that is there is never written over, so the old bucket cannot take the new
+   checkpoints. Leave it as it is.
+4. Start the brokers. Within a minute the one that leads signs a checkpoint of each log as it was restored, and copies
+   it. Check that `log verify`, with the new `checkpoints` folder, says `sound`, and that
+   `dispatchyard_checkpoint_errors_total` stays where it is.
+
+The key stays the same.
 
 ## Upgrades
 
@@ -113,7 +147,7 @@ If a key leaked, change it now, and look in the log for what was done with it.
 | An agent gets 401 or 403 | [what the broker checks in a token](agent-tokens.md#what-the-broker-checks-and-why); the broker's log has the reason |
 | Every step waits | the board's Leases page says why each one waits: no room, a limit, or a machine whose reports stopped |
 | A step was granted, and lapsed | the step did not start within five minutes; look at the agent |
-| `log verify` finds a break | stop the brokers, keep the database as it is, and compare it with the locked checkpoints. Someone or something changed the log |
+| `log verify` finds a break | after a restore, [what it may have lost](#after-a-restore-that-lost-events). Otherwise stop the brokers, keep the database as it is, and compare it with the locked checkpoints. Someone or something changed the log |
 
 ## How much it carries
 
