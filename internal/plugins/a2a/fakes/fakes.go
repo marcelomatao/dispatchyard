@@ -18,6 +18,9 @@ import (
 type Agent struct {
 	// Token is the bearer token its callers must show, or none.
 	Token string
+	// Bare agents give their messages no id and their tasks no time, and Deaf
+	// ones find the task of no message they are sent. Set them before use.
+	Bare, Deaf bool
 
 	mu    sync.Mutex
 	tasks []*task
@@ -61,11 +64,23 @@ func (a *Agent) AskAgain(id string, parts ...map[string]any) {
 	a.wait(a.find(id), parts)
 }
 
+// Reword has the task id wait on parts in place of what it said, in the same
+// message.
+func (a *Agent) Reword(id string, parts ...map[string]any) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.find(id).message["parts"] = parts
+}
+
 func (a *Agent) wait(t *task, parts []map[string]any) {
 	t.state, t.at = "TASK_STATE_INPUT_REQUIRED", time.Now().UTC()
 	t.message = nil
 	if len(parts) > 0 {
 		t.message = map[string]any{"messageId": fmt.Sprintf("m-%d", a.asked), "taskId": t.id, "contextId": t.context, "role": "ROLE_AGENT", "parts": parts}
+	}
+	if a.Bare {
+		t.at = time.Time{}
+		delete(t.message, "messageId")
 	}
 }
 
@@ -100,7 +115,10 @@ func (a *Agent) find(id string) *task {
 }
 
 func (t *task) json() map[string]any {
-	st := map[string]any{"state": t.state, "timestamp": t.at.Format("2006-01-02T15:04:05.000Z")}
+	st := map[string]any{"state": t.state}
+	if !t.at.IsZero() {
+		st["timestamp"] = t.at.Format("2006-01-02T15:04:05.000Z")
+	}
 	if t.message != nil {
 		st["message"] = t.message
 	}
@@ -247,7 +265,7 @@ func (a *Agent) send(in sendRequest) (any, *fault) {
 	m := in.Message
 	t := a.find(m.TaskID)
 	switch {
-	case t == nil:
+	case t == nil || a.Deaf:
 		return nil, notFound
 	case m.MessageID == "" || m.Role != "ROLE_USER" || m.ContextID != t.context || len(m.Parts) == 0:
 		return nil, invalid

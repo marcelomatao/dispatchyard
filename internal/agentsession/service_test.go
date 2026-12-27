@@ -257,3 +257,27 @@ func TestARefusalKeepsTheView(t *testing.T) {
 		t.Errorf("the view was rebuilt from the log's start %d times, want none", store.rebuilds)
 	}
 }
+
+// A session registered with a prefix has an id that starts with it, another
+// each time, and is a session like any other.
+func TestRegisterAsStartsTheIdWithItsPrefix(t *testing.T) {
+	store, clock := memory.New(), newFakeClock()
+	s := newService(t, store, clock)
+	a := Agent{Customer: "acme", Name: "planner", Owner: "a2a"}
+	first, err := s.RegisterAs(t.Context(), a, "question-1_a-", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.RegisterAs(t.Context(), a, "question-1_a-", "")
+	if err != nil || first.ID == second.ID || !strings.HasPrefix(first.ID, "question-1_a-") || !strings.HasPrefix(second.ID, "question-1_a-") {
+		t.Errorf("the ids are %q and %q, %v", first.ID, second.ID, err)
+	}
+	if _, err := s.Heartbeat(t.Context(), a, first.ID, "waits"); err != nil {
+		t.Errorf("heartbeat: %v", err)
+	}
+	for _, bad := range []string{"a b", "é", "a/", strings.Repeat("a", 101)} {
+		if _, err := s.RegisterAs(t.Context(), a, bad, ""); !errors.Is(err, ErrInvalid) {
+			t.Errorf("prefix %.10q: %v, want ErrInvalid", bad, err)
+		}
+	}
+}

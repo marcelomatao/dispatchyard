@@ -27,7 +27,7 @@ func (a AgentSessions) speak(ctx context.Context, customers []eventlog.CustomerI
 	var all sync.WaitGroup
 	for _, s := range a.Speakers {
 		b := agentproto.New(s, customers, agentproto.Services{Clock: a.Clock, Logger: log,
-			Sessions: agentsession.New(a.Store, agentsession.Options{Clock: a.Clock}),
+			Sessions: agentsession.New(a.Store, agentsession.Options{Clock: a.Clock, HeartbeatEvery: agentproto.HeartbeatEvery}),
 			Blockers: blocker.NewService(a.Store, a.Keys, blocker.Options{Clock: a.Clock, Raised: a.raised(log)}),
 			Answers:  blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock})})
 		all.Go(func() {

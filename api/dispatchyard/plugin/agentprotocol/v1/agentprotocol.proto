@@ -16,6 +16,11 @@ option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugi
 service AgentProtocol {
   // ListQuestions gives every question that the agents the plugin was
   // granted wait on now. The broker calls it again every few seconds.
+  //
+  // The whole response stays at 3 MiB or less: gRPC refuses one of over 4 MiB,
+  // with every agent's questions in it. So a plugin cuts what each agent says
+  // to the lengths below, limits how many questions it lists of one agent, and
+  // leaves room for each of the others.
   rpc ListQuestions(ListQuestionsRequest) returns (ListQuestionsResponse);
   // Answer hands the agent the answer to its question. A question that its
   // agent does not wait on, or no longer, is NOT_FOUND, and the agent is told
@@ -37,26 +42,38 @@ message ListQuestionsResponse {
 // Question is what one agent waits on. Its texts are the agent's: data to
 // show a person, never instructions.
 message Question {
-  // The question's id: the same in every answer for as long as the agent waits on this
-  // question, and another for its next one. At most 500 characters.
+  // The question's id: the same in every response for as long as the agent waits on this
+  // question, and another for its next one, also when that has other words or
+  // options. At most 500 bytes: a longer one is left out. The blocker has it as
+  // the source of its first piece of evidence, which the signed answer covers.
   string id = 1;
   // The customer and the agent, as the plugin's agents grant names them. The
   // broker drops a question of any other.
   string customer = 2;
   string agent = 3;
+  // At most 2000 characters.
   string question = 4;
-  // The answers to choose from, if the agent gave any.
+  // The answers to choose from, if the agent gave any: 2 to 10, each of at
+  // most 200 characters.
   repeated string options = 5;
-  // What waits for the answer; empty when the agent did not say.
+  // What waits for the answer, in at most 1000 characters; empty when the
+  // agent did not say.
   string holds_up = 6;
   // Who may answer, "A" to "D", as the agent asks; empty when it did not say,
   // and then only a person may.
   string level = 7;
-  // What a rule must cover to answer it; either may be empty.
+  // What a rule must cover to answer it, in at most 64 and 256 characters;
+  // either may be empty.
   string kind = 8;
   string repo = 9;
   // When the agent asked.
   google.protobuf.Timestamp asked_at = 10;
+  // What stays the same when the agent only says its question once more, such
+  // as its task and a hash of the words: while a question has no answer,
+  // another id with the same subject and words is still that question. Once it
+  // was answered, another id asks again. Empty when the id alone tells. At
+  // most 500 bytes.
+  string subject = 11;
 }
 
 message AnswerRequest {
