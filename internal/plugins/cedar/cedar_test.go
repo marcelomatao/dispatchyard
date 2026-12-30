@@ -1,6 +1,7 @@
 package cedar
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,34 @@ func TestDecide(t *testing.T) {
 		}
 		got, err := p.Decide(t.Context(), b)
 		if strings.Join(got, " ") != tc.want || (err != nil) != tc.fails {
+			t.Errorf("%s: Decide = %q, %v; want %q", name, got, err, tc.want)
+		}
+	}
+}
+
+// The policy that the docs show does what they say.
+func TestTheDocsPolicy(t *testing.T) {
+	b, err := os.ReadFile("../../../docs/policies.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := strings.Cut(string(b), "```cedar\n")
+	text, _, _ = strings.Cut(text, "```")
+	p, err := language{}.Parse(t.Context(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		hour           int
+		question, want string
+	}{
+		"in working hours": {10, "Run it again?", "retry"},
+		"at night":         {22, "Run it again?", ""},
+		"production":       {10, "Run it again on production?", ""},
+	} {
+		got, err := p.Decide(t.Context(), &policyv1.Blocker{Agent: "build-bot", Kind: "retry-flaky-test", Question: tc.question,
+			Options: []string{"retry", "stop"}, RaisedAt: timestamppb.New(time.Date(2026, 12, 30, tc.hour, 0, 0, 0, time.UTC))})
+		if err != nil || strings.Join(got, " ") != tc.want {
 			t.Errorf("%s: Decide = %q, %v; want %q", name, got, err, tc.want)
 		}
 	}
