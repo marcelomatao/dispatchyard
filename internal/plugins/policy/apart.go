@@ -123,7 +123,8 @@ func (a *apart) call(ctx context.Context, method string, in, out proto.Message) 
 	cmd := exec.CommandContext(ctx, a.program, callArg, method) //nolint:gosec // this program itself
 	cmd.Env, cmd.Stdin, cmd.WaitDelay = []string{}, bytes.NewReader(b), 100*time.Millisecond
 	var got bytes.Buffer
-	cmd.Stdout = &got
+	// With no Stderr, os/exec opens /dev/null, which a plugin's sandbox forbids.
+	cmd.Stdout, cmd.Stderr = &got, io.Discard
 	err = cmd.Run()
 	var ended *exec.ExitError
 	switch {
