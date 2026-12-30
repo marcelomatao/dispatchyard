@@ -26,6 +26,14 @@ var routes = map[string]string{
 	"POST /v1/customers/{customerId}/delegations":                       "AdminService_CreateDelegation",
 	"GET /v1/customers/{customerId}/delegations":                        "AdminService_ListDelegations",
 	"POST /v1/customers/{customerId}/delegations/{delegationId}:revoke": "AdminService_RevokeDelegation",
+	"GET /v1/customers/{customerId}/rules":                              "AdminService_ListRules",
+	"POST /v1/customers/{customerId}/rules":                             "AdminService_ProposeRules",
+	"POST /v1/customers/{customerId}/rules/{ruleId}:confirm":            "AdminService_ConfirmRule",
+	"POST /v1/customers/{customerId}/rules/{ruleId}:reject":             "AdminService_RejectRule",
+	"POST /v1/customers/{customerId}/rules/{ruleId}:rollback":           "AdminService_RollBackRule",
+	"POST /v1/customers/{customerId}/rules/{ruleId}:remove":             "AdminService_RemoveRule",
+	"GET /v1/customers/{customerId}/learned-values":                     "AdminService_ListLearnedValues",
+	"POST /v1/customers/{customerId}/learned-values:rollback":           "AdminService_RollBackLearnedValue",
 }
 
 // TestOpenAPIListsEveryRoute reads the committed OpenAPI file and checks it

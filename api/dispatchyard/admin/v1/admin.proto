@@ -78,6 +78,36 @@ service AdminService {
   // RevokeDelegation ends a delegation now; revoking it again changes
   // nothing. Admins only.
   rpc RevokeDelegation(RevokeDelegationRequest) returns (Delegation);
+
+  // ListRules lists a customer's rules: what each answers, the version that
+  // waits for a person to confirm it, and the one that people overruled.
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
+  // ProposeRules proposes rules, which answer nothing until a person
+  // confirms them: a new rule, or a new version of the rule there is for the
+  // same kind and repository. A rule that is there as it is given is left
+  // alone, and so is every rule the request does not name. For admins, and
+  // operators who may answer level A.
+  rpc ProposeRules(ProposeRulesRequest) returns (ProposeRulesResponse);
+  // ConfirmRule puts the version that waits in force: from then on it answers
+  // blockers of level A in the caller's name. Only an operator who is not an
+  // admin may, and who may answer level A.
+  rpc ConfirmRule(DecideRuleRequest) returns (DecideRuleResponse);
+  // RejectRule drops the version that waits. For admins, and operators who
+  // may answer level A.
+  rpc RejectRule(DecideRuleRequest) returns (DecideRuleResponse);
+  // RollBackRule puts the version before the one in force, or before the one
+  // people overruled, back in force. For those who may confirm.
+  rpc RollBackRule(DecideRuleRequest) returns (DecideRuleResponse);
+  // RemoveRule ends the rule that is in force, or that people overruled. For
+  // those who may reject.
+  rpc RemoveRule(DecideRuleRequest) returns (DecideRuleResponse);
+
+  // ListLearnedValues lists what the broker learned from a customer's log,
+  // and how much stands behind each value.
+  rpc ListLearnedValues(ListLearnedValuesRequest) returns (ListLearnedValuesResponse);
+  // RollBackLearnedValue takes the version in force out of force and puts
+  // the one before it back, or none: then what is fixed applies. Admins only.
+  rpc RollBackLearnedValue(RollBackLearnedValueRequest) returns (RollBackLearnedValueResponse);
 }
 
 // HealthRequest asks for the broker's health. It has no fields.
@@ -384,3 +414,149 @@ message RevokeDelegationRequest {
   string customer_id = 1;
   string delegation_id = 2;
 }
+
+// RuleText is what a rule says. Its fields are those of a rule file.
+message RuleText {
+  // The kind and the repository of the blockers it answers, letter for
+  // letter as agents name them.
+  string kind = 1;
+  string repo = 2;
+  // Every option the blocker must offer, in any order.
+  repeated string options = 3;
+  // The option it answers with; empty when a policy chooses.
+  string answer = 4;
+  // What chooses the option instead of answer.
+  RulePolicy policy = 5;
+  // Shown with the answer; it may be empty.
+  string reason = 6;
+}
+
+// RulePolicy is a policy that chooses a rule's answer for each blocker.
+message RulePolicy {
+  // The language, such as cedar: the broker needs a policy plugin for it.
+  string language = 1;
+  string text = 2;
+}
+
+// RuleVersion is one version of a rule.
+message RuleVersion {
+  int32 version = 1;
+  RuleText rule = 2;
+  // Who proposed it; empty when the broker did, from people's answers to the
+  // blockers from_blocker_ids.
+  string proposed_by = 3;
+  google.protobuf.Timestamp propose_time = 4;
+  repeated string from_blocker_ids = 5;
+  // Who confirmed it, and when; not set for one that waits.
+  string confirmed_by = 6;
+  google.protobuf.Timestamp confirm_time = 7;
+  // How many of its answers people overruled.
+  int32 overruled_answers = 8;
+}
+
+// Rule is a customer's rule for one kind of blocker in one repository. At
+// least one of in_force, waiting and stopped is set.
+message Rule {
+  string id = 1;
+  // The version that answers.
+  RuleVersion in_force = 2;
+  // The version that waits for a person to confirm it.
+  RuleVersion waiting = 3;
+  // The version that answered until people overruled it twice.
+  RuleVersion stopped = 4;
+  // The version that RollBackRule would put back.
+  RuleVersion before = 5;
+}
+
+message ListRulesRequest {
+  string customer_id = 1;
+  // The most rules to return: 100 when not set, 1000 at most.
+  int32 page_size = 2;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 3;
+}
+
+// ListRulesResponse is a page of a customer's rules.
+message ListRulesResponse {
+  repeated Rule rules = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
+}
+
+message ProposeRulesRequest {
+  string customer_id = 1;
+  // 1 to 256 rules, no two for one kind and repository.
+  repeated RuleText rules = 2;
+}
+
+// ProposeRulesResponse says what came of a proposal.
+message ProposeRulesResponse {
+  // How many of the rules wait to be confirmed because of it.
+  int32 proposed = 1;
+}
+
+// DecideRuleRequest names a version of a rule, as the caller read it. When
+// the rule has changed since, the call is refused as FAILED_PRECONDITION.
+message DecideRuleRequest {
+  string customer_id = 1;
+  string rule_id = 2;
+  int32 version = 3;
+}
+
+// DecideRuleResponse has no fields.
+message DecideRuleResponse {}
+
+// LearnedVersion is one version of a learned value.
+message LearnedVersion {
+  int32 version = 1;
+  // The value, in words.
+  string value = 2;
+  // How many runs it was learned from, and why it is so.
+  int32 runs = 3;
+  string why = 4;
+  google.protobuf.Timestamp learn_time = 5;
+}
+
+// LearnedValue is what the broker learned about one thing.
+message LearnedValue {
+  // What learned it, such as sizes, and what about.
+  string loop = 1;
+  repeated string of = 2;
+  // The version in force; not set when every one was rolled back.
+  LearnedVersion now = 3;
+  // The version that RollBackLearnedValue would put back.
+  LearnedVersion before = 4;
+  // Whether the broker's lease policy uses it.
+  bool used = 5;
+  // The admin who last rolled it back, and when.
+  string rolled_back_by = 6;
+  google.protobuf.Timestamp roll_back_time = 7;
+}
+
+message ListLearnedValuesRequest {
+  string customer_id = 1;
+  // The most values to return: 100 when not set, 1000 at most.
+  int32 page_size = 2;
+  // The next_page_token of the page before, to get the next one.
+  string page_token = 3;
+}
+
+// ListLearnedValuesResponse is a page of a customer's learned values.
+message ListLearnedValuesResponse {
+  repeated LearnedValue values = 1;
+  // The token of the next page; empty after the last.
+  string next_page_token = 2;
+}
+
+message RollBackLearnedValueRequest {
+  string customer_id = 1;
+  // The value, as ListLearnedValues names it.
+  string loop = 2;
+  repeated string of = 3;
+  // The version in force, as the caller read it. When another one is in
+  // force by now, the call is refused as FAILED_PRECONDITION.
+  int32 version = 4;
+}
+
+// RollBackLearnedValueResponse has no fields.
+message RollBackLearnedValueResponse {}

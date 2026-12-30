@@ -109,6 +109,17 @@ func adminPermissions() Permissions {
 		adminv1.AdminService_CreateDelegation_FullMethodName: role.Manage,
 		adminv1.AdminService_ListDelegations_FullMethodName:  role.Manage,
 		adminv1.AdminService_RevokeDelegation_FullMethodName: role.Manage,
+
+		// Admins and operators propose, reject and remove rules, which no one
+		// permission is: the service refuses the others.
+		adminv1.AdminService_ListRules_FullMethodName:            role.Read,
+		adminv1.AdminService_ProposeRules_FullMethodName:         role.Read,
+		adminv1.AdminService_ConfirmRule_FullMethodName:          role.Answer,
+		adminv1.AdminService_RejectRule_FullMethodName:           role.Read,
+		adminv1.AdminService_RollBackRule_FullMethodName:         role.Answer,
+		adminv1.AdminService_RemoveRule_FullMethodName:           role.Read,
+		adminv1.AdminService_ListLearnedValues_FullMethodName:    role.Read,
+		adminv1.AdminService_RollBackLearnedValue_FullMethodName: role.Manage,
 	}
 }
 
