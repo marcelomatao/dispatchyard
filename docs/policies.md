@@ -69,13 +69,22 @@ When a policy is put in, the plugin refuses:
 
 - a text that is not Cedar, or over 20,000 characters;
 - one that permits nothing;
-- one that names an entity of another type or another action. Cedar would take
-  it for something that never matches, and a `forbid` with a slip in it would forbid
-  nothing.
+- one that asks for what no request has: a field that `context` does not hold, another
+  type of entity, another action, an agent in the place of the option, or text compared
+  with a number. Cedar would take most of these for something that never matches, and a
+  `forbid` with a slip in it would forbid nothing;
+- one that takes over a second and a half to read, or over 160 MiB of memory.
 
-When any part of a policy fails on a blocker, such as one that reads a field that is
-not there, the policy chooses nothing, even if another part permits an option. The
-part that failed might have forbidden it.
+One slip is left to you: `context has knd` is true of no blocker, so a `forbid` that asks
+it first forbids nothing. Every blocker has every field, so no policy needs `has`.
+
+Each call runs in a process of its own, which is ended when its time or memory is used
+up. When that happens on a blocker, the policy chooses nothing, and it is not run again
+for a minute.
+
+When any part of a policy fails on a blocker, such as a sum that is too large, the
+policy chooses nothing, even if another part permits an option. The part that failed
+might have forbidden it.
 
 ## Write one in Rego
 
@@ -107,13 +116,20 @@ When a policy is put in, the plugin refuses:
 - a text that is not Rego v1, or over 20,000 characters;
 - one of another package, or with no set `choose`;
 - one that reads a field that `input` does not have, or leaves a variable unused;
+- one that uses `input` whole, or picks its field by a variable, or reads `data`: a slip
+  there could not be told. Name the fields, and use a rule by its own name;
 - one that uses a function outside the plugin's list. The list has comparisons, `in`,
   `count`, `sum`, `min`, `max`, `+`, `-` and the set operators, the tests and cuts of
   strings, `regex.match`, `object.get`, the type tests and the functions that read a time
   that is given. None reaches the network, the environment or the clock, and none makes a
   text longer;
-- one that takes over a second and a half to read, or over 512 MiB of memory.
+- one that takes over a second and a half to read, or over 160 MiB of memory.
 
 Each call runs in a process of its own, which is ended when its time or memory is used
-up. When that happens on a blocker, or when a function fails, such as on a time that is
-none, the policy chooses nothing.
+up. When that happens on a blocker, the policy chooses nothing, and it is not run again
+for a minute. When a function fails, such as on a time that is none, it chooses nothing
+either.
+
+One slip is left to you: what you give a function of your own is not checked inside it,
+nor is the name given to `object.get`. In `bad(e) if e.txt == "x"`, called with a piece of
+evidence, nothing says that the field is `text`, so `not bad(e)` always holds.

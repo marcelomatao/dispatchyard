@@ -30,6 +30,9 @@ const DefaultFreshSignIn = answer.DefaultFreshSignIn
 const (
 	defaultPageSize = 100
 	maxPageSize     = 1000
+	// maxPageBytes keeps a page of long items under the 4 MiB that a gRPC
+	// client takes.
+	maxPageBytes = 3 << 20
 )
 
 // Backend is what the admin calls read and change: the domain's services,
@@ -173,6 +176,13 @@ func statusOf(ctx context.Context, log *slog.Logger, err error) error {
 // of the page's first item; a size of zero means defaultPageSize, and one
 // over maxPageSize is cut to it.
 func page[T any](items []T, size int32, token string) ([]T, string, error) {
+	return pageWithin(items, size, token, nil)
+}
+
+// pageWithin is page for items that can be long: weigh, when given, says how
+// many bytes an item takes, and the page ends before it has more than
+// maxPageBytes, but for an item longer than that by itself.
+func pageWithin[T any](items []T, size int32, token string, weigh func(T) int) ([]T, string, error) {
 	n := int(size)
 	switch {
 	case n < 0:
@@ -190,6 +200,11 @@ func page[T any](items []T, size int32, token string) ([]T, string, error) {
 		}
 	}
 	to := min(from+n, len(items))
+	for i, sum := from, 0; i < to && weigh != nil; i++ {
+		if sum += weigh(items[i]); sum > maxPageBytes && i > from {
+			to = i
+		}
+	}
 	next := ""
 	if to < len(items) {
 		next = strconv.Itoa(to)
