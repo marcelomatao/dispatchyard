@@ -46,6 +46,11 @@ No text may hold control characters or Unicode format characters, such as a
 zero-width space, since the page would not show them. A policy may have line
 breaks and tabs.
 
+From a terminal, `dispatchyard rules propose FILE` does the same, and
+`dispatchyard rules list`, `show`, `confirm`, `reject`, `rollback` and `remove` do
+what the page's buttons do. Each of the last four takes the version that you read,
+as `--version N`. The [admin API](reference/admin-api.md) has a call for each.
+
 Rules that the file does not name stay as they are. A rule for a kind and
 repository that has one already is a new version of it.
 

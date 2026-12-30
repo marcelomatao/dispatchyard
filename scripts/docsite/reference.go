@@ -275,6 +275,7 @@ An error is a JSON object with ` + "`code`" + `, a gRPC status code, and ` + "`m
 var asked = []string{
 	"up", "server", "mcp", "migrate", "node", "node join", "exec", "login",
 	"ctl", "blockers list", "blockers show", "blockers answer", "agents list", "customers list", "customers create",
+	"rules list", "rules show", "rules propose", "rules confirm", "rules reject", "rules rollback", "rules remove", "learned list", "learned rollback",
 	"log verify", "log export", "log import", "log replay", "log remove",
 	"plugins keygen", "plugins sign", "plugins verify", "plugins serve", "keys checkpoint", "keys machine-ca", "keys install",
 }
