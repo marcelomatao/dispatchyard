@@ -19,8 +19,8 @@ import (
 
 // answerPage is the form that answers one blocker.
 type answerPage struct {
-	ID, Href, Action, Question, Level string
-	Options                           []string
+	ID, Href, Action, Question, Level, Repo string
+	Options                                 []string
 	// Token is the session's form token, which the post sends back.
 	Token string
 	// Option, Text and Reason are what was written, and Error why the
@@ -211,7 +211,7 @@ func (b *board) renderAnswer(w http.ResponseWriter, r *http.Request, f formFor, 
 	bl blocker.Blocker, s blocker.Status, p answerPage,
 ) {
 	p.ID, p.Href, p.Action = bl.ID, blockerHref(c, bl.ID), f.href(c, bl.ID)
-	p.Question, p.Level, p.Options = bl.Question, bl.Level.String(), bl.Options
+	p.Question, p.Level, p.Repo, p.Options = bl.Question, bl.Level.String(), bl.Repo, bl.Options
 	title := "Answer blocker "
 	if s.AnswerSeq != 0 {
 		rec, err := b.Blockers.Recorded(r.Context(), c, s.ID)

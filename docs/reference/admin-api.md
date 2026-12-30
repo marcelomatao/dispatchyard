@@ -416,10 +416,12 @@ to deadline_time only; GetBlocker fills them all.
 | `evidence` | list of [Evidence](#evidence) |  |  |
 | `holdsUp` | string |  | What the blocker holds up. |
 | `id` | string |  |  |
+| `kind` | string |  | What a rule must cover to answer it; each empty when the agent gave none. |
 | `level` | [Level](#level) |  |  |
 | `options` | list of string |  | Empty when the agent gave none: the answer is then free text. |
 | `question` | string |  |  |
 | `raiseTime` | string |  |  |
+| `repo` | string |  |  |
 | `sessionId` | string |  |  |
 | `state` | [BlockerState](#blockerstate) |  |  |
 

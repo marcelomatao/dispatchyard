@@ -1052,7 +1052,10 @@ type Blocker struct {
 	HoldsUp  string      `protobuf:"bytes,10,opt,name=holds_up,json=holdsUp,proto3" json:"holds_up,omitempty"`
 	Evidence []*Evidence `protobuf:"bytes,11,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	// Set when the blocker is answered.
-	Answer        *Answer `protobuf:"bytes,12,opt,name=answer,proto3" json:"answer,omitempty"`
+	Answer *Answer `protobuf:"bytes,12,opt,name=answer,proto3" json:"answer,omitempty"`
+	// What a rule must cover to answer it; each empty when the agent gave none.
+	Kind          string `protobuf:"bytes,13,opt,name=kind,proto3" json:"kind,omitempty"`
+	Repo          string `protobuf:"bytes,14,opt,name=repo,proto3" json:"repo,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1169,6 +1172,20 @@ func (x *Blocker) GetAnswer() *Answer {
 		return x.Answer
 	}
 	return nil
+}
+
+func (x *Blocker) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Blocker) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
 }
 
 // Evidence is one piece of what an agent saw that led to a blocker.
@@ -3271,7 +3288,7 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\"z\n" +
 	"\x14ListSessionsResponse\x12:\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1e.dispatchyard.admin.v1.SessionR\bsessions\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xfe\x03\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa6\x04\n" +
 	"\aBlocker\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1d\n" +
@@ -3287,7 +3304,9 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\bholds_up\x18\n" +
 	" \x01(\tR\aholdsUp\x12;\n" +
 	"\bevidence\x18\v \x03(\v2\x1f.dispatchyard.admin.v1.EvidenceR\bevidence\x125\n" +
-	"\x06answer\x18\f \x01(\v2\x1d.dispatchyard.admin.v1.AnswerR\x06answer\"o\n" +
+	"\x06answer\x18\f \x01(\v2\x1d.dispatchyard.admin.v1.AnswerR\x06answer\x12\x12\n" +
+	"\x04kind\x18\r \x01(\tR\x04kind\x12\x12\n" +
+	"\x04repo\x18\x0e \x01(\tR\x04repo\"o\n" +
 	"\bEvidence\x127\n" +
 	"\tseen_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bseenTime\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +

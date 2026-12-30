@@ -1204,6 +1204,13 @@
         "answer": {
           "$ref": "#/definitions/v1Answer",
           "description": "Set when the blocker is answered."
+        },
+        "kind": {
+          "type": "string",
+          "description": "What a rule must cover to answer it; each empty when the agent gave none."
+        },
+        "repo": {
+          "type": "string"
         }
       },
       "description": "Blocker is a question an agent raised. ListBlockers fills the fields up\nto deadline_time only; GetBlocker fills them all."

@@ -74,13 +74,14 @@ func newWorld(t *testing.T) *world {
 // raise raises a blocker of customer "local" at level, with a deadline in
 // deadline unless it is zero, and returns its id.
 func (w *world) raise(t *testing.T, level, question string, deadline time.Duration) string {
+	kind, repo := "ship", "acme/shop"
 	t.Helper()
 	s, err := w.sessions.Register(t.Context(), agentsession.Agent{Customer: "local", Name: "build-bot", Owner: "ana"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	in := blocker.Input{
-		SessionID: s.ID, Question: question, Options: []string{"yes", "no"}, HoldsUp: "the release", Level: level,
+		SessionID: s.ID, Question: question, Options: []string{"yes", "no"}, HoldsUp: "the release", Level: level, Kind: &kind, Repo: &repo,
 		Evidence: []blocker.EvidenceInput{{SeenAt: w.clock.Now().Add(-time.Minute).Format(time.RFC3339), Text: "tests pass"}},
 	}
 	if deadline != 0 {
@@ -190,7 +191,7 @@ func TestGetBlocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.GetId() != open || got.GetQuestion() != "Ship it?" || !slices.Equal(got.GetOptions(), []string{"yes", "no"}) ||
-		got.GetHoldsUp() != "the release" || len(got.GetEvidence()) != 1 || got.GetEvidence()[0].GetText() != "tests pass" ||
+		got.GetHoldsUp() != "the release" || got.GetKind() != "ship" || got.GetRepo() != "acme/shop" || len(got.GetEvidence()) != 1 || got.GetEvidence()[0].GetText() != "tests pass" ||
 		!got.GetEvidence()[0].GetSeenTime().AsTime().Equal(callNow.Add(-time.Minute)) || got.GetAnswer() != nil {
 		t.Errorf("GetBlocker(open) = %v", got)
 	}

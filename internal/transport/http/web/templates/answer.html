@@ -2,6 +2,7 @@
 {{with .Page}}
 <p><a href="{{.Href}}">Back to the blocker</a></p>
 <p>Level <span class="level level-{{.Level}}">{{.Level}}</span></p>
+{{with .Repo}}<p>Repository <span id="repo" class="agent-text">{{.}}</span></p>{{end}}
 <p id="question" class="agent-text">{{.Question}}</p>
 {{with .Was}}<section id="was">
 <h2>The answer now</h2>

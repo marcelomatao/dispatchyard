@@ -28,10 +28,10 @@ type answerView struct {
 // blockerPage is one blocker, opened.
 type blockerPage struct {
 	blockerRow
-	SessionID, HoldsUp string
-	Options            []string
-	Evidence           []evidenceItem
-	Answer             *answerView
+	SessionID, HoldsUp, Kind, Repo string
+	Options                        []string
+	Evidence                       []evidenceItem
+	Answer                         *answerView
 	// AnswerHref is the answer form's address, set when the person may
 	// answer the blocker now, and ReverseHref the address of the form that
 	// overrules its answer, set when they may do that.
@@ -58,7 +58,7 @@ func (b *board) blocker(w http.ResponseWriter, r *http.Request) {
 			ID: s.ID, Agent: s.Agent, Level: s.Level.String(), Question: bl.Question, State: stateOf(s, now),
 			Raised: stampOf(s.RaisedAt), Deadline: stampOf(s.Deadline),
 		},
-		SessionID: s.SessionID, HoldsUp: bl.HoldsUp, Options: bl.Options, Reversals: s.Reversals,
+		SessionID: s.SessionID, HoldsUp: bl.HoldsUp, Kind: bl.Kind, Repo: bl.Repo, Options: bl.Options, Reversals: s.Reversals,
 	}
 	for _, e := range bl.Evidence {
 		out.Evidence = append(out.Evidence, evidenceItem{SeenAt: stampOf(e.SeenAt), Text: e.Text, Source: e.Source})
