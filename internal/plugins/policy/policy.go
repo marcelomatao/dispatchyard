@@ -69,7 +69,7 @@ func (s *server) Check(ctx context.Context, r *policyv1.CheckRequest) (*policyv1
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	if _, err := s.parse(ctx, r.GetPolicy()); err != nil {
-		return &policyv1.CheckResponse{Problem: err.Error()}, nil
+		return &policyv1.CheckResponse{Problem: clip(err)}, nil
 	}
 	return &policyv1.CheckResponse{}, nil
 }
@@ -80,7 +80,7 @@ func (s *server) Decide(ctx context.Context, r *policyv1.DecideRequest) (*policy
 	defer cancel()
 	p, err := s.parse(ctx, r.GetPolicy())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+		return nil, status.Error(codes.InvalidArgument, clip(err))
 	}
 	b := r.GetBlocker()
 	if len(b.GetOptions()) == 0 {
@@ -89,11 +89,20 @@ func (s *server) Decide(ctx context.Context, r *policyv1.DecideRequest) (*policy
 	chosen, err := p.Decide(ctx, b)
 	switch {
 	case err != nil:
-		return &policyv1.DecideResponse{Problem: err.Error()}, nil
+		return &policyv1.DecideResponse{Problem: clip(err)}, nil
 	case len(chosen) != 1:
 		return &policyv1.DecideResponse{}, nil
 	case !slices.Contains(b.GetOptions(), chosen[0]):
 		return &policyv1.DecideResponse{Problem: fmt.Sprintf("the policy chose %q, which the blocker does not offer", chosen[0])}, nil
 	}
 	return &policyv1.DecideResponse{Option: chosen[0]}, nil
+}
+
+// clip is what err says, or the start of it when it is long.
+func clip(err error) string {
+	const most = 2000
+	if r := []rune(err.Error()); len(r) > most {
+		return string(r[:most]) + "…"
+	}
+	return err.Error()
 }
