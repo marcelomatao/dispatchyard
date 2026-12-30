@@ -1,10 +1,12 @@
 package policy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -13,14 +15,26 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/rules"
 )
 
+// policyWait is how long the broker waits for a call.
+const policyWait = 2 * time.Second
+
 // words is a language whose policy is the options it chooses, one a word.
 type words struct{}
 
 type list []string
 
 func (words) Parse(_ context.Context, text string) (Decider, error) {
-	if text == "broken" {
+	switch text {
+	case "broken":
 		return nil, errors.New("no such word")
+	case "hang": // and does not look at its context
+		for { //nolint:revive,staticcheck // what a parser that never ends does
+		}
+	case "fill":
+		var all [][]byte
+		for len(all) < 1<<30 {
+			all = append(all, bytes.Repeat([]byte("x"), 1<<20))
+		}
 	}
 	return list(strings.Fields(text)), nil
 }
