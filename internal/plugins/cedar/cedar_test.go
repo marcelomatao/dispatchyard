@@ -1,0 +1,80 @@
+package cedar
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
+)
+
+func TestParse(t *testing.T) {
+	const permit = `permit(principal, action, resource);`
+	for name, tc := range map[string]struct{ text, want string }{
+		"a permit":           {permit, ""},
+		"scopes":             {`permit(principal is Agent, action in [Action::"answer"], resource in Option::"retry");`, ""},
+		"no Cedar":           {`permit(`, "parse"},
+		"nothing":            {`// later`, "permits nothing"},
+		"only a forbid":      {`forbid(principal, action, resource);`, "permits nothing"},
+		"a slip in a forbid": {permit + "\n" + `forbid(principal == agent::"bad-bot", action, resource);`, "line 2: no request has a agent"},
+		"a slip in a when":   {`permit(principal, action, resource) when { principal == User::"bob" };`, "no request has a User"},
+		"a slip in an is":    {`permit(principal is User, action, resource);`, "no request has a User"},
+		"another action":     {`permit(principal, action == Action::"deploy", resource);`, "the only action"},
+	} {
+		_, err := language{}.Parse(t.Context(), tc.text)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: Parse = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestDecide(t *testing.T) {
+	const retry = `permit(principal, action, resource == Option::"retry")`
+	at := timestamppb.New(time.Date(2026, 12, 30, 9, 30, 0, 0, time.UTC))
+	b := &policyv1.Blocker{Agent: "build-bot", Kind: "retry-flaky-test", Repo: "acme/shop", Question: "Run it again?", HoldsUp: "the merge",
+		Options: []string{"retry", "stop"}, RaisedAt: at, Evidence: []*policyv1.Evidence{{Text: "it failed once", Source: "ci", SeenAt: at}}}
+	for name, tc := range map[string]struct {
+		text, want string
+		fails      bool
+	}{
+		"kind and repo":         {text: retry + ` when { context.kind == "retry-flaky-test" && context.repo like "acme/*" };`, want: "retry"},
+		"question and hold-up":  {text: retry + ` when { context.question like "*again*" && context.holds_up == "the merge" };`, want: "retry"},
+		"the other options":     {text: retry + ` when { context.options.contains("stop") };`, want: "retry"},
+		"evidence":              {text: retry + ` when { context.evidence.contains({"text": "it failed once", "source": "ci", "seen_at": context.raised_at}) };`, want: "retry"},
+		"office hours":          {text: retry + ` when { context.raised_at.toTime() >= duration("9h") && context.raised_at.toTime() < duration("17h") };`, want: "retry"},
+		"another time":          {text: retry + ` when { context.raised_at.toTime() >= duration("17h") };`},
+		"every option":          {text: `permit(principal, action, resource);`, want: "retry stop"},
+		"a forbid wins":         {text: `permit(principal, action, resource); forbid(principal, action, resource == Option::"stop");`, want: "retry"},
+		"a forbid that fails":   {text: retry + `; forbid(principal, action, resource) when { context.knd == "x" };`, fails: true},
+		"a permit that fails":   {text: retry + ` when { context.kind > 3 };`, fails: true},
+		"an agent as an option": {text: `permit(principal, action, resource == Agent::"build-bot");`},
+	} {
+		p, err := language{}.Parse(t.Context(), tc.text)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		got, err := p.Decide(t.Context(), b)
+		if strings.Join(got, " ") != tc.want || (err != nil) != tc.fails {
+			t.Errorf("%s: Decide = %q, %v; want %q", name, got, err, tc.want)
+		}
+	}
+}
+
+func FuzzPolicy(f *testing.F) {
+	f.Add(`permit(principal == Agent::"build-bot", action, resource == Option::"retry") when { context.kind like "retry-*" };`)
+	b := &policyv1.Blocker{Agent: "build-bot", Options: []string{"retry", "stop"}}
+	f.Fuzz(func(t *testing.T, text string) {
+		p, err := language{}.Parse(t.Context(), text)
+		if err != nil {
+			return
+		}
+		first, err1 := p.Decide(t.Context(), b)
+		again, err2 := p.Decide(t.Context(), b)
+		if strings.Join(first, "\n") != strings.Join(again, "\n") || (err1 == nil) != (err2 == nil) {
+			t.Errorf("Decide = %q, %v and then %q, %v", first, err1, again, err2)
+		}
+	})
+}
