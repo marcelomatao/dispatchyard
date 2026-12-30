@@ -24,6 +24,13 @@ updates:
       # together (phase 2 library review, 2026-12-22).
       kubernetes:
         patterns: ["k8s.io/*"]
+  # The Rego plugin's own module.
+  - package-ecosystem: gomod
+    directory: /cmd/dispatchyard-rego
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:

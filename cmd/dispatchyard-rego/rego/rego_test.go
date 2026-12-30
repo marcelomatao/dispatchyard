@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -144,5 +145,33 @@ func TestTheSchemaIsTheInputs(t *testing.T) {
 	e, ok := in["evidence"].([]any)[0].(map[string]any)
 	if got, want := slices.Sorted(maps.Keys(s.Properties["evidence"].Items.Properties)), slices.Sorted(maps.Keys(e)); !ok || !slices.Equal(got, want) {
 		t.Errorf("the schema's evidence has %q and the input's %q", got, want)
+	}
+}
+
+// The policy that the docs show does what they say.
+func TestTheDocsPolicy(t *testing.T) {
+	b, err := os.ReadFile("../../../docs/policies.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := strings.Cut(string(b), "```rego\n")
+	text, _, _ = strings.Cut(text, "```")
+	p, err := language{}.Parse(t.Context(), text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		hour           int
+		question, want string
+	}{
+		"in working hours": {10, "Run it again?", "retry"},
+		"at night":         {22, "Run it again?", ""},
+		"production":       {10, "Run it again on production?", ""},
+	} {
+		b := blocker()
+		b.Question, b.RaisedAt = tc.question, timestamppb.New(time.Date(2026, 12, 30, tc.hour, 0, 0, 0, time.UTC))
+		if got, err := p.Decide(t.Context(), b); err != nil || strings.Join(got, " ") != tc.want {
+			t.Errorf("%s: Decide = %q, %v; want %q", name, got, err, tc.want)
+		}
 	}
 }

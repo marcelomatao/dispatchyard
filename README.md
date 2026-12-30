@@ -29,7 +29,7 @@ What exists today:
 - **Rules:** answers to routine questions that a [person confirmed](docs/rules.md), and a [small model](docs/judgment.md) for what no rule covers, both off until you turn them on.
 - **Learning:** [step sizes, machines, quotas and models](docs/learning.md) from the broker's own log, each used only where you say so.
 - **Leases:** room on [machines](docs/machines.md) and model accounts, granted and taken back by the broker, with a node agent on each machine that reports its room and holds each step at its memory.
-- **Plugins:** a [vault](docs/vault.md) that steps get model keys from, [runners](docs/runners.md) over ssh and on Kubernetes, [Slack](docs/slack.md) messages, [agents that speak A2A](docs/a2a.md), and rules written in [Cedar](docs/policies.md). Each is a signed program of its own, run in a sandbox on Linux.
+- **Plugins:** a [vault](docs/vault.md) that steps get model keys from, [runners](docs/runners.md) over ssh and on Kubernetes, [Slack](docs/slack.md) messages, [agents that speak A2A](docs/a2a.md), and rules written in [Cedar or Rego](docs/policies.md). Each is a signed program of its own, run in a sandbox on Linux.
 - **Ways in:** the admin API, the command line, the [event stream](docs/events.md), the Go SDK and the Python and TypeScript clients.
 - **Helm charts:** one for the brokers, with a standby that takes over, and one for the [node agents](docs/kubernetes-nodes.md).
 

@@ -24,7 +24,7 @@ There is no release yet, and it is not ready for production use. Design document
 - [Agent tokens](agent-tokens.md): giving agents tokens from your own identity provider, with Keycloak as the worked example.
 - [Agents that speak A2A](a2a.md): their questions as blockers, and the signed answers handed back.
 - [Rules](rules.md): answers that people confirmed for one kind of blocker, and how to add, confirm, roll back and remove them.
-- [Policies in Cedar](policies.md): rules whose answer depends on who asks, or on what.
+- [Policies in Cedar and Rego](policies.md): rules whose answer depends on who asks, or on what.
 - [The judgment agent](judgment.md): a model that answers routine blockers no rule covers, what it may do and how to turn it on.
 - [What the broker learns](learning.md): step sizes, the machines where steps run best, how fast quotas go and which model does best at what, how to use them, and how a value goes back a version.
 - [Blockers in Slack](slack.md): posting blockers that need a person to a Slack channel.

@@ -67,11 +67,11 @@ dispatchyard plugins verify --publisher-key acme.pub /usr/lib/dispatchyard/plugi
 
 ## The plugins in a release
 
-Each release has, beside the `dispatchyard` archives, one archive of the seven
+Each release has, beside the `dispatchyard` archives, one archive of the eight
 plugins for each Linux platform, `dispatchyard-plugins_VERSION_linux_ARCH.tar.gz`:
 `dispatchyard-slack`, `dispatchyard-openbao`, `dispatchyard-model-accounts`,
 `dispatchyard-ssh-runner`, `dispatchyard-kubernetes-runner`,
-`dispatchyard-a2a` and `dispatchyard-cedar`, each with its manifest and its signature beside it. Like every file of the release, the archive is in `checksums.txt`,
+`dispatchyard-a2a`, `dispatchyard-cedar` and `dispatchyard-rego`, each with its manifest and its signature beside it. Like every file of the release, the archive is in `checksums.txt`,
 which is signed with Sigstore, and has its own SBOM.
 
 The plugins are signed with the project's plugin key. Its public half is
