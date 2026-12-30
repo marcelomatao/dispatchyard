@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {"type": "string"},
+    "kind": {"type": "string"},
+    "repo": {"type": "string"},
+    "question": {"type": "string"},
+    "holds_up": {"type": "string"},
+    "options": {"type": "array", "items": {"type": "string"}},
+    "raised_at": {"type": "string"},
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {"type": "string"},
+          "source": {"type": "string"},
+          "seen_at": {"type": "string"}
+        }
+      }
+    }
+  }
+}

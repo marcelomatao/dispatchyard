@@ -1,0 +1,5 @@
+{
+  "name": "rego",
+  "kind": "policy",
+  "version": "0.1.0"
+}
