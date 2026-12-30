@@ -274,7 +274,7 @@ An error is a JSON object with ` + "`code`" + `, a gRPC status code, and ` + "`m
 // asked are the commands whose help the page has, in its order.
 var asked = []string{
 	"up", "server", "mcp", "migrate", "node", "node join", "exec", "login",
-	"ctl", "blockers list", "blockers show", "blockers answer", "agents list", "customers list", "customers create",
+	"ctl", "blockers list", "blockers show", "blockers answer", "blockers overrule", "agents list", "customers list", "customers create",
 	"rules list", "rules show", "rules propose", "rules confirm", "rules reject", "rules rollback", "rules remove", "learned list", "learned rollback",
 	"log verify", "log export", "log import", "log replay", "log remove",
 	"plugins keygen", "plugins sign", "plugins verify", "plugins serve", "keys checkpoint", "keys machine-ca", "keys install",
@@ -296,6 +296,14 @@ func commandsPage(string) (string, error) {
 			return "", fmt.Errorf("dispatchyard %s has no help: %q", c, text)
 		}
 		fmt.Fprintf(&b, "\n## dispatchyard %s\n\n```\n%s\n```\n", c, text)
+	}
+	for _, group := range []string{"blockers", "agents", "customers", "rules", "learned"} {
+		_, commands, _ := strings.Cut(help(group), "Commands:\n")
+		for line := range strings.Lines(commands) {
+			if f := strings.Fields(line); strings.HasPrefix(line, "  ") && !slices.Contains(asked, group+" "+f[0]) {
+				return "", fmt.Errorf("the page lacks dispatchyard %s %s", group, f[0])
+			}
+		}
 	}
 	return b.String(), nil
 }
