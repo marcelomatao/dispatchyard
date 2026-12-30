@@ -51,6 +51,12 @@ dispatchyard blockers show ID
 dispatchyard blockers answer --option NUMBER ID
 ```
 
+When an answer was wrong, whoever gave it, put yours in its place:
+
+```sh
+dispatchyard blockers overrule --option NUMBER ID
+```
+
 These commands call the first of these brokers:
 
 1. the one that `--socket` or `--broker` names

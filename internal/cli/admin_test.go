@@ -48,6 +48,7 @@ type fakeAdmin struct {
 	listed    []*adminv1.ListBlockersRequest
 	answered  []*adminv1.AnswerBlockerRequest
 	answerErr error
+	overruled []*adminv1.OverruleAnswerRequest
 	// customerList are the customers, CreateCustomer adds to.
 	customerList []*adminv1.Customer
 	// rules and learned are listed, and proposed, decisions and rolledBack
@@ -128,6 +129,16 @@ func (f *fakeAdmin) AnswerBlocker(ctx context.Context, req *adminv1.AnswerBlocke
 		Reason: req.GetReason(), AnsweredBy: "uid=1000", AnswererKind: "person", SignInMethod: "local-socket",
 		KeyId: "key-1", Signature: "sig",
 	}, nil
+}
+
+func (f *fakeAdmin) OverruleAnswer(ctx context.Context, req *adminv1.OverruleAnswerRequest) (*adminv1.Answer, error) {
+	if err := f.record(ctx, req.GetCustomerId()); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.overruled = append(f.overruled, req)
+	return &adminv1.Answer{BlockerId: req.GetBlockerId(), Option: req.GetOption(), Text: req.GetText(), Reason: req.GetReason()}, nil
 }
 
 func (f *fakeAdmin) GetBlocker(ctx context.Context, req *adminv1.GetBlockerRequest) (*adminv1.Blocker, error) {

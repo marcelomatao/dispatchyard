@@ -27,6 +27,9 @@ http:
     - selector: dispatchyard.admin.v1.AdminService.AnswerBlocker
       post: /v1/customers/{customer_id}/blockers/{blocker_id}:answer
       body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.OverruleAnswer
+      post: /v1/customers/{customer_id}/blockers/{blocker_id}:overrule
+      body: "*"
     - selector: dispatchyard.admin.v1.AdminService.ListAnswers
       get: /v1/customers/{customer_id}/answers
     - selector: dispatchyard.admin.v1.AdminService.CreateDelegation

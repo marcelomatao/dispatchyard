@@ -22,6 +22,7 @@ var routes = map[string]string{
 	"GET /v1/customers/{customerId}/blockers":                           "AdminService_ListBlockers",
 	"GET /v1/customers/{customerId}/blockers/{blockerId}":               "AdminService_GetBlocker",
 	"POST /v1/customers/{customerId}/blockers/{blockerId}:answer":       "AdminService_AnswerBlocker",
+	"POST /v1/customers/{customerId}/blockers/{blockerId}:overrule":     "AdminService_OverruleAnswer",
 	"GET /v1/customers/{customerId}/answers":                            "AdminService_ListAnswers",
 	"POST /v1/customers/{customerId}/delegations":                       "AdminService_CreateDelegation",
 	"GET /v1/customers/{customerId}/delegations":                        "AdminService_ListDelegations",

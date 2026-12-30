@@ -18,7 +18,31 @@ var answerCall = call{
 	args: []string{"ID"}, flags: blockersAnswerFlags,
 }
 
+var overruleCall = call{
+	name: "blockers overrule", summary: "put your answer in place of the one a blocker has",
+	args: []string{"ID"}, flags: blockersOverruleFlags,
+}
+
 func blockersAnswerFlags(fs *flag.FlagSet) callFunc {
+	return answerFlags(fs, "Answered", func(ctx context.Context, conn *adminConn, req *adminv1.AnswerBlockerRequest, _ *adminv1.Blocker) (*adminv1.Answer, error) {
+		return conn.client.AnswerBlocker(ctx, req)
+	})
+}
+
+func blockersOverruleFlags(fs *flag.FlagSet) callFunc {
+	return answerFlags(fs, "Overruled the answer to", func(ctx context.Context, conn *adminConn, req *adminv1.AnswerBlockerRequest, b *adminv1.Blocker) (*adminv1.Answer, error) {
+		return conn.client.OverruleAnswer(ctx, &adminv1.OverruleAnswerRequest{
+			CustomerId: req.GetCustomerId(), BlockerId: req.GetBlockerId(), Signature: b.GetAnswer().GetSignature(),
+			Option: req.GetOption(), Text: req.GetText(), Reason: req.GetReason(), Ttl: req.GetTtl(),
+		})
+	})
+}
+
+// answerFlags is a command that sends an answer to a blocker with send, which
+// also gets the blocker as it stands, and then says it did what done says.
+func answerFlags(fs *flag.FlagSet, done string,
+	send func(context.Context, *adminConn, *adminv1.AnswerBlockerRequest, *adminv1.Blocker) (*adminv1.Answer, error),
+) callFunc {
 	c := addConnFlags(fs, true)
 	option := fs.Int("option", 0, "the `number` of the option to answer with, as blockers show lists them")
 	text := fs.String("text", "", "the `text` to answer with, for a blocker that offers no options")
@@ -59,14 +83,14 @@ func blockersAnswerFlags(fs *flag.FlagSet) callFunc {
 			}
 			req.Option = opts[*option-1]
 		}
-		a, err := conn.client.AnswerBlocker(ctx, req)
+		a, err := send(ctx, conn, req, b)
 		if err != nil {
 			return conn.answerError(b.GetLevel(), err)
 		}
 		if c.json {
 			return writeJSON(stdout, a)
 		}
-		printf(stdout, "Answered blocker %s.\n", cleanLine(a.GetBlockerId()))
+		printf(stdout, "%s blocker %s.\n", done, cleanLine(a.GetBlockerId()))
 		return printAnswer(stdout, "", a)
 	}
 }

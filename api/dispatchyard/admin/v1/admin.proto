@@ -63,6 +63,13 @@ service AdminService {
   // broker is set otherwise. A sign-in too old is refused as
   // UNAUTHENTICATED: sign in again.
   rpc AnswerBlocker(AnswerBlockerRequest) returns (Answer);
+  // OverruleAnswer puts the calling person's answer in place of the one a
+  // blocker has, whoever gave that, and returns the new one signed. The
+  // caller names the answer they read, and is refused when the blocker has
+  // another by now. It needs what AnswerBlocker needs, but for the
+  // deadline, which does not matter. A rule's version stops once people
+  // have overruled two of its answers.
+  rpc OverruleAnswer(OverruleAnswerRequest) returns (Answer);
   // ListAnswers lists the answers recorded for a customer's blockers, in
   // the order they were given.
   rpc ListAnswers(ListAnswersRequest) returns (ListAnswersResponse);
@@ -345,6 +352,18 @@ message AnswerBlockerRequest {
   string reason = 5;
   // How long the answer holds: a day when not set, a week at most.
   google.protobuf.Duration ttl = 6;
+}
+
+message OverruleAnswerRequest {
+  string customer_id = 1;
+  string blocker_id = 2;
+  // The signature of the answer to overrule, as GetBlocker returned it.
+  string signature = 3;
+  // The new answer, as in AnswerBlocker. It must say something else.
+  string option = 4;
+  string text = 5;
+  string reason = 6;
+  google.protobuf.Duration ttl = 7;
 }
 
 message ListAnswersRequest {

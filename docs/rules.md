@@ -119,7 +119,7 @@ admin who is an operator as well.
 
 ## When a rule is wrong
 
-- **Overrule an answer** on the blocker's page. When people have overruled two
+- **Overrule an answer** on the blocker's page, or with `dispatchyard blockers overrule`. When people have overruled two
   answers of a version, it stops, and the page shows it under **Stopped**.
 - **Roll back** puts the version before the last one back in force.
 - **Remove** ends the rule.

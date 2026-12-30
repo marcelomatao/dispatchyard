@@ -35,6 +35,8 @@ func TestStatusOf(t *testing.T) {
 		{answer.ErrNoBlocker, codes.NotFound},
 		{delegation.ErrNotFound, codes.NotFound},
 		{answer.ErrAnswered, codes.FailedPrecondition},
+		{answer.ErrNotAnswered, codes.FailedPrecondition},
+		{answer.ErrReplaced, codes.FailedPrecondition},
 		{answer.ErrPastDeadline, codes.FailedPrecondition},
 		{sealing.ErrKeyDestroyed, codes.FailedPrecondition},
 		{answer.ErrNoSigner, codes.Unavailable},

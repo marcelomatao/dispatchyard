@@ -181,6 +181,35 @@ func TestBlockersAnswer(t *testing.T) {
 	}
 }
 
+// Overruling names the answer that the blocker has, by its signature.
+func TestBlockersOverrule(t *testing.T) {
+	f := &fakeAdmin{blockers: testBlockers()}
+	sock := serveSocket(t, f)
+	var had string
+	for _, b := range f.blockers {
+		if b.GetId() == "blk-2" {
+			b.Answer.Signature = "sig-2"
+			had = b.GetAnswer().GetSignature()
+		}
+	}
+	code, out, errOut := runCLI(t, "blockers", "overrule", "blk-2", "--text", "stop", "--note", "it broke", "--ttl", "1h",
+		"--socket", sock)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if len(f.answered) != 0 || len(f.overruled) != 1 {
+		t.Fatalf("called AnswerBlocker %d times and OverruleAnswer %d times, want never and once", len(f.answered), len(f.overruled))
+	}
+	req := f.overruled[0]
+	if req.GetCustomerId() != "local" || req.GetBlockerId() != "blk-2" || req.GetSignature() != had || had == "" ||
+		req.GetText() != "stop" || req.GetReason() != "it broke" || req.GetTtl().AsDuration() != time.Hour {
+		t.Errorf("OverruleAnswer was asked %v", req)
+	}
+	if !strings.Contains(out, "Overruled the answer to blocker blk-2.\n") || !strings.Contains(out, "Text      stop\n") {
+		t.Errorf("blockers overrule printed:\n%s", out)
+	}
+}
+
 func TestBlockersAnswerUsage(t *testing.T) {
 	f := &fakeAdmin{blockers: testBlockers()}
 	sock := serveSocket(t, f)

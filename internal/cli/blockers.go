@@ -19,6 +19,7 @@ var blockerCalls = []call{
 	{name: "blockers list", summary: "list a customer's blockers, the soonest deadline first", flags: blockersListFlags},
 	{name: "blockers show", summary: "show one blocker, its question and its answer", args: []string{"ID"}, flags: blockersShowFlags},
 	answerCall,
+	overruleCall,
 }
 
 // blockerStates are the --state values, by name.
