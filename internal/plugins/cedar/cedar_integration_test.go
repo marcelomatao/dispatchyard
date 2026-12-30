@@ -10,10 +10,10 @@ import (
 	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
-// The program, run by the plugin host, keeps the policy protocol's promises.
+// The program, in the sandbox the broker runs it in, keeps the policy protocol's promises.
 func TestIntegrationTheCedarPluginKeepsThePolicyProtocol(t *testing.T) {
 	_, approved := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-cedar", "dispatchyard-cedar", cedar.Manifest, nil)
-	contract.Policy(t, plugintest.Start(t, approved).Conn, contract.PolicyTexts{
+	contract.Policy(t, plugintest.StartSandboxed(t, approved, "../../..").Conn, contract.PolicyTexts{
 		OnlyBuildBot: `permit(principal == Agent::"build-bot", action, resource == Option::"retry") when { context.kind == "retry-flaky-test" };`,
 		Both:         `permit(principal, action, resource);`,
 		Broken:       `permit(principal`,

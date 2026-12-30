@@ -14,12 +14,12 @@ import (
 	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
-// The program, run by the plugin host, keeps the policy protocol's promises.
+// The program, in the sandbox the broker runs it in, keeps the policy protocol's promises.
 // A policy that OPA would compile for hours is refused in the broker's time,
 // and the next one is read.
 func TestIntegrationTheRegoPluginKeepsThePolicyProtocol(t *testing.T) {
 	_, approved := plugintest.Install(t, "github.com/marcelomatao/dispatchyard/cmd/dispatchyard-rego", "dispatchyard-rego", rego.Manifest, nil)
-	conn := plugintest.Start(t, approved).Conn
+	conn := plugintest.StartSandboxed(t, approved, "../../..").Conn
 	const head = "package dispatchyard\n"
 	texts := contract.PolicyTexts{
 		OnlyBuildBot: head + `choose contains "retry" if { input.agent == "build-bot"; input.kind == "retry-flaky-test" }`,
