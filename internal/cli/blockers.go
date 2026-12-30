@@ -157,6 +157,7 @@ func printAnswer(w io.Writer, indent string, a *adminv1.Answer) error {
 	fields.row(indent+"Answered", timeText(a.GetAnswerTime()))
 	fields.row(indent+"Expires", timeText(a.GetExpireTime()))
 	fields.row(indent+"Key", a.GetKeyId())
+	fields.row(indent+"Mark", answerMark(a))
 	if a.GetReason() != "" {
 		fields.row(indent+"Reason", a.GetReason())
 	}
