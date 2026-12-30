@@ -91,6 +91,8 @@ func TestChecksDuplicate(t *testing.T) {
 		{"with the options in another order", func(b, _ *Blocker) { b.Options = []string{"sqlite", "postgres"} }, true},
 		{"from another agent", func(b, _ *Blocker) { b.Agent = "builder-2" }, false},
 		{"for another customer", func(b, _ *Blocker) { b.Customer = "bob" }, false},
+		{"about another repository", func(b, _ *Blocker) { b.Repo = "acme/other" }, false},
+		{"of another kind", func(b, _ *Blocker) { b.Kind = "other" }, false},
 		{"another question", func(b, _ *Blocker) { b.Question = "Which database now?" }, false},
 		{"the question with other case", func(b, _ *Blocker) { b.Question = "which database?" }, false},
 		{"one option changed", func(b, _ *Blocker) { b.Options = []string{"postgres", "mysql"} }, false},
