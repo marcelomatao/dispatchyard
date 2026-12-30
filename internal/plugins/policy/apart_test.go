@@ -1,7 +1,10 @@
 package policy
 
 import (
+	"context"
+	"crypto/sha256"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 // This test's own program is the plugin's, when it is started for one call.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == callArg {
+		maxData = 512 << 20 // the race detector needs more than a plugin does
 		os.Exit(oneCall(os.Args[2], &server{language: words{}}, os.Stdin, os.Stdout))
 	}
 	os.Exit(m.Run())
@@ -41,18 +45,54 @@ func TestApart(t *testing.T) {
 }
 
 // A policy that does not end, or that fills the memory, ends with its call,
-// and the next call is answered.
+// and the next call is answered. It is then not run again for a while.
 func TestApartEndsWhatDoesNot(t *testing.T) {
 	a := newApart(os.Args[0])
 	for _, text := range []string{"hang", "fill"} {
 		start := time.Now()
 		r, err := a.Check(t.Context(), &policyv1.CheckRequest{Policy: text})
-		if err != nil || r.GetProblem() != errEnded.Error() || time.Since(start) > policyWait {
-			t.Errorf("Check of %q = %v, %v after %v", text, r, err, time.Since(start))
+		if took := time.Since(start); err != nil || r.GetProblem() != errEnded.Error() || took > policyWait || text == "fill" && took > wait {
+			t.Errorf("Check of %q = %v, %v after %v", text, r, err, took)
+		}
+		start = time.Now()
+		if r, err := a.Check(t.Context(), &policyv1.CheckRequest{Policy: text}); err != nil || r.GetProblem() != errEnded.Error() || time.Since(start) > wait/10 {
+			t.Errorf("Check of %q again = %v, %v after %v", text, r, err, time.Since(start))
 		}
 	}
 	if r, err := a.Check(t.Context(), &policyv1.CheckRequest{Policy: "retry"}); err != nil || r.GetProblem() != "" {
 		t.Errorf("Check after them = %v, %v", r, err)
+	}
+	for id := range a.endless {
+		a.endless[id] = time.Now()
+	}
+	if a.rests(sha256.Sum256([]byte("hang"))) || len(a.endless) != 0 {
+		t.Errorf("once their rest is over, %d policies rest", len(a.endless))
+	}
+}
+
+// What ended a call's process and is not the policy is not held against it.
+func TestApartTellsWhatEndedACall(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script string
+		want   codes.Code
+	}{
+		"killed by another": {"kill -9 $$", codes.Unavailable},
+		"never began":       {"exit 1", codes.Unavailable},
+	} {
+		program := filepath.Join(t.TempDir(), "plugin")
+		if err := os.WriteFile(program, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil { //nolint:gosec // a program
+			t.Fatal(err)
+		}
+		a := newApart(program)
+		if _, err := a.Check(t.Context(), &policyv1.CheckRequest{Policy: "retry"}); status.Code(err) != tc.want || len(a.endless) != 0 {
+			t.Errorf("%s: Check = %v, want %v, and %d policies rest", name, err, tc.want, len(a.endless))
+		}
+	}
+	a := newApart(os.Args[0])
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := a.Check(ctx, &policyv1.CheckRequest{Policy: "hang"}); status.Code(err) != codes.DeadlineExceeded || len(a.endless) != 0 {
+		t.Errorf("when the caller's time is up: Check = %v, and %d policies rest", err, len(a.endless))
 	}
 }
 

@@ -6,15 +6,16 @@ package cedar
 import (
 	"context"
 	_ "embed" // the manifest
-	"encoding/json"
 	"errors"
 	"fmt"
 
 	cedar "github.com/cedar-policy/cedar-go"
+	"github.com/cedar-policy/cedar-go/x/exp/ast"
+	"github.com/cedar-policy/cedar-go/x/exp/schema"
+	"github.com/cedar-policy/cedar-go/x/exp/schema/validate"
 
 	policyv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/policy"
-	"github.com/marcelomatao/dispatchyard/sdk/go/plugin"
 )
 
 // Manifest is the plugin's manifest, which its publisher signs with its
@@ -30,8 +31,28 @@ const (
 	answer                = "answer"
 )
 
-// Plugin is the plugin's program.
-func Plugin() plugin.Plugin { return policy.Plugin(Manifest, language{}) }
+// schemaText is what every request holds, as a Cedar schema. A policy that asks
+// for anything else is refused when it is put in: Cedar takes most such slips
+// for something that never matches, and a forbid with one would forbid nothing.
+//
+//go:embed schema.cedarschema
+var schemaText []byte
+
+func checker() (*validate.Validator, error) {
+	var s schema.Schema
+	if err := s.UnmarshalCedar(schemaText); err != nil {
+		return nil, err
+	}
+	r, err := s.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	return validate.New(r), nil
+}
+
+// Main is the plugin's program. A policy of a few thousand terms can take
+// seconds to read, so each call has a process of its own.
+func Main() { policy.MainApart(Manifest, language{}) }
 
 type language struct{}
 
@@ -41,10 +62,14 @@ func (language) Parse(_ context.Context, text string) (policy.Decider, error) {
 	if err != nil {
 		return nil, err
 	}
+	requests, err := checker()
+	if err != nil {
+		return nil, err
+	}
 	permits := false
 	for _, p := range set.All() {
 		permits = permits || p.Effect() == cedar.Permit
-		if err := checkEntities(p); err != nil {
+		if err := requests.Policy("", (*ast.Policy)(p.AST())); err != nil {
 			return nil, fmt.Errorf("line %d: %w", p.Position().Line, err)
 		}
 	}
@@ -52,51 +77,6 @@ func (language) Parse(_ context.Context, text string) (policy.Decider, error) {
 		return nil, errors.New("the policy permits nothing")
 	}
 	return decider{set}, nil
-}
-
-// checkEntities refuses a policy that names an entity no request has. Cedar
-// takes such a name for one that never matches, so a slip in a forbid would
-// forbid nothing.
-func checkEntities(p *cedar.Policy) error {
-	b, err := p.MarshalJSON()
-	if err != nil {
-		return err
-	}
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		return err
-	}
-	return walk(v)
-}
-
-func walk(v any) error {
-	switch v := v.(type) {
-	case []any:
-		for _, e := range v {
-			if err := walk(e); err != nil {
-				return err
-			}
-		}
-	case map[string]any:
-		if typ, ok := v["entity_type"].(string); ok && typ != agent && typ != action && typ != option {
-			return fmt.Errorf("no request has a %s: use %s, %s or %s", typ, agent, action, option)
-		}
-		if typ, ok := v["type"].(string); ok {
-			switch id, ok := v["id"].(string); {
-			case !ok:
-			case typ == action && id != answer:
-				return fmt.Errorf("the only action is %s::%q", action, answer)
-			case typ != agent && typ != action && typ != option:
-				return fmt.Errorf("no request has a %s: use %s, %s or %s", typ, agent, action, option)
-			}
-		}
-		for _, e := range v {
-			if err := walk(e); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 type decider struct{ set *cedar.PolicySet }

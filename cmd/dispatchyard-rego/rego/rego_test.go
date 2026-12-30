@@ -30,6 +30,16 @@ func TestParse(t *testing.T) {
 		"a function":          {head + `choose(x) := x`, "line 2: choose is not a set"},
 		"a field with a slip": {head + `choose contains "retry" if input.knd == "x"`, "undefined ref: input.knd"},
 		"a slip in evidence":  {head + `choose contains "retry" if input.evidence[_].txt == "x"`, "undefined ref"},
+		"evidence":            {head + `choose contains "retry" if { some e in input.evidence; e.text == input.evidence[0]["source"] }`, ""},
+		"a slip in some":      {head + `choose contains "retry" if { some e in input.evidence; e.txt == "x" }`, "undefined ref"},
+		"a rule by its name":  {head + "bad if input.agent == \"x\"\nchoose contains \"retry\" if not bad", ""},
+		"a rule by data":      {head + `choose contains "retry" if not data.dispatchyard.bad["retry"]`, "line 2: data.dispatchyard.bad"},
+		"data imported":       {head + "import data.blocked\nchoose contains \"retry\" if not blocked[input.agent]", "not by data"},
+		"all of input":        {head + "bad(b) if b.knd == \"x\"\nchoose contains \"retry\" if not bad(input)", "line 3: name a field"},
+		"input to a function": {head + `choose contains "retry" if object.get(input, "knd", "") != "x"`, "name a field"},
+		"input by a variable": {head + "f := \"knd\"\nchoose contains \"retry\" if not input[f] == \"x\"", "name the field"},
+		"evidence likewise":   {head + "f := \"txt\"\nchoose contains \"retry\" if not input.evidence[0][f] == \"x\"", "name the field"},
+		"input imported":      {head + "import input as i\nchoose contains \"retry\" if not i[\"knd\"]", "name a field"},
 		"a variable unused":   {head + "choose contains \"retry\" if { x := input.kind }", "unused"},
 	} {
 		_, err := language{}.Parse(t.Context(), tc.text)

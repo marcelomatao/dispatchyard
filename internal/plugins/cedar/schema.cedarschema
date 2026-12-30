@@ -1,0 +1,18 @@
+entity Agent;
+entity Option;
+
+type Evidence = { text: String, source: String, seen_at: datetime };
+
+action answer appliesTo {
+  principal: Agent,
+  resource: Option,
+  context: {
+    kind: String,
+    repo: String,
+    question: String,
+    holds_up: String,
+    options: Set<String>,
+    evidence: Set<Evidence>,
+    raised_at: datetime,
+  }
+};

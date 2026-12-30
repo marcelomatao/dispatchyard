@@ -3,11 +3,8 @@
 // DISPATCHYARD_PLUGIN_SOCKET and nothing else. This file holds only wiring.
 package main
 
-import (
-	"github.com/marcelomatao/dispatchyard/internal/plugins/cedar"
-	"github.com/marcelomatao/dispatchyard/sdk/go/plugin"
-)
+import "github.com/marcelomatao/dispatchyard/internal/plugins/cedar"
 
 func main() {
-	plugin.Main(cedar.Plugin())
+	cedar.Main()
 }
