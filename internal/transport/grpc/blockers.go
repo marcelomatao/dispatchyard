@@ -57,7 +57,7 @@ func (a *adminService) GetBlocker(ctx context.Context, req *adminv1.GetBlockerRe
 		return nil, statusOf(ctx, a.log, err)
 	}
 	out := statusMsg(s, a.now())
-	out.Question, out.Options, out.HoldsUp = b.Question, b.Options, b.HoldsUp
+	out.Question, out.Options, out.HoldsUp, out.Kind, out.Repo = b.Question, b.Options, b.HoldsUp, b.Kind, b.Repo
 	for _, e := range b.Evidence {
 		out.Evidence = append(out.Evidence, &adminv1.Evidence{SeenTime: timestamp(e.SeenAt), Text: e.Text, Source: e.Source})
 	}

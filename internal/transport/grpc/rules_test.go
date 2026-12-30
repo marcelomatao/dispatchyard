@@ -1,6 +1,7 @@
 package grpctransport
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -95,6 +96,15 @@ func TestRulesRefusals(t *testing.T) {
 	client := startAdmin(t, anAdmin, w.backend)
 	policy := ruleText("")
 	policy.Policy = &adminv1.RulePolicy{Language: "cedar", Text: "permit(principal, action, resource);"}
+	var tooMany []*adminv1.RuleText
+	for i := range rules.MaxRules + 1 {
+		r := ruleText("retry")
+		r.Repo = fmt.Sprintf("acme/shop-%d", i)
+		tooMany = append(tooMany, r)
+	}
+	if n, err := client.ProposeRules(t.Context(), &adminv1.ProposeRulesRequest{CustomerId: "local", Rules: tooMany[1:]}); err != nil || int(n.GetProposed()) != rules.MaxRules {
+		t.Errorf("ProposeRules of %d rules = %v, %v", rules.MaxRules, n, err)
+	}
 	for name, tc := range map[string]struct {
 		customer string
 		rules    []*adminv1.RuleText
@@ -103,7 +113,7 @@ func TestRulesRefusals(t *testing.T) {
 		"no rules":                  {"local", nil, codes.InvalidArgument},
 		"an answer not offered":     {"local", []*adminv1.RuleText{ruleText("launch")}, codes.InvalidArgument},
 		"two for one kind":          {"local", []*adminv1.RuleText{ruleText("retry"), ruleText("stop")}, codes.InvalidArgument},
-		"too many":                  {"local", make([]*adminv1.RuleText, rules.MaxRules+1), codes.InvalidArgument},
+		"too many":                  {"local", tooMany, codes.InvalidArgument},
 		"a language with no plugin": {"local", []*adminv1.RuleText{policy}, codes.InvalidArgument},
 		"an unknown customer":       {"globex", []*adminv1.RuleText{ruleText("retry")}, codes.NotFound},
 	} {

@@ -3,6 +3,7 @@ package grpctransport
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -55,6 +56,27 @@ func TestStatusOf(t *testing.T) {
 	}
 	if statusOf(t.Context(), nil, nil) != nil {
 		t.Error("statusOf(nil) is not nil")
+	}
+}
+
+// A page of long items ends before it is longer than a client takes.
+func TestPageWithin(t *testing.T) {
+	size := func(n int) int { return n }
+	items := []int{maxPageBytes / 2, maxPageBytes / 2, 1, maxPageBytes + 1, 1}
+	var got [][]int
+	token := ""
+	for {
+		p, next, err := pageWithin(items, 0, token, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, p)
+		if token = next; next == "" {
+			break
+		}
+	}
+	if want := [][]int{items[:2], items[2:3], items[3:4], items[4:]}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pages %v, want %v", got, want)
 	}
 }
 

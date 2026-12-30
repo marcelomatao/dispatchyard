@@ -28,10 +28,10 @@ func detailOf(t *testing.T, p page, id string) string {
 func TestBlockerPageShowsTheBlocker(t *testing.T) {
 	w := newWorld(t)
 	deadline := boardNow.Add(time.Hour).Format(time.RFC3339)
-	source := "https://ci.example.test/runs/42"
+	source, kind, repo := "https://ci.example.test/runs/42", "roll-back", "acme/<b>shop</b>"
 	id := w.raise(t, "local", blocker.Input{
 		Question: "Roll back release 1.2?", Options: []string{"roll back", "keep it"}, Level: "C",
-		HoldsUp: "the 1.2 release", Deadline: &deadline,
+		HoldsUp: "the 1.2 release", Deadline: &deadline, Kind: &kind, Repo: &repo,
 		Evidence: []blocker.EvidenceInput{{
 			SeenAt: boardNow.Add(-time.Minute).Format(time.RFC3339), Text: "error rate 4%", Source: &source,
 		}},
@@ -43,6 +43,8 @@ func TestBlockerPageShowsTheBlocker(t *testing.T) {
 		"agent":    "build-bot",
 		"state":    "open",
 		"holds-up": "the 1.2 release",
+		"kind":     kind,
+		"repo":     repo,
 		"options":  "roll back keep it",
 		"deadline": "2026-12-18 10:00 UTC",
 		"evidence": "2026-12-18 08:59 UTC error rate 4% " + source,

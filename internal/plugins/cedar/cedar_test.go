@@ -19,10 +19,16 @@ func TestParse(t *testing.T) {
 		"no Cedar":           {`permit(`, "parse"},
 		"nothing":            {`// later`, "permits nothing"},
 		"only a forbid":      {`forbid(principal, action, resource);`, "permits nothing"},
-		"a slip in a forbid": {permit + "\n" + `forbid(principal == agent::"bad-bot", action, resource);`, "line 2: no request has a agent"},
-		"a slip in a when":   {`permit(principal, action, resource) when { principal == User::"bob" };`, "no request has a User"},
-		"a slip in an is":    {`permit(principal is User, action, resource);`, "no request has a User"},
-		"another action":     {`permit(principal, action == Action::"deploy", resource);`, "the only action"},
+		"a slip in a forbid": {permit + "\n" + `forbid(principal == agent::"bad-bot", action, resource);`, "line 2: unrecognized entity type `agent`"},
+		"a slip in a when":   {`permit(principal, action, resource) when { principal == User::"bob" };`, "unrecognized entity type `User`"},
+		"a slip in an is":    {`permit(principal is User, action, resource);`, "unrecognized entity type `User`"},
+		"another action":     {`permit(principal, action == Action::"deploy", resource);`, "unrecognized action"},
+		"an option as agent": {permit + `forbid(principal == Option::"bad-bot", action, resource);`, "unable to find an applicable action"},
+		"an agent as option": {permit + `forbid(principal, action, resource == Agent::"retry");`, "unable to find an applicable action"},
+		"an agent as text":   {permit + `forbid(principal, action, resource) when { principal == "bad-bot" };`, "not compatible"},
+		"no such field":      {permit + `forbid(principal, action, resource) when { context.knd == "x" };`, "`knd`"},
+		"another type":       {`permit(principal, action, resource) when { context.kind > 3 };`, "expected Long"},
+		"annotations":        {`@id("a") @type("routine") ` + permit, ""},
 	} {
 		_, err := language{}.Parse(t.Context(), tc.text)
 		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
@@ -40,17 +46,16 @@ func TestDecide(t *testing.T) {
 		text, want string
 		fails      bool
 	}{
-		"kind and repo":         {text: retry + ` when { context.kind == "retry-flaky-test" && context.repo like "acme/*" };`, want: "retry"},
-		"question and hold-up":  {text: retry + ` when { context.question like "*again*" && context.holds_up == "the merge" };`, want: "retry"},
-		"the other options":     {text: retry + ` when { context.options.contains("stop") };`, want: "retry"},
-		"evidence":              {text: retry + ` when { context.evidence.contains({"text": "it failed once", "source": "ci", "seen_at": context.raised_at}) };`, want: "retry"},
-		"office hours":          {text: retry + ` when { context.raised_at.toTime() >= duration("9h") && context.raised_at.toTime() < duration("17h") };`, want: "retry"},
-		"another time":          {text: retry + ` when { context.raised_at.toTime() >= duration("17h") };`},
-		"every option":          {text: `permit(principal, action, resource);`, want: "retry stop"},
-		"a forbid wins":         {text: `permit(principal, action, resource); forbid(principal, action, resource == Option::"stop");`, want: "retry"},
-		"a forbid that fails":   {text: retry + `; forbid(principal, action, resource) when { context.knd == "x" };`, fails: true},
-		"a permit that fails":   {text: retry + ` when { context.kind > 3 };`, fails: true},
-		"an agent as an option": {text: `permit(principal, action, resource == Agent::"build-bot");`},
+		"kind and repo":        {text: retry + ` when { context.kind == "retry-flaky-test" && context.repo like "acme/*" };`, want: "retry"},
+		"question and hold-up": {text: retry + ` when { context.question like "*again*" && context.holds_up == "the merge" };`, want: "retry"},
+		"the other options":    {text: retry + ` when { context.options.contains("stop") };`, want: "retry"},
+		"evidence":             {text: retry + ` when { context.evidence.contains({"text": "it failed once", "source": "ci", "seen_at": context.raised_at}) };`, want: "retry"},
+		"office hours":         {text: retry + ` when { context.raised_at.toTime() >= duration("9h") && context.raised_at.toTime() < duration("17h") };`, want: "retry"},
+		"another time":         {text: retry + ` when { context.raised_at.toTime() >= duration("17h") };`},
+		"every option":         {text: `permit(principal, action, resource);`, want: "retry stop"},
+		"a forbid wins":        {text: `permit(principal, action, resource); forbid(principal, action, resource == Option::"stop");`, want: "retry"},
+		"a forbid that fails":  {text: retry + `; forbid(principal, action, resource) when { context.raised_at.offset(duration("9223372036854775807ms")) > context.raised_at };`, fails: true},
+		"a permit that fails":  {text: retry + ` when { context.raised_at.offset(duration("9223372036854775807ms")) > context.raised_at };`, fails: true},
 	} {
 		p, err := language{}.Parse(t.Context(), tc.text)
 		if err != nil {

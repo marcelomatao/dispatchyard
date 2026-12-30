@@ -89,6 +89,9 @@ func (language) Parse(_ context.Context, text string) (policy.Decider, error) {
 	if m.Package.Path.String() != pkg {
 		return nil, errors.New("the policy's package is not dispatchyard")
 	}
+	if err := checkRefs(m); err != nil {
+		return nil, err
+	}
 	found := false
 	for _, r := range m.Rules {
 		if r.Head.Ref()[0].Value.Compare(ast.Var(choose)) != 0 {
@@ -111,6 +114,41 @@ func (language) Parse(_ context.Context, text string) (policy.Decider, error) {
 		return nil, c.Errors
 	}
 	return decider{c}, nil
+}
+
+// checkRefs refuses the ways to read input or data in which a name that does
+// not exist goes unseen: Rego takes it for undefined, and a "not" before it
+// always holds.
+func checkRefs(m *ast.Module) error {
+	var err error
+	check := func(r ast.Ref) bool {
+		if err == nil {
+			err = checkRef(r)
+		}
+		return err != nil
+	}
+	for _, i := range m.Imports {
+		ast.WalkRefs(i, check)
+	}
+	for _, r := range m.Rules {
+		ast.WalkRefs(r, check)
+	}
+	return err
+}
+
+func checkRef(r ast.Ref) error {
+	named := func(i int) bool { _, ok := r[i].Value.(ast.String); return ok }
+	switch {
+	case r.HasPrefix(ast.DefaultRootRef):
+		return fmt.Errorf("line %d: %s: use a rule by its own name, not by data", r[0].Location.Row, r)
+	case !r.HasPrefix(ast.InputRootRef):
+		return nil
+	case len(r) == 1:
+		return fmt.Errorf("line %d: name a field of input in place of all of it", r[0].Location.Row)
+	case !named(1), len(r) > 3 && !named(3): // as in input.evidence[i].text
+		return fmt.Errorf("line %d: %s: name the field", r[0].Location.Row, r)
+	}
+	return nil
 }
 
 type decider struct{ compiler *ast.Compiler }

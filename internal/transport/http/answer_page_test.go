@@ -71,13 +71,17 @@ func (w *world) checkUnanswered(t *testing.T, id string) {
 // session's form token.
 func TestAnswerFormShowsTheBlocker(t *testing.T) {
 	w := newWorld(t)
+	repo := "acme/prod"
 	id := w.raise(t, "local", blocker.Input{
-		Question: "Roll back <b>now</b>?", Options: []string{"roll back", `keep "it"`}, Level: "C",
+		Question: "Roll back <b>now</b>?", Options: []string{"roll back", `keep "it"`}, Level: "C", Repo: &repo,
 	})
 	target := "/board/blockers/" + id + "/answer?customer=local"
 	p := w.okPage(t, anOperatorNow, target)
 	if got := detailOf(t, p, "question"); got != "Roll back <b>now</b>?" {
 		t.Errorf("#question = %q", got)
+	}
+	if got := detailOf(t, p, "repo"); got != repo {
+		t.Errorf("#repo = %q, want %q", got, repo)
 	}
 	v := answerForm(t, p, target, `keep "it"`, "")
 	if v.Get("token") != "form-token-of-ana@example.test" {

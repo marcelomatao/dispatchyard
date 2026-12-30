@@ -95,9 +95,11 @@ The question is recorded, shown and signed as it stands after these steps:
 
 ### One question or two
 
-A question is told by its task, its message and its words and options.
+A question is told by its task, its message, its words, its options, its kind and its
+repository.
 
-- Other words or options are another question, also in the same message.
+- Other words or options are another question, also in the same message. So is another
+  kind or repository.
 - The same words once more, in the same task, are the same question while it
   has no answer, and a new one once the agent had the answer. The broker tells by
   the message's `messageId`, or, without one, by the status `timestamp`: give each

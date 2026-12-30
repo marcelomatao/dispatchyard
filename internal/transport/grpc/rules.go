@@ -5,6 +5,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	adminv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
@@ -22,16 +23,16 @@ func (a *adminService) ListRules(ctx context.Context, req *adminv1.ListRulesRequ
 	if err != nil {
 		return nil, statusOf(ctx, a.log, err)
 	}
-	rs, next, err := page(all, req.GetPageSize(), req.GetPageToken())
+	msgs := make([]*adminv1.Rule, 0, len(all))
+	for _, r := range all {
+		msgs = append(msgs, &adminv1.Rule{Id: r.ID, InForce: ruleVersionMsg(r.InForce), Waiting: ruleVersionMsg(r.Waiting),
+			Stopped: ruleVersionMsg(r.Dropped), Before: ruleVersionMsg(r.Before)})
+	}
+	rs, next, err := pageWithin(msgs, req.GetPageSize(), req.GetPageToken(), func(r *adminv1.Rule) int { return proto.Size(r) })
 	if err != nil {
 		return nil, err
 	}
-	out := &adminv1.ListRulesResponse{NextPageToken: next}
-	for _, r := range rs {
-		out.Rules = append(out.Rules, &adminv1.Rule{Id: r.ID, InForce: ruleVersionMsg(r.InForce), Waiting: ruleVersionMsg(r.Waiting),
-			Stopped: ruleVersionMsg(r.Dropped), Before: ruleVersionMsg(r.Before)})
-	}
-	return out, nil
+	return &adminv1.ListRulesResponse{Rules: rs, NextPageToken: next}, nil
 }
 
 // ProposeRules proposes rules, which wait for a person to confirm them.
