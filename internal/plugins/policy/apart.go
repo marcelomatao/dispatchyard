@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/grpc"
@@ -33,8 +32,6 @@ const (
 	// has no code, and Go ends a process that is out of memory or processor
 	// time with a code above it.
 	brokenCode = 1
-	// maxCPU, in seconds, is what such a process may use of the processor.
-	maxCPU = 3
 	// maxCalls is how many run at a time.
 	maxCalls = 2
 	// rest is how long a policy that did not end is not run again, so that
@@ -67,12 +64,8 @@ func MainApart(manifest []byte, l Language) {
 // oneCall answers the call of method that in holds on out, and returns the
 // process's exit code.
 func oneCall(method string, s *server, in io.Reader, out io.Writer) int {
-	for r, most := range map[int]uint64{syscall.RLIMIT_DATA: maxData, syscall.RLIMIT_CPU: maxCPU} {
-		// Past the first number the process gets SIGXCPU, past the second
-		// SIGKILL, which would look like someone else's.
-		if err := syscall.Setrlimit(r, &syscall.Rlimit{Cur: most, Max: most + 1}); err != nil {
-			return brokenCode
-		}
+	if err := limit(); err != nil {
+		return brokenCode
 	}
 	b, err := io.ReadAll(in)
 	if err != nil {
