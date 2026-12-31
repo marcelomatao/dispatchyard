@@ -264,7 +264,8 @@ func TestEveryPluginIsReleased(t *testing.T) {
 	config := string(b)
 	plugins := map[string]string{
 		"dispatchyard-slack": "slack", "dispatchyard-openbao": "openbao",
-		"dispatchyard-ssh-runner": "sshrunner", "dispatchyard-kubernetes-runner": "kuberunner",
+		"dispatchyard-model-accounts": "modelaccount",
+		"dispatchyard-ssh-runner":     "sshrunner", "dispatchyard-kubernetes-runner": "kuberunner",
 	}
 	dirs, err := os.ReadDir("../cmd")
 	if err != nil {

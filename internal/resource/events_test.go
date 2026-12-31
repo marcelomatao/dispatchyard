@@ -82,6 +82,15 @@ func TestEventDataIsTheDocumentedJSON(t *testing.T) {
 	if string(a.Data) != want {
 		t.Errorf("account data\n got %s\nwant %s", a.Data, want)
 	}
+	for want, a := range map[string]Account{
+		`{"account":"or","provider":"openrouter","quotas":[]}`:                    {Name: "or", Provider: "openrouter"},
+		`{"account":"or","provider":"openrouter","quotas":[],"gone":true}`:        {Name: "or", Provider: "openrouter", Gone: true},
+		`{"account":"or","provider":"openrouter","quotas":[],"broker_only":true}`: {Name: "or", Provider: "openrouter", BrokerOnly: true},
+	} {
+		if e, err := AccountReported(acme, "broker", a, t0); err != nil || string(e.Data) != want {
+			t.Errorf("account data\n got %s, %v\nwant %s", e.Data, err, want)
+		}
+	}
 }
 
 // A report's steps are in the event by lease, and a reader of the view

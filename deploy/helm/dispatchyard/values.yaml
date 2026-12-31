@@ -257,6 +257,9 @@ plugins:
   # The notifier plugin that tells people of blockers only they may answer.
   # Optional.
   notifier: ""
+  # The model-account plugin that calls models for the broker. Optional. See
+  # docs/model-accounts.md.
+  modelAccounts: ""
   # The machines whose steps a runner plugin runs, as CUSTOMER/MACHINE:
   # PLUGIN, such as {acme/builder-1: kubernetes}. See docs/runners.md.
   runners: {}

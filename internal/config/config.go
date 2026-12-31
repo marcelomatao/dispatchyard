@@ -189,6 +189,10 @@ type Settings struct {
 	// that tells people of each blocker only a person may answer, in
 	// either mode; empty tells no one but the board.
 	NotifierPlugin string `json:"notifier_plugin"`
+	// ModelAccountsPlugin is the name, in plugins_file, of the model-account
+	// plugin that calls models for the broker, in either mode, and says what
+	// is left of its accounts' quotas; empty calls none.
+	ModelAccountsPlugin string `json:"model_accounts_plugin"`
 	// Runners names, in cluster mode, the machines whose steps a runner
 	// plugin runs, with no node agent there: "customer/machine=plugin"
 	// pairs, by commas, each plugin one that plugins_file approves, of
@@ -410,6 +414,9 @@ func (s Settings) checkPlugins(p *problems) {
 	}
 	if s.NotifierPlugin != "" && s.PluginsFile == "" {
 		p.invalidf("notifier_plugin is set without plugins_file, which approves it")
+	}
+	if s.ModelAccountsPlugin != "" && s.PluginsFile == "" {
+		p.invalidf("model_accounts_plugin is set without plugins_file, which approves it")
 	}
 	if _, err := parseRunners(s.Runners); err != nil {
 		p.invalidf("runners: %v; write it as customer/machine=plugin pairs, by commas", err)

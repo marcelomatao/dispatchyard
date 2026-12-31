@@ -7,6 +7,7 @@ User docs, built into the docs site. Design documents and plans are kept separat
 - [Joining machines](machines.md): setting up the brokers for node agents, joining a machine and capping its steps.
 - [Plugins](plugins.md): approving signed plugins and what each is granted.
 - [The OpenBao vault plugin](vault.md): the broker's secrets and model keys from OpenBao.
+- [The model accounts plugin](model-accounts.md): models that the broker calls at Anthropic, OpenAI and OpenRouter, with keys from OpenBao.
 - [Blockers in Slack](slack.md): posting blockers that need a person to a Slack channel.
 - [Steps on machines over ssh](ssh-runner.md): the ssh runner plugin, setting up its machines and approving it.
 - [Steps on Kubernetes](kubernetes-runner.md): the Kubernetes runner plugin, its service account and approving it.

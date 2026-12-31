@@ -34,6 +34,14 @@ func TestValidatePlugins(t *testing.T) {
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "notifier_plugin is set without plugins_file") {
 			t.Errorf("%s, a notifier without the file: %v", name, err)
 		}
+		accounts := func(s *Settings) { s.ModelAccountsPlugin = "model-accounts" }
+		if err := with(with(s, plugins), accounts).Validate(); err != nil {
+			t.Errorf("%s, model accounts: %v", name, err)
+		}
+		err = with(s, accounts).Validate()
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "model_accounts_plugin is set without plugins_file") {
+			t.Errorf("%s, model accounts without the file: %v", name, err)
+		}
 	}
 }
 
