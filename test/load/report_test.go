@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -23,7 +25,7 @@ func TestNoBrokerHasNothingToStop(t *testing.T) {
 func TestTallyKeepsPercentilesWithinFivePercent(t *testing.T) {
 	var y tally
 	for i := 1; i <= 10000; i++ {
-		y.add(float64(i) / 10)
+		y.add(float64(i)/10, 0)
 	}
 	for share, want := range map[float64]float64{0.5: 500, 0.99: 990, 1: 1000} {
 		if got := y.at(share); got < want || got > want*bucketStep {
@@ -33,7 +35,7 @@ func TestTallyKeepsPercentilesWithinFivePercent(t *testing.T) {
 	if new(tally).at(0.99) != 0 {
 		t.Error("no calls took some time")
 	}
-	y.add(math.MaxFloat64) // past the last bucket
+	y.add(math.MaxFloat64, 0) // past the last bucket
 	if y.at(1) <= 1000 {
 		t.Error("a call past the last bucket was lost")
 	}
@@ -68,7 +70,7 @@ func TestJudgeNamesWhatMissesATarget(t *testing.T) {
 		b := newBook()
 		for _, op := range []string{"release", "register"} {
 			tl := &tally{Calls: 1}
-			tl.add(ms)
+			tl.add(ms, 0)
 			b.ops[op] = tl
 		}
 		for range errs {
@@ -100,6 +102,36 @@ func TestJudgeNamesWhatMissesATarget(t *testing.T) {
 		if len(c.r.Failures) != len(c.want) || !slices.EqualFunc(c.r.Failures, c.want, strings.HasPrefix) {
 			t.Errorf("%s: %q, want %q", name, c.r.Failures, c.want)
 		}
+	}
+}
+
+// What was slowest, and when, is told beside the disk's own slowest write.
+func TestAMissNamesTheDisksOwnTime(t *testing.T) {
+	b := newBook()
+	b.ops["release"] = &tally{Calls: 2}
+	b.ops["release"].add(6400, 3*time.Minute)
+	b.ops["release"].add(5, 4*time.Minute)
+	b.disk.add(6300, 3*time.Minute)
+	r := &Report{}
+	r.fill(b)
+	r.judge(Targets{Limits: map[string]float64{"release": 10}, MemoryMB: 1, GrowthAfter: "1h"})
+	if len(r.Failures) != 1 || !strings.HasSuffix(r.Failures[0], "the slowest 6400.0 ms at 3m0s, and the disk's own slowest write 6300.0 ms at 3m0s") {
+		t.Errorf("failures: %q", r.Failures)
+	}
+}
+
+func TestTheDiskIsTimed(t *testing.T) {
+	b, dir := newBook(), t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*diskEvery)
+	defer cancel()
+	timeDisk(ctx, dir, b, func(line string) { t.Error(line) })
+	if left, err := os.ReadDir(dir); b.disk.Calls == 0 || b.disk.maxMS <= 0 || err != nil || len(left) != 0 {
+		t.Errorf("%d writes, the slowest %v ms, left %v, %v", b.disk.Calls, b.disk.maxMS, left, err)
+	}
+	said := ""
+	timeDisk(ctx, dir+"/gone", b, func(line string) { said = line })
+	if !strings.HasPrefix(said, "load: the disk is not timed") {
+		t.Errorf("a folder that is not there: %q", said)
 	}
 }
 

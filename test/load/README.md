@@ -18,6 +18,8 @@ It builds the broker, or takes one with `-binary`, starts it as an operator woul
 - **At the end**, one more broker starts on the log that the run left, and an agent takes a lease from it. That is the time a restart costs, since a broker reads the whole log when it starts.
 - **In a cluster**, everyone reaches two brokers over TLS with real tokens, from a small provider that the test itself runs.
 
+- **The disk** is timed too: a small write to the machine's own disk, twice a second, without a broker. A broker answers a write only once the disk has kept it. The report gives the slowest call of each kind and the disk's slowest write, and when each began (`max_at`), so that a pause of the machine is told from one of the broker. A missed target fails the run either way.
+
 It does not run the steps, and node agents take no part: their reports of free room are written straight to the log. Nor does it call a model, a vault or Slack.
 
 ## Targets

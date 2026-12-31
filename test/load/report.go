@@ -23,15 +23,19 @@ type tally struct {
 	Errors int64 `json:"errors"`
 	hist   [buckets]int64
 	maxMS  float64
+	// maxAt is when the slowest call began, since the run did.
+	maxAt time.Duration
 }
 
-func (t *tally) add(ms float64) {
+func (t *tally) add(ms float64, at time.Duration) {
 	i := 0
 	if ms > bucketLeast {
 		i = int(min(math.Log(ms/bucketLeast)/math.Log(bucketStep)+1, buckets-1))
 	}
 	t.hist[i]++
-	t.maxMS = max(t.maxMS, ms)
+	if ms > t.maxMS {
+		t.maxMS, t.maxAt = ms, at
+	}
 }
 
 // at is the time that share of the calls took less than, in milliseconds,
@@ -56,14 +60,16 @@ func (t *tally) at(share float64) float64 {
 // book is what a run counts, for many goroutines at once.
 type book struct {
 	mu     sync.Mutex
+	began  time.Time
 	ops    map[string]*tally
+	disk   tally
 	errors map[string]int64
 	queued map[string]int64
 	rss    map[string][]sample
 }
 
 func newBook() *book {
-	return &book{ops: map[string]*tally{}, errors: map[string]int64{}, queued: map[string]int64{}, rss: map[string][]sample{}}
+	return &book{began: time.Now(), ops: map[string]*tally{}, errors: map[string]int64{}, queued: map[string]int64{}, rss: map[string][]sample{}}
 }
 
 // took counts a call of op that began at start, and its error by its text.
@@ -83,7 +89,16 @@ func (b *book) took(op string, start time.Time, err error) {
 		}
 		return
 	}
-	t.add(float64(time.Since(start)) / float64(time.Millisecond))
+	t.add(float64(time.Since(start))/float64(time.Millisecond), start.Sub(b.began))
+}
+
+// wrote counts a write that the disk has kept, without a broker, that began
+// at start.
+func (b *book) wrote(start time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.disk.Calls++
+	b.disk.add(float64(time.Since(start))/float64(time.Millisecond), start.Sub(b.began))
 }
 
 // queue counts a lease that waited for room, by the broker's reason.
@@ -133,7 +148,11 @@ type Report struct {
 	Events uint64               `json:"events"`
 	Ops    map[string]opReport  `json:"operations"`
 	Memory map[string]memReport `json:"memory"`
-	Errors map[string]int64     `json:"errors,omitempty"`
+	// Disk is how long the machine's own disk took to keep a small write.
+	// The broker answers a write only once the disk has kept it, so a time
+	// over a target at the same moment as the disk's is the machine's.
+	Disk   opReport         `json:"disk"`
+	Errors map[string]int64 `json:"errors,omitempty"`
 	// Queued is how many leases waited for room, by why. No target judges
 	// it: it says how much room the machines had, not how the broker did.
 	Queued   map[string]int64 `json:"queued,omitempty"`
@@ -147,6 +166,7 @@ type opReport struct {
 	P50    float64 `json:"p50_ms"`
 	P99    float64 `json:"p99_ms"`
 	Max    float64 `json:"max_ms"`
+	MaxAt  string  `json:"max_at"`
 }
 
 type memReport struct {
@@ -162,9 +182,13 @@ func (r *Report) fill(b *book) {
 	defer b.mu.Unlock()
 	round := func(v float64) float64 { return math.Round(v*100) / 100 }
 	r.Ops, r.Memory, r.Errors, r.Queued = map[string]opReport{}, map[string]memReport{}, maps.Clone(b.errors), maps.Clone(b.queued)
-	for op, t := range b.ops {
-		r.Ops[op] = opReport{Calls: t.Calls, Errors: t.Errors, P50: round(t.at(0.5)), P99: round(t.at(0.99)), Max: round(t.maxMS)}
+	report := func(t *tally) opReport {
+		return opReport{Calls: t.Calls, Errors: t.Errors, P50: round(t.at(0.5)), P99: round(t.at(0.99)), Max: round(t.maxMS), MaxAt: t.maxAt.Round(time.Second).String()}
 	}
+	for op, t := range b.ops {
+		r.Ops[op] = report(t)
+	}
+	r.Disk = report(&b.disk)
 	for broker, all := range b.rss {
 		m := memReport{FirstMB: round(all[0].mb), LastMB: round(all[len(all)-1].mb), GrowthMBPerHour: round(growth(all))}
 		for _, s := range all {
@@ -186,7 +210,8 @@ func (r *Report) judge(t Targets) {
 		case o.Calls == o.Errors:
 			miss("%s was never done", op)
 		case o.P99 > limit:
-			miss("%s: 99 of 100 took under %.1f ms, over the target's %.1f ms", op, o.P99, limit)
+			miss("%s: 99 of 100 took under %.1f ms, over the target's %.1f ms; the slowest %.1f ms at %s, and the disk's own slowest write %.1f ms at %s",
+				op, o.P99, limit, o.Max, o.MaxAt, r.Disk.Max, r.Disk.MaxAt)
 		}
 	}
 	if allowed := float64(calls) * t.ErrorsPerMillion / 1e6; float64(failed) > allowed {

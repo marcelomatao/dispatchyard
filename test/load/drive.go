@@ -26,7 +26,9 @@ type yard struct {
 	people map[string]adminv1.AdminServiceClient
 	// brokers are the processes whose memory is watched, by name.
 	brokers map[string]int
-	events  func(ctx context.Context) (uint64, error)
+	// disk is a folder on the disk that the brokers' machine writes to.
+	disk   string
+	events func(ctx context.Context) (uint64, error)
 	// again starts a broker on the log the run left, and returns where
 	// agents call it.
 	again func(ctx context.Context) (dispatchyard.Endpoint, error)
@@ -40,6 +42,7 @@ const (
 	heartbeatEvery   = 10 * time.Second
 	stepTakes        = 500 * time.Millisecond
 	sampleEvery      = 10 * time.Second
+	diskEvery        = 500 * time.Millisecond
 	peopleLookEvery  = time.Second
 )
 
@@ -67,6 +70,7 @@ func drive(ctx context.Context, y *yard, t Targets, say func(string)) *Report {
 	for customer, client := range y.people {
 		wg.Go(func() { answerAll(run, client, customer, b, answered) })
 	}
+	wg.Go(func() { timeDisk(run, y.disk, b, say) })
 	watch := func() {
 		for name, pid := range y.brokers {
 			if mb, err := residentMB(pid); err == nil {
@@ -261,6 +265,30 @@ func withoutNumbers(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// timeDisk times a small write to dir, and its way to the disk, again and
+// again until ctx ends.
+func timeDisk(ctx context.Context, dir string, b *book, say func(string)) {
+	f, err := os.CreateTemp(dir, "disk")
+	if err != nil {
+		say("load: the disk is not timed: " + err.Error())
+		return
+	}
+	defer func() { _ = errors.Join(f.Close(), os.Remove(f.Name())) }()
+	page := make([]byte, 4096)
+	for wait(ctx, diskEvery) {
+		start := time.Now()
+		_, err := f.WriteAt(page, 0)
+		if err == nil {
+			err = f.Sync()
+		}
+		if err != nil {
+			say("load: the disk is timed no more: " + err.Error())
+			return
+		}
+		b.wrote(start)
+	}
 }
 
 // residentMB is the memory that process pid holds, in megabytes.

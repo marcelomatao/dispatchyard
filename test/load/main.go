@@ -73,6 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	y.disk = dir
 	_, _ = fmt.Fprintf(stderr, "load: %d agents for %s on %s\n", t.agents(), t.Duration, y.what)
 	r := drive(ctx, y, t, func(line string) { _, _ = fmt.Fprintln(stderr, line) })
 	if err := y.stop(); err != nil {
