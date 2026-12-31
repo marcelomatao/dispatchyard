@@ -5,10 +5,10 @@ package modelaccount_test
 import (
 	"testing"
 
-	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/modelaccount"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/modelaccount/fakes"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/plugintest"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 // The built plugin, started by the plugin host in its sandbox, passes the

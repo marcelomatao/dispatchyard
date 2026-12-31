@@ -30,7 +30,8 @@ Each plugin's program comes with two files beside it:
   A kind is one of `agent_protocol`, `runner`, `model_account`, `notifier`,
   `identity`, `vault` and `policy`; a need's kind is `setting`, `secret` or
   `network`. A need with `"optional": true` has a default, which its reason
-  names, and the plugin starts without a grant for it.
+  names, and the plugin starts without a grant for it: the need is absent from
+  what it is handed.
 
 - `PROGRAM.sig`, the publisher's Ed25519 signature, in base64, over the
   program's SHA-256 and the manifest together. Changing either one after
@@ -234,9 +235,8 @@ from sending UDP. Run plugins whose publishers you trust.
 ## The contract tests
 
 Every plugin of a kind must pass its kind's contract tests, in
-`internal/plugins/contract`: `Vault`, `Notifier` and `Runner`. Each starts
-from a plugin the host has started and configured, and checks the promises
-its kind's protocol makes, such as the codes it refuses with, that a
-runner's stream ends with how its step ended, and that a stopped step ends
-by a signal. A plugin's integration tests call the suite of its kind, and a
-plugin written elsewhere can do the same.
+`sdk/go/plugin/contract`, which check the promises its kind's protocol makes:
+such as the codes it refuses with, that a runner's stream ends with how its
+step ended, and that a stopped step ends by a signal. The broker's own
+plugins and those written elsewhere call the same ones:
+[Write a plugin](plugin-kit.md) shows how.

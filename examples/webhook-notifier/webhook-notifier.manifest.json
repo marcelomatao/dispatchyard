@@ -1,0 +1,10 @@
+{
+  "name": "webhook",
+  "kind": "notifier",
+  "version": "0.1.0",
+  "needs": [
+    {"name": "url", "kind": "setting", "why": "where blockers are posted, such as https://hooks.example.com/blockers"},
+    {"name": "key", "kind": "secret", "why": "signs each post, so that its receiver can check who sent it"},
+    {"name": "server", "kind": "network", "why": "the host and port of the url, such as hooks.example.com:443"}
+  ]
+}

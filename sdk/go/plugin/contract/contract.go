@@ -2,7 +2,7 @@
 // promises its protocol makes, checked through the plugin's own socket
 // once the host has started and configured it. A plugin's integration
 // tests call the suite of its kind, so a plugin that breaks a promise
-// fails there, whoever wrote it.
+// fails there, whoever wrote it. Package plugintest starts the plugin.
 package contract
 
 import (

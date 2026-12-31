@@ -438,7 +438,9 @@ func (p *Plugin) ready(ctx context.Context, timeout time.Duration, grants map[st
 	}
 	req := &pluginv1.ConfigureRequest{}
 	for _, n := range p.Manifest.Needs {
-		req.Grants = append(req.Grants, &pluginv1.Grant{Need: n.Name, Value: grants[n.Name]})
+		if v, ok := grants[n.Name]; ok { // an optional need may have none
+			req.Grants = append(req.Grants, &pluginv1.Grant{Need: n.Name, Value: v})
+		}
 	}
 	_, err = pluginv1.NewPluginClient(p.Conn).Configure(ctx, req)
 	return err

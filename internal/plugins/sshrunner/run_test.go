@@ -22,9 +22,9 @@ import (
 	runnerv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/runner/v1"
 	pluginv1 "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/v1"
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
-	"github.com/marcelomatao/dispatchyard/internal/plugins/contract"
 	"github.com/marcelomatao/dispatchyard/internal/plugins/runner"
 	"github.com/marcelomatao/dispatchyard/internal/stepsign"
+	"github.com/marcelomatao/dispatchyard/sdk/go/plugin/contract"
 )
 
 // runnerWorld is a runner served on a socket, configured to reach a test
@@ -203,6 +203,7 @@ func TestRunNeedsAnAgentsSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := newRunnerWorldWith(t, "acme="+plugins.PublicKeyText(pub))
+	contract.SignedOnly(t, w.conn, "acme", "builder-1", key)
 	mark := filepath.Join(t.TempDir(), "ran")
 	argv := []string{"sh", "-c", "echo x >> " + mark}
 	sig := stepsign.Sign(key, stepsign.Step{Lease: "lse_A1", Machine: "builder-1", Argv: argv}, time.Now())
