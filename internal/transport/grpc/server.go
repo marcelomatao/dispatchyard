@@ -99,7 +99,7 @@ func adminPermissions() Permissions {
 		adminv1.AdminService_Version_FullMethodName: role.Read,
 
 		adminv1.AdminService_CreateCustomer_FullMethodName:   role.Manage,
-		adminv1.AdminService_ListCustomers_FullMethodName:    role.Manage,
+		adminv1.AdminService_ListCustomers_FullMethodName:    role.Read,
 		adminv1.AdminService_ListAgents_FullMethodName:       role.Read,
 		adminv1.AdminService_ListSessions_FullMethodName:     role.Read,
 		adminv1.AdminService_ListBlockers_FullMethodName:     role.Read,

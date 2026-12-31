@@ -201,6 +201,7 @@ func (s *Settings) fields() map[string]*string {
 	return map[string]*string{
 		"mode":                 (*string)(&s.Mode),
 		"data_dir":             &s.DataDir,
+		"customer":             &s.Customer,
 		"postgres_dsn":         &s.PostgresDSN,
 		"postgres_schema":      &s.PostgresSchema,
 		"master_key_file":      &s.MasterKeyFile,

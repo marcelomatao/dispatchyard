@@ -2,6 +2,7 @@ package mcptransport
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -39,7 +40,8 @@ type AgentToken struct {
 
 // Local mode has one customer and no registry of agents: every process of
 // the owner's account that reaches the socket is the owner's agent. So on
-// the socket every caller is LocalAgent of LocalCustomer, with the owner's
+// the socket every caller is LocalAgent of the install's customer, which is
+// LocalCustomer unless its owner named it otherwise, with the owner's
 // user id as its Owner ("uid=1000", as the admin socket names the owner),
 // and its sessions tell one agent process from another.
 const (
@@ -47,9 +49,10 @@ const (
 	LocalAgent    = "local"
 )
 
-// localCaller is the caller on the local socket of the account uid.
-func localCaller(uid uint32) Caller {
-	return Caller{Customer: LocalCustomer, Agent: LocalAgent, Owner: "uid=" + strconv.FormatUint(uint64(uid), 10)}
+// localCaller is the caller on the local socket of the account uid, in
+// customer c, LocalCustomer when empty.
+func localCaller(c eventlog.CustomerID, uid uint32) Caller {
+	return Caller{Customer: cmp.Or(c, LocalCustomer), Agent: LocalAgent, Owner: "uid=" + strconv.FormatUint(uint64(uid), 10)}
 }
 
 // agentCaller is the caller over HTTPS: the registered agent whose token

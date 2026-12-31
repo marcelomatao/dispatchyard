@@ -15,7 +15,7 @@ var customerCalls = []call{
 		name: "customers create", summary: "create a customer, with its own key and its own log (admins only)",
 		args: []string{"NAME"}, flags: customersCreateFlags,
 	},
-	{name: "customers list", summary: "list the customers (admins only)", flags: customersListFlags},
+	{name: "customers list", summary: "list the customers", flags: customersListFlags},
 }
 
 func customersCreateFlags(fs *flag.FlagSet) callFunc {

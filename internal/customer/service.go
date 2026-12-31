@@ -68,6 +68,11 @@ func NewService(store eventlog.Store, opts Options) (*Service, error) {
 	return s, nil
 }
 
+// ValidID reports whether id can be a customer's: 1 to 63 lower-case
+// letters, digits and hyphens, starting with a letter and not ending with a
+// hyphen.
+func ValidID(id eventlog.CustomerID) bool { return validID.MatchString(string(id)) }
+
 // Create creates customer id, by admin. It returns ErrForbidden when admin
 // is not an admin with a name, ErrInvalid for an id not of the form above,
 // ErrExists for a customer the settings name or that was created already,

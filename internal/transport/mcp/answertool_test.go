@@ -299,7 +299,7 @@ func TestAnswerToolNotAvailable(t *testing.T) {
 		})
 	}
 	b := newManagerBroker(t)
-	local := localCaller(1000)
+	local := localCaller("", 1000)
 	if _, err := callAs(t, b.ts.answer(), &local, in); err == nil ||
 		!strings.Contains(err.Error(), "manager agents") {
 		t.Errorf("on the socket: %v", err)

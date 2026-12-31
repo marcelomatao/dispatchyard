@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/local"
 )
 
@@ -21,6 +22,8 @@ type SocketOptions struct {
 	// Logger receives the SDK's log lines and every refused request. Nil
 	// discards them.
 	Logger *slog.Logger
+	// Customer is the customer of every caller, LocalCustomer when empty.
+	Customer eventlog.CustomerID
 	// AnswerKeys are the public keys the broker signs answers with, served
 	// at AnswerKeysPath with the same checks as Path. None serves nothing
 	// there.
@@ -61,7 +64,7 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	mcpHandler := newStreamableHandler(s, log, func(r *http.Request) (Caller, *AgentToken, bool) {
 		// The handler below has checked the peer is the owner.
 		peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-		return localCaller(peer.UID), nil, ok
+		return localCaller(opts.Customer, peer.UID), nil, ok
 	})
 	ownerOnly := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,13 +98,13 @@ func NewSocketServer(s *mcp.Server, opts SocketOptions) *http.Server {
 	if opts.Starter != nil {
 		mux.Handle("POST "+LeaseStartPath, ownerOnly(leaseStartHandler(opts.Starter, opts.Stepper != nil, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-			return localCaller(peer.UID), ok
+			return localCaller(opts.Customer, peer.UID), ok
 		})))
 	}
 	if opts.Stepper != nil {
 		mux.Handle("POST "+LeaseRunPath, ownerOnly(leaseRunHandler(opts.Stepper, log, func(r *http.Request) (Caller, bool) {
 			peer, ok := r.Context().Value(peerKey{}).(local.Peer)
-			return localCaller(peer.UID), ok
+			return localCaller(opts.Customer, peer.UID), ok
 		})))
 	}
 	for pattern, h := range opts.Routes {

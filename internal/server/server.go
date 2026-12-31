@@ -6,6 +6,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -60,6 +61,9 @@ type Config struct {
 	MCPSocketPath string
 	// Version is the running binary's version.
 	Version string
+	// Customer is the install's one customer, mcptransport.LocalCustomer
+	// when empty.
+	Customer eventlog.CustomerID
 	// Sessions configures agents' sessions on the MCP socket: the log they
 	// are recorded in, in the local customer, and their sweeper.
 	Sessions AgentSessions
@@ -137,7 +141,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	backend, err := cfg.Sessions.adminBackend([]eventlog.CustomerID{mcptransport.LocalCustomer}, nil)
+	backend, err := cfg.Sessions.adminBackend([]eventlog.CustomerID{cfg.customer()}, nil)
 	if err != nil {
 		return err
 	}
@@ -187,7 +191,7 @@ func Run(ctx context.Context, cfg Config) error {
 		if err != nil {
 			return errors.Join(err, conn.Close(), lis.close())
 		}
-		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{mcptransport.LocalCustomer}, log)
+		stopSweeper := cfg.Sessions.startSweeper(ctx, []eventlog.CustomerID{cfg.customer()}, log)
 		defer stopSweeper()
 		// The event stream is served on the MCP socket, the one HTTP
 		// listener that knows who is calling: the admin API's
@@ -199,7 +203,7 @@ func Run(ctx context.Context, cfg Config) error {
 			Auth: cfg.Authenticator, Peer: mcptransport.SocketPeer,
 		}, events)
 		sock := mcptransport.NewSocketServer(mcpSrv, mcptransport.SocketOptions{
-			Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
+			Customer: cfg.customer(), Logger: log, AnswerKeys: cfg.Sessions.answerKeys(), Starter: cfg.Sessions.starter(),
 			Stepper: cfg.Sessions.stepper(log),
 			Routes:  map[string]http.Handler{"GET " + httptransport.EventsPath: api},
 		})
@@ -336,6 +340,10 @@ func (l *listeners) addrs() Addrs {
 		a.MCPSocket = l.mcpSocket.Addr().String()
 	}
 	return a
+}
+
+func (cfg Config) customer() eventlog.CustomerID {
+	return cmp.Or(cfg.Customer, mcptransport.LocalCustomer)
 }
 
 func check(cfg Config) error {

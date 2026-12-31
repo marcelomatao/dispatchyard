@@ -46,7 +46,7 @@ func blockersListFlags(fs *flag.FlagSet) callFunc {
 			return err
 		}
 		defer conn.close()
-		if req.CustomerId, err = c.customerFor(conn); err != nil {
+		if req.CustomerId, err = c.customerFor(ctx, conn); err != nil {
 			return err
 		}
 		all := new(adminv1.ListBlockersResponse)
@@ -82,7 +82,7 @@ func blockersShowFlags(fs *flag.FlagSet) callFunc {
 			return err
 		}
 		defer conn.close()
-		customer, err := c.customerFor(conn)
+		customer, err := c.customerFor(ctx, conn)
 		if err != nil {
 			return err
 		}

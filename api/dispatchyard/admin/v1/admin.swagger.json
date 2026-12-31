@@ -19,7 +19,7 @@
   "paths": {
     "/v1/customers": {
       "get": {
-        "summary": "ListCustomers lists the customers the settings name, then those\ncreated, in the order they were created. Admins only.",
+        "summary": "ListCustomers lists the customers the settings name, then those\ncreated, in the order they were created.",
         "operationId": "AdminService_ListCustomers",
         "responses": {
           "200": {

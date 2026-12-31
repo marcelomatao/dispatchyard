@@ -35,7 +35,7 @@ service AdminService {
   // Admins only. A customer the broker's settings name exists already.
   rpc CreateCustomer(CreateCustomerRequest) returns (Customer);
   // ListCustomers lists the customers the settings name, then those
-  // created, in the order they were created. Admins only.
+  // created, in the order they were created.
   rpc ListCustomers(ListCustomersRequest) returns (ListCustomersResponse);
 
   // ListAgents lists a customer's agents that have registered a session,
