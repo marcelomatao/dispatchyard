@@ -6,12 +6,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,6 +67,9 @@ type Agent struct {
 	hc *http.Client
 	// madeCgroup is the kernel's part in tests: see cgroups.made.
 	madeCgroup func(dir string)
+	// stepDirs are the ways to list the cgroups of the steps the agent
+	// holds, by lease id. Run sets them before the first report.
+	stepDirs []func() map[string]string
 }
 
 // DefaultMinCap is the least memory a step is held at when the agent is
@@ -130,6 +136,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			return err
 		}
 		groups.made = a.madeCgroup
+		a.stepDirs = append(a.stepDirs, groups.capped)
 		ln, err := listenCaps(ctx, a.Socket, a.SocketGroup)
 		if err != nil {
 			return err
@@ -163,6 +170,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			return err
 		}
 		pods := &podHolder{root: a.PodsRoot, agent: a, pending: kept, log: log, held: map[string]*heldPod{}, refused: map[string]bool{}}
+		a.stepDirs = append(a.stepDirs, pods.heldDirs)
 		held := make(chan struct{})
 		go func() {
 			pods.run(ctx)
@@ -199,13 +207,42 @@ func (a *Agent) setIdentity(id *join.Identity) {
 	}
 }
 
-// report measures the machine and posts the report.
+// report measures the steps and the machine and posts the report. The
+// steps come first: what one takes in between is then missing from the
+// machine's free memory and still counts as not used by the step, so the
+// brokers reserve it twice for a moment, and never too little.
 func (a *Agent) report(ctx context.Context) error {
+	steps := a.stepUse()
 	m, err := a.Meter.Measure(ctx)
 	if err != nil {
 		return err
 	}
-	return a.post(ctx, ReportPath, Report{Memory: m.Memory, Disk: m.Disk, CPU: m.CPU, GPUs: m.GPUs}, nil)
+	r := Report{Memory: m.Memory, Disk: m.Disk, CPU: m.CPU, GPUs: m.GPUs, Steps: steps}
+	err = a.post(ctx, ReportPath, r, nil)
+	var refused *RefusedError
+	if len(steps) > 0 && errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
+		// Brokers older than this agent know no steps. The machine's room
+		// alone keeps it from going stale there.
+		r.Steps = nil
+		return a.post(ctx, ReportPath, r, nil)
+	}
+	return err
+}
+
+// stepUse is the memory each step the agent holds uses now, by lease. A
+// step it cannot measure, or past the most a report holds, is left out,
+// and the brokers then keep its whole size reserved.
+func (a *Agent) stepUse() []resource.StepUse {
+	var out []resource.StepUse
+	for _, list := range a.stepDirs {
+		dirs := list()
+		for _, id := range slices.Sorted(maps.Keys(dirs)) {
+			if n, err := memoryUse(dirs[id]); err == nil && len(out) < resource.MaxSteps {
+				out = append(out, resource.StepUse{LeaseID: id, MemoryBytes: n})
+			}
+		}
+	}
+	return out
 }
 
 // post sends in as JSON to the brokers' path, with the machine's current
