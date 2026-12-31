@@ -138,7 +138,7 @@ jobs:
       - name: The broker compiles no plugin's libraries
         run: |
           deps=$(go list -deps ./cmd/dispatchyard)
-          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/coreos/go-systemd|github\.com/godbus/dbus|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go)(/|$)' || true)
+          bad=$(printf '%s\n' "$deps" | grep -E '^(k8s\.io/client-go|golang\.org/x/crypto/ssh|github\.com/coreos/go-systemd|github\.com/godbus/dbus|github\.com/hashicorp/go-plugin|github\.com/openbao|github\.com/minio/minio-go|github\.com/cedar-policy)(/|$)' || true)
           if [ -n "$bad" ]; then
             echo "the broker compiles libraries approved for plugins only:"
             printf '%s\n' "$bad"

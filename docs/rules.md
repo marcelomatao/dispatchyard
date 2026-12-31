@@ -88,8 +88,8 @@ plugin in the settings:
 {"policy_plugins": "cedar=PLUGIN"}
 ```
 
-With the Helm chart, it is `plugins.policies: {cedar: PLUGIN}`. No release holds a
-policy plugin yet. To write one, serve
+With the Helm chart, it is `plugins.policies: {cedar: PLUGIN}`. Each release has a
+plugin for [Cedar](policies.md). To write one for another language, serve
 [`dispatchyard.plugin.policy.v1`](../api/dispatchyard/plugin/policy/v1/policy.proto)
 and run the contract suite `contract.Policy` against it.
 

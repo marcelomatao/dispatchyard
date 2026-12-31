@@ -20,6 +20,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/marcelomatao/dispatchyard/internal/plugins"
+	"github.com/marcelomatao/dispatchyard/internal/plugins/sandbox"
 )
 
 // Install builds the Go package pkg into a new folder as the plugin name,
@@ -30,6 +31,9 @@ func Install(t *testing.T, pkg, name string, manifest []byte, grants map[string]
 	t.Helper()
 	program := filepath.Join(t.TempDir(), name)
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, pkg) //nolint:gosec // into the test's own folder
+	// As the release builds it. With cgo each thread takes 8 MiB, and many
+	// threads then take a call's process over its limit.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build %s: %v\n%s", pkg, err, out)
 	}
@@ -98,7 +102,29 @@ func Dir(t *testing.T) string {
 // and stops it when t ends.
 func Start(t *testing.T, a plugins.Approvals) *plugins.Plugin {
 	t.Helper()
-	h := &plugins.Host{Dir: Dir(t), Approvals: a, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	return start(t, a, nil)
+}
+
+// StartSandboxed is Start with the plugin in the sandbox that the broker,
+// built from the repository at root, runs it in. It skips t where this system
+// has none.
+func StartSandboxed(t *testing.T, a plugins.Approvals, root string) *plugins.Plugin {
+	t.Helper()
+	if sandbox.ABI() < 1 {
+		t.Skip("this system has no sandbox for plugins")
+	}
+	broker := filepath.Join(t.TempDir(), "dispatchyard")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", broker, "./cmd/dispatchyard") //nolint:gosec // into the test's own folder
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./cmd/dispatchyard: %v\n%s", err, out)
+	}
+	return start(t, a, []string{broker, "plugins", "sandbox"})
+}
+
+func start(t *testing.T, a plugins.Approvals, box []string) *plugins.Plugin {
+	t.Helper()
+	h := &plugins.Host{Dir: Dir(t), Approvals: a, Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Sandbox: box}
 	p, err := h.Start(t.Context(), a.Plugins[0].Name)
 	if err != nil {
 		t.Fatal(err)
