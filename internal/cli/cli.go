@@ -26,6 +26,8 @@ Commands:
   blockers   list, show and answer agents' blockers
   agents     list a customer's agents
   customers  create and list customers
+  rules      list, propose and confirm the rules that answer blockers
+  learned    list what the broker learned from its log, and roll it back
   log        verify that event logs are unbroken hash chains, replay one, and move one
   plugins    make a publisher's key, and sign and check a plugin
   keys       make the keys a cluster's brokers sign with and issue machines' certificates with
@@ -61,6 +63,8 @@ var callGroups = map[string][]call{
 	"agents":    agentCalls,
 	"blockers":  blockerCalls,
 	"customers": customerCalls,
+	"rules":     ruleCalls,
+	"learned":   learnedCalls,
 }
 
 // Run runs the command line args (without the program name) until it is done

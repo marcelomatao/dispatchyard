@@ -2152,6 +2152,1053 @@ func (x *RevokeDelegationRequest) GetDelegationId() string {
 	return ""
 }
 
+// RuleText is what a rule says. Its fields are those of a rule file.
+type RuleText struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The kind and the repository of the blockers it answers, letter for
+	// letter as agents name them.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Repo string `protobuf:"bytes,2,opt,name=repo,proto3" json:"repo,omitempty"`
+	// Every option the blocker must offer, in any order.
+	Options []string `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
+	// The option it answers with; empty when a policy chooses.
+	Answer string `protobuf:"bytes,4,opt,name=answer,proto3" json:"answer,omitempty"`
+	// What chooses the option instead of answer.
+	Policy *RulePolicy `protobuf:"bytes,5,opt,name=policy,proto3" json:"policy,omitempty"`
+	// Shown with the answer; it may be empty.
+	Reason        string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RuleText) Reset() {
+	*x = RuleText{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuleText) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuleText) ProtoMessage() {}
+
+func (x *RuleText) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuleText.ProtoReflect.Descriptor instead.
+func (*RuleText) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *RuleText) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *RuleText) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *RuleText) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *RuleText) GetAnswer() string {
+	if x != nil {
+		return x.Answer
+	}
+	return ""
+}
+
+func (x *RuleText) GetPolicy() *RulePolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return nil
+}
+
+func (x *RuleText) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// RulePolicy is a policy that chooses a rule's answer for each blocker.
+type RulePolicy struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The language, such as cedar: the broker needs a policy plugin for it.
+	Language      string `protobuf:"bytes,1,opt,name=language,proto3" json:"language,omitempty"`
+	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RulePolicy) Reset() {
+	*x = RulePolicy{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RulePolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RulePolicy) ProtoMessage() {}
+
+func (x *RulePolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RulePolicy.ProtoReflect.Descriptor instead.
+func (*RulePolicy) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *RulePolicy) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
+}
+
+func (x *RulePolicy) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+// RuleVersion is one version of a rule.
+type RuleVersion struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Rule    *RuleText              `protobuf:"bytes,2,opt,name=rule,proto3" json:"rule,omitempty"`
+	// Who proposed it; empty when the broker did, from people's answers to the
+	// blockers from_blocker_ids.
+	ProposedBy     string                 `protobuf:"bytes,3,opt,name=proposed_by,json=proposedBy,proto3" json:"proposed_by,omitempty"`
+	ProposeTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=propose_time,json=proposeTime,proto3" json:"propose_time,omitempty"`
+	FromBlockerIds []string               `protobuf:"bytes,5,rep,name=from_blocker_ids,json=fromBlockerIds,proto3" json:"from_blocker_ids,omitempty"`
+	// Who confirmed it, and when; not set for one that waits.
+	ConfirmedBy string                 `protobuf:"bytes,6,opt,name=confirmed_by,json=confirmedBy,proto3" json:"confirmed_by,omitempty"`
+	ConfirmTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=confirm_time,json=confirmTime,proto3" json:"confirm_time,omitempty"`
+	// How many of its answers people overruled.
+	OverruledAnswers int32 `protobuf:"varint,8,opt,name=overruled_answers,json=overruledAnswers,proto3" json:"overruled_answers,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RuleVersion) Reset() {
+	*x = RuleVersion{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuleVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuleVersion) ProtoMessage() {}
+
+func (x *RuleVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuleVersion.ProtoReflect.Descriptor instead.
+func (*RuleVersion) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *RuleVersion) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *RuleVersion) GetRule() *RuleText {
+	if x != nil {
+		return x.Rule
+	}
+	return nil
+}
+
+func (x *RuleVersion) GetProposedBy() string {
+	if x != nil {
+		return x.ProposedBy
+	}
+	return ""
+}
+
+func (x *RuleVersion) GetProposeTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ProposeTime
+	}
+	return nil
+}
+
+func (x *RuleVersion) GetFromBlockerIds() []string {
+	if x != nil {
+		return x.FromBlockerIds
+	}
+	return nil
+}
+
+func (x *RuleVersion) GetConfirmedBy() string {
+	if x != nil {
+		return x.ConfirmedBy
+	}
+	return ""
+}
+
+func (x *RuleVersion) GetConfirmTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ConfirmTime
+	}
+	return nil
+}
+
+func (x *RuleVersion) GetOverruledAnswers() int32 {
+	if x != nil {
+		return x.OverruledAnswers
+	}
+	return 0
+}
+
+// Rule is a customer's rule for one kind of blocker in one repository. At
+// least one of in_force, waiting and stopped is set.
+type Rule struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The version that answers.
+	InForce *RuleVersion `protobuf:"bytes,2,opt,name=in_force,json=inForce,proto3" json:"in_force,omitempty"`
+	// The version that waits for a person to confirm it.
+	Waiting *RuleVersion `protobuf:"bytes,3,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	// The version that answered until people overruled it twice.
+	Stopped *RuleVersion `protobuf:"bytes,4,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	// The version that RollBackRule would put back.
+	Before        *RuleVersion `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Rule) Reset() {
+	*x = Rule{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Rule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Rule) ProtoMessage() {}
+
+func (x *Rule) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Rule.ProtoReflect.Descriptor instead.
+func (*Rule) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *Rule) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Rule) GetInForce() *RuleVersion {
+	if x != nil {
+		return x.InForce
+	}
+	return nil
+}
+
+func (x *Rule) GetWaiting() *RuleVersion {
+	if x != nil {
+		return x.Waiting
+	}
+	return nil
+}
+
+func (x *Rule) GetStopped() *RuleVersion {
+	if x != nil {
+		return x.Stopped
+	}
+	return nil
+}
+
+func (x *Rule) GetBefore() *RuleVersion {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+type ListRulesRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// The most rules to return: 100 when not set, 1000 at most.
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of the page before, to get the next one.
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRulesRequest) Reset() {
+	*x = ListRulesRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRulesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRulesRequest) ProtoMessage() {}
+
+func (x *ListRulesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRulesRequest.ProtoReflect.Descriptor instead.
+func (*ListRulesRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ListRulesRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ListRulesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListRulesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListRulesResponse is a page of a customer's rules.
+type ListRulesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Rules []*Rule                `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"`
+	// The token of the next page; empty after the last.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRulesResponse) Reset() {
+	*x = ListRulesResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRulesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRulesResponse) ProtoMessage() {}
+
+func (x *ListRulesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRulesResponse.ProtoReflect.Descriptor instead.
+func (*ListRulesResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ListRulesResponse) GetRules() []*Rule {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+func (x *ListRulesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type ProposeRulesRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// 1 to 256 rules, no two for one kind and repository.
+	Rules         []*RuleText `protobuf:"bytes,2,rep,name=rules,proto3" json:"rules,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProposeRulesRequest) Reset() {
+	*x = ProposeRulesRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProposeRulesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProposeRulesRequest) ProtoMessage() {}
+
+func (x *ProposeRulesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProposeRulesRequest.ProtoReflect.Descriptor instead.
+func (*ProposeRulesRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ProposeRulesRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ProposeRulesRequest) GetRules() []*RuleText {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+// ProposeRulesResponse says what came of a proposal.
+type ProposeRulesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How many of the rules wait to be confirmed because of it.
+	Proposed      int32 `protobuf:"varint,1,opt,name=proposed,proto3" json:"proposed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProposeRulesResponse) Reset() {
+	*x = ProposeRulesResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProposeRulesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProposeRulesResponse) ProtoMessage() {}
+
+func (x *ProposeRulesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProposeRulesResponse.ProtoReflect.Descriptor instead.
+func (*ProposeRulesResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ProposeRulesResponse) GetProposed() int32 {
+	if x != nil {
+		return x.Proposed
+	}
+	return 0
+}
+
+// DecideRuleRequest names a version of a rule, as the caller read it. When
+// the rule has changed since, the call is refused as FAILED_PRECONDITION.
+type DecideRuleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId    string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	RuleId        string                 `protobuf:"bytes,2,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	Version       int32                  `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DecideRuleRequest) Reset() {
+	*x = DecideRuleRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DecideRuleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DecideRuleRequest) ProtoMessage() {}
+
+func (x *DecideRuleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DecideRuleRequest.ProtoReflect.Descriptor instead.
+func (*DecideRuleRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *DecideRuleRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *DecideRuleRequest) GetRuleId() string {
+	if x != nil {
+		return x.RuleId
+	}
+	return ""
+}
+
+func (x *DecideRuleRequest) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+// DecideRuleResponse has no fields.
+type DecideRuleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DecideRuleResponse) Reset() {
+	*x = DecideRuleResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DecideRuleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DecideRuleResponse) ProtoMessage() {}
+
+func (x *DecideRuleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DecideRuleResponse.ProtoReflect.Descriptor instead.
+func (*DecideRuleResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{37}
+}
+
+// LearnedVersion is one version of a learned value.
+type LearnedVersion struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	// The value, in words.
+	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	// How many runs it was learned from, and why it is so.
+	Runs          int32                  `protobuf:"varint,3,opt,name=runs,proto3" json:"runs,omitempty"`
+	Why           string                 `protobuf:"bytes,4,opt,name=why,proto3" json:"why,omitempty"`
+	LearnTime     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=learn_time,json=learnTime,proto3" json:"learn_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LearnedVersion) Reset() {
+	*x = LearnedVersion{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LearnedVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LearnedVersion) ProtoMessage() {}
+
+func (x *LearnedVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LearnedVersion.ProtoReflect.Descriptor instead.
+func (*LearnedVersion) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *LearnedVersion) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *LearnedVersion) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *LearnedVersion) GetRuns() int32 {
+	if x != nil {
+		return x.Runs
+	}
+	return 0
+}
+
+func (x *LearnedVersion) GetWhy() string {
+	if x != nil {
+		return x.Why
+	}
+	return ""
+}
+
+func (x *LearnedVersion) GetLearnTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LearnTime
+	}
+	return nil
+}
+
+// LearnedValue is what the broker learned about one thing.
+type LearnedValue struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What learned it, such as sizes, and what about.
+	Loop string   `protobuf:"bytes,1,opt,name=loop,proto3" json:"loop,omitempty"`
+	Of   []string `protobuf:"bytes,2,rep,name=of,proto3" json:"of,omitempty"`
+	// The version in force; not set when every one was rolled back.
+	Now *LearnedVersion `protobuf:"bytes,3,opt,name=now,proto3" json:"now,omitempty"`
+	// The version that RollBackLearnedValue would put back.
+	Before *LearnedVersion `protobuf:"bytes,4,opt,name=before,proto3" json:"before,omitempty"`
+	// Whether the broker's lease policy uses it.
+	Used bool `protobuf:"varint,5,opt,name=used,proto3" json:"used,omitempty"`
+	// The admin who last rolled it back, and when.
+	RolledBackBy  string                 `protobuf:"bytes,6,opt,name=rolled_back_by,json=rolledBackBy,proto3" json:"rolled_back_by,omitempty"`
+	RollBackTime  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=roll_back_time,json=rollBackTime,proto3" json:"roll_back_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LearnedValue) Reset() {
+	*x = LearnedValue{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LearnedValue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LearnedValue) ProtoMessage() {}
+
+func (x *LearnedValue) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LearnedValue.ProtoReflect.Descriptor instead.
+func (*LearnedValue) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *LearnedValue) GetLoop() string {
+	if x != nil {
+		return x.Loop
+	}
+	return ""
+}
+
+func (x *LearnedValue) GetOf() []string {
+	if x != nil {
+		return x.Of
+	}
+	return nil
+}
+
+func (x *LearnedValue) GetNow() *LearnedVersion {
+	if x != nil {
+		return x.Now
+	}
+	return nil
+}
+
+func (x *LearnedValue) GetBefore() *LearnedVersion {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+func (x *LearnedValue) GetUsed() bool {
+	if x != nil {
+		return x.Used
+	}
+	return false
+}
+
+func (x *LearnedValue) GetRolledBackBy() string {
+	if x != nil {
+		return x.RolledBackBy
+	}
+	return ""
+}
+
+func (x *LearnedValue) GetRollBackTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RollBackTime
+	}
+	return nil
+}
+
+type ListLearnedValuesRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// The most values to return: 100 when not set, 1000 at most.
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of the page before, to get the next one.
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListLearnedValuesRequest) Reset() {
+	*x = ListLearnedValuesRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListLearnedValuesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListLearnedValuesRequest) ProtoMessage() {}
+
+func (x *ListLearnedValuesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListLearnedValuesRequest.ProtoReflect.Descriptor instead.
+func (*ListLearnedValuesRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *ListLearnedValuesRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *ListLearnedValuesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListLearnedValuesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListLearnedValuesResponse is a page of a customer's learned values.
+type ListLearnedValuesResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Values []*LearnedValue        `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	// The token of the next page; empty after the last.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListLearnedValuesResponse) Reset() {
+	*x = ListLearnedValuesResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListLearnedValuesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListLearnedValuesResponse) ProtoMessage() {}
+
+func (x *ListLearnedValuesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListLearnedValuesResponse.ProtoReflect.Descriptor instead.
+func (*ListLearnedValuesResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *ListLearnedValuesResponse) GetValues() []*LearnedValue {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *ListLearnedValuesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type RollBackLearnedValueRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	// The value, as ListLearnedValues names it.
+	Loop string   `protobuf:"bytes,2,opt,name=loop,proto3" json:"loop,omitempty"`
+	Of   []string `protobuf:"bytes,3,rep,name=of,proto3" json:"of,omitempty"`
+	// The version in force, as the caller read it. When another one is in
+	// force by now, the call is refused as FAILED_PRECONDITION.
+	Version       int32 `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RollBackLearnedValueRequest) Reset() {
+	*x = RollBackLearnedValueRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollBackLearnedValueRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollBackLearnedValueRequest) ProtoMessage() {}
+
+func (x *RollBackLearnedValueRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollBackLearnedValueRequest.ProtoReflect.Descriptor instead.
+func (*RollBackLearnedValueRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *RollBackLearnedValueRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *RollBackLearnedValueRequest) GetLoop() string {
+	if x != nil {
+		return x.Loop
+	}
+	return ""
+}
+
+func (x *RollBackLearnedValueRequest) GetOf() []string {
+	if x != nil {
+		return x.Of
+	}
+	return nil
+}
+
+func (x *RollBackLearnedValueRequest) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+// RollBackLearnedValueResponse has no fields.
+type RollBackLearnedValueResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RollBackLearnedValueResponse) Reset() {
+	*x = RollBackLearnedValueResponse{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollBackLearnedValueResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollBackLearnedValueResponse) ProtoMessage() {}
+
+func (x *RollBackLearnedValueResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollBackLearnedValueResponse.ProtoReflect.Descriptor instead.
+func (*RollBackLearnedValueResponse) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{43}
+}
+
 var File_dispatchyard_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
@@ -2338,7 +3385,86 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\x17RevokeDelegationRequest\x12\x1f\n" +
 	"\vcustomer_id\x18\x01 \x01(\tR\n" +
 	"customerId\x12#\n" +
-	"\rdelegation_id\x18\x02 \x01(\tR\fdelegationId*R\n" +
+	"\rdelegation_id\x18\x02 \x01(\tR\fdelegationId\"\xb7\x01\n" +
+	"\bRuleText\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x18\n" +
+	"\aoptions\x18\x03 \x03(\tR\aoptions\x12\x16\n" +
+	"\x06answer\x18\x04 \x01(\tR\x06answer\x129\n" +
+	"\x06policy\x18\x05 \x01(\v2!.dispatchyard.admin.v1.RulePolicyR\x06policy\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\"<\n" +
+	"\n" +
+	"RulePolicy\x12\x1a\n" +
+	"\blanguage\x18\x01 \x01(\tR\blanguage\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xf5\x02\n" +
+	"\vRuleVersion\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x123\n" +
+	"\x04rule\x18\x02 \x01(\v2\x1f.dispatchyard.admin.v1.RuleTextR\x04rule\x12\x1f\n" +
+	"\vproposed_by\x18\x03 \x01(\tR\n" +
+	"proposedBy\x12=\n" +
+	"\fpropose_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vproposeTime\x12(\n" +
+	"\x10from_blocker_ids\x18\x05 \x03(\tR\x0efromBlockerIds\x12!\n" +
+	"\fconfirmed_by\x18\x06 \x01(\tR\vconfirmedBy\x12=\n" +
+	"\fconfirm_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vconfirmTime\x12+\n" +
+	"\x11overruled_answers\x18\b \x01(\x05R\x10overruledAnswers\"\x8d\x02\n" +
+	"\x04Rule\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12=\n" +
+	"\bin_force\x18\x02 \x01(\v2\".dispatchyard.admin.v1.RuleVersionR\ainForce\x12<\n" +
+	"\awaiting\x18\x03 \x01(\v2\".dispatchyard.admin.v1.RuleVersionR\awaiting\x12<\n" +
+	"\astopped\x18\x04 \x01(\v2\".dispatchyard.admin.v1.RuleVersionR\astopped\x12:\n" +
+	"\x06before\x18\x05 \x01(\v2\".dispatchyard.admin.v1.RuleVersionR\x06before\"o\n" +
+	"\x10ListRulesRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"n\n" +
+	"\x11ListRulesResponse\x121\n" +
+	"\x05rules\x18\x01 \x03(\v2\x1b.dispatchyard.admin.v1.RuleR\x05rules\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"m\n" +
+	"\x13ProposeRulesRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x125\n" +
+	"\x05rules\x18\x02 \x03(\v2\x1f.dispatchyard.admin.v1.RuleTextR\x05rules\"2\n" +
+	"\x14ProposeRulesResponse\x12\x1a\n" +
+	"\bproposed\x18\x01 \x01(\x05R\bproposed\"g\n" +
+	"\x11DecideRuleRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x17\n" +
+	"\arule_id\x18\x02 \x01(\tR\x06ruleId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\x05R\aversion\"\x14\n" +
+	"\x12DecideRuleResponse\"\xa1\x01\n" +
+	"\x0eLearnedVersion\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x12\n" +
+	"\x04runs\x18\x03 \x01(\x05R\x04runs\x12\x10\n" +
+	"\x03why\x18\x04 \x01(\tR\x03why\x129\n" +
+	"\n" +
+	"learn_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tlearnTime\"\xa6\x02\n" +
+	"\fLearnedValue\x12\x12\n" +
+	"\x04loop\x18\x01 \x01(\tR\x04loop\x12\x0e\n" +
+	"\x02of\x18\x02 \x03(\tR\x02of\x127\n" +
+	"\x03now\x18\x03 \x01(\v2%.dispatchyard.admin.v1.LearnedVersionR\x03now\x12=\n" +
+	"\x06before\x18\x04 \x01(\v2%.dispatchyard.admin.v1.LearnedVersionR\x06before\x12\x12\n" +
+	"\x04used\x18\x05 \x01(\bR\x04used\x12$\n" +
+	"\x0erolled_back_by\x18\x06 \x01(\tR\frolledBackBy\x12@\n" +
+	"\x0eroll_back_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\frollBackTime\"w\n" +
+	"\x18ListLearnedValuesRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"\x80\x01\n" +
+	"\x19ListLearnedValuesResponse\x12;\n" +
+	"\x06values\x18\x01 \x03(\v2#.dispatchyard.admin.v1.LearnedValueR\x06values\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"|\n" +
+	"\x1bRollBackLearnedValueRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x12\n" +
+	"\x04loop\x18\x02 \x01(\tR\x04loop\x12\x0e\n" +
+	"\x02of\x18\x03 \x03(\tR\x02of\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\x05R\aversion\"\x1e\n" +
+	"\x1cRollBackLearnedValueResponse*R\n" +
 	"\x05Level\x12\x15\n" +
 	"\x11LEVEL_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aLEVEL_A\x10\x01\x12\v\n" +
@@ -2349,8 +3475,7 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\x19BLOCKER_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12BLOCKER_STATE_OPEN\x10\x01\x12\x1a\n" +
 	"\x16BLOCKER_STATE_ANSWERED\x10\x02\x12\x1f\n" +
-	"\x1bBLOCKER_STATE_PAST_DEADLINE\x10\x032\x9c\n" +
-	"\n" +
+	"\x1bBLOCKER_STATE_PAST_DEADLINE\x10\x032\xed\x10\n" +
 	"\fAdminService\x12U\n" +
 	"\x06Health\x12$.dispatchyard.admin.v1.HealthRequest\x1a%.dispatchyard.admin.v1.HealthResponse\x12X\n" +
 	"\aVersion\x12%.dispatchyard.admin.v1.VersionRequest\x1a&.dispatchyard.admin.v1.VersionResponse\x12_\n" +
@@ -2366,7 +3491,17 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\vListAnswers\x12).dispatchyard.admin.v1.ListAnswersRequest\x1a*.dispatchyard.admin.v1.ListAnswersResponse\x12e\n" +
 	"\x10CreateDelegation\x12..dispatchyard.admin.v1.CreateDelegationRequest\x1a!.dispatchyard.admin.v1.Delegation\x12p\n" +
 	"\x0fListDelegations\x12-.dispatchyard.admin.v1.ListDelegationsRequest\x1a..dispatchyard.admin.v1.ListDelegationsResponse\x12e\n" +
-	"\x10RevokeDelegation\x12..dispatchyard.admin.v1.RevokeDelegationRequest\x1a!.dispatchyard.admin.v1.DelegationBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
+	"\x10RevokeDelegation\x12..dispatchyard.admin.v1.RevokeDelegationRequest\x1a!.dispatchyard.admin.v1.Delegation\x12^\n" +
+	"\tListRules\x12'.dispatchyard.admin.v1.ListRulesRequest\x1a(.dispatchyard.admin.v1.ListRulesResponse\x12g\n" +
+	"\fProposeRules\x12*.dispatchyard.admin.v1.ProposeRulesRequest\x1a+.dispatchyard.admin.v1.ProposeRulesResponse\x12b\n" +
+	"\vConfirmRule\x12(.dispatchyard.admin.v1.DecideRuleRequest\x1a).dispatchyard.admin.v1.DecideRuleResponse\x12a\n" +
+	"\n" +
+	"RejectRule\x12(.dispatchyard.admin.v1.DecideRuleRequest\x1a).dispatchyard.admin.v1.DecideRuleResponse\x12c\n" +
+	"\fRollBackRule\x12(.dispatchyard.admin.v1.DecideRuleRequest\x1a).dispatchyard.admin.v1.DecideRuleResponse\x12a\n" +
+	"\n" +
+	"RemoveRule\x12(.dispatchyard.admin.v1.DecideRuleRequest\x1a).dispatchyard.admin.v1.DecideRuleResponse\x12v\n" +
+	"\x11ListLearnedValues\x12/.dispatchyard.admin.v1.ListLearnedValuesRequest\x1a0.dispatchyard.admin.v1.ListLearnedValuesResponse\x12\x7f\n" +
+	"\x14RollBackLearnedValue\x122.dispatchyard.admin.v1.RollBackLearnedValueRequest\x1a3.dispatchyard.admin.v1.RollBackLearnedValueResponseBHZFgithub.com/marcelomatao/dispatchyard/api/dispatchyard/admin/v1;adminv1b\x06proto3"
 
 var (
 	file_dispatchyard_admin_v1_admin_proto_rawDescOnce sync.Once
@@ -2381,107 +3516,154 @@ func file_dispatchyard_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_dispatchyard_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
-	(Level)(0),                      // 0: dispatchyard.admin.v1.Level
-	(BlockerState)(0),               // 1: dispatchyard.admin.v1.BlockerState
-	(HealthResponse_Status)(0),      // 2: dispatchyard.admin.v1.HealthResponse.Status
-	(*HealthRequest)(nil),           // 3: dispatchyard.admin.v1.HealthRequest
-	(*HealthResponse)(nil),          // 4: dispatchyard.admin.v1.HealthResponse
-	(*VersionRequest)(nil),          // 5: dispatchyard.admin.v1.VersionRequest
-	(*VersionResponse)(nil),         // 6: dispatchyard.admin.v1.VersionResponse
-	(*Customer)(nil),                // 7: dispatchyard.admin.v1.Customer
-	(*CreateCustomerRequest)(nil),   // 8: dispatchyard.admin.v1.CreateCustomerRequest
-	(*ListCustomersRequest)(nil),    // 9: dispatchyard.admin.v1.ListCustomersRequest
-	(*ListCustomersResponse)(nil),   // 10: dispatchyard.admin.v1.ListCustomersResponse
-	(*Agent)(nil),                   // 11: dispatchyard.admin.v1.Agent
-	(*ListAgentsRequest)(nil),       // 12: dispatchyard.admin.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),      // 13: dispatchyard.admin.v1.ListAgentsResponse
-	(*Session)(nil),                 // 14: dispatchyard.admin.v1.Session
-	(*ListSessionsRequest)(nil),     // 15: dispatchyard.admin.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),    // 16: dispatchyard.admin.v1.ListSessionsResponse
-	(*Blocker)(nil),                 // 17: dispatchyard.admin.v1.Blocker
-	(*Evidence)(nil),                // 18: dispatchyard.admin.v1.Evidence
-	(*Answer)(nil),                  // 19: dispatchyard.admin.v1.Answer
-	(*ListBlockersRequest)(nil),     // 20: dispatchyard.admin.v1.ListBlockersRequest
-	(*ListBlockersResponse)(nil),    // 21: dispatchyard.admin.v1.ListBlockersResponse
-	(*GetBlockerRequest)(nil),       // 22: dispatchyard.admin.v1.GetBlockerRequest
-	(*AnswerBlockerRequest)(nil),    // 23: dispatchyard.admin.v1.AnswerBlockerRequest
-	(*ListAnswersRequest)(nil),      // 24: dispatchyard.admin.v1.ListAnswersRequest
-	(*ListAnswersResponse)(nil),     // 25: dispatchyard.admin.v1.ListAnswersResponse
-	(*Delegation)(nil),              // 26: dispatchyard.admin.v1.Delegation
-	(*CreateDelegationRequest)(nil), // 27: dispatchyard.admin.v1.CreateDelegationRequest
-	(*ListDelegationsRequest)(nil),  // 28: dispatchyard.admin.v1.ListDelegationsRequest
-	(*ListDelegationsResponse)(nil), // 29: dispatchyard.admin.v1.ListDelegationsResponse
-	(*RevokeDelegationRequest)(nil), // 30: dispatchyard.admin.v1.RevokeDelegationRequest
-	(*timestamppb.Timestamp)(nil),   // 31: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),     // 32: google.protobuf.Duration
+	(Level)(0),                           // 0: dispatchyard.admin.v1.Level
+	(BlockerState)(0),                    // 1: dispatchyard.admin.v1.BlockerState
+	(HealthResponse_Status)(0),           // 2: dispatchyard.admin.v1.HealthResponse.Status
+	(*HealthRequest)(nil),                // 3: dispatchyard.admin.v1.HealthRequest
+	(*HealthResponse)(nil),               // 4: dispatchyard.admin.v1.HealthResponse
+	(*VersionRequest)(nil),               // 5: dispatchyard.admin.v1.VersionRequest
+	(*VersionResponse)(nil),              // 6: dispatchyard.admin.v1.VersionResponse
+	(*Customer)(nil),                     // 7: dispatchyard.admin.v1.Customer
+	(*CreateCustomerRequest)(nil),        // 8: dispatchyard.admin.v1.CreateCustomerRequest
+	(*ListCustomersRequest)(nil),         // 9: dispatchyard.admin.v1.ListCustomersRequest
+	(*ListCustomersResponse)(nil),        // 10: dispatchyard.admin.v1.ListCustomersResponse
+	(*Agent)(nil),                        // 11: dispatchyard.admin.v1.Agent
+	(*ListAgentsRequest)(nil),            // 12: dispatchyard.admin.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),           // 13: dispatchyard.admin.v1.ListAgentsResponse
+	(*Session)(nil),                      // 14: dispatchyard.admin.v1.Session
+	(*ListSessionsRequest)(nil),          // 15: dispatchyard.admin.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),         // 16: dispatchyard.admin.v1.ListSessionsResponse
+	(*Blocker)(nil),                      // 17: dispatchyard.admin.v1.Blocker
+	(*Evidence)(nil),                     // 18: dispatchyard.admin.v1.Evidence
+	(*Answer)(nil),                       // 19: dispatchyard.admin.v1.Answer
+	(*ListBlockersRequest)(nil),          // 20: dispatchyard.admin.v1.ListBlockersRequest
+	(*ListBlockersResponse)(nil),         // 21: dispatchyard.admin.v1.ListBlockersResponse
+	(*GetBlockerRequest)(nil),            // 22: dispatchyard.admin.v1.GetBlockerRequest
+	(*AnswerBlockerRequest)(nil),         // 23: dispatchyard.admin.v1.AnswerBlockerRequest
+	(*ListAnswersRequest)(nil),           // 24: dispatchyard.admin.v1.ListAnswersRequest
+	(*ListAnswersResponse)(nil),          // 25: dispatchyard.admin.v1.ListAnswersResponse
+	(*Delegation)(nil),                   // 26: dispatchyard.admin.v1.Delegation
+	(*CreateDelegationRequest)(nil),      // 27: dispatchyard.admin.v1.CreateDelegationRequest
+	(*ListDelegationsRequest)(nil),       // 28: dispatchyard.admin.v1.ListDelegationsRequest
+	(*ListDelegationsResponse)(nil),      // 29: dispatchyard.admin.v1.ListDelegationsResponse
+	(*RevokeDelegationRequest)(nil),      // 30: dispatchyard.admin.v1.RevokeDelegationRequest
+	(*RuleText)(nil),                     // 31: dispatchyard.admin.v1.RuleText
+	(*RulePolicy)(nil),                   // 32: dispatchyard.admin.v1.RulePolicy
+	(*RuleVersion)(nil),                  // 33: dispatchyard.admin.v1.RuleVersion
+	(*Rule)(nil),                         // 34: dispatchyard.admin.v1.Rule
+	(*ListRulesRequest)(nil),             // 35: dispatchyard.admin.v1.ListRulesRequest
+	(*ListRulesResponse)(nil),            // 36: dispatchyard.admin.v1.ListRulesResponse
+	(*ProposeRulesRequest)(nil),          // 37: dispatchyard.admin.v1.ProposeRulesRequest
+	(*ProposeRulesResponse)(nil),         // 38: dispatchyard.admin.v1.ProposeRulesResponse
+	(*DecideRuleRequest)(nil),            // 39: dispatchyard.admin.v1.DecideRuleRequest
+	(*DecideRuleResponse)(nil),           // 40: dispatchyard.admin.v1.DecideRuleResponse
+	(*LearnedVersion)(nil),               // 41: dispatchyard.admin.v1.LearnedVersion
+	(*LearnedValue)(nil),                 // 42: dispatchyard.admin.v1.LearnedValue
+	(*ListLearnedValuesRequest)(nil),     // 43: dispatchyard.admin.v1.ListLearnedValuesRequest
+	(*ListLearnedValuesResponse)(nil),    // 44: dispatchyard.admin.v1.ListLearnedValuesResponse
+	(*RollBackLearnedValueRequest)(nil),  // 45: dispatchyard.admin.v1.RollBackLearnedValueRequest
+	(*RollBackLearnedValueResponse)(nil), // 46: dispatchyard.admin.v1.RollBackLearnedValueResponse
+	(*timestamppb.Timestamp)(nil),        // 47: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),          // 48: google.protobuf.Duration
 }
 var file_dispatchyard_admin_v1_admin_proto_depIdxs = []int32{
 	2,  // 0: dispatchyard.admin.v1.HealthResponse.status:type_name -> dispatchyard.admin.v1.HealthResponse.Status
-	31, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
+	47, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
 	7,  // 2: dispatchyard.admin.v1.ListCustomersResponse.customers:type_name -> dispatchyard.admin.v1.Customer
 	11, // 3: dispatchyard.admin.v1.ListAgentsResponse.agents:type_name -> dispatchyard.admin.v1.Agent
-	32, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
-	31, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
-	31, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
-	31, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
+	48, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
+	47, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
+	47, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
+	47, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
 	14, // 8: dispatchyard.admin.v1.ListSessionsResponse.sessions:type_name -> dispatchyard.admin.v1.Session
 	0,  // 9: dispatchyard.admin.v1.Blocker.level:type_name -> dispatchyard.admin.v1.Level
 	1,  // 10: dispatchyard.admin.v1.Blocker.state:type_name -> dispatchyard.admin.v1.BlockerState
-	31, // 11: dispatchyard.admin.v1.Blocker.raise_time:type_name -> google.protobuf.Timestamp
-	31, // 12: dispatchyard.admin.v1.Blocker.deadline_time:type_name -> google.protobuf.Timestamp
+	47, // 11: dispatchyard.admin.v1.Blocker.raise_time:type_name -> google.protobuf.Timestamp
+	47, // 12: dispatchyard.admin.v1.Blocker.deadline_time:type_name -> google.protobuf.Timestamp
 	18, // 13: dispatchyard.admin.v1.Blocker.evidence:type_name -> dispatchyard.admin.v1.Evidence
 	19, // 14: dispatchyard.admin.v1.Blocker.answer:type_name -> dispatchyard.admin.v1.Answer
-	31, // 15: dispatchyard.admin.v1.Evidence.seen_time:type_name -> google.protobuf.Timestamp
+	47, // 15: dispatchyard.admin.v1.Evidence.seen_time:type_name -> google.protobuf.Timestamp
 	0,  // 16: dispatchyard.admin.v1.Answer.level:type_name -> dispatchyard.admin.v1.Level
-	31, // 17: dispatchyard.admin.v1.Answer.sign_in_time:type_name -> google.protobuf.Timestamp
-	31, // 18: dispatchyard.admin.v1.Answer.answer_time:type_name -> google.protobuf.Timestamp
-	31, // 19: dispatchyard.admin.v1.Answer.expire_time:type_name -> google.protobuf.Timestamp
+	47, // 17: dispatchyard.admin.v1.Answer.sign_in_time:type_name -> google.protobuf.Timestamp
+	47, // 18: dispatchyard.admin.v1.Answer.answer_time:type_name -> google.protobuf.Timestamp
+	47, // 19: dispatchyard.admin.v1.Answer.expire_time:type_name -> google.protobuf.Timestamp
 	0,  // 20: dispatchyard.admin.v1.ListBlockersRequest.levels:type_name -> dispatchyard.admin.v1.Level
 	1,  // 21: dispatchyard.admin.v1.ListBlockersRequest.states:type_name -> dispatchyard.admin.v1.BlockerState
-	31, // 22: dispatchyard.admin.v1.ListBlockersRequest.deadline_before:type_name -> google.protobuf.Timestamp
+	47, // 22: dispatchyard.admin.v1.ListBlockersRequest.deadline_before:type_name -> google.protobuf.Timestamp
 	17, // 23: dispatchyard.admin.v1.ListBlockersResponse.blockers:type_name -> dispatchyard.admin.v1.Blocker
-	32, // 24: dispatchyard.admin.v1.AnswerBlockerRequest.ttl:type_name -> google.protobuf.Duration
+	48, // 24: dispatchyard.admin.v1.AnswerBlockerRequest.ttl:type_name -> google.protobuf.Duration
 	19, // 25: dispatchyard.admin.v1.ListAnswersResponse.answers:type_name -> dispatchyard.admin.v1.Answer
 	0,  // 26: dispatchyard.admin.v1.Delegation.max_level:type_name -> dispatchyard.admin.v1.Level
-	31, // 27: dispatchyard.admin.v1.Delegation.grant_time:type_name -> google.protobuf.Timestamp
-	31, // 28: dispatchyard.admin.v1.Delegation.expire_time:type_name -> google.protobuf.Timestamp
-	31, // 29: dispatchyard.admin.v1.Delegation.revoke_time:type_name -> google.protobuf.Timestamp
+	47, // 27: dispatchyard.admin.v1.Delegation.grant_time:type_name -> google.protobuf.Timestamp
+	47, // 28: dispatchyard.admin.v1.Delegation.expire_time:type_name -> google.protobuf.Timestamp
+	47, // 29: dispatchyard.admin.v1.Delegation.revoke_time:type_name -> google.protobuf.Timestamp
 	0,  // 30: dispatchyard.admin.v1.CreateDelegationRequest.max_level:type_name -> dispatchyard.admin.v1.Level
-	31, // 31: dispatchyard.admin.v1.CreateDelegationRequest.expire_time:type_name -> google.protobuf.Timestamp
+	47, // 31: dispatchyard.admin.v1.CreateDelegationRequest.expire_time:type_name -> google.protobuf.Timestamp
 	26, // 32: dispatchyard.admin.v1.ListDelegationsResponse.delegations:type_name -> dispatchyard.admin.v1.Delegation
-	3,  // 33: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
-	5,  // 34: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
-	8,  // 35: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
-	9,  // 36: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
-	12, // 37: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
-	15, // 38: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
-	20, // 39: dispatchyard.admin.v1.AdminService.ListBlockers:input_type -> dispatchyard.admin.v1.ListBlockersRequest
-	22, // 40: dispatchyard.admin.v1.AdminService.GetBlocker:input_type -> dispatchyard.admin.v1.GetBlockerRequest
-	23, // 41: dispatchyard.admin.v1.AdminService.AnswerBlocker:input_type -> dispatchyard.admin.v1.AnswerBlockerRequest
-	24, // 42: dispatchyard.admin.v1.AdminService.ListAnswers:input_type -> dispatchyard.admin.v1.ListAnswersRequest
-	27, // 43: dispatchyard.admin.v1.AdminService.CreateDelegation:input_type -> dispatchyard.admin.v1.CreateDelegationRequest
-	28, // 44: dispatchyard.admin.v1.AdminService.ListDelegations:input_type -> dispatchyard.admin.v1.ListDelegationsRequest
-	30, // 45: dispatchyard.admin.v1.AdminService.RevokeDelegation:input_type -> dispatchyard.admin.v1.RevokeDelegationRequest
-	4,  // 46: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
-	6,  // 47: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
-	7,  // 48: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
-	10, // 49: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
-	13, // 50: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
-	16, // 51: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
-	21, // 52: dispatchyard.admin.v1.AdminService.ListBlockers:output_type -> dispatchyard.admin.v1.ListBlockersResponse
-	17, // 53: dispatchyard.admin.v1.AdminService.GetBlocker:output_type -> dispatchyard.admin.v1.Blocker
-	19, // 54: dispatchyard.admin.v1.AdminService.AnswerBlocker:output_type -> dispatchyard.admin.v1.Answer
-	25, // 55: dispatchyard.admin.v1.AdminService.ListAnswers:output_type -> dispatchyard.admin.v1.ListAnswersResponse
-	26, // 56: dispatchyard.admin.v1.AdminService.CreateDelegation:output_type -> dispatchyard.admin.v1.Delegation
-	29, // 57: dispatchyard.admin.v1.AdminService.ListDelegations:output_type -> dispatchyard.admin.v1.ListDelegationsResponse
-	26, // 58: dispatchyard.admin.v1.AdminService.RevokeDelegation:output_type -> dispatchyard.admin.v1.Delegation
-	46, // [46:59] is the sub-list for method output_type
-	33, // [33:46] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	32, // 33: dispatchyard.admin.v1.RuleText.policy:type_name -> dispatchyard.admin.v1.RulePolicy
+	31, // 34: dispatchyard.admin.v1.RuleVersion.rule:type_name -> dispatchyard.admin.v1.RuleText
+	47, // 35: dispatchyard.admin.v1.RuleVersion.propose_time:type_name -> google.protobuf.Timestamp
+	47, // 36: dispatchyard.admin.v1.RuleVersion.confirm_time:type_name -> google.protobuf.Timestamp
+	33, // 37: dispatchyard.admin.v1.Rule.in_force:type_name -> dispatchyard.admin.v1.RuleVersion
+	33, // 38: dispatchyard.admin.v1.Rule.waiting:type_name -> dispatchyard.admin.v1.RuleVersion
+	33, // 39: dispatchyard.admin.v1.Rule.stopped:type_name -> dispatchyard.admin.v1.RuleVersion
+	33, // 40: dispatchyard.admin.v1.Rule.before:type_name -> dispatchyard.admin.v1.RuleVersion
+	34, // 41: dispatchyard.admin.v1.ListRulesResponse.rules:type_name -> dispatchyard.admin.v1.Rule
+	31, // 42: dispatchyard.admin.v1.ProposeRulesRequest.rules:type_name -> dispatchyard.admin.v1.RuleText
+	47, // 43: dispatchyard.admin.v1.LearnedVersion.learn_time:type_name -> google.protobuf.Timestamp
+	41, // 44: dispatchyard.admin.v1.LearnedValue.now:type_name -> dispatchyard.admin.v1.LearnedVersion
+	41, // 45: dispatchyard.admin.v1.LearnedValue.before:type_name -> dispatchyard.admin.v1.LearnedVersion
+	47, // 46: dispatchyard.admin.v1.LearnedValue.roll_back_time:type_name -> google.protobuf.Timestamp
+	42, // 47: dispatchyard.admin.v1.ListLearnedValuesResponse.values:type_name -> dispatchyard.admin.v1.LearnedValue
+	3,  // 48: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
+	5,  // 49: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
+	8,  // 50: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
+	9,  // 51: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
+	12, // 52: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
+	15, // 53: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
+	20, // 54: dispatchyard.admin.v1.AdminService.ListBlockers:input_type -> dispatchyard.admin.v1.ListBlockersRequest
+	22, // 55: dispatchyard.admin.v1.AdminService.GetBlocker:input_type -> dispatchyard.admin.v1.GetBlockerRequest
+	23, // 56: dispatchyard.admin.v1.AdminService.AnswerBlocker:input_type -> dispatchyard.admin.v1.AnswerBlockerRequest
+	24, // 57: dispatchyard.admin.v1.AdminService.ListAnswers:input_type -> dispatchyard.admin.v1.ListAnswersRequest
+	27, // 58: dispatchyard.admin.v1.AdminService.CreateDelegation:input_type -> dispatchyard.admin.v1.CreateDelegationRequest
+	28, // 59: dispatchyard.admin.v1.AdminService.ListDelegations:input_type -> dispatchyard.admin.v1.ListDelegationsRequest
+	30, // 60: dispatchyard.admin.v1.AdminService.RevokeDelegation:input_type -> dispatchyard.admin.v1.RevokeDelegationRequest
+	35, // 61: dispatchyard.admin.v1.AdminService.ListRules:input_type -> dispatchyard.admin.v1.ListRulesRequest
+	37, // 62: dispatchyard.admin.v1.AdminService.ProposeRules:input_type -> dispatchyard.admin.v1.ProposeRulesRequest
+	39, // 63: dispatchyard.admin.v1.AdminService.ConfirmRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	39, // 64: dispatchyard.admin.v1.AdminService.RejectRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	39, // 65: dispatchyard.admin.v1.AdminService.RollBackRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	39, // 66: dispatchyard.admin.v1.AdminService.RemoveRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	43, // 67: dispatchyard.admin.v1.AdminService.ListLearnedValues:input_type -> dispatchyard.admin.v1.ListLearnedValuesRequest
+	45, // 68: dispatchyard.admin.v1.AdminService.RollBackLearnedValue:input_type -> dispatchyard.admin.v1.RollBackLearnedValueRequest
+	4,  // 69: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
+	6,  // 70: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
+	7,  // 71: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
+	10, // 72: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
+	13, // 73: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
+	16, // 74: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
+	21, // 75: dispatchyard.admin.v1.AdminService.ListBlockers:output_type -> dispatchyard.admin.v1.ListBlockersResponse
+	17, // 76: dispatchyard.admin.v1.AdminService.GetBlocker:output_type -> dispatchyard.admin.v1.Blocker
+	19, // 77: dispatchyard.admin.v1.AdminService.AnswerBlocker:output_type -> dispatchyard.admin.v1.Answer
+	25, // 78: dispatchyard.admin.v1.AdminService.ListAnswers:output_type -> dispatchyard.admin.v1.ListAnswersResponse
+	26, // 79: dispatchyard.admin.v1.AdminService.CreateDelegation:output_type -> dispatchyard.admin.v1.Delegation
+	29, // 80: dispatchyard.admin.v1.AdminService.ListDelegations:output_type -> dispatchyard.admin.v1.ListDelegationsResponse
+	26, // 81: dispatchyard.admin.v1.AdminService.RevokeDelegation:output_type -> dispatchyard.admin.v1.Delegation
+	36, // 82: dispatchyard.admin.v1.AdminService.ListRules:output_type -> dispatchyard.admin.v1.ListRulesResponse
+	38, // 83: dispatchyard.admin.v1.AdminService.ProposeRules:output_type -> dispatchyard.admin.v1.ProposeRulesResponse
+	40, // 84: dispatchyard.admin.v1.AdminService.ConfirmRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	40, // 85: dispatchyard.admin.v1.AdminService.RejectRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	40, // 86: dispatchyard.admin.v1.AdminService.RollBackRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	40, // 87: dispatchyard.admin.v1.AdminService.RemoveRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	44, // 88: dispatchyard.admin.v1.AdminService.ListLearnedValues:output_type -> dispatchyard.admin.v1.ListLearnedValuesResponse
+	46, // 89: dispatchyard.admin.v1.AdminService.RollBackLearnedValue:output_type -> dispatchyard.admin.v1.RollBackLearnedValueResponse
+	69, // [69:90] is the sub-list for method output_type
+	48, // [48:69] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_dispatchyard_admin_v1_admin_proto_init() }
@@ -2495,7 +3677,7 @@ func file_dispatchyard_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dispatchyard_admin_v1_admin_proto_rawDesc), len(file_dispatchyard_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   28,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

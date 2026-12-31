@@ -19,6 +19,9 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker/delegation"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -40,6 +43,9 @@ func TestNoMethodReachesAnotherCustomer(t *testing.T) {
 	w := newWorld(t)
 	w.backend.Delegations = delegation.NewService(memory.New(), delegation.Options{Clock: w.clock.Now,
 		Registered: func(eventlog.CustomerID, string) bool { return true }})
+	w.backend.Rules = rules.NewService(memory.New(), w.keys, rules.Options{Clock: w.clock.Now})
+	values := learned.NewService(memory.New(), w.clock.Now)
+	w.backend.Learned = values
 	for _, c := range []eventlog.CustomerID{"acme", "globex"} {
 		if _, err := w.backend.Customers.Create(t.Context(), anAdmin, c); err != nil {
 			t.Fatal(err)
@@ -60,12 +66,22 @@ func TestNoMethodReachesAnotherCustomer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := w.backend.Rules.Propose(t.Context(), anAdmin, "globex", []rules.Rule{{Kind: mark, Repo: mark, Options: []string{"yes", "no"}, Answer: "yes"}}); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := w.backend.Rules.List(t.Context(), "globex")
+	if err != nil || len(theirs) != 1 {
+		t.Fatalf("globex's rules = %v, %v", theirs, err)
+	}
+	if _, err := values.Put(t.Context(), "globex", lease.SizesLoop, []learned.New{{Of: []string{mark}, Data: lease.Room{}, Runs: 5, Why: mark}}); err != nil {
+		t.Fatal(err)
+	}
 
 	// What a method takes besides the customer, with ids of globex's.
 	fill := func(req proto.Message, customer string) {
 		m := req.ProtoReflect()
 		fields := m.Descriptor().Fields()
-		for name, v := range map[string]string{"customer_id": customer, "blocker_id": b.ID, "delegation_id": d.ID, "option": "yes",
+		for name, v := range map[string]string{"customer_id": customer, "blocker_id": b.ID, "delegation_id": d.ID, "rule_id": theirs[0].ID, "loop": lease.SizesLoop, "option": "yes",
 			"reason": "x", "agent": mark + "-bot"} {
 			if f := fields.ByName(protoreflect.Name(name)); f != nil {
 				m.Set(f, protoreflect.ValueOfString(v))
@@ -73,6 +89,12 @@ func TestNoMethodReachesAnotherCustomer(t *testing.T) {
 		}
 		if r, ok := req.(*adminv1.CreateDelegationRequest); ok {
 			r.MaxLevel, r.Agents, r.ExpireTime = adminv1.Level_LEVEL_C, []string{"build-bot"}, timestamppb.New(callNow.Add(time.Hour))
+		}
+		if r, ok := req.(*adminv1.RollBackLearnedValueRequest); ok {
+			r.Of, r.Version = []string{mark}, 1
+		}
+		if r, ok := req.(*adminv1.DecideRuleRequest); ok {
+			r.Version = 1
 		}
 	}
 	// The methods that are about no one customer, and what a caller of one

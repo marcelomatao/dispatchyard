@@ -132,17 +132,18 @@ func TestAgentSessionsGiveTheToolsTheSigningKey(t *testing.T) {
 // a log, all but the blockers' without keys, and all with both.
 func TestAdminBackend(t *testing.T) {
 	none, err := AgentSessions{}.adminBackend(nil, nil)
-	if err != nil || none.Customers != nil || none.Sessions != nil || none.Blockers != nil || none.Delegations != nil {
+	if err != nil || none.Customers != nil || none.Sessions != nil || none.Blockers != nil || none.Delegations != nil ||
+		none.Rules != nil || none.Learned != nil {
 		t.Errorf("with no log: %+v, %v, want no services", none, err)
 	}
 	store := memory.New()
 	noKeys, err := AgentSessions{Store: store}.adminBackend([]eventlog.CustomerID{"local"}, nil)
 	if err != nil || noKeys.Customers == nil || noKeys.Sessions == nil || noKeys.Delegations == nil ||
-		noKeys.Blockers != nil {
-		t.Errorf("with no keys: %+v, %v, want every service but the blockers'", noKeys, err)
+		noKeys.Learned == nil || noKeys.Blockers != nil || noKeys.Rules != nil {
+		t.Errorf("with no keys: %+v, %v, want every service but the blockers' and the rules'", noKeys, err)
 	}
 	all, err := AgentSessions{Store: store, Keys: testKeys(t)}.adminBackend([]eventlog.CustomerID{"local"}, nil)
-	if err != nil || all.Blockers == nil {
+	if err != nil || all.Blockers == nil || all.Rules == nil {
 		t.Errorf("with keys: %+v, %v, want the blockers' service too", all, err)
 	}
 	if _, err := (AgentSessions{Store: store}).adminBackend([]eventlog.CustomerID{customer.Registry}, nil); err == nil {
@@ -165,13 +166,17 @@ func TestBoardServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend.FreshSignIn = time.Hour
-	if noKeys := boardOf(backend, AgentSessions{Store: store}, nil); noKeys.Rules != nil || noKeys.Notes != nil {
+	without, err := AgentSessions{Store: store}.adminBackend([]eventlog.CustomerID{"local"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noKeys := boardOf(without, AgentSessions{Store: store}, nil); noKeys.Rules != nil || noKeys.Notes != nil {
 		t.Errorf("with no keys: %+v, want no rules and no notes", noKeys)
 	}
 	all := boardOf(backend, AgentSessions{Store: store, Keys: keys}, nil)
 	if all.Customers != backend.Customers || all.Sessions != backend.Sessions || all.Blockers != backend.Blockers ||
 		all.Events != store || all.FreshSignIn != time.Hour || all.Resources == nil || all.Leases == nil ||
-		all.Rules == nil || all.Notes == nil {
+		all.Rules == nil || all.Rules != backend.Rules || all.Learned == nil || all.Learned != backend.Learned || all.Notes == nil {
 		t.Errorf("with a log and keys: %+v, want the admin calls' services, the log, the machines and the leases", all)
 	}
 }

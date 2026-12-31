@@ -50,6 +50,13 @@ type fakeAdmin struct {
 	answerErr error
 	// customerList are the customers, CreateCustomer adds to.
 	customerList []*adminv1.Customer
+	// rules and learned are listed, and proposed, decisions and rolledBack
+	// are what was asked for.
+	rules      []*adminv1.Rule
+	learned    []*adminv1.LearnedValue
+	proposed   []*adminv1.RuleText
+	decisions  []string
+	rolledBack *adminv1.RollBackLearnedValueRequest
 	// err, when set, is every call's answer.
 	err error
 }

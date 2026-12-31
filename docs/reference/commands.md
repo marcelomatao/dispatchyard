@@ -19,6 +19,8 @@ Commands:
   blockers   list, show and answer agents' blockers
   agents     list a customer's agents
   customers  create and list customers
+  rules      list, propose and confirm the rules that answer blockers
+  learned    list what the broker learned from its log, and roll it back
   log        verify that event logs are unbroken hash chains, replay one, and move one
   plugins    make a publisher's key, and sign and check a plugin
   keys       make the keys a cluster's brokers sign with and issue machines' certificates with
@@ -431,6 +433,200 @@ Flags:
         path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
   -timeout duration
         how long to wait for the broker (default 1m0s)
+```
+
+## dispatchyard rules list
+
+```
+usage: dispatchyard rules list [flags] 
+
+list a customer's rules: in force, waiting for a person, and stopped.
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+```
+
+## dispatchyard rules show
+
+```
+usage: dispatchyard rules show [flags] ID
+
+show what each version of one rule says.
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+```
+
+## dispatchyard rules propose
+
+```
+usage: dispatchyard rules propose [flags] FILE
+
+propose the rules of a rule file (- is stdin); they answer nothing until confirmed.
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+```
+
+## dispatchyard rules confirm
+
+```
+usage: dispatchyard rules confirm [flags] ID
+
+put the version that waits in force, as yourself (operators only).
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+  -version number
+        the number of the version you read, as rules list shows it (required)
+```
+
+## dispatchyard rules reject
+
+```
+usage: dispatchyard rules reject [flags] ID
+
+drop the version that waits.
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+  -version number
+        the number of the version you read, as rules list shows it (required)
+```
+
+## dispatchyard rules rollback
+
+```
+usage: dispatchyard rules rollback [flags] ID
+
+put the version before the last one back in force (operators only).
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+  -version number
+        the number of the version you read, as rules list shows it (required)
+```
+
+## dispatchyard rules remove
+
+```
+usage: dispatchyard rules remove [flags] ID
+
+end the rule that is in force or stopped.
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+  -version number
+        the number of the version you read, as rules list shows it (required)
+```
+
+## dispatchyard learned list
+
+```
+usage: dispatchyard learned list [flags] 
+
+list what the broker learned from a customer's log.
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+```
+
+## dispatchyard learned rollback
+
+```
+usage: dispatchyard learned rollback [flags] 
+
+put the version before the one in force back, or none (admins only).
+
+Flags:
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -loop loop
+        the loop that learned the value, as learned list shows it (required)
+  -of words
+        what the value is about, as learned list shows it: once for each of its words
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+  -version number
+        the number of the version in force, as learned list shows it (required)
 ```
 
 ## dispatchyard log verify

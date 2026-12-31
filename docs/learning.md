@@ -212,3 +212,7 @@ An admin can press **Roll back** there to put back the version before it, and go
 further back, until nothing is learned and the floor applies again. The broker
 keeps the last 10 versions. It then learns that value anew, only from runs granted
 after the rollback.
+
+From a terminal, `dispatchyard learned list` shows the same values and
+`dispatchyard learned rollback` puts one back. The [admin API](reference/admin-api.md)
+has a call for each.

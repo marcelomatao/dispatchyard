@@ -44,9 +44,12 @@ func (a AgentSessions) adminBackend(configured []eventlog.CustomerID,
 		Delegations: delegation.NewService(a.Store, delegation.Options{
 			Clock: a.Clock, Registered: registered,
 		}),
-		Clock: a.Clock,
+		Learned:     learned.NewService(a.Store, a.Clock),
+		LearnedUsed: a.Policy.UsesLearned,
+		Clock:       a.Clock,
 	}
 	if a.Keys != nil {
+		b.Rules = a.ruleService()
 		b.Blockers = blockeranswer.NewService(a.Store, a.Keys, a.Signer, blockeranswer.ServiceOptions{Clock: a.Clock})
 	}
 	return b, nil
@@ -60,6 +63,7 @@ func boardOf(b grpctransport.Backend, a AgentSessions, log *slog.Logger) httptra
 	store := a.Store
 	board := httptransport.Board{
 		Customers: b.Customers, Blockers: b.Blockers, Sessions: b.Sessions, Events: store,
+		Rules: b.Rules, Learned: b.Learned, LearnedUsed: b.LearnedUsed,
 		FreshSignIn: b.FreshSignIn, Clock: b.Clock, Logger: log,
 	}
 	if store != nil {
@@ -67,11 +71,8 @@ func boardOf(b grpctransport.Backend, a AgentSessions, log *slog.Logger) httptra
 		// The board reads the queue and answers for owners; it admits
 		// nothing, so the lease policy does not matter here.
 		board.Leases = lease.NewService(store, lease.Options{Clock: b.Clock})
-		board.Learned = learned.NewService(store, b.Clock)
-		board.LearnedUsed = a.Policy.UsesLearned
 	}
 	if store != nil && a.Keys != nil {
-		board.Rules = a.ruleService()
 		board.Notes = judgment.NewNotesService(store, a.Keys, b.Clock)
 	}
 	return board

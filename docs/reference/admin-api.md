@@ -152,6 +152,112 @@ nothing. Admins only.
 
 Gives back [Delegation](#delegation).
 
+## GET /v1/customers/{customerId}/learned-values
+
+ListLearnedValues lists what the broker learned from a customer's log,
+and how much stands behind each value.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `pageSize` | query | integer |  | The most values to return: 100 when not set, 1000 at most. |
+| `pageToken` | query | string |  | The next_page_token of the page before, to get the next one. |
+
+Gives back [ListLearnedValuesResponse](#listlearnedvaluesresponse).
+
+## POST /v1/customers/{customerId}/learned-values:rollback
+
+RollBackLearnedValue takes the version in force out of force and puts
+the one before it back, or none: then what is fixed applies. Admins only.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `body` | body | [RollBackLearnedValueBody](#rollbacklearnedvaluebody) | yes |  |
+
+Gives back [RollBackLearnedValueResponse](#rollbacklearnedvalueresponse).
+
+## GET /v1/customers/{customerId}/rules
+
+ListRules lists a customer's rules: what each answers, the version that
+waits for a person to confirm it, and the one that people overruled.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `pageSize` | query | integer |  | The most rules to return: 100 when not set, 1000 at most. |
+| `pageToken` | query | string |  | The next_page_token of the page before, to get the next one. |
+
+Gives back [ListRulesResponse](#listrulesresponse).
+
+## POST /v1/customers/{customerId}/rules
+
+ProposeRules proposes rules, which answer nothing until a person
+confirms them: a new rule, or a new version of the rule there is for the
+same kind and repository. A rule that is there as it is given is left
+alone, and so is every rule the request does not name. For admins, and
+operators who may answer level A.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `body` | body | [ProposeRulesBody](#proposerulesbody) | yes |  |
+
+Gives back [ProposeRulesResponse](#proposerulesresponse).
+
+## POST /v1/customers/{customerId}/rules/{ruleId}:confirm
+
+ConfirmRule puts the version that waits in force: from then on it answers
+blockers of level A in the caller's name. Only an operator who is not an
+admin may, and who may answer level A.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `ruleId` | path | string | yes |  |
+| `body` | body | [ConfirmRuleBody](#confirmrulebody) | yes |  |
+
+Gives back [DecideRuleResponse](#decideruleresponse).
+
+## POST /v1/customers/{customerId}/rules/{ruleId}:reject
+
+RejectRule drops the version that waits. For admins, and operators who
+may answer level A.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `ruleId` | path | string | yes |  |
+| `body` | body | [RejectRuleBody](#rejectrulebody) | yes |  |
+
+Gives back [DecideRuleResponse](#decideruleresponse).
+
+## POST /v1/customers/{customerId}/rules/{ruleId}:remove
+
+RemoveRule ends the rule that is in force, or that people overruled. For
+those who may reject.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `ruleId` | path | string | yes |  |
+| `body` | body | [RemoveRuleBody](#removerulebody) | yes |  |
+
+Gives back [DecideRuleResponse](#decideruleresponse).
+
+## POST /v1/customers/{customerId}/rules/{ruleId}:rollback
+
+RollBackRule puts the version before the one in force, or before the one
+people overruled, back in force. For those who may confirm.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `ruleId` | path | string | yes |  |
+| `body` | body | [RollBackRuleBody](#rollbackrulebody) | yes |  |
+
+Gives back [DecideRuleResponse](#decideruleresponse).
+
 ## GET /v1/customers/{customerId}/sessions
 
 ListSessions lists a customer's agent sessions, stale ones included,
@@ -189,6 +295,15 @@ Gives back [VersionResponse](#versionresponse).
 | `text` | string |  |  |
 | `ttl` | string |  | How long the answer holds: a day when not set, a week at most. |
 
+### ConfirmRuleBody
+
+DecideRuleRequest names a version of a rule, as the caller read it. When
+the rule has changed since, the call is refused as FAILED_PRECONDITION.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `version` | integer |  |  |
+
 ### CreateDelegationBody
 
 | Field | Type | Required | What it is |
@@ -198,9 +313,50 @@ Gives back [VersionResponse](#versionresponse).
 | `expireTime` | string |  | When the delegation ends; required. |
 | `maxLevel` | [Level](#level) |  | The highest level it may answer: A, B or C. |
 
+### ProposeRulesBody
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `rules` | list of [RuleText](#ruletext) |  | 1 to 256 rules, no two for one kind and repository. |
+
+### RejectRuleBody
+
+DecideRuleRequest names a version of a rule, as the caller read it. When
+the rule has changed since, the call is refused as FAILED_PRECONDITION.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `version` | integer |  |  |
+
+### RemoveRuleBody
+
+DecideRuleRequest names a version of a rule, as the caller read it. When
+the rule has changed since, the call is refused as FAILED_PRECONDITION.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `version` | integer |  |  |
+
 ### RevokeDelegationBody
 
 Nothing.
+
+### RollBackLearnedValueBody
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `loop` | string |  | The value, as ListLearnedValues names it. |
+| `of` | list of string |  |  |
+| `version` | integer |  | The version in force, as the caller read it. When another one is in force by now, the call is refused as FAILED_PRECONDITION. |
+
+### RollBackRuleBody
+
+DecideRuleRequest names a version of a rule, as the caller read it. When
+the rule has changed since, the call is refused as FAILED_PRECONDITION.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `version` | integer |  |  |
 
 ### googleRpcStatus
 
@@ -295,6 +451,12 @@ Customer is one customer of the broker. Every record belongs to one.
 | `createdBy` | string |  | The admin who created it; empty for a customer the settings name. |
 | `id` | string |  | The customer's id. |
 
+### DecideRuleResponse
+
+DecideRuleResponse has no fields.
+
+Nothing.
+
 ### Delegation
 
 Delegation lets a manager agent answer other agents' blockers.
@@ -339,6 +501,32 @@ Status is whether the broker serves calls.
  - STATUS_NOT_SERVING: The broker is running but stopping, and takes no new work.
 
 It is one of `STATUS_UNSPECIFIED`, `STATUS_SERVING`, `STATUS_NOT_SERVING`.
+
+### LearnedValue
+
+LearnedValue is what the broker learned about one thing.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `before` | [LearnedVersion](#learnedversion) |  | The version that RollBackLearnedValue would put back. |
+| `loop` | string |  | What learned it, such as sizes, and what about. |
+| `now` | [LearnedVersion](#learnedversion) |  | The version in force; not set when every one was rolled back. |
+| `of` | list of string |  |  |
+| `rollBackTime` | string |  |  |
+| `rolledBackBy` | string |  | The admin who last rolled it back, and when. |
+| `used` | boolean |  | Whether the broker's lease policy uses it. |
+
+### LearnedVersion
+
+LearnedVersion is one version of a learned value.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `learnTime` | string |  |  |
+| `runs` | integer |  | How many runs it was learned from, and why it is so. |
+| `value` | string |  | The value, in words. |
+| `version` | integer |  |  |
+| `why` | string |  |  |
 
 ### Level
 
@@ -396,6 +584,24 @@ ListDelegationsResponse is a page of a customer's delegations.
 | `delegations` | list of [Delegation](#delegation) |  |  |
 | `nextPageToken` | string |  | The token of the next page; empty after the last. |
 
+### ListLearnedValuesResponse
+
+ListLearnedValuesResponse is a page of a customer's learned values.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `nextPageToken` | string |  | The token of the next page; empty after the last. |
+| `values` | list of [LearnedValue](#learnedvalue) |  |  |
+
+### ListRulesResponse
+
+ListRulesResponse is a page of a customer's rules.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `nextPageToken` | string |  | The token of the next page; empty after the last. |
+| `rules` | list of [Rule](#rule) |  |  |
+
 ### ListSessionsResponse
 
 ListSessionsResponse is a page of a customer's agent sessions.
@@ -404,6 +610,70 @@ ListSessionsResponse is a page of a customer's agent sessions.
 |---|---|---|---|
 | `nextPageToken` | string |  | The token of the next page; empty after the last. |
 | `sessions` | list of [Session](#session) |  |  |
+
+### ProposeRulesResponse
+
+ProposeRulesResponse says what came of a proposal.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `proposed` | integer |  | How many of the rules wait to be confirmed because of it. |
+
+### RollBackLearnedValueResponse
+
+RollBackLearnedValueResponse has no fields.
+
+Nothing.
+
+### Rule
+
+Rule is a customer's rule for one kind of blocker in one repository. At
+least one of in_force, waiting and stopped is set.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `before` | [RuleVersion](#ruleversion) |  | The version that RollBackRule would put back. |
+| `id` | string |  |  |
+| `inForce` | [RuleVersion](#ruleversion) |  | The version that answers. |
+| `stopped` | [RuleVersion](#ruleversion) |  | The version that answered until people overruled it twice. |
+| `waiting` | [RuleVersion](#ruleversion) |  | The version that waits for a person to confirm it. |
+
+### RulePolicy
+
+RulePolicy is a policy that chooses a rule's answer for each blocker.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `language` | string |  | The language, such as cedar: the broker needs a policy plugin for it. |
+| `text` | string |  |  |
+
+### RuleText
+
+RuleText is what a rule says. Its fields are those of a rule file.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `answer` | string |  | The option it answers with; empty when a policy chooses. |
+| `kind` | string |  | The kind and the repository of the blockers it answers, letter for letter as agents name them. |
+| `options` | list of string |  | Every option the blocker must offer, in any order. |
+| `policy` | [RulePolicy](#rulepolicy) |  | What chooses the option instead of answer. |
+| `reason` | string |  | Shown with the answer; it may be empty. |
+| `repo` | string |  |  |
+
+### RuleVersion
+
+RuleVersion is one version of a rule.
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `confirmTime` | string |  |  |
+| `confirmedBy` | string |  | Who confirmed it, and when; not set for one that waits. |
+| `fromBlockerIds` | list of string |  |  |
+| `overruledAnswers` | integer |  | How many of its answers people overruled. |
+| `proposeTime` | string |  |  |
+| `proposedBy` | string |  | Who proposed it; empty when the broker did, from people's answers to the blockers from_blocker_ids. |
+| `rule` | [RuleText](#ruletext) |  |  |
+| `version` | integer |  |  |
 
 ### Session
 

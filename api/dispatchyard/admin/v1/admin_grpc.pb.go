@@ -25,19 +25,27 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AdminService_Health_FullMethodName           = "/dispatchyard.admin.v1.AdminService/Health"
-	AdminService_Version_FullMethodName          = "/dispatchyard.admin.v1.AdminService/Version"
-	AdminService_CreateCustomer_FullMethodName   = "/dispatchyard.admin.v1.AdminService/CreateCustomer"
-	AdminService_ListCustomers_FullMethodName    = "/dispatchyard.admin.v1.AdminService/ListCustomers"
-	AdminService_ListAgents_FullMethodName       = "/dispatchyard.admin.v1.AdminService/ListAgents"
-	AdminService_ListSessions_FullMethodName     = "/dispatchyard.admin.v1.AdminService/ListSessions"
-	AdminService_ListBlockers_FullMethodName     = "/dispatchyard.admin.v1.AdminService/ListBlockers"
-	AdminService_GetBlocker_FullMethodName       = "/dispatchyard.admin.v1.AdminService/GetBlocker"
-	AdminService_AnswerBlocker_FullMethodName    = "/dispatchyard.admin.v1.AdminService/AnswerBlocker"
-	AdminService_ListAnswers_FullMethodName      = "/dispatchyard.admin.v1.AdminService/ListAnswers"
-	AdminService_CreateDelegation_FullMethodName = "/dispatchyard.admin.v1.AdminService/CreateDelegation"
-	AdminService_ListDelegations_FullMethodName  = "/dispatchyard.admin.v1.AdminService/ListDelegations"
-	AdminService_RevokeDelegation_FullMethodName = "/dispatchyard.admin.v1.AdminService/RevokeDelegation"
+	AdminService_Health_FullMethodName               = "/dispatchyard.admin.v1.AdminService/Health"
+	AdminService_Version_FullMethodName              = "/dispatchyard.admin.v1.AdminService/Version"
+	AdminService_CreateCustomer_FullMethodName       = "/dispatchyard.admin.v1.AdminService/CreateCustomer"
+	AdminService_ListCustomers_FullMethodName        = "/dispatchyard.admin.v1.AdminService/ListCustomers"
+	AdminService_ListAgents_FullMethodName           = "/dispatchyard.admin.v1.AdminService/ListAgents"
+	AdminService_ListSessions_FullMethodName         = "/dispatchyard.admin.v1.AdminService/ListSessions"
+	AdminService_ListBlockers_FullMethodName         = "/dispatchyard.admin.v1.AdminService/ListBlockers"
+	AdminService_GetBlocker_FullMethodName           = "/dispatchyard.admin.v1.AdminService/GetBlocker"
+	AdminService_AnswerBlocker_FullMethodName        = "/dispatchyard.admin.v1.AdminService/AnswerBlocker"
+	AdminService_ListAnswers_FullMethodName          = "/dispatchyard.admin.v1.AdminService/ListAnswers"
+	AdminService_CreateDelegation_FullMethodName     = "/dispatchyard.admin.v1.AdminService/CreateDelegation"
+	AdminService_ListDelegations_FullMethodName      = "/dispatchyard.admin.v1.AdminService/ListDelegations"
+	AdminService_RevokeDelegation_FullMethodName     = "/dispatchyard.admin.v1.AdminService/RevokeDelegation"
+	AdminService_ListRules_FullMethodName            = "/dispatchyard.admin.v1.AdminService/ListRules"
+	AdminService_ProposeRules_FullMethodName         = "/dispatchyard.admin.v1.AdminService/ProposeRules"
+	AdminService_ConfirmRule_FullMethodName          = "/dispatchyard.admin.v1.AdminService/ConfirmRule"
+	AdminService_RejectRule_FullMethodName           = "/dispatchyard.admin.v1.AdminService/RejectRule"
+	AdminService_RollBackRule_FullMethodName         = "/dispatchyard.admin.v1.AdminService/RollBackRule"
+	AdminService_RemoveRule_FullMethodName           = "/dispatchyard.admin.v1.AdminService/RemoveRule"
+	AdminService_ListLearnedValues_FullMethodName    = "/dispatchyard.admin.v1.AdminService/ListLearnedValues"
+	AdminService_RollBackLearnedValue_FullMethodName = "/dispatchyard.admin.v1.AdminService/RollBackLearnedValue"
 )
 
 // AdminServiceClient is the client API for AdminService service.
@@ -105,6 +113,34 @@ type AdminServiceClient interface {
 	// RevokeDelegation ends a delegation now; revoking it again changes
 	// nothing. Admins only.
 	RevokeDelegation(ctx context.Context, in *RevokeDelegationRequest, opts ...grpc.CallOption) (*Delegation, error)
+	// ListRules lists a customer's rules: what each answers, the version that
+	// waits for a person to confirm it, and the one that people overruled.
+	ListRules(ctx context.Context, in *ListRulesRequest, opts ...grpc.CallOption) (*ListRulesResponse, error)
+	// ProposeRules proposes rules, which answer nothing until a person
+	// confirms them: a new rule, or a new version of the rule there is for the
+	// same kind and repository. A rule that is there as it is given is left
+	// alone, and so is every rule the request does not name. For admins, and
+	// operators who may answer level A.
+	ProposeRules(ctx context.Context, in *ProposeRulesRequest, opts ...grpc.CallOption) (*ProposeRulesResponse, error)
+	// ConfirmRule puts the version that waits in force: from then on it answers
+	// blockers of level A in the caller's name. Only an operator who is not an
+	// admin may, and who may answer level A.
+	ConfirmRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error)
+	// RejectRule drops the version that waits. For admins, and operators who
+	// may answer level A.
+	RejectRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error)
+	// RollBackRule puts the version before the one in force, or before the one
+	// people overruled, back in force. For those who may confirm.
+	RollBackRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error)
+	// RemoveRule ends the rule that is in force, or that people overruled. For
+	// those who may reject.
+	RemoveRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error)
+	// ListLearnedValues lists what the broker learned from a customer's log,
+	// and how much stands behind each value.
+	ListLearnedValues(ctx context.Context, in *ListLearnedValuesRequest, opts ...grpc.CallOption) (*ListLearnedValuesResponse, error)
+	// RollBackLearnedValue takes the version in force out of force and puts
+	// the one before it back, or none: then what is fixed applies. Admins only.
+	RollBackLearnedValue(ctx context.Context, in *RollBackLearnedValueRequest, opts ...grpc.CallOption) (*RollBackLearnedValueResponse, error)
 }
 
 type adminServiceClient struct {
@@ -245,6 +281,86 @@ func (c *adminServiceClient) RevokeDelegation(ctx context.Context, in *RevokeDel
 	return out, nil
 }
 
+func (c *adminServiceClient) ListRules(ctx context.Context, in *ListRulesRequest, opts ...grpc.CallOption) (*ListRulesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListRulesResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListRules_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ProposeRules(ctx context.Context, in *ProposeRulesRequest, opts ...grpc.CallOption) (*ProposeRulesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProposeRulesResponse)
+	err := c.cc.Invoke(ctx, AdminService_ProposeRules_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ConfirmRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideRuleResponse)
+	err := c.cc.Invoke(ctx, AdminService_ConfirmRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) RejectRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideRuleResponse)
+	err := c.cc.Invoke(ctx, AdminService_RejectRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) RollBackRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideRuleResponse)
+	err := c.cc.Invoke(ctx, AdminService_RollBackRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) RemoveRule(ctx context.Context, in *DecideRuleRequest, opts ...grpc.CallOption) (*DecideRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideRuleResponse)
+	err := c.cc.Invoke(ctx, AdminService_RemoveRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListLearnedValues(ctx context.Context, in *ListLearnedValuesRequest, opts ...grpc.CallOption) (*ListLearnedValuesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListLearnedValuesResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListLearnedValues_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) RollBackLearnedValue(ctx context.Context, in *RollBackLearnedValueRequest, opts ...grpc.CallOption) (*RollBackLearnedValueResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RollBackLearnedValueResponse)
+	err := c.cc.Invoke(ctx, AdminService_RollBackLearnedValue_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AdminServiceServer is the server API for AdminService service.
 // All implementations must embed UnimplementedAdminServiceServer
 // for forward compatibility.
@@ -310,6 +426,34 @@ type AdminServiceServer interface {
 	// RevokeDelegation ends a delegation now; revoking it again changes
 	// nothing. Admins only.
 	RevokeDelegation(context.Context, *RevokeDelegationRequest) (*Delegation, error)
+	// ListRules lists a customer's rules: what each answers, the version that
+	// waits for a person to confirm it, and the one that people overruled.
+	ListRules(context.Context, *ListRulesRequest) (*ListRulesResponse, error)
+	// ProposeRules proposes rules, which answer nothing until a person
+	// confirms them: a new rule, or a new version of the rule there is for the
+	// same kind and repository. A rule that is there as it is given is left
+	// alone, and so is every rule the request does not name. For admins, and
+	// operators who may answer level A.
+	ProposeRules(context.Context, *ProposeRulesRequest) (*ProposeRulesResponse, error)
+	// ConfirmRule puts the version that waits in force: from then on it answers
+	// blockers of level A in the caller's name. Only an operator who is not an
+	// admin may, and who may answer level A.
+	ConfirmRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error)
+	// RejectRule drops the version that waits. For admins, and operators who
+	// may answer level A.
+	RejectRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error)
+	// RollBackRule puts the version before the one in force, or before the one
+	// people overruled, back in force. For those who may confirm.
+	RollBackRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error)
+	// RemoveRule ends the rule that is in force, or that people overruled. For
+	// those who may reject.
+	RemoveRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error)
+	// ListLearnedValues lists what the broker learned from a customer's log,
+	// and how much stands behind each value.
+	ListLearnedValues(context.Context, *ListLearnedValuesRequest) (*ListLearnedValuesResponse, error)
+	// RollBackLearnedValue takes the version in force out of force and puts
+	// the one before it back, or none: then what is fixed applies. Admins only.
+	RollBackLearnedValue(context.Context, *RollBackLearnedValueRequest) (*RollBackLearnedValueResponse, error)
 	mustEmbedUnimplementedAdminServiceServer()
 }
 
@@ -358,6 +502,30 @@ func (UnimplementedAdminServiceServer) ListDelegations(context.Context, *ListDel
 }
 func (UnimplementedAdminServiceServer) RevokeDelegation(context.Context, *RevokeDelegationRequest) (*Delegation, error) {
 	return nil, status.Error(codes.Unimplemented, "method RevokeDelegation not implemented")
+}
+func (UnimplementedAdminServiceServer) ListRules(context.Context, *ListRulesRequest) (*ListRulesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListRules not implemented")
+}
+func (UnimplementedAdminServiceServer) ProposeRules(context.Context, *ProposeRulesRequest) (*ProposeRulesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProposeRules not implemented")
+}
+func (UnimplementedAdminServiceServer) ConfirmRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ConfirmRule not implemented")
+}
+func (UnimplementedAdminServiceServer) RejectRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RejectRule not implemented")
+}
+func (UnimplementedAdminServiceServer) RollBackRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RollBackRule not implemented")
+}
+func (UnimplementedAdminServiceServer) RemoveRule(context.Context, *DecideRuleRequest) (*DecideRuleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveRule not implemented")
+}
+func (UnimplementedAdminServiceServer) ListLearnedValues(context.Context, *ListLearnedValuesRequest) (*ListLearnedValuesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListLearnedValues not implemented")
+}
+func (UnimplementedAdminServiceServer) RollBackLearnedValue(context.Context, *RollBackLearnedValueRequest) (*RollBackLearnedValueResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RollBackLearnedValue not implemented")
 }
 func (UnimplementedAdminServiceServer) mustEmbedUnimplementedAdminServiceServer() {}
 func (UnimplementedAdminServiceServer) testEmbeddedByValue()                      {}
@@ -614,6 +782,150 @@ func _AdminService_RevokeDelegation_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_ListRules_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListRulesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListRules(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListRules_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListRules(ctx, req.(*ListRulesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ProposeRules_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProposeRulesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ProposeRules(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ProposeRules_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ProposeRules(ctx, req.(*ProposeRulesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ConfirmRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ConfirmRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ConfirmRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ConfirmRule(ctx, req.(*DecideRuleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_RejectRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).RejectRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_RejectRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).RejectRule(ctx, req.(*DecideRuleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_RollBackRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).RollBackRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_RollBackRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).RollBackRule(ctx, req.(*DecideRuleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_RemoveRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).RemoveRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_RemoveRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).RemoveRule(ctx, req.(*DecideRuleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListLearnedValues_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListLearnedValuesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListLearnedValues(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListLearnedValues_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListLearnedValues(ctx, req.(*ListLearnedValuesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_RollBackLearnedValue_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RollBackLearnedValueRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).RollBackLearnedValue(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_RollBackLearnedValue_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).RollBackLearnedValue(ctx, req.(*RollBackLearnedValueRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AdminService_ServiceDesc is the grpc.ServiceDesc for AdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -672,6 +984,38 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RevokeDelegation",
 			Handler:    _AdminService_RevokeDelegation_Handler,
+		},
+		{
+			MethodName: "ListRules",
+			Handler:    _AdminService_ListRules_Handler,
+		},
+		{
+			MethodName: "ProposeRules",
+			Handler:    _AdminService_ProposeRules_Handler,
+		},
+		{
+			MethodName: "ConfirmRule",
+			Handler:    _AdminService_ConfirmRule_Handler,
+		},
+		{
+			MethodName: "RejectRule",
+			Handler:    _AdminService_RejectRule_Handler,
+		},
+		{
+			MethodName: "RollBackRule",
+			Handler:    _AdminService_RollBackRule_Handler,
+		},
+		{
+			MethodName: "RemoveRule",
+			Handler:    _AdminService_RemoveRule_Handler,
+		},
+		{
+			MethodName: "ListLearnedValues",
+			Handler:    _AdminService_ListLearnedValues_Handler,
+		},
+		{
+			MethodName: "RollBackLearnedValue",
+			Handler:    _AdminService_RollBackLearnedValue_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

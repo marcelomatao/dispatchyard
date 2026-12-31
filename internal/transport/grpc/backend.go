@@ -17,6 +17,8 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/customer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
@@ -28,6 +30,9 @@ const DefaultFreshSignIn = answer.DefaultFreshSignIn
 const (
 	defaultPageSize = 100
 	maxPageSize     = 1000
+	// maxPageBytes keeps a page of long items under the 4 MiB that a gRPC
+	// client takes.
+	maxPageBytes = 3 << 20
 )
 
 // Backend is what the admin calls read and change: the domain's services,
@@ -43,6 +48,13 @@ type Backend struct {
 	Blockers Blockers
 	// Delegations are admins' delegations to manager agents.
 	Delegations Delegations
+	// Rules are the customers' rules.
+	Rules Rules
+	// Learned are the values learned from the customers' logs, and
+	// LearnedUsed says whether the broker uses what a loop learned of a
+	// thing. Nil means it uses none.
+	Learned     Learned
+	LearnedUsed func(loop string, of []string) bool
 	// FreshSignIn is how recent a person's sign-in must be to answer a
 	// blocker of level C or D; zero means DefaultFreshSignIn.
 	FreshSignIn time.Duration
@@ -78,11 +90,29 @@ type Delegations interface {
 	List(ctx context.Context, c eventlog.CustomerID) ([]delegation.Delegation, error)
 }
 
+// Rules is what the admin calls use of *rules.Service.
+type Rules interface {
+	List(ctx context.Context, c eventlog.CustomerID) ([]rules.Stored, error)
+	Propose(ctx context.Context, by role.Identity, c eventlog.CustomerID, rs []rules.Rule) (int, error)
+	Confirm(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
+	Reject(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
+	Rollback(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
+	Remove(ctx context.Context, by role.Identity, c eventlog.CustomerID, id string, n int) error
+}
+
+// Learned is what the admin calls use of *learned.Service.
+type Learned interface {
+	Read(ctx context.Context, c eventlog.CustomerID, fn func(*learned.View)) error
+	RollBack(ctx context.Context, by role.Identity, c eventlog.CustomerID, loop string, of []string, n int) error
+}
+
 var (
 	_ Customers   = (*customer.Service)(nil)
 	_ Sessions    = (*agentsession.Service)(nil)
 	_ Blockers    = (*answer.Service)(nil)
 	_ Delegations = (*delegation.Service)(nil)
+	_ Rules       = (*rules.Service)(nil)
+	_ Learned     = (*learned.Service)(nil)
 )
 
 var (
@@ -96,15 +126,24 @@ var codeOf = []struct {
 	err  error
 	code codes.Code
 }{
+	{answer.ErrSignInNeeded, codes.Unauthenticated},
 	{customer.ErrForbidden, codes.PermissionDenied},
 	{delegation.ErrForbidden, codes.PermissionDenied},
 	{answer.ErrNotAllowed, codes.PermissionDenied},
+	{rules.ErrForbidden, codes.PermissionDenied},
+	{learned.ErrForbidden, codes.PermissionDenied},
 	{customer.ErrInvalid, codes.InvalidArgument},
 	{delegation.ErrInvalid, codes.InvalidArgument},
 	{answer.ErrInvalid, codes.InvalidArgument},
+	{rules.ErrInvalid, codes.InvalidArgument},
 	{customer.ErrExists, codes.AlreadyExists},
 	{answer.ErrNoBlocker, codes.NotFound},
 	{delegation.ErrNotFound, codes.NotFound},
+	{rules.ErrNotFound, codes.NotFound},
+	{rules.ErrNotWaiting, codes.FailedPrecondition},
+	{rules.ErrNotInForce, codes.FailedPrecondition},
+	{rules.ErrNotBefore, codes.FailedPrecondition},
+	{learned.ErrNotNow, codes.FailedPrecondition},
 	{answer.ErrAnswered, codes.FailedPrecondition},
 	{answer.ErrPastDeadline, codes.FailedPrecondition},
 	{sealing.ErrKeyDestroyed, codes.FailedPrecondition},
@@ -137,6 +176,13 @@ func statusOf(ctx context.Context, log *slog.Logger, err error) error {
 // of the page's first item; a size of zero means defaultPageSize, and one
 // over maxPageSize is cut to it.
 func page[T any](items []T, size int32, token string) ([]T, string, error) {
+	return pageWithin(items, size, token, nil)
+}
+
+// pageWithin is page for items that can be long: weigh, when given, says how
+// many bytes an item takes, and the page ends before it has more than
+// maxPageBytes, but for an item longer than that by itself.
+func pageWithin[T any](items []T, size int32, token string, weigh func(T) int) ([]T, string, error) {
 	n := int(size)
 	switch {
 	case n < 0:
@@ -154,6 +200,11 @@ func page[T any](items []T, size int32, token string) ([]T, string, error) {
 		}
 	}
 	to := min(from+n, len(items))
+	for i, sum := from, 0; i < to && weigh != nil; i++ {
+		if sum += weigh(items[i]); sum > maxPageBytes && i > from {
+			to = i
+		}
+	}
 	next := ""
 	if to < len(items) {
 		next = strconv.Itoa(to)

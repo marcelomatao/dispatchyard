@@ -233,6 +233,78 @@ var endpoints = []endpoint{
 		},
 		allowed: admins, okCode: codes.NotFound,
 	},
+	{
+		method: adminv1.AdminService_ListRules_FullMethodName, route: "GET /v1/customers/{customerId}/rules",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListRules(ctx, &adminv1.ListRulesRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: readers,
+	},
+	{
+		method: adminv1.AdminService_ProposeRules_FullMethodName, route: "POST /v1/customers/{customerId}/rules",
+		body: `{"rules": [{"kind": "retry", "repo": "acme/shop", "options": ["yes", "no"], "answer": "yes"}]}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ProposeRules(ctx, &adminv1.ProposeRulesRequest{CustomerId: "local", Rules: []*adminv1.RuleText{
+				{Kind: "retry", Repo: "acme/shop", Options: []string{"yes", "no"}, Answer: "yes"}}})
+			return err
+		},
+		allowed: ruleKeepers,
+	},
+	{
+		// The table's operator has no sign-in time, which this needs.
+		method: adminv1.AdminService_ConfirmRule_FullMethodName, route: "POST /v1/customers/{customerId}/rules/{ruleId}:confirm",
+		body: `{"version": 1}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ConfirmRule(ctx, &adminv1.DecideRuleRequest{CustomerId: "local", RuleId: noRule, Version: 1})
+			return err
+		},
+		allowed: operators, okCode: codes.Unauthenticated,
+	},
+	{
+		method: adminv1.AdminService_RejectRule_FullMethodName, route: "POST /v1/customers/{customerId}/rules/{ruleId}:reject",
+		body: `{"version": 1}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.RejectRule(ctx, &adminv1.DecideRuleRequest{CustomerId: "local", RuleId: noRule, Version: 1})
+			return err
+		},
+		allowed: ruleKeepers, okCode: codes.NotFound,
+	},
+	{
+		method: adminv1.AdminService_RollBackRule_FullMethodName, route: "POST /v1/customers/{customerId}/rules/{ruleId}:rollback",
+		body: `{"version": 1}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.RollBackRule(ctx, &adminv1.DecideRuleRequest{CustomerId: "local", RuleId: noRule, Version: 1})
+			return err
+		},
+		allowed: operators, okCode: codes.Unauthenticated,
+	},
+	{
+		method: adminv1.AdminService_RemoveRule_FullMethodName, route: "POST /v1/customers/{customerId}/rules/{ruleId}:remove",
+		body: `{"version": 1}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.RemoveRule(ctx, &adminv1.DecideRuleRequest{CustomerId: "local", RuleId: noRule, Version: 1})
+			return err
+		},
+		allowed: ruleKeepers, okCode: codes.NotFound,
+	},
+	{
+		method: adminv1.AdminService_ListLearnedValues_FullMethodName, route: "GET /v1/customers/{customerId}/learned-values",
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.ListLearnedValues(ctx, &adminv1.ListLearnedValuesRequest{CustomerId: "local"})
+			return err
+		},
+		allowed: readers,
+	},
+	{
+		method: adminv1.AdminService_RollBackLearnedValue_FullMethodName, route: "POST /v1/customers/{customerId}/learned-values:rollback",
+		body: `{"loop": "sizes", "of": ["render"], "version": 1}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.RollBackLearnedValue(ctx, &adminv1.RollBackLearnedValueRequest{CustomerId: "local", Loop: "sizes", Of: []string{"render"}, Version: 1})
+			return err
+		},
+		allowed: admins, okCode: codes.FailedPrecondition,
+	},
 }
 
 // startServerWithLog runs a server like startServer, with an event log in
@@ -253,14 +325,19 @@ const noBlocker = "blk_none"
 // noDelegation is the delegation the rows revoke; it does not exist either.
 const noDelegation = "dlg_none"
 
+// noRule is the rule the rows decide about; it does not exist either.
+const noRule = "rule_none"
+
 // pathParams fills in a route's parameters as every row's call does.
-var pathParams = strings.NewReplacer("{customerId}", "local", "{blockerId}", noBlocker, "{delegationId}", noDelegation)
+var pathParams = strings.NewReplacer("{customerId}", "local", "{blockerId}", noBlocker, "{delegationId}", noDelegation, "{ruleId}", noRule)
 
 // The personas allowed each kind of call.
 var (
 	readers   = []string{"viewer", "operator", "admin", "admin and operator"}
 	admins    = []string{"admin", "admin and operator"}
 	operators = []string{"operator"}
+	// ruleKeepers propose, reject and remove rules.
+	ruleKeepers = []string{"operator", "admin", "admin and operator"}
 )
 
 // TestIntegrationEveryEndpointAgainstEveryRole calls every admin API method,

@@ -37,3 +37,25 @@ http:
     - selector: dispatchyard.admin.v1.AdminService.RevokeDelegation
       post: /v1/customers/{customer_id}/delegations/{delegation_id}:revoke
       body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.ListRules
+      get: /v1/customers/{customer_id}/rules
+    - selector: dispatchyard.admin.v1.AdminService.ProposeRules
+      post: /v1/customers/{customer_id}/rules
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.ConfirmRule
+      post: /v1/customers/{customer_id}/rules/{rule_id}:confirm
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.RejectRule
+      post: /v1/customers/{customer_id}/rules/{rule_id}:reject
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.RollBackRule
+      post: /v1/customers/{customer_id}/rules/{rule_id}:rollback
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.RemoveRule
+      post: /v1/customers/{customer_id}/rules/{rule_id}:remove
+      body: "*"
+    - selector: dispatchyard.admin.v1.AdminService.ListLearnedValues
+      get: /v1/customers/{customer_id}/learned-values
+    - selector: dispatchyard.admin.v1.AdminService.RollBackLearnedValue
+      post: /v1/customers/{customer_id}/learned-values:rollback
+      body: "*"
