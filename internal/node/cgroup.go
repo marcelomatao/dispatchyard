@@ -137,6 +137,42 @@ func peak(dir string) (uint64, error) {
 	return strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
 }
 
+// memoryUse returns the memory the cgroup dir's processes use now, in
+// bytes, without the file pages and the kernel's caches that can be taken
+// back: the machine's available memory counts those as free already.
+func memoryUse(dir string) (uint64, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "memory.current")) //nolint:gosec // the agent's own cgroup
+	if err != nil {
+		return 0, fmt.Errorf("node: read the step's memory: %w", err)
+	}
+	use, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: memory.current", errFormat)
+	}
+	b, err = os.ReadFile(filepath.Join(dir, "memory.stat")) //nolint:gosec // the agent's own cgroup
+	if err != nil {
+		return 0, fmt.Errorf("node: read the step's memory: %w", err)
+	}
+	seen := 0
+	for line := range strings.Lines(string(b)) {
+		name, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch name {
+		case "active_file", "inactive_file", "slab_reclaimable":
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("%w: memory.stat %s", errFormat, name)
+			}
+			use -= min(use, n)
+			seen++
+		}
+	}
+	if seen != 3 {
+		// Not knowing the caches, the use would look too large.
+		return 0, fmt.Errorf("%w: memory.stat has no file pages or no caches", errFormat)
+	}
+	return use, nil
+}
+
 func write(path, v string) error {
 	return os.WriteFile(path, []byte(v), 0o644) //nolint:gosec // cgroup files
 }

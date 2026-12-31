@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,17 +138,30 @@ func TestReportHandler(t *testing.T) {
 		"another CA's":     {client(&forged), goodReport, http.StatusUnauthorized},
 		"a machine's name": {client(&mine), strings.Replace(goodReport, "{", `{"machine":"other",`, 1), http.StatusBadRequest},
 		"not JSON":         {client(&mine), "memory=1", http.StatusBadRequest},
-		"too big":          {client(&mine), `{"gpus":[` + strings.Repeat(`{"name":"x"},`, 2000) + `{}]}`, http.StatusBadRequest},
+		"too big":          {client(&mine), `{"gpus":[` + strings.Repeat(`{"name":"x"},`, maxReport/13) + `{}]}`, http.StatusBadRequest},
 	} {
 		if got := post(c.client, c.body); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
+	// The most steps a report may hold fit in it.
+	var steps []resource.StepUse
+	for i := range resource.MaxSteps {
+		steps = append(steps, resource.StepUse{LeaseID: fmt.Sprintf("lse_%026d", i), MemoryBytes: 1 << 40})
+	}
+	full, err := json.Marshal(Report{Memory: resource.Amount{Total: 8}, Steps: steps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := post(client(&mine), string(full)); got != http.StatusNoContent || len(rec.got) != 2 ||
+		len(rec.got[1].Steps) != resource.MaxSteps {
+		t.Fatalf("a report of %d steps, %d bytes: %d", len(steps), len(full), got)
+	}
 	rec.fail = resource.ErrInvalid
 	if got := post(client(&mine), goodReport); got != http.StatusBadRequest {
 		t.Errorf("a report that cannot be true: %d, want 400", got)
 	}
-	if len(rec.got) != 1 {
+	if len(rec.got) != 2 {
 		t.Errorf("refused reports were recorded: %+v", rec.got)
 	}
 }
