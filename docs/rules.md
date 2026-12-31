@@ -89,7 +89,8 @@ plugin in the settings:
 ```
 
 With the Helm chart, it is `plugins.policies: {cedar: PLUGIN}`. Each release has a
-plugin for [Cedar](policies.md). To write one for another language, serve
+plugin for Cedar and one for Rego ([how to write a policy](policies.md)). To write a
+plugin for another language, serve
 [`dispatchyard.plugin.policy.v1`](../api/dispatchyard/plugin/policy/v1/policy.proto)
 and run the contract suite `contract.Policy` against it.
 

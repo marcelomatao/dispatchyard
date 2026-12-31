@@ -133,6 +133,16 @@ jobs:
         run: |
           go build -mod=readonly ./...
           go vet -mod=readonly -tags=integration,e2e ./...
+      # The Rego plugin is a module of its own, whose libraries are in no
+      # other program.
+      - name: The same for the Rego plugin's module
+        working-directory: cmd/dispatchyard-rego
+        run: |
+          go mod download
+          go mod verify
+          go mod tidy -diff
+          go build -mod=readonly ./...
+          go vet -mod=readonly -tags=integration,e2e ./...
       # Libraries approved for one plugin's own program only, so none of
       # them may be compiled into the broker (phase 2 library review).
       - name: The broker compiles no plugin's libraries

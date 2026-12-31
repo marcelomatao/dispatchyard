@@ -266,7 +266,7 @@ func TestEveryPluginIsReleased(t *testing.T) {
 		"dispatchyard-slack": "slack", "dispatchyard-openbao": "openbao",
 		"dispatchyard-model-accounts": "modelaccount",
 		"dispatchyard-ssh-runner":     "sshrunner", "dispatchyard-kubernetes-runner": "kuberunner",
-		"dispatchyard-a2a": "a2a", "dispatchyard-cedar": "cedar",
+		"dispatchyard-a2a": "a2a", "dispatchyard-cedar": "cedar", "dispatchyard-rego": "rego",
 	}
 	dirs, err := os.ReadDir("../cmd")
 	if err != nil {
@@ -280,9 +280,12 @@ func TestEveryPluginIsReleased(t *testing.T) {
 		}
 	}
 	for binary, pkg := range plugins {
-		manifest := "internal/plugins/" + pkg + "/manifest.json"
+		manifest, build := "internal/plugins/"+pkg+"/manifest.json", "main: ./cmd/"+binary+"\n"
+		if binary == "dispatchyard-rego" { // a module of its own
+			manifest, build = "cmd/dispatchyard-rego/rego/manifest.json", "dir: ./cmd/dispatchyard-rego\n    main: .\n"
+		}
 		for _, want := range []string{
-			"main: ./cmd/" + binary + "\n",
+			build,
 			"binary: " + binary + "\n",
 			`scripts/sign-plugin.sh "{{ .Path }}" ` + manifest + ` "{{ .Os }}" "{{ .Arch }}"`,
 			"src: " + manifest + "\n        dst: " + binary + ".manifest.json\n",

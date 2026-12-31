@@ -20,6 +20,15 @@ func modulesJobProblems(workflow string) []string {
 			out = append(out, "the modules job does not run "+want)
 		}
 	}
+	if _, rego, ok := strings.Cut(job, "working-directory: cmd/dispatchyard-rego\n"); !ok {
+		out = append(out, "the modules job leaves out the Rego plugin's module")
+	} else {
+		for _, want := range []string{"go mod verify", "go mod tidy -diff", "go build -mod=readonly"} {
+			if !strings.Contains(rego, want) {
+				out = append(out, "the modules job does not run "+want+" for the Rego plugin's module")
+			}
+		}
+	}
 	if !strings.Contains(job, "GOFLAGS: -mod=readonly") {
 		out = append(out, "the modules job does not set GOFLAGS: -mod=readonly")
 	}
@@ -42,7 +51,7 @@ func TestModulesJobProblemsAreFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	wf := string(b)
-	for _, drop := range []string{"go mod verify", "go mod tidy -diff", "GOFLAGS: -mod=readonly"} {
+	for _, drop := range []string{"go mod verify", "go mod tidy -diff", "GOFLAGS: -mod=readonly", "working-directory: cmd/dispatchyard-rego"} {
 		broken := strings.ReplaceAll(wf, drop, "true")
 		if len(modulesJobProblems(broken)) == 0 {
 			t.Errorf("dropping %q from the modules job was not caught", drop)

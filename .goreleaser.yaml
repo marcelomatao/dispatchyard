@@ -29,7 +29,7 @@ builds:
       - -s -w -X main.version=v{{ .Version }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
-  # The seven plugin programs (plan item B4), for Linux only, where plugins
+  # The eight plugin programs (plan item B4), for Linux only, where plugins
   # run. Each is signed with its manifest after it is built, by
   # scripts/sign-plugin.sh, with the key PLUGIN_SIGNING_KEY_FILE names.
   - id: plugin-slack
@@ -144,6 +144,24 @@ builds:
       post:
         - cmd: scripts/sign-plugin.sh "{{ .Path }}" internal/plugins/cedar/manifest.json "{{ .Os }}" "{{ .Arch }}"
           output: true
+  - id: plugin-rego
+    # A Go module of its own, so that OPA is in no other program.
+    dir: ./cmd/dispatchyard-rego
+    main: .
+    binary: dispatchyard-rego
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    hooks:
+      post:
+        - cmd: scripts/sign-plugin.sh "{{ .Path }}" cmd/dispatchyard-rego/rego/manifest.json "{{ .Os }}" "{{ .Arch }}"
+          output: true
 
 archives:
   - id: dispatchyard
@@ -160,10 +178,10 @@ archives:
         info:
           mtime: "{{ .CommitDate }}"
 
-  # The seven plugins for one platform, each with its manifest and its
+  # The eight plugins for one platform, each with its manifest and its
   # signature beside it, under the names the broker reads.
   - id: plugins
-    ids: [plugin-slack, plugin-openbao, plugin-model-accounts, plugin-ssh-runner, plugin-kubernetes-runner, plugin-a2a, plugin-cedar]
+    ids: [plugin-slack, plugin-openbao, plugin-model-accounts, plugin-ssh-runner, plugin-kubernetes-runner, plugin-a2a, plugin-cedar, plugin-rego]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-plugins_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     builds_info:
@@ -198,6 +216,10 @@ archives:
           mtime: "{{ .CommitDate }}"
       - src: internal/plugins/cedar/manifest.json
         dst: dispatchyard-cedar.manifest.json
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: cmd/dispatchyard-rego/rego/manifest.json
+        dst: dispatchyard-rego.manifest.json
         info:
           mtime: "{{ .CommitDate }}"
       - src: "dist/plugin-sigs/{{ .Os }}_{{ .Arch }}/*.sig"
