@@ -28,6 +28,13 @@ func TestReportsAreChecked(t *testing.T) {
 				m.GPUs[i] = GPU{Name: "gpu" + strings.Repeat("x", i), Memory: Amount{Total: 1}}
 			}
 		},
+		"a step of no lease": func(m *Machine) { m.Steps = []StepUse{{MemoryBytes: 1}} },
+		"a step twice":       func(m *Machine) { m.Steps = []StepUse{{LeaseID: "lse_1"}, {LeaseID: "lse_1"}} },
+		"too many steps": func(m *Machine) {
+			for i := range MaxSteps + 1 {
+				m.Steps = append(m.Steps, StepUse{LeaseID: "lse_" + strconv.Itoa(i)})
+			}
+		},
 	}
 	for name, edit := range machines {
 		m := builder()
