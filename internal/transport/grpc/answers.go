@@ -13,6 +13,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
 // AnswerBlocker answers a blocker as the calling person: an operator up
@@ -64,7 +65,8 @@ func (a *adminService) answerer(id role.Identity, l blocker.Level) (answer.Answe
 }
 
 // ListAnswers lists a page of the answers to a customer's blockers, in the
-// order they were given.
+// order they were given. One whose text was removed has its blocker's id and
+// level alone.
 func (a *adminService) ListAnswers(ctx context.Context, req *adminv1.ListAnswersRequest) (*adminv1.ListAnswersResponse, error) {
 	c, err := a.blockersOf(ctx, req.GetCustomerId())
 	if err != nil {
@@ -83,6 +85,10 @@ func (a *adminService) ListAnswers(ctx context.Context, req *adminv1.ListAnswers
 	out := &adminv1.ListAnswersResponse{NextPageToken: next}
 	for _, s := range answered {
 		rec, err := a.backend.Blockers.Recorded(ctx, c, s.ID)
+		if errors.Is(err, sealing.ErrKeyDestroyed) { // its text was removed
+			out.Answers = append(out.Answers, &adminv1.Answer{BlockerId: s.ID, Level: adminv1.Level(s.Level)})
+			continue
+		}
 		if err != nil {
 			return nil, statusOf(ctx, a.log, err)
 		}

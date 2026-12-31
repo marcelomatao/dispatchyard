@@ -33,8 +33,9 @@ const (
 // the same options, all choosing the same one and adding nothing to it. A
 // rule it proposes answers nothing until a person confirms it, as any other.
 // It proposes none for a kind and repository that has a rule in force or
-// waiting, and after a person decides against one, only from answers given
-// since. It is safe for concurrent use.
+// waiting, and after a person decides against one, or a rule's text is
+// removed, only from answers given since. A blocker whose text was removed
+// counts for nothing. It is safe for concurrent use.
 type Proposer struct {
 	rules    *Service
 	blockers *answer.Service
@@ -82,6 +83,9 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 		h = &history{runs: make(map[scope]run), due: make(map[scope]bool)}
 		p.seen[c] = h
 	}
+	if err := p.rules.forget(ctx, c, h); err != nil {
+		return 0, err
+	}
 	all, err := p.blockers.Blockers(ctx, c)
 	if err != nil {
 		return 0, err
@@ -94,6 +98,10 @@ func (p *Proposer) Sweep(ctx context.Context, c eventlog.CustomerID) (int, error
 	more := len(all) > readsPerSweep
 	for _, st := range all[:min(len(all), readsPerSweep)] {
 		b, rec, seq, err := p.read(ctx, c, st.ID)
+		if errors.Is(err, sealing.ErrRecordRemoved) {
+			h.upTo = st.AnswerSeq // nobody can read this one again
+			continue
+		}
 		if errors.Is(err, sealing.ErrKeyDestroyed) {
 			return 0, nil // nobody can read this customer's blockers again
 		}
@@ -163,14 +171,41 @@ func (h *history) add(b blocker.Blocker, a answer.Answer, seq uint64) {
 	h.runs[s], h.due[s] = r, true
 }
 
+// forget takes out of h what it holds of customer c's blockers whose text
+// was removed.
+func (s *Service) forget(ctx context.Context, c eventlog.CustomerID, h *history) error {
+	return wrap("read", s.logs.Read(ctx, c, func(v *View) error {
+		for at, r := range h.runs {
+			kept := run{rule: r.rule}
+			for i, id := range r.blockers {
+				if !v.destroyed && !v.removed[id] {
+					kept.blockers, kept.seqs = append(kept.blockers, id), append(kept.seqs, r.seqs[i])
+				}
+			}
+			switch len(kept.blockers) {
+			case 0:
+				delete(h.runs, at)
+			case len(r.blockers):
+			default:
+				h.runs[at] = kept
+			}
+		}
+		return nil
+	}))
+}
+
 // suggest records the broker's proposal of r's rule, and reports whether it
 // did: not when a rule for its scope is in force or waits, when any of r's
-// answers is from before a person decided against one, or when the customer
-// has MaxRules.
+// answers is from before a person decided against one or the text of any rule
+// was removed, which may be this one's, when the text of any of r's blockers
+// was, or when the customer has MaxRules.
 func (s *Service) suggest(ctx context.Context, c eventlog.CustomerID, r run) (bool, error) {
 	proposed := false
 	err := s.logs.Append(ctx, c, func(v *View) ([]eventlog.Event, error) {
 		proposed = false
+		if v.destroyed || r.seqs[0] <= v.textRemoved || slices.ContainsFunc(r.blockers, func(id string) bool { return v.removed[id] }) {
+			return nil, nil
+		}
 		have, err := s.open(ctx, c, v, true)
 		if err != nil {
 			return nil, err

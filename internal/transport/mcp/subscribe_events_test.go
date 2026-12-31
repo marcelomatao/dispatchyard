@@ -22,7 +22,7 @@ const (
 // fakeSealer "seals" by replacing the plaintext with a mark.
 type fakeSealer struct{}
 
-func (fakeSealer) Encrypt(context.Context, eventlog.CustomerID, []byte, []byte) ([]byte, error) {
+func (fakeSealer) Encrypt(context.Context, eventlog.CustomerID, string, []byte, []byte) ([]byte, error) {
 	return []byte(sealedMark), nil
 }
 

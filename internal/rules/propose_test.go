@@ -9,6 +9,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
+	"github.com/marcelomatao/dispatchyard/internal/erase"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
@@ -213,6 +214,94 @@ func TestADecisionAgainstARuleHoldsUntilNewAnswers(t *testing.T) {
 	}
 }
 
+// A blocker whose text was removed counts for nothing, and the answers
+// around it still make a proposal. A rule whose text was removed covers
+// nothing, and another may take its place.
+func TestRemovedTextProposesNothing(t *testing.T) {
+	b := newBroker(t)
+	p := rules.NewProposer(b.rules, b.answers)
+	ids := b.history(t, "acme", "retry", "retry", "retry")
+	if err := b.keys.RemoveRecord(t.Context(), "acme", ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, p, "acme", 0)
+	b.history(t, "acme", "retry")
+	sweep(t, p, "acme", 1)
+	all := b.list(t, "acme")
+	if len(all) != 1 {
+		t.Fatalf("the rules: %+v", all)
+	}
+	if err := erase.NewService(b.store, b.keys, nil).Record(t.Context(), "ana", "acme", all[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if all := b.list(t, "acme"); len(all) != 0 {
+		t.Errorf("a removed rule is listed: %+v", all)
+	}
+	// Neither this proposer nor a new one proposes it again from the answers
+	// given before, only from as many given since.
+	for _, answers := range []int{0, 1, 1} {
+		b.history(t, "acme", slices.Repeat([]string{"retry"}, answers)...)
+		sweep(t, p, "acme", 0)
+		sweep(t, rules.NewProposer(b.rules, b.answers), "acme", 0)
+	}
+	b.history(t, "acme", "retry")
+	sweep(t, rules.NewProposer(b.rules, b.answers), "acme", 1)
+	if err := erase.NewService(b.store, b.keys, nil).Record(t.Context(), "ana", "acme", b.list(t, "acme")[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.rules.Propose(t.Context(), operator, "acme", []rules.Rule{retry}); err != nil {
+		t.Errorf("another in its place: %v", err)
+	}
+	if all := b.list(t, "acme"); len(all) != 1 {
+		t.Errorf("the rules after: %+v", all)
+	}
+}
+
+// A proposer that runs on forgets the answers to a blocker whose text was
+// removed, and all of them once the customer's were.
+func TestAProposerForgetsRemovedBlockers(t *testing.T) {
+	b := newBroker(t)
+	erased := erase.NewService(b.store, b.keys, nil)
+	p := rules.NewProposer(b.rules, b.answers)
+	for _, c := range []eventlog.CustomerID{"acme", "globex"} {
+		ids := b.history(t, c, "retry", "retry")
+		sweep(t, p, c, 0)
+		if err := erased.Record(t.Context(), "ana", c, ids[0]); err != nil {
+			t.Fatal(err)
+		}
+		b.history(t, c, "retry")
+		sweep(t, p, c, 0)
+		if n := p.Holds(c); n != 2 {
+			t.Errorf("%s: it holds %d answers, want 2", c, n)
+		}
+	}
+	b.history(t, "acme", "retry")
+	sweep(t, p, "acme", 1)
+	if err := erased.Customer(t.Context(), "ana", "globex"); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, p, "globex", 0)
+	if n := p.Holds("globex"); n != 0 {
+		t.Errorf("it holds %d answers of a removed customer", n)
+	}
+}
+
+// A blocker removed between being read and the proposal makes none.
+func TestNoProposalFromABlockerJustRemoved(t *testing.T) {
+	b := newBroker(t)
+	ids := b.history(t, "acme", "retry", "retry", "retry")
+	store := &beforeAppend{Store: b.store, do: func() {
+		if err := erase.NewService(b.store, b.keys, nil).Record(t.Context(), "ana", "acme", ids[2]); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	p := rules.NewProposer(rules.NewService(store, b.keys, rules.Options{Clock: func() time.Time { return now }}), b.answers)
+	sweep(t, p, "acme", 0)
+	if all := b.list(t, "acme"); len(all) != 0 {
+		t.Errorf("proposed: %+v", all)
+	}
+}
+
 // Only blockers of the last 90 days count.
 func TestOldAnswersProposeNothing(t *testing.T) {
 	for days, want := range map[int]int{89: 1, 91: 0} {
@@ -246,11 +335,11 @@ type hookKeys struct {
 	hook func()
 }
 
-func (k *hookKeys) Decrypt(ctx context.Context, c eventlog.CustomerID, sealed, binding []byte) ([]byte, error) {
+func (k *hookKeys) Decrypt(ctx context.Context, c eventlog.CustomerID, record string, sealed, binding []byte) ([]byte, error) {
 	if k.skip--; k.skip == -1 {
 		k.hook()
 	}
-	return k.Keys.Decrypt(ctx, c, sealed, binding)
+	return k.Keys.Decrypt(ctx, c, record, sealed, binding)
 }
 
 // An answer overruled while the proposer reads it counts once, as what it

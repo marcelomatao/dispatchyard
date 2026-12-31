@@ -413,7 +413,7 @@ func TestOpenRefusesMovedContent(t *testing.T) {
 	ctx := t.Context()
 	_, e := raise(t, in, input())
 	other, _ := raise(t, in, input())
-	if _, err := k.Encrypt(ctx, bob, []byte("make bob's key"), nil); err != nil {
+	if _, err := k.Encrypt(ctx, bob, "r", []byte("make bob's key"), nil); err != nil {
 		t.Fatal(err)
 	}
 

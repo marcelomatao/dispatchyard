@@ -111,7 +111,7 @@ func (b *board) failErr(w http.ResponseWriter, r *http.Request, what string, err
 	case errors.Is(err, answer.ErrNoBlocker):
 		b.fail(w, r, http.StatusNotFound, "No such blocker.")
 	case errors.Is(err, sealing.ErrKeyDestroyed):
-		b.fail(w, r, http.StatusGone, "This blocker can no longer be opened: its customer's key is destroyed.")
+		b.fail(w, r, http.StatusGone, "This blocker can no longer be opened: its text was removed.")
 	default:
 		b.internal(w, r, what, err)
 	}

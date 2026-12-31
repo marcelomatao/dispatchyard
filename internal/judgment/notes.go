@@ -13,6 +13,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/identity/role"
 	"github.com/marcelomatao/dispatchyard/internal/mask"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 	"github.com/marcelomatao/dispatchyard/internal/views"
 )
 
@@ -55,7 +56,8 @@ func NewNotesService(store eventlog.Store, keys blocker.Keys, clock func() time.
 	return &NotesService{logs: views.NewLogs(store, NewView), keys: keys, clock: clock}
 }
 
-// Read returns customer c's notes as they stand.
+// Read returns customer c's notes as they stand, with no text when it was
+// removed.
 func (s *NotesService) Read(ctx context.Context, c eventlog.CustomerID) (Notes, error) {
 	var at *storedNotes
 	if err := s.logs.Read(ctx, c, func(v *View) error { at = v.notes; return nil }); err != nil {
@@ -64,7 +66,10 @@ func (s *NotesService) Read(ctx context.Context, c eventlog.CustomerID) (Notes, 
 	if at == nil {
 		return Notes{}, nil
 	}
-	plain, err := s.keys.Decrypt(ctx, c, at.Sealed, binding(at.Version))
+	plain, err := s.keys.Decrypt(ctx, c, recordOf(at.Version), at.Sealed, binding(at.Version))
+	if errors.Is(err, sealing.ErrRecordRemoved) {
+		return Notes{Version: at.Version, By: at.By, At: at.At}, nil
+	}
 	if err != nil {
 		return Notes{}, fmt.Errorf("judgment: open the notes: %w", err)
 	}
@@ -96,7 +101,7 @@ func (s *NotesService) Write(ctx context.Context, by role.Identity, c eventlog.C
 		if v.version() != last {
 			return nil, views.Refusal(ErrChanged)
 		}
-		sealed, err := s.keys.Encrypt(ctx, c, []byte(text), binding(last+1))
+		sealed, err := s.keys.Encrypt(ctx, c, recordOf(last+1), []byte(text), binding(last+1))
 		if err != nil {
 			return nil, fmt.Errorf("seal: %w", err)
 		}
@@ -116,4 +121,7 @@ func (s *NotesService) Write(ctx context.Context, by role.Identity, c eventlog.C
 }
 
 // binding ties sealed notes to their version, so they open as no other.
+// recordOf is the id that version's text is removed by.
+func recordOf(version int) string { return fmt.Sprintf("notes-%d", version) }
+
 func binding(version int) []byte { return fmt.Appendf(nil, "%s/%d", NotesType, version) }

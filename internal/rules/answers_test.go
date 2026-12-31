@@ -286,6 +286,23 @@ func TestSweepAnswersWhatWaited(t *testing.T) {
 	}
 }
 
+// A blocker whose text was removed fails no sweep, and the others get their
+// answers.
+func TestSweepPassesOverRemovedBlockers(t *testing.T) {
+	b := newBroker(t)
+	gone, kept := b.raise(t, "acme", nil), b.raise(t, "acme", nil)
+	if err := b.keys.RemoveRecord(t.Context(), "acme", gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.confirm(t, "acme", retry)
+	if n, err := b.byRule.Sweep(t.Context(), "acme"); err != nil || n != 1 {
+		t.Errorf("Sweep = %d, %v; want 1", n, err)
+	}
+	if _, ok := b.answered(t, kept); !ok {
+		t.Error("the blocker beside it got no answer")
+	}
+}
+
 // overrule records ana's answer "stop" in place of bl's.
 func (b *broker) overrule(t *testing.T, bl blocker.Blocker) {
 	t.Helper()
@@ -426,5 +443,22 @@ func TestReversalsCountOnlyAgainstTheRulesOwnAnswers(t *testing.T) {
 		if !bytes.Equal(x, y) {
 			t.Errorf("after %d reversals the restored view is %s, want %s", i+1, y, x)
 		}
+	}
+}
+
+// RuleOf names the rule that an answer is from, and nobody else.
+func TestRuleOf(t *testing.T) {
+	b := newBroker(t)
+	id := b.confirm(t, "acme", retry)
+	bl := b.raise(t, "acme", nil)
+	if ok, err := b.byRule.Answer(t.Context(), bl); !ok || err != nil {
+		t.Fatalf("Answer = %v, %v", ok, err)
+	}
+	rec, _ := b.answered(t, bl)
+	if got := rules.RuleOf(rec.Answer.By); got != id {
+		t.Errorf("RuleOf = %q, want %q", got, id)
+	}
+	if got := rules.RuleOf(ana); got != "" {
+		t.Errorf("RuleOf a person = %q", got)
 	}
 }

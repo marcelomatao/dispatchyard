@@ -77,6 +77,23 @@ func ReversedOf(e eventlog.Event) (Reversed, error) {
 	return *d.Reverses, nil
 }
 
+// GivenBy returns the blocker and the answerer of the answer that e, a
+// RecordedType or ReversedType event, records, which are in clear.
+func GivenBy(e eventlog.Event) (blockerID string, by Answerer, err error) {
+	var d recordedData
+	if e.Type != RecordedType && e.Type != ReversedType || e.SchemaVersion != recordedVersion {
+		return "", Answerer{}, malformedf("event type %q version %d", e.Type, e.SchemaVersion)
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil || d.BlockerID != e.Subject {
+		return "", Answerer{}, malformedf("the data does not decode or names another blocker")
+	}
+	a := Answer{By: Answerer{Name: d.AnsweredBy}}
+	if err := parseToken(d.Signature, &a); err != nil {
+		return "", Answerer{}, err
+	}
+	return d.BlockerID, a.By, nil
+}
+
 // sealedAnswer is what may hold anything the answerer or the agent wrote.
 type sealedAnswer struct {
 	Option string `json:"option,omitempty"`
@@ -113,7 +130,7 @@ func record(ctx context.Context, keys blocker.Sealer, a Answer, reason string, r
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: encode: %w", err)
 	}
-	sealed, err := keys.Encrypt(ctx, a.Customer, plain, binding(typ, a))
+	sealed, err := keys.Encrypt(ctx, a.Customer, a.BlockerID, plain, binding(typ, a))
 	clear(plain)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("answer: seal: %w", err)
@@ -160,7 +177,7 @@ func Open(ctx context.Context, keys blocker.Opener, reader eventlog.CustomerID, 
 	if signed.BlockerID != e.Subject || signed.Customer != e.Customer {
 		return Recorded{}, malformedf("the signature names another blocker or customer")
 	}
-	plain, err := keys.Decrypt(ctx, e.Customer, d.Sealed, binding(e.Type, signed))
+	plain, err := keys.Decrypt(ctx, e.Customer, signed.BlockerID, d.Sealed, binding(e.Type, signed))
 	if err != nil {
 		return Recorded{}, fmt.Errorf("answer: open the answer to %s: %w", e.Subject, err)
 	}

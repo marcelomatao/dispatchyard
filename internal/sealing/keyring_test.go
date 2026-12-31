@@ -35,7 +35,7 @@ func newTestKeyring(t *testing.T) (*Keyring, *MemoryKeyStore) {
 
 func mustEncrypt(t *testing.T, k *Keyring, c eventlog.CustomerID, plaintext, binding string) []byte {
 	t.Helper()
-	sealed, err := k.Encrypt(t.Context(), c, []byte(plaintext), []byte(binding))
+	sealed, err := k.Encrypt(t.Context(), c, "r", []byte(plaintext), []byte(binding))
 	if err != nil {
 		t.Fatalf("encrypt for %s: %v", c, err)
 	}
@@ -57,13 +57,13 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 			if want := 1 + nonceSize + len(tc.plaintext) + tagSize; len(sealed) != want {
 				t.Errorf("sealed is %d bytes, want %d", len(sealed), want)
 			}
-			if sealed[0] != sealedVersion {
-				t.Errorf("version byte is %d, want %d", sealed[0], sealedVersion)
+			if sealed[0] != sealedByRecord {
+				t.Errorf("version byte is %d, want %d", sealed[0], sealedByRecord)
 			}
 			if len(tc.plaintext) >= 4 && bytes.Contains(sealed, []byte(tc.plaintext)) {
 				t.Error("plaintext appears in the sealed bytes")
 			}
-			got, err := k.Decrypt(t.Context(), alice, sealed, []byte(tc.binding))
+			got, err := k.Decrypt(t.Context(), alice, "r", sealed, []byte(tc.binding))
 			if err != nil {
 				t.Fatalf("decrypt: %v", err)
 			}
@@ -105,7 +105,7 @@ func TestFirstEncryptCreatesTheCustomerKeyOnce(t *testing.T) {
 	if !bytes.Equal(wrapped, again) {
 		t.Fatal("the second encryption replaced the customer's key")
 	}
-	if _, err := k.Decrypt(ctx, alice, first, []byte("f")); err != nil {
+	if _, err := k.Decrypt(ctx, alice, "r", first, []byte("f")); err != nil {
 		t.Fatalf("first ciphertext after a second encryption: %v", err)
 	}
 	if _, err := store.Get(ctx, bob); !errors.Is(err, ErrNoKey) {
@@ -119,10 +119,10 @@ func TestDecryptWithTheWrongCustomerFails(t *testing.T) {
 	sealed := mustEncrypt(t, k, alice, "alice's secret", "ev-1/f")
 	mustEncrypt(t, k, bob, "bob's secret", "ev-1/f") // bob has a key of his own
 
-	if _, err := k.Decrypt(ctx, bob, sealed, []byte("ev-1/f")); !errors.Is(err, ErrDecrypt) {
+	if _, err := k.Decrypt(ctx, bob, "r", sealed, []byte("ev-1/f")); !errors.Is(err, ErrDecrypt) {
 		t.Errorf("bob decrypting alice's field: err = %v, want ErrDecrypt", err)
 	}
-	if _, err := k.Decrypt(ctx, "c-carol", sealed, []byte("ev-1/f")); !errors.Is(err, ErrNoKey) {
+	if _, err := k.Decrypt(ctx, "c-carol", "r", sealed, []byte("ev-1/f")); !errors.Is(err, ErrNoKey) {
 		t.Errorf("customer with no key: err = %v, want ErrNoKey", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestDecryptWithAMovedBindingFails(t *testing.T) {
 	sealed := mustEncrypt(t, k, alice, "secret", "ev-1/data.prompt")
 	for _, binding := range []string{"ev-2/data.prompt", "ev-1/data.output", "", "ev-1/data.prompt\x00"} {
 		t.Run(fmt.Sprintf("%q", binding), func(t *testing.T) {
-			_, err := k.Decrypt(context.Background(), alice, sealed, []byte(binding))
+			_, err := k.Decrypt(context.Background(), alice, "r", sealed, []byte(binding))
 			if !errors.Is(err, ErrDecrypt) {
 				t.Fatalf("err = %v, want ErrDecrypt", err)
 			}
@@ -148,16 +148,16 @@ func TestDecryptRejectsTamperedCiphertext(t *testing.T) {
 	for i := range sealed {
 		changed := bytes.Clone(sealed)
 		changed[i] ^= 0x01
-		if _, err := k.Decrypt(ctx, alice, changed, []byte("b")); !errors.Is(err, ErrDecrypt) {
+		if _, err := k.Decrypt(ctx, alice, "r", changed, []byte("b")); !errors.Is(err, ErrDecrypt) {
 			t.Errorf("byte %d flipped (%s): err = %v, want ErrDecrypt", i, part(i, len(sealed)), err)
 		}
 	}
 	for _, n := range []int{0, 1, 1 + nonceSize, 1 + nonceSize + tagSize - 1, len(sealed) - 1} {
-		if _, err := k.Decrypt(ctx, alice, sealed[:n], []byte("b")); !errors.Is(err, ErrDecrypt) {
+		if _, err := k.Decrypt(ctx, alice, "r", sealed[:n], []byte("b")); !errors.Is(err, ErrDecrypt) {
 			t.Errorf("truncated to %d bytes: err = %v, want ErrDecrypt", n, err)
 		}
 	}
-	if _, err := k.Decrypt(ctx, alice, append(bytes.Clone(sealed), 0), []byte("b")); !errors.Is(err, ErrDecrypt) {
+	if _, err := k.Decrypt(ctx, alice, "r", append(bytes.Clone(sealed), 0), []byte("b")); !errors.Is(err, ErrDecrypt) {
 		t.Errorf("extra byte: err = %v, want ErrDecrypt", err)
 	}
 }
@@ -185,10 +185,10 @@ func TestWrappedKeyMovedToAnotherCustomerDoesNotUnwrap(t *testing.T) {
 	if err := store.Put(ctx, bob, wrapped); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Decrypt(ctx, bob, sealed, []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
+	if _, err := k.Decrypt(ctx, bob, "r", sealed, []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
 		t.Errorf("decrypt with alice's key filed under bob: err = %v, want ErrKeyUnwrap", err)
 	}
-	if _, err := k.Encrypt(ctx, bob, []byte("x"), []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
+	if _, err := k.Encrypt(ctx, bob, "r", []byte("x"), []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
 		t.Errorf("encrypt with alice's key filed under bob: err = %v, want ErrKeyUnwrap", err)
 	}
 }
@@ -209,7 +209,7 @@ func TestTamperedWrappedKeyDoesNotUnwrap(t *testing.T) {
 		if err := store.Put(ctx, alice, changed); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := NewKeyring(master, store).Decrypt(ctx, alice, sealed, []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
+		if _, err := NewKeyring(master, store).Decrypt(ctx, alice, "r", sealed, []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
 			t.Errorf("wrapped key byte %d flipped: err = %v, want ErrKeyUnwrap", i, err)
 		}
 	}
@@ -225,10 +225,10 @@ func TestWrongMasterKeyCannotUnwrap(t *testing.T) {
 	}
 
 	other := NewKeyring(testMaster(t), store)
-	if _, err := other.Decrypt(ctx, alice, sealed, []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
+	if _, err := other.Decrypt(ctx, alice, "r", sealed, []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
 		t.Errorf("decrypt: err = %v, want ErrKeyUnwrap", err)
 	}
-	if _, err := other.Encrypt(ctx, alice, []byte("x"), []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
+	if _, err := other.Encrypt(ctx, alice, "r", []byte("x"), []byte("f")); !errors.Is(err, ErrKeyUnwrap) {
 		t.Errorf("encrypt: err = %v, want ErrKeyUnwrap", err)
 	}
 	after, err := store.Get(ctx, alice)
@@ -239,10 +239,10 @@ func TestWrongMasterKeyCannotUnwrap(t *testing.T) {
 
 func TestEncryptRefusesAnEmptyCustomer(t *testing.T) {
 	k, _ := newTestKeyring(t)
-	if _, err := k.Encrypt(context.Background(), "", []byte("x"), nil); !errors.Is(err, ErrNoCustomer) {
+	if _, err := k.Encrypt(context.Background(), "", "r", []byte("x"), nil); !errors.Is(err, ErrNoCustomer) {
 		t.Fatalf("encrypt: err = %v, want ErrNoCustomer", err)
 	}
-	if _, err := k.Decrypt(context.Background(), "", []byte("x"), nil); !errors.Is(err, ErrNoCustomer) {
+	if _, err := k.Decrypt(context.Background(), "", "r", []byte("x"), nil); !errors.Is(err, ErrNoCustomer) {
 		t.Fatalf("decrypt: err = %v, want ErrNoCustomer", err)
 	}
 }
@@ -255,7 +255,7 @@ func TestConcurrentFirstEncryptionsShareOneKey(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
-			sealed[i], errs[i] = k.Encrypt(context.Background(), alice, []byte{byte(i)}, []byte("f"))
+			sealed[i], errs[i] = k.Encrypt(context.Background(), alice, "r", []byte{byte(i)}, []byte("f"))
 		})
 	}
 	wg.Wait()
@@ -263,7 +263,7 @@ func TestConcurrentFirstEncryptionsShareOneKey(t *testing.T) {
 		if errs[i] != nil {
 			t.Fatalf("encryption %d: %v", i, errs[i])
 		}
-		got, err := k.Decrypt(context.Background(), alice, sealed[i], []byte("f"))
+		got, err := k.Decrypt(context.Background(), alice, "r", sealed[i], []byte("f"))
 		if err != nil || !bytes.Equal(got, []byte{byte(i)}) {
 			t.Fatalf("encryption %d does not decrypt with the stored key: %v", i, err)
 		}
@@ -290,7 +290,7 @@ func TestEnsureKeyMakesTheCustomerKeyOnce(t *testing.T) {
 	if err != nil || !bytes.Equal(first, again) {
 		t.Errorf("a second EnsureKey changed the key: %v", err)
 	}
-	if _, err := k.Decrypt(t.Context(), alice, sealed, []byte("b")); err != nil {
+	if _, err := k.Decrypt(t.Context(), alice, "r", sealed, []byte("b")); err != nil {
 		t.Errorf("a field sealed before the second EnsureKey does not open: %v", err)
 	}
 	if err := k.DestroyKey(t.Context(), bob); err != nil {

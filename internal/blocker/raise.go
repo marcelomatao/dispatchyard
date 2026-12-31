@@ -40,12 +40,12 @@ var ErrForbidden = errors.New("blocker: the reader is not of the blocker's custo
 
 // Sealer seals a customer's sensitive fields; *sealing.Keyring is one.
 type Sealer interface {
-	Encrypt(ctx context.Context, customer eventlog.CustomerID, plaintext, binding []byte) ([]byte, error)
+	Encrypt(ctx context.Context, customer eventlog.CustomerID, record string, plaintext, binding []byte) ([]byte, error)
 }
 
 // Opener opens what a Sealer sealed; *sealing.Keyring is one.
 type Opener interface {
-	Decrypt(ctx context.Context, customer eventlog.CustomerID, sealed, binding []byte) ([]byte, error)
+	Decrypt(ctx context.Context, customer eventlog.CustomerID, record string, sealed, binding []byte) ([]byte, error)
 }
 
 // Caller is the checked agent raising a blocker, as the transport knows it.
@@ -117,7 +117,7 @@ func (in *Intake) record(ctx context.Context, b Blocker) (eventlog.Event, error)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("blocker: encode: %w", err)
 	}
-	sealed, err := in.keys.Encrypt(ctx, b.Customer, plain, binding(b.ID))
+	sealed, err := in.keys.Encrypt(ctx, b.Customer, b.ID, plain, binding(b.ID))
 	clear(plain)
 	if err != nil {
 		return eventlog.Event{}, fmt.Errorf("blocker: seal: %w", err)
@@ -156,7 +156,7 @@ func Open(ctx context.Context, keys Opener, reader eventlog.CustomerID, e eventl
 	if err := json.Unmarshal(e.Data, &cf); err != nil || cf.BlockerID != e.Subject {
 		return Blocker{}, fmt.Errorf("%w: the data does not decode or names another blocker", ErrMalformed)
 	}
-	plain, err := keys.Decrypt(ctx, e.Customer, cf.Sealed, binding(cf.BlockerID))
+	plain, err := keys.Decrypt(ctx, e.Customer, cf.BlockerID, cf.Sealed, binding(cf.BlockerID))
 	if err != nil {
 		return Blocker{}, fmt.Errorf("blocker: open %s: %w", cf.BlockerID, err)
 	}

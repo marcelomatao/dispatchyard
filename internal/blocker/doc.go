@@ -25,7 +25,7 @@
 //     piece of evidence's text and source. These are what the agent saw and wrote, and may hold
 //     customer data the mask cannot recognise. They are sealed together, bound
 //     to the blocker's id, so they open only as that blocker's content, and
-//     destroying the customer's key makes them unreadable.
+//     removing the blocker, or its customer, makes them unreadable.
 //   - Clear, for indexing, routing, deadlines and the checks before anyone
 //     sees a blocker: the blocker's id, the customer, the agent, the session
 //     id, the level, the deadline, when it was raised and when each piece of

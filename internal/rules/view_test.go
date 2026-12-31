@@ -8,6 +8,7 @@ import (
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
 	"github.com/marcelomatao/dispatchyard/internal/rules"
+	"github.com/marcelomatao/dispatchyard/internal/sealing"
 )
 
 var now = time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
@@ -32,6 +33,7 @@ func TestView(t *testing.T) {
 		"another rule's id":          {event(rules.ProposedType, `{"rule_id":"rul_2","version":1,"sealed":"AA=="}`)},
 		"an agent's proposal":        {byAgent},
 		"a newer data version":       {newer},
+		"a removal of no record":     {event(sealing.RecordRemovedType, `{}`)},
 		"removed twice":              {v1, event(rules.RemovedType, `{"rule_id":"rul_1"}`), event(rules.RemovedType, `{"rule_id":"rul_1"}`)},
 	} {
 		v := rules.NewView()
@@ -47,7 +49,8 @@ func TestView(t *testing.T) {
 		}
 	}
 	v, back := rules.NewView(), rules.NewView()
-	for _, e := range []eventlog.Event{v1, yes, event(rules.ProposedType, `{"rule_id":"rul_1","version":2,"sealed":"AA=="}`), event("dev.dispatchyard.other", "{}")} {
+	for _, e := range []eventlog.Event{v1, yes, event(rules.ProposedType, `{"rule_id":"rul_1","version":2,"sealed":"AA=="}`), event("dev.dispatchyard.other", "{}"),
+		event(sealing.RecordRemovedType, `{"record":"rul_1"}`), event(sealing.RecordRemovedType, `{"record":"blk_1"}`), event(sealing.KeyDestroyedType, "")} {
 		if err := v.Apply(e); err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +62,7 @@ func TestView(t *testing.T) {
 	if err := back.Restore(snap); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := back.Snapshot(); err != nil || !bytes.Equal(again, snap) {
+	if again, err := back.Snapshot(); err != nil || !bytes.Equal(again, snap) || !bytes.Contains(snap, []byte(`"removed":["blk_1","rul_1"],"destroyed":true`)) {
 		t.Errorf("restored %s, %v; want %s", again, err, snap)
 	}
 }

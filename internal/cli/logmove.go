@@ -47,10 +47,14 @@ type moveFlags struct {
 	dataDir, config string
 	customer        string
 	file, key       string
+	by, record      string // of log remove, as confirm and all are
+	confirm         string
+	all             bool
 }
 
-// moveCommand runs a command of the two, whose flags add adds to fs.
-func moveCommand(name, usage string, args []string, stderr io.Writer, add func(*flag.FlagSet, *moveFlags), run func(moveFlags) error) int {
+// moveCommand runs a command on one broker's log and keys, whose flags add
+// adds to fs and check finds wrong or not.
+func moveCommand(name, usage string, args []string, stderr io.Writer, add func(*flag.FlagSet, *moveFlags), check func(moveFlags) string, run func(moveFlags) error) int {
 	var fl moveFlags
 	fs := flag.NewFlagSet("dispatchyard "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -67,34 +71,36 @@ func moveCommand(name, usage string, args []string, stderr io.Writer, add func(*
 		}
 		return 2
 	}
-	var bad string
+	bad := ""
 	switch {
 	case fs.NArg() > 0:
 		bad = fmt.Sprintf("unexpected argument %q", fs.Arg(0))
 	case (fl.dataDir == "") == (fl.config == ""):
 		bad = "name one broker: --data-dir or --config"
-	case fl.file == "" || fl.key == "":
-		bad = "name both files"
-	case filepath.Clean(fl.file) == filepath.Clean(fl.key):
-		bad = "the log and its key go in two files"
+	default:
+		bad = check(fl)
 	}
 	if bad != "" {
 		printf(stderr, "dispatchyard %s: %s\n\n", name, bad)
 		fs.Usage()
 		return 2
 	}
-	err := run(fl)
-	var wrong usageError
-	switch {
-	case errors.As(err, &wrong):
-		printf(stderr, "dispatchyard %s: %v\n\n", name, err)
-		fs.Usage()
-		return 2
-	case err != nil:
+	if err := run(fl); err != nil {
 		printf(stderr, "dispatchyard %s: %v\n", name, err)
 		return 1
 	}
 	return 0
+}
+
+// twoFiles says what is wrong with the files of an export or an import.
+func twoFiles(fl moveFlags) string {
+	switch {
+	case fl.file == "" || fl.key == "":
+		return "name both files"
+	case filepath.Clean(fl.file) == filepath.Clean(fl.key):
+		return "the log and its key go in two files"
+	}
+	return ""
 }
 
 func runLogExport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -102,7 +108,7 @@ func runLogExport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fs.StringVar(&fl.customer, "customer", "", "the customer `id` (default: the only one in the log)")
 		fs.StringVar(&fl.file, "out", "", "the `file` to write the log to; it must not exist")
 		fs.StringVar(&fl.key, "key-out", "", "the `file` to write the transfer key to; it must not exist")
-	}, func(fl moveFlags) error { return fl.export(ctx, stdout, stderr) })
+	}, twoFiles, func(fl moveFlags) error { return fl.export(ctx, stdout, stderr) })
 }
 
 func runLogImport(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -110,22 +116,27 @@ func runLogImport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fs.StringVar(&fl.file, "in", "", "the `file` that log export wrote the log to")
 		fs.StringVar(&fl.key, "key", "", "the `file` that log export wrote the transfer key to")
 		fs.StringVar(&fl.customer, "customer", "", "the `id` of the customer whose log it is")
-	}, func(fl moveFlags) error {
-		if fl.customer == "" {
-			return usageErrorf("name the customer whose log it is with --customer")
+	}, func(fl moveFlags) string {
+		if bad := twoFiles(fl); bad != "" || fl.customer != "" {
+			return bad
 		}
-		return fl.take(ctx, stdout, stderr)
-	})
+		return "name the customer whose log it is with --customer"
+	}, func(fl moveFlags) error { return fl.take(ctx, stdout, stderr) })
+}
+
+// openOld opens a broker that is there already: opening a local broker's
+// folder would make what is missing.
+func (fl moveFlags) openOld(ctx context.Context, stderr io.Writer) (move.Broker, func(), error) {
+	if fl.dataDir != "" {
+		if _, err := os.Stat(filepath.Join(fl.dataDir, "events.db")); err != nil {
+			return move.Broker{}, nil, fmt.Errorf("open the log: %w", err)
+		}
+	}
+	return fl.open(ctx, stderr)
 }
 
 func (fl moveFlags) export(ctx context.Context, stdout, stderr io.Writer) error {
-	if fl.dataDir != "" {
-		// Opening a local broker's folder makes what is missing.
-		if _, err := os.Stat(filepath.Join(fl.dataDir, "events.db")); err != nil {
-			return fmt.Errorf("open the log: %w", err)
-		}
-	}
-	from, closeBroker, err := fl.open(ctx, stderr)
+	from, closeBroker, err := fl.openOld(ctx, stderr)
 	if err != nil {
 		return err
 	}

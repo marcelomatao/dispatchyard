@@ -209,6 +209,9 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 			continue
 		}
 		b, _, err := j.blockers.Blocker(ctx, c, st.ID)
+		if errors.Is(err, sealing.ErrRecordRemoved) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

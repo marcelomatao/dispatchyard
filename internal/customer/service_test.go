@@ -70,7 +70,7 @@ func TestCreateRecordsTheCustomerWithItsKeyAndLog(t *testing.T) {
 	if len(own) != 1 || own[0].Type != OpenedType || own[0].Subject != "acme" {
 		t.Fatalf("acme's log = %+v, want it opened by one %s", own, OpenedType)
 	}
-	if _, err := f.keys.Decrypt(t.Context(), "acme", []byte("x"), nil); errors.Is(err, sealing.ErrNoKey) {
+	if _, err := f.keys.Decrypt(t.Context(), "acme", "r", []byte("x"), nil); errors.Is(err, sealing.ErrNoKey) {
 		t.Error("acme has no key")
 	}
 
