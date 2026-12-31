@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -167,7 +168,9 @@ func newCapsWorld(t *testing.T, down *atomic.Bool) *capsWorld {
 		}
 	})
 	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(socket); err == nil {
+		// Its file is there a moment before it answers.
+		if conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket); err == nil {
+			_ = conn.Close()
 			break
 		}
 		time.Sleep(20 * time.Millisecond)

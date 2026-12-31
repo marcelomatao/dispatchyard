@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -21,13 +22,14 @@ func runAgent(t *testing.T, a *Agent) {
 			t.Errorf("Run = %v", err)
 		}
 	})
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(a.Socket); err == nil {
-			return
+	// The socket's file is there a moment before the socket answers.
+	eventually(t, "answering on the agent's socket", func() bool {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", a.Socket)
+		if err == nil {
+			_ = conn.Close()
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("the agent's socket never opened")
+		return err == nil
+	})
 }
 
 // eventually waits up to five seconds for ok.
