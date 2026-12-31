@@ -54,17 +54,9 @@ func NewSizes(store eventlog.Store, clock func() time.Time, policy lease.Policy)
 // Name is lease.SizesLoop.
 func (*Sizes) Name() string { return lease.SizesLoop }
 
-var _ Reader = (*Sizes)(nil)
-
 // ReadLog is Reader's.
 func (s *Sizes) ReadLog(ctx context.Context, c eventlog.CustomerID) error {
-	if err := s.leases.Read(ctx, c, func(*lease.View) {}); err != nil {
-		return fmt.Errorf("sizes: read the leases: %w", err)
-	}
-	if err := s.values.Read(ctx, c, func(*learned.View) {}); err != nil {
-		return fmt.Errorf("sizes: read the values: %w", err)
-	}
-	return nil
+	return readLog(ctx, c, s.leases, s.values)
 }
 
 // run is what one run of a step used.

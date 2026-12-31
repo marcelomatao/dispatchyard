@@ -162,7 +162,7 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 		log = slog.New(slog.DiscardHandler)
 	}
 	quotas, judged := a.reportQuotas(ctx, customers, log), a.judge(ctx, customers, log)
-	stopLearning := learning.Start(ctx, []learning.Loop{learning.NewSizes(a.Store, a.Clock, a.Policy)},
+	stopLearning := learning.Start(ctx, []learning.Loop{learning.NewSizes(a.Store, a.Clock, a.Policy), learning.NewPlacement(a.Store, a.Clock)},
 		learning.Options{Customers: customers, Logger: log})
 	go func() {
 		defer close(done)

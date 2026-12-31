@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learned"
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 )
 
 const (
@@ -39,6 +41,21 @@ type Reader interface {
 	Loop
 	// ReadLog reads customer c's log up to its end.
 	ReadLog(ctx context.Context, c eventlog.CustomerID) error
+}
+
+// Every loop reads its log before its batch.
+var _ = []Reader{(*Sizes)(nil), (*Placement)(nil)}
+
+// readLog reads customer c's log up to its end into the views of leases and
+// values.
+func readLog(ctx context.Context, c eventlog.CustomerID, leases *lease.Service, values *learned.Service) error {
+	if err := leases.Read(ctx, c, func(*lease.View) {}); err != nil {
+		return fmt.Errorf("learning: read the leases: %w", err)
+	}
+	if err := values.Read(ctx, c, func(*learned.View) {}); err != nil {
+		return fmt.Errorf("learning: read the values: %w", err)
+	}
+	return nil
 }
 
 // Options configure Start.

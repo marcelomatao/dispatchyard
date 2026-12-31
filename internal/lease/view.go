@@ -63,6 +63,9 @@ type Lease struct {
 	// runner's outcome took the place of its agent's, it is that one's time.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
+	// EndSeenAt is when its machine's node agent or its runner first said
+	// that its step had ended: zero while only its agent did.
+	EndSeenAt time.Time `json:"end_seen_at,omitzero"`
 	// Outcome is Succeeded or Failed, once known, and OutcomeBy the actor
 	// who said so.
 	Outcome   string `json:"outcome,omitempty"`
@@ -210,6 +213,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		l.Peak, l.PeakWithoutCaches = &d.PeakMemoryBytes, d.WithoutCaches
 		l.ended(e.Time)
+		l.endSeen(e.Time)
 	case TypeOutcome:
 		var d outcomeData
 		if err := decode(e, &d); err != nil {
@@ -224,6 +228,9 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		l.Outcome, l.OutcomeBy = d.Outcome, e.Actor
 		l.ended(e.Time)
+		if strings.HasPrefix(e.Actor, runnerActor) {
+			l.endSeen(e.Time)
+		}
 	case TypePlaced:
 		var d placedData
 		if err := decode(e, &d); err != nil {
@@ -263,6 +270,14 @@ func (v *View) Apply(e eventlog.Event) error {
 func (l *Lease) ended(at time.Time) {
 	if l.EndedAt.IsZero() && !l.StartedAt.IsZero() {
 		l.EndedAt = at
+	}
+}
+
+// endSeen notes when l's step ended, by the first event of its node agent or
+// its runner that says so.
+func (l *Lease) endSeen(at time.Time) {
+	if l.EndSeenAt.IsZero() && !l.StartedAt.IsZero() {
+		l.EndSeenAt = at
 	}
 }
 

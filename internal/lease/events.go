@@ -72,9 +72,6 @@ const (
 	Failed    = "failed"
 )
 
-// runnerActor begins the actor of what a runner records.
-const runnerActor = "runner:"
-
 // The reasons a lease is released.
 const (
 	ReasonReleased = "released"
@@ -93,6 +90,9 @@ const (
 	source = "/leases"
 	// brokerActor is the actor of the moves the broker makes by itself.
 	brokerActor = "broker"
+	// runnerActor is what the actor of a runner's events starts with; its
+	// name follows.
+	runnerActor = "runner:"
 )
 
 // Step is the step a lease is for.
