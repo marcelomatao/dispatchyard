@@ -29,6 +29,10 @@ const (
 	secretKey = "oidc_client_secret" //nolint:gosec // the name of a setting, not a credential
 )
 
+// commandEnv are the variables that the command line reads to find a
+// broker: a person may have them set where they start one.
+var commandEnv = []string{envPrefix + "HOME", envPrefix + "SOCKET"}
+
 // Load reads the settings from the JSON file at path, if path is not empty,
 // then lets each DISPATCHYARD_<NAME> variable in environ (as os.Environ
 // returns it) replace the file's value, an empty variable included. It then
@@ -128,6 +132,9 @@ func (s *Settings) applyEnv(environ []string) error {
 			continue
 		}
 		f, ok := byEnv[name]
+		if !ok && slices.Contains(commandEnv, name) {
+			continue
+		}
 		if !ok {
 			// Only the name: the value may be a secret.
 			p.invalidf("unknown environment variable %s; the variables are %s",

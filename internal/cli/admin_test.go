@@ -343,6 +343,70 @@ func TestAdminUsageErrors(t *testing.T) {
 	}
 }
 
+// A call goes to the broker a flag names, else to the environment's, else
+// to the one signed in to, else to the one in the usual folder.
+func TestDialPicksTheBroker(t *testing.T) {
+	user, other := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(user, ".config"))
+	usual, named := home(filepath.Join(user, ".dispatchyard")).adminSocket(), home(other).adminSocket()
+	for _, path := range []string{usual, named} { // that a file is there is all dial looks at
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name                       string
+		flags                      connFlags
+		envSocket, envHome, signIn string
+		want                       string // the target, or what the error says
+	}{
+		{name: "nothing named", want: "unix:" + usual},
+		{name: "signed in", signIn: "https://dy.example.test", want: "dy.example.test:443"},
+		{name: "a folder, and signed in", envHome: other, signIn: "https://dy.example.test", want: "unix:" + named},
+		{name: "a folder and a socket", envHome: other, envSocket: usual, signIn: "https://dy.example.test", want: "unix:" + usual},
+		{name: "a socket's flag", flags: connFlags{socket: usual}, envHome: other, envSocket: named, want: "unix:" + usual},
+		{
+			name: "a broker's flag", flags: connFlags{broker: "https://two.example.test"}, envHome: other, envSocket: named,
+			signIn: "https://dy.example.test", want: "two.example.test:443",
+		},
+		{name: "a folder with no broker", envHome: user, signIn: "https://dy.example.test", want: "no broker runs from " + user},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(socketEnv, tc.envSocket)
+			t.Setenv(homeEnv, tc.envHome)
+			path, err := tokenPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+			if tc.signIn != "" {
+				tok := testToken()
+				tok.Broker, tok.Expiry = tc.signIn, time.Now().Add(time.Hour)
+				if err := saveToken(path, tok); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got string
+			conn, err := tc.flags.dial(t.Context())
+			if err != nil {
+				got = err.Error()
+			} else {
+				got = conn.conn.Target()
+				conn.close()
+			}
+			if got != tc.want && (err == nil || !strings.Contains(got, tc.want)) {
+				t.Errorf("dial() goes to %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // Over https a call carries the stored ID token as its bearer token, over
 // TLS 1.3 to the broker login named or --broker names.
 func TestDialBrokerSendsTheToken(t *testing.T) {

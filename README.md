@@ -33,10 +33,14 @@ What exists today:
 
 Still to come: rules that answer routine blockers, and learning.
 
+## Try it
+
 ```bash
 go build ./cmd/dispatchyard
-./dispatchyard version
+./dispatchyard up
 ```
+
+`up` sets up a broker for you in `~/.dispatchyard`, runs it, and says how to connect an agent. [Start on your own computer](docs/local.md) has the rest.
 
 To work on the code, read [AGENTS.md](AGENTS.md) and run `make hooks` once per clone.
 
@@ -60,7 +64,7 @@ There is no seed data yet: nothing in the code reads stored data so far.
 
 ## Releases
 
-No version has been released yet. Once one is, each version tag publishes archives for Linux and macOS on amd64 and arm64, an SPDX
+No version has been released yet. Once one is, each version tag publishes archives for Linux and macOS on amd64 and arm64, Debian, RPM and Arch packages, an SPDX
 components list (SBOM) per archive, the admin API's OpenAPI file, and a multi-arch image
 at `ghcr.io/marcelomatao/dispatchyard`. `checksums.txt` lists every file and is signed
 with [Sigstore](https://www.sigstore.dev/) by the release workflow; the image is signed

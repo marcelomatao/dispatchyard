@@ -45,10 +45,11 @@ type connFlags struct {
 func addConnFlags(fs *flag.FlagSet, withCustomer bool) *connFlags {
 	c := new(connFlags)
 	fs.StringVar(&c.socket, "socket", "",
-		"`path` of a local broker's admin socket (default $"+socketEnv+")")
+		"`path` of a local broker's admin socket (default $"+socketEnv+", then the one that dispatchyard up runs from $"+homeEnv+
+			", then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)")
 	fs.StringVar(&c.broker, "broker", "",
 		"a cluster broker's https `URL`, called with the sign-in of dispatchyard login "+
-			"(default: the broker login was given)")
+			"(default, when neither variable of --socket is set: the broker login was given)")
 	fs.BoolVar(&c.json, "json", false, "print the admin API's JSON instead of text")
 	if withCustomer {
 		fs.StringVar(&c.customer, "customer", "",
@@ -57,7 +58,10 @@ func addConnFlags(fs *flag.FlagSet, withCustomer bool) *connFlags {
 	return c
 }
 
-// dial connects to the broker the flags name.
+// dial connects to the broker the flags name, or else the first of: the
+// socket $DISPATCHYARD_SOCKET names, the broker of the folder
+// $DISPATCHYARD_HOME names, the one dispatchyard login was given, and the
+// one that dispatchyard up runs from its usual folder.
 func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 	switch {
 	case c.socket != "" && c.broker != "":
@@ -70,11 +74,23 @@ func (c *connFlags) dial(ctx context.Context) (*adminConn, error) {
 	opts := dialOptions{socket: c.socket, broker: c.broker, now: time.Now}
 	if opts.socket == "" && opts.broker == "" {
 		opts.socket = os.Getenv(socketEnv)
+		if dir := os.Getenv(homeEnv); opts.socket == "" && dir != "" {
+			path, ok := upSocket(home.adminSocket)
+			if !ok {
+				return nil, fmt.Errorf("no broker runs from %s, which $%s names: start it with dispatchyard up, or unset the variable", dir, homeEnv)
+			}
+			opts.socket = path
+		}
 	}
 	if opts.socket == "" {
 		var err error
 		if opts.tokenPath, err = tokenPath(); err != nil {
 			return nil, err
+		}
+		if _, err := os.Stat(opts.tokenPath); opts.broker == "" && errors.Is(err, os.ErrNotExist) {
+			if path, ok := upSocket(home.adminSocket); ok {
+				opts.socket = path
+			}
 		}
 	}
 	return dialAdmin(ctx, opts)
@@ -142,7 +158,7 @@ func dialAdmin(ctx context.Context, opts dialOptions) (*adminConn, error) {
 	tok, err := loadToken(opts.tokenPath)
 	switch {
 	case errors.Is(err, errNotSignedIn) && opts.broker == "":
-		return nil, fmt.Errorf("no broker to call: give --socket, or set $%s, for a local broker; "+
+		return nil, fmt.Errorf("no broker to call: start one with dispatchyard up, or give --socket, or set $%s, for another local broker; "+
 			"for a cluster's, sign in with dispatchyard login --broker URL", socketEnv)
 	case err != nil:
 		return nil, err

@@ -203,11 +203,15 @@ func TestE2ECLIAnswer(t *testing.T) {
 	}
 }
 
-// callTool calls one MCP tool through a new `dispatchyard mcp` on sock
-// and decodes its structured result into out.
+// callTool calls one MCP tool through a new `dispatchyard mcp` on sock,
+// or on the broker of dispatchyard up when sock is empty, and decodes its structured result into out.
 func callTool(ctx context.Context, t *testing.T, sock, name string, args map[string]any, out any) {
 	t.Helper()
-	agent := exec.CommandContext(ctx, binary, "mcp", "--socket", sock)
+	command := []string{"mcp"}
+	if sock != "" {
+		command = append(command, "--socket", sock)
+	}
+	agent := exec.CommandContext(ctx, binary, command...)
 	stdin, err := agent.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
