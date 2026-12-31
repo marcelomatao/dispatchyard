@@ -1,0 +1,10 @@
+{
+  "name": "a2a",
+  "kind": "agent_protocol",
+  "version": "0.1.0",
+  "needs": [
+    {"name": "agents", "kind": "setting", "why": "the A2A agents to speak for, each as customer/NAME=ADDRESS, separated by spaces, such as acme/planner=https://planner.example.com/a2a, or jsonrpc+https://... for one that speaks JSON-RPC"},
+    {"name": "tokens", "kind": "secret", "optional": true, "why": "the bearer token of each agent that asks for one, as customer/NAME=TOKEN, one on a line"},
+    {"name": "servers", "kind": "network", "why": "the hosts and ports of the agents, such as planner.example.com:443"}
+  ]
+}

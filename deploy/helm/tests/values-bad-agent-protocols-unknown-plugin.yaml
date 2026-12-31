@@ -1,0 +1,4 @@
+# expect: plugins.agentProtocols gives acme/planner to "a2a", which is not a plugin
+plugins:
+  agentProtocols:
+    acme/planner: a2a

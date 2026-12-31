@@ -238,8 +238,9 @@ go test ./...
 | `runner` | `contract.Runner` and `contract.RunnerUnconfigured`; `contract.SignedOnly` and `contract.SignedOnce` when it checks signed steps | `runner/v1` |
 | `model_account` | `contract.ModelAccount` | `modelaccount/v1` |
 | `policy` | `contract.Policy` | `policy/v1` |
+| `agent_protocol` | `contract.AgentProtocol` | `agentprotocol/v1` |
 
-The kinds `identity` and `agent_protocol` have no service yet.
+The kind `identity` has no service yet.
 
 A runner that takes `step_keys` refuses with `PERMISSION_DENIED` a step that no key of its customer signed,
 for that lease, that machine and that command: see [Signed steps](runners.md#signed-steps).

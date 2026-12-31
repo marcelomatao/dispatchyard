@@ -266,6 +266,7 @@ func TestEveryPluginIsReleased(t *testing.T) {
 		"dispatchyard-slack": "slack", "dispatchyard-openbao": "openbao",
 		"dispatchyard-model-accounts": "modelaccount",
 		"dispatchyard-ssh-runner":     "sshrunner", "dispatchyard-kubernetes-runner": "kuberunner",
+		"dispatchyard-a2a": "a2a",
 	}
 	dirs, err := os.ReadDir("../cmd")
 	if err != nil {
