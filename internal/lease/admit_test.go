@@ -1,6 +1,7 @@
 package lease
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -11,10 +12,13 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
-func machineReport(t *testing.T, name string, memFree, memTotal, diskFree, diskTotal uint64, at time.Time) eventlog.Event {
+func machineReport(t *testing.T, name string, memFree, memTotal, diskFree, diskTotal uint64, at time.Time,
+	steps ...resource.StepUse,
+) eventlog.Event {
 	t.Helper()
 	e, err := resource.MachineReported(acme, "node:"+name, resource.Machine{
 		Name: name, Memory: resource.Amount{Total: memTotal, Free: memFree}, Disk: resource.Amount{Total: diskTotal, Free: diskFree},
+		Steps: steps,
 	}, at)
 	if err != nil {
 		t.Fatal(err)
@@ -147,9 +151,92 @@ func TestAdmitCountsTheRoomOfGrantsTheReportCannotShow(t *testing.T) {
 	for _, id := range []string{"l1", "l2", "l3"} {
 		applyAll(t, v, []eventlog.Event{moveEvent(id, Running, t0.Add(time.Minute))})
 	}
-	applyAll(t, v, []eventlog.Event{machineReport(t, "builder-1", 20*gib, 100*gib, 100*gib, 200*gib, t0.Add(time.Hour))})
+	applyAll(t, v, []eventlog.Event{machineReport(t, "builder-1", 20*gib, 100*gib, 100*gib, 200*gib, t0.Add(time.Hour),
+		resource.StepUse{LeaseID: "l1", MemoryBytes: 4 * gib}, resource.StepUse{LeaseID: "l2", MemoryBytes: 4 * gib},
+		resource.StepUse{LeaseID: "l3", MemoryBytes: 4 * gib})})
 	if got := v.admit(leaseOf("new", "other", "test", Amounts{}), time.Time{}); got.machine != "builder-1" {
 		t.Errorf("admit = %+v, want builder-1, whose report now holds the running steps", got)
+	}
+}
+
+// Running steps keep the room they were given until they end, however
+// little of it they use when the machine reports.
+func TestAdmitKeepsTheUnusedRoomOfRunningSteps(t *testing.T) {
+	v := NewView()
+	at := t0
+	total, free := uint64(32*gib), uint64(20*gib)
+	report := func() {
+		applyAll(t, v, []eventlog.Event{machineReport(t, "builder-1", free, total, 100*gib, 200*gib, at)})
+	}
+	report()
+	size := v.policy.size("render", Amounts{}).MemoryBytes
+	given := uint64(0)
+	for i := range 12 {
+		id := fmt.Sprintf("l%d", i)
+		if v.admit(leaseOf(id, fmt.Sprintf("agent-%d", i), "render", Amounts{}), at).machine == "" {
+			break
+		}
+		given += size
+		// Not path(): it records every lease as a test step, half this size.
+		step := testStep()
+		step.Kind = "render"
+		applyAll(t, v, []eventlog.Event{
+			requested(buildBot(), id, step, Amounts{}, "", t0),
+			moveEvent(id, Granted, t0.Add(time.Second)),
+			moveEvent(id, Running, t0.Add(time.Minute)),
+		})
+		at = t0.Add(time.Hour + time.Duration(i)*time.Second)
+		free -= gib / 4 // the step has used 0.25 GiB so far, on its way to its size
+		report()
+	}
+	if given > 20*gib {
+		t.Errorf("admitted steps sized %d GiB in all on a machine with 20 GiB free", given/gib)
+	}
+}
+
+// What a machine has free is less the room its leases' steps do not use
+// yet: each step's size but its measured use, and the whole size of one
+// that was not measured, until the lease is released.
+func TestFreeKeepsWhatStepsDoNotUseYet(t *testing.T) {
+	const mem, disk = 40 * gib, 100 * gib
+	size := DefaultPolicy().Floors["test"]
+	measured := func(id string, n uint64) resource.StepUse { return resource.StepUse{LeaseID: id, MemoryBytes: n} }
+	tests := []struct {
+		name  string
+		moves map[string]State
+		steps []resource.StepUse
+		kept  uint64 // memory reserved
+		disks uint64 // leases whose disk is reserved
+	}{
+		{name: "no lease"},
+		{name: "granted", moves: map[string]State{"l1": Granted}, kept: size.MemoryBytes, disks: 1},
+		{name: "running, not measured", moves: map[string]State{"l1": Running}, kept: size.MemoryBytes, disks: 1},
+		{name: "running, part used", moves: map[string]State{"l1": Running}, steps: []resource.StepUse{measured("l1", gib)},
+			kept: size.MemoryBytes - gib, disks: 1},
+		{name: "running, all used", moves: map[string]State{"l1": Running},
+			steps: []resource.StepUse{measured("l1", size.MemoryBytes)}, disks: 1},
+		{name: "running, past its size", moves: map[string]State{"l1": Running},
+			steps: []resource.StepUse{measured("l1", 3*size.MemoryBytes)}, disks: 1},
+		{name: "taken back, still running", moves: map[string]State{"l1": TakenBack},
+			steps: []resource.StepUse{measured("l1", gib)}, kept: size.MemoryBytes - gib, disks: 1},
+		{name: "released, still measured", moves: map[string]State{"l1": Released}, steps: []resource.StepUse{measured("l1", gib)}},
+		{name: "two steps", moves: map[string]State{"l1": Running, "l2": Running},
+			steps: []resource.StepUse{measured("l1", gib)}, kept: 2*size.MemoryBytes - gib, disks: 2},
+		{name: "a use of no lease here", steps: []resource.StepUse{measured("other", gib)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := NewView()
+			for id, s := range tt.moves {
+				applyAll(t, v, path(id, s))
+			}
+			applyAll(t, v, []eventlog.Event{machineReport(t, "builder-1", mem, 64*gib, disk, 200*gib, t0.Add(time.Hour), tt.steps...)})
+			m, _ := v.resources.Machine("builder-1")
+			gotMem, gotDisk := v.free(m)
+			if gotMem != mem-tt.kept || gotDisk != disk-tt.disks*size.DiskBytes {
+				t.Errorf("free = %d, %d; want %d, %d", gotMem, gotDisk, mem-tt.kept, disk-tt.disks*size.DiskBytes)
+			}
+		})
 	}
 }
 
