@@ -25,6 +25,9 @@ type Policy struct {
 	// steps of their kind ran fast and clean, among those with room; every
 	// other kind goes where the most memory is left.
 	LearnedPlacement []string
+	// LearnedQuota holds back the model calls that their owner marked as
+	// able to wait, for quota that its learned use says will go unused.
+	LearnedQuota bool
 	// EstimateTimes is how many times its kind's floor a step's own
 	// estimate of memory or disk may be; a larger estimate is refused. It
 	// bounds what an agent can claim for itself.
@@ -40,7 +43,8 @@ type Policy struct {
 	PerAgent, PerCustomer int
 	// QueuedPerAgent and QueuedPerCustomer are how many leases may wait
 	// in the queue at once for one agent and for one customer; a request
-	// that would queue past either is refused.
+	// that would queue past either is refused. The calls that LearnedQuota
+	// may hold back are counted by themselves, up to as many again.
 	QueuedPerAgent, QueuedPerCustomer int
 	// StaleAfter is how old a machine's last report may be for admission
 	// to grant on it: an older one may be from an agent that stopped.
