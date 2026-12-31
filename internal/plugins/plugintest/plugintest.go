@@ -31,6 +31,9 @@ func Install(t *testing.T, pkg, name string, manifest []byte, grants map[string]
 	t.Helper()
 	program := filepath.Join(t.TempDir(), name)
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, pkg) //nolint:gosec // into the test's own folder
+	// As the release builds it. With cgo each thread takes 8 MiB, and many
+	// threads then take a call's process over its limit.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build %s: %v\n%s", pkg, err, out)
 	}
