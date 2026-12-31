@@ -29,6 +29,10 @@ const (
 	// RemovedType ends the rule, whatever is in force or waits:
 	// {"rule_id"}.
 	RemovedType = "dev.dispatchyard.rule.removed"
+	// RolledBackType puts the version that was in force before back in
+	// force, in place of the one that is or was dropped: {"rule_id",
+	// "version"}.
+	RolledBackType = "dev.dispatchyard.rule.rolled-back"
 )
 
 const (
@@ -43,7 +47,7 @@ const (
 // does not wait.
 var ErrMalformed = errors.New("rules: malformed event")
 
-// eventData is the data of all four types; each uses its own fields.
+// eventData is the data of all five types; each uses its own fields.
 type eventData struct {
 	ID      string `json:"rule_id"`
 	Version int    `json:"version,omitempty"`

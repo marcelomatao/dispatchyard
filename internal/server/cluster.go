@@ -155,7 +155,7 @@ func RunCluster(ctx context.Context, cfg ClusterConfig) error {
 		defer cancel()
 		return errors.Join(machines.stop(stopCtx), stopAdmin())
 	}
-	board := boardOf(backend, cfg.Sessions.Store, log)
+	board := boardOf(backend, cfg.Sessions.Store, cfg.Sessions.Keys, log)
 	if machines.joins != nil {
 		board.Joins = machines.joins
 	}

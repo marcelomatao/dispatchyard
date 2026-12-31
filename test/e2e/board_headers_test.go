@@ -67,6 +67,8 @@ func TestE2EBoardHardening(t *testing.T) {
 			{method: http.MethodGet, path: "/board/agents" + q, status: http.StatusOK},
 			{method: http.MethodGet, path: "/board/events" + q, status: http.StatusOK},
 			{method: http.MethodGet, path: "/board/measures" + q, status: http.StatusOK},
+			{method: http.MethodGet, path: "/board/rules" + q, status: http.StatusOK},
+			{method: http.MethodGet, path: "/board/notes" + q, status: http.StatusOK},
 			{method: http.MethodGet, path: "/board/live" + q + "&view=nothing", status: http.StatusBadRequest},
 			{method: http.MethodGet, path: "/board/live" + q + "&view=agents", status: http.StatusOK},
 			{method: http.MethodGet, path: "/events/v1", status: http.StatusUnauthorized},

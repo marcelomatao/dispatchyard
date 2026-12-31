@@ -141,6 +141,7 @@ func testRoles(t *testing.T) role.Mapping {
 	t.Helper()
 	m, err := role.NewMapping([]role.Grant{
 		{Group: "dy-viewers", Roles: []role.Role{role.Viewer}},
+		{Group: "dy-level-a", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelA},
 		{Group: "dy-operators", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelC},
 		{Group: "dy-leads", Roles: []role.Role{role.Operator}, MaxLevel: role.LevelD},
 		{Group: "dy-admins", Roles: []role.Role{role.Admin}},
