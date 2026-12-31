@@ -15,8 +15,9 @@ import (
 // ReportPath is the route a node agent reports its machine's room on.
 const ReportPath = "/machines/v1/report"
 
-// maxReport bounds a report: a machine has a few cards at most.
-const maxReport = 16 << 10
+// maxReport bounds a report: a machine has a few cards at most, and
+// resource.MaxSteps steps.
+const maxReport = 64 << 10
 
 // Report is a machine's room as its node agent measured it. The machine it
 // is about is the one its certificate names, never the body.
@@ -25,6 +26,9 @@ type Report struct {
 	Disk   resource.Amount `json:"disk"`
 	CPU    resource.Amount `json:"cpu_millis"`
 	GPUs   []resource.GPU  `json:"gpus"`
+	// Steps is the memory of the leased steps the agent holds. Brokers
+	// older than it refuse a report that has it.
+	Steps []resource.StepUse `json:"steps,omitempty"`
 }
 
 // Reporter is what the route uses of *resource.Service.
@@ -54,7 +58,7 @@ func ReportHandler(ca *machine.CA, clock func() time.Time, to Reporter) http.Han
 			return
 		}
 		err := to.ReportMachine(r.Context(), c, "machine:"+name, resource.Machine{
-			Name: name, Memory: in.Memory, Disk: in.Disk, CPU: in.CPU, GPUs: in.GPUs,
+			Name: name, Memory: in.Memory, Disk: in.Disk, CPU: in.CPU, GPUs: in.GPUs, Steps: in.Steps,
 		})
 		switch {
 		case errors.Is(err, resource.ErrInvalid):

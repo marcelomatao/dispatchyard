@@ -107,17 +107,22 @@ func (v *View) admitStep(size Amounts, now time.Time) decision {
 }
 
 // free is the memory and disk machine m has free for a new step: what it
-// last reported, less the size of each lease on it whose use the report
-// cannot hold yet, because its step had not started, or was granted after
-// the report.
+// last reported, less the room of each lease on it that its step does not
+// use yet, until the lease is released. A step's memory use is the one in
+// the report; a step the report does not measure keeps its whole size. No
+// report measures a step's disk, so its whole size of disk is kept too.
 func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
 	mem, disk = m.Memory.Free, m.Disk.Free
+	used := make(map[string]uint64, len(m.Steps))
+	for _, s := range m.Steps {
+		used[s.LeaseID] = s.MemoryBytes
+	}
 	for _, l := range v.leases {
-		if l.Machine != m.Name || !l.State.HoldsRoom() || (l.State != Granted && !l.GrantedAt.After(m.ReportedAt)) {
+		if l.Machine != m.Name || !l.State.HoldsRoom() {
 			continue
 		}
 		s := v.policy.size(l.Step.Kind, l.Estimate)
-		mem -= min(mem, s.MemoryBytes)
+		mem -= min(mem, s.MemoryBytes-min(s.MemoryBytes, used[l.ID]))
 		disk -= min(disk, s.DiskBytes)
 	}
 	return mem, disk

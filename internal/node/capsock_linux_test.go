@@ -77,6 +77,12 @@ func (h *heldLeases) Measured(_ context.Context, _ eventlog.CustomerID, _, _ str
 // while down is set, as if out of reach.
 func joinedAgent(t *testing.T, leases Leases, down *atomic.Bool) *Agent {
 	t.Helper()
+	return joinedAgentTo(t, leases, down, &recorder{})
+}
+
+// joinedAgentTo is joinedAgent, with the machine's reports going to rec.
+func joinedAgentTo(t *testing.T, leases Leases, down *atomic.Bool, rec *recorder) *Agent {
+	t.Helper()
 	ca := newCA(t, td)
 	joins, err := join.NewService(memory.New(), join.Options{CA: ca})
 	if err != nil {
@@ -85,7 +91,7 @@ func joinedAgent(t *testing.T, leases Leases, down *atomic.Bool) *Agent {
 	mux := http.NewServeMux()
 	mux.Handle(join.JoinPath, joins.Handler())
 	mux.Handle(join.RenewPath, joins.Handler())
-	mux.Handle(ReportPath, ReportHandler(ca, nil, &recorder{}))
+	mux.Handle(ReportPath, ReportHandler(ca, nil, rec))
 	mux.Handle(StartPath, LeasesHandler(ca, nil, leases))
 	mux.Handle(PeakPath, LeasesHandler(ca, nil, leases))
 	if pods, ok := leases.(PodLeases); ok {

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,17 @@ type podHolder struct {
 	held map[string]*heldPod
 	// refused are the listed leases whose pods run no step, each logged once.
 	refused map[string]bool
+	// dirs are the held pods' cgroups, by lease, as of the last pass, for
+	// the agent's report, which runs beside it.
+	dirs atomic.Pointer[map[string]string]
+}
+
+// heldDirs are the held pods' cgroups, by lease.
+func (p *podHolder) heldDirs() map[string]string {
+	if d := p.dirs.Load(); d != nil {
+		return *d
+	}
+	return nil
 }
 
 type heldPod struct {
@@ -178,6 +190,11 @@ func (p *podHolder) hold(ctx context.Context) {
 		}
 		delete(p.held, id)
 	}
+	dirs := make(map[string]string, len(p.held))
+	for id, h := range p.held {
+		dirs[id] = h.dir
+	}
+	p.dirs.Store(&dirs)
 	p.pending.flush(ctx, p.agent.sendPeak)
 }
 
