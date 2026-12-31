@@ -53,6 +53,9 @@ type Policy struct {
 	QueuedPerAgent, QueuedPerCustomer int
 	// Customers are the customers whose limits differ from the four above.
 	Customers map[eventlog.CustomerID]Limits
+	// Queues are the queues of other schedulers that steps go to in place of
+	// a machine, by name.
+	Queues map[string]Queue
 	// OnlyMachine, when set, is the one machine that steps go to, whatever
 	// others have reported: a computer's own, whose name may have changed.
 	OnlyMachine string
@@ -122,6 +125,11 @@ func (p Policy) Check() error {
 		l := p.limits(c)
 		if err := l.check(); err != nil {
 			return fmt.Errorf("%w, for customer %s", err, c)
+		}
+	}
+	for name, q := range p.Queues {
+		if err := q.check(name); err != nil {
+			return err
 		}
 	}
 	if p.StaleAfter < time.Second {

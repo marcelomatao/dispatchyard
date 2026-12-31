@@ -43,6 +43,13 @@ func TestLoadLeasePolicyOfACustomer(t *testing.T) {
 	}
 }
 
+func TestLoadLeasePolicyWithAQueue(t *testing.T) {
+	p, err := LoadLeasePolicy(writeFile(t, `{"queues": {"builders": {"kinds": ["build", "test"], "customers": ["acme"]}}}`))
+	if q := p.Queues["builders"]; err != nil || len(q.Kinds) != 2 || len(q.Customers) != 1 || q.Customers[0] != "acme" {
+		t.Errorf("the queues = %+v, %v", p.Queues, err)
+	}
+}
+
 func TestLoadLeasePolicyRefuses(t *testing.T) {
 	for name, file := range map[string]string{
 		"not JSON":                     `{`,
@@ -67,6 +74,10 @@ func TestLoadLeasePolicyRefuses(t *testing.T) {
 		"a customer with no leases":    `{"customers": {"acme": {"leases_per_customer": 0}}}`,
 		"a customer's smaller limit":   `{"customers": {"acme": {"leases_per_agent": 64}}}`,
 		"a customer's unknown key":     `{"customers": {"acme": {"leases": 2}}}`,
+		"a queue of no kind":           `{"queues": {"builders": {}}}`,
+		"a queue of model calls":       `{"queues": {"builders": {"kinds": ["model_call"]}}}`,
+		"a queue of no customer's":     `{"queues": {"builders": {"kinds": ["build"], "customers": ["A B"]}}}`,
+		"a queue's unknown key":        `{"queues": {"builders": {"kinds": ["build"], "size": 2}}}`,
 		"a customer that is no id":     `{"customers": {"Acme Inc": {"leases_per_agent": 2}}}`,
 	} {
 		if _, err := LoadLeasePolicy(writeFile(t, file)); !errors.Is(err, ErrInvalid) {

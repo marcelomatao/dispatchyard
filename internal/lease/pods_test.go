@@ -24,28 +24,30 @@ func TestPlacedRecordsARunningLeasesPod(t *testing.T) {
 	if _, err := svc.Grant(t.Context(), acme, l.ID, "node-1", ""); err != nil && !errors.Is(err, ErrMove) {
 		t.Fatal(err)
 	}
-	if err := svc.Placed(t.Context(), acme, "kubernetes", "node-1", l.ID, testPod); !errors.Is(err, ErrMove) {
+	if err := svc.Placed(t.Context(), acme, "kubernetes", "node-1", l.ID, Pod{UID: testPod}); !errors.Is(err, ErrMove) {
 		t.Errorf("a lease not running: %v, want ErrMove", err)
 	}
 	if _, _, err := svc.StartOnRunner(t.Context(), h, "kubernetes", "node-1", l.ID); err != nil {
 		t.Fatal(err)
 	}
 	for what, c := range map[string]struct {
-		machine, pod string
-		want         error
+		machine string
+		pod     Pod
+		want    error
 	}{
-		"another machine":  {"node-2", testPod, ErrNoLease},
-		"no pod uid":       {"node-1", "../../etc", ErrInvalid},
-		"an upper-case id": {"node-1", "3F6C1A2B-9D4E-4F5A-8B7C-0D1E2F3A4B5C", ErrInvalid},
+		"another machine":  {"node-2", Pod{UID: testPod}, ErrNoLease},
+		"no pod uid":       {"node-1", Pod{UID: "../../etc"}, ErrInvalid},
+		"an upper-case id": {"node-1", Pod{UID: "3F6C1A2B-9D4E-4F5A-8B7C-0D1E2F3A4B5C"}, ErrInvalid},
+		"no node's name":   {"node-1", Pod{UID: testPod, Node: "../node"}, ErrInvalid},
 	} {
 		if err := svc.Placed(t.Context(), acme, "kubernetes", c.machine, l.ID, c.pod); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", what, err, c.want)
 		}
 	}
-	if err := svc.Placed(t.Context(), acme, "kubernetes", "node-1", l.ID, testPod); err != nil {
+	if err := svc.Placed(t.Context(), acme, "kubernetes", "node-1", l.ID, Pod{UID: testPod}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Placed(t.Context(), acme, "kubernetes", "node-1", l.ID, testPod); !errors.Is(err, ErrMove) {
+	if err := svc.Placed(t.Context(), acme, "kubernetes", "node-1", l.ID, Pod{UID: testPod}); !errors.Is(err, ErrMove) {
 		t.Errorf("placed twice: %v, want ErrMove", err)
 	}
 	got, err := svc.PodsOn(t.Context(), acme, "node-1")

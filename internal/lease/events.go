@@ -25,6 +25,7 @@ const (
 	// step's cap. For a model call whose model the broker chose, "model" is
 	// it, and "explored" is true when it is another than the best, to learn
 	// how it does.
+	// "queue" is true when the machine is a queue of another scheduler's.
 	TypeGranted = "dev.dispatchyard.lease.granted"
 	// TypeStarted: {"lease_id"}, the step started under the grant.
 	TypeStarted = "dev.dispatchyard.lease.started"
@@ -65,7 +66,8 @@ const (
 	// TypePlaced: {"lease_id", "machine", "pod_uid"}, the Kubernetes pod a
 	// running lease's step runs in on its machine, by the uid the cluster
 	// gave it, as the runner that made it says: the pod its node agent
-	// holds at the lease's memory.
+	// holds at the lease's memory. For a lease that holds a queue, "node" is
+	// the node the pod is on.
 	TypePlaced = "dev.dispatchyard.lease.placed"
 )
 
@@ -181,6 +183,8 @@ type grantedData struct {
 	Room     *Room     `json:"room,omitempty"`
 	Model    string    `json:"model,omitempty"`
 	Explored bool      `json:"explored,omitempty"`
+	// Queue says that Machine is a queue of another scheduler's.
+	Queue bool `json:"queue,omitempty"`
 }
 
 type startedData struct {
@@ -205,7 +209,7 @@ func queued(c eventlog.CustomerID, id, reason string, at time.Time) eventlog.Eve
 }
 
 func granted(c eventlog.CustomerID, id string, d decision, lapsesAt, at time.Time) eventlog.Event {
-	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC(), Model: d.model, Explored: d.explored}
+	g := grantedData{LeaseID: id, Machine: d.machine, Account: d.account, LapsesAt: lapsesAt.UTC(), Model: d.model, Explored: d.explored, Queue: d.queue}
 	if d.room != (Room{}) {
 		g.Room = &d.room
 	}
@@ -259,10 +263,16 @@ type placedData struct {
 	LeaseID string `json:"lease_id"`
 	Machine string `json:"machine"`
 	PodUID  string `json:"pod_uid"`
+	// Node is the machine the pod is on, when it is not the lease's.
+	Node string `json:"node,omitempty"`
 }
 
-func placed(c eventlog.CustomerID, runner, machine, id, pod string, at time.Time) eventlog.Event {
-	return newEvent(c, runnerActor+runner, TypePlaced, id, at, placedData{LeaseID: id, Machine: machine, PodUID: pod})
+func placed(c eventlog.CustomerID, runner, machine, id string, pod Pod, at time.Time) eventlog.Event {
+	d := placedData{LeaseID: id, Machine: machine, PodUID: pod.UID, Node: pod.Node}
+	if d.Node == machine {
+		d.Node = ""
+	}
+	return newEvent(c, runnerActor+runner, TypePlaced, id, at, d)
 }
 
 func measured(c eventlog.CustomerID, machine, id string, peak uint64, withoutCaches bool, at time.Time) eventlog.Event {

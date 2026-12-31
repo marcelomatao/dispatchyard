@@ -25,7 +25,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "dispatchyard-kubernetes-runner: a plugin the broker starts; "+plugins.EnvSocket+" is not set")
 		os.Exit(2)
 	}
-	if err := runner.Serve(ctx, path, kuberunner.New()); err != nil {
+	r := kuberunner.New()
+	err := runner.Serve(ctx, path, r)
+	r.Close()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "dispatchyard-kubernetes-runner:", err)
 		os.Exit(1)
 	}

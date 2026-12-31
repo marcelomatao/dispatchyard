@@ -9,3 +9,5 @@ leasePolicy:
   leases_per_customer: 40
   customers:
     acme: {leases_per_customer: 80}
+  queues:
+    builders: {kinds: [build, render], customers: [acme]}

@@ -15,7 +15,7 @@ import (
 // service account token and no extra privileges.
 func TestJobForRunsTheStepOnceOnItsNode(t *testing.T) {
 	j := jobFor(&config{namespace: "steps", image: testImage}, &runnerv1.RunRequest{LeaseId: "lse_A1",
-		Machine: "builder-1", Argv: []string{"make", "check"}, Caps: &runnerv1.Caps{MemoryHighBytes: 64 << 20, CpuMillis: 500}})
+		Machine: "builder-1", Argv: []string{"make", "check"}, Caps: &runnerv1.Caps{MemoryHighBytes: 64 << 20, CpuMillis: 500}}, "")
 	if j.Name != jobName("lse_A1") || !strings.HasPrefix(j.Name, "dy-lse-a1-") {
 		t.Errorf("the job's name: %s", j.Name)
 	}
@@ -40,7 +40,7 @@ func TestJobForRunsTheStepOnceOnItsNode(t *testing.T) {
 	if j.Spec.Template.Labels[labelLease] != j.Name {
 		t.Errorf("the pod's labels: %v", j.Spec.Template.Labels)
 	}
-	none := jobFor(&config{image: testImage}, &runnerv1.RunRequest{LeaseId: "l", Machine: "m", Argv: []string{"x"}})
+	none := jobFor(&config{image: testImage}, &runnerv1.RunRequest{LeaseId: "l", Machine: "m", Argv: []string{"x"}}, "")
 	if r := none.Spec.Template.Spec.Containers[0].Resources; len(r.Requests) != 0 || len(r.Limits) != 0 {
 		t.Errorf("a step with no caps asks for %+v", r)
 	}

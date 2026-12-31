@@ -68,6 +68,8 @@ type Lease struct {
 	// StartedAt is when its step started, and EndedAt when it was measured
 	// or said how it went, or else released: zero until then. Where a
 	// runner's outcome took the place of its agent's, it is that one's time.
+	// The step of a lease that holds a queue starts once it is in its pod:
+	// what it waited in the queue is no part of its run.
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
 	// EndSeenAt is when its machine's node agent or its runner first said
@@ -80,6 +82,12 @@ type Lease struct {
 	// Pod is the uid of the Kubernetes pod its step runs in, as its
 	// runner placed it; empty for a step that is not in a pod.
 	Pod string `json:"pod,omitempty"`
+	// Node is the node the pod is on, when the lease holds a queue, whose
+	// own scheduler picked it, and not the node itself.
+	Node string `json:"node,omitempty"`
+	// Queue says that Machine is a queue of another scheduler's, and not a
+	// machine.
+	Queue bool `json:"queue,omitempty"`
 	// KeyID is the vault's id of the key issued for its model account as
 	// its step started, never the key; KeyExpiresAt is when the key stops
 	// working by itself, and KeyRevoked whether it was revoked.
@@ -173,7 +181,7 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine, d.Account)
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
-		l.Model, l.Explored = d.Model, d.Explored
+		l.Model, l.Explored, l.Queue = d.Model, d.Explored, d.Queue
 		if d.Model != "" {
 			v.noteExplored(l.Step.TaskClass, d.Explored)
 		}
@@ -189,7 +197,9 @@ func (v *View) Apply(e eventlog.Event) error {
 		if err != nil {
 			return err
 		}
-		l.StartedAt = e.Time
+		if !l.Queue {
+			l.StartedAt = e.Time
+		}
 	case TypeReleased:
 		var d releasedData
 		l, err := v.move(e, &d, &d.LeaseID, Released)
@@ -238,7 +248,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		if !ok && v.forgotten > 0 {
 			return nil
 		}
-		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Peak != nil {
+		if !ok || !l.on(d.Machine) || l.Peak != nil {
 			return fmt.Errorf("lease: lease %q measured by machine %q, which it does not hold, or twice",
 				d.LeaseID, d.Machine)
 		}
@@ -277,7 +287,10 @@ func (v *View) Apply(e eventlog.Event) error {
 		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Pod != "" || !podUID.MatchString(d.PodUID) {
 			return fmt.Errorf("lease: lease %q placed in a pod on machine %q, which it does not hold, or twice", d.LeaseID, d.Machine)
 		}
-		l.Pod = d.PodUID
+		l.Pod, l.Node = d.PodUID, d.Node
+		if l.Queue {
+			l.StartedAt = e.Time
+		}
 	case TypeKeyIssued, TypeKeyRevoked:
 		return v.applyKey(e)
 	case TypeKept:
