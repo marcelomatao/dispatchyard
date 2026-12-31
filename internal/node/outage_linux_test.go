@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -21,13 +22,14 @@ func runAgent(t *testing.T, a *Agent) {
 			t.Errorf("Run = %v", err)
 		}
 	})
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(a.Socket); err == nil {
-			return
+	// The socket's file is there a moment before the socket answers.
+	eventually(t, "answering on the agent's socket", func() bool {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", a.Socket)
+		if err == nil {
+			_ = conn.Close()
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("the agent's socket never opened")
+		return err == nil
+	})
 }
 
 // eventually waits up to five seconds for ok.
@@ -116,5 +118,23 @@ func TestARestartedAgentWatchesItsSteps(t *testing.T) {
 	eventually(t, "recording the peak", func() bool { return leases.peakNow() == 2048 })
 	if leases.withoutCaches {
 		t.Error("the peak of a step that was not followed from its start is said to be without caches")
+	}
+}
+
+// What a step used between the last look at it and its end is counted.
+func TestAStepsLastUseIsCounted(t *testing.T) {
+	dir := t.TempDir()
+	step := stepPeak{dir: dir}
+	looks := 0
+	err := waitEmpty(t.Context(), dir, func() {
+		_ = step.look()
+		looks++
+		endStep(t, dir, "4096")
+	})
+	if err != nil || looks != 1 || step.most().MemoryBytes != 0 {
+		t.Fatalf("waited with %v, %d looks, %+v; want the end after one look that saw nothing", err, looks, step.most())
+	}
+	if err := step.count(); err != nil || step.most().MemoryBytes != 4096 {
+		t.Errorf("counted %+v, %v, want 4096", step.most(), err)
 	}
 }
