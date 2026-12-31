@@ -64,6 +64,9 @@ func webPermissions() map[string]role.Permission {
 		// service checks their level.
 		"GET /board/notes":  role.Read,
 		"POST /board/notes": role.Answer,
+		// What the broker learned: an admin puts a version back.
+		"GET /board/learned":           role.Read,
+		"POST /board/learned/rollback": role.Manage,
 		// The timeline shows events' clear fields, never their data.
 		"GET /board/events": role.Read,
 		// The live route sends again the sections of the pages above.
@@ -154,6 +157,8 @@ func newWebMux(s SignIn, roles role.Mapping, b Board, opts ...WebOption) (http.H
 	r.HandleFunc("POST /board/rules/{id}/remove", bd.removeRule)
 	r.HandleFunc("GET /board/notes", bd.showNotes)
 	r.HandleFunc("POST /board/notes", bd.writeNotes)
+	r.HandleFunc("GET /board/learned", bd.showLearned)
+	r.HandleFunc("POST /board/learned/rollback", bd.rollBackLearned)
 	r.Handle("GET /{$}", http.RedirectHandler("/board", http.StatusSeeOther))
 	r.registerAPI()
 	return r.mux, r.patterns

@@ -53,6 +53,7 @@ func TestEveryPostFormSendsTheFormToken(t *testing.T) {
 		{aViewerNow, "/board/rules" + q, http.StatusOK, 1},
 		{anOperatorNow, "/board/rules" + q, http.StatusOK, 2},
 		{aViewerNow, "/board/notes" + q, http.StatusOK, 1},
+		{aViewerNow, "/board/learned" + q, http.StatusOK, 1},
 		{anOperatorNow, "/board/notes" + q, http.StatusOK, 2},
 		{aViewerNow, "/board/blockers/blk_nope" + q, http.StatusNotFound, 1},
 		{noRole, "/board", http.StatusForbidden, 1},
@@ -97,6 +98,7 @@ func TestEveryWriteRouteRefusesForgedPosts(t *testing.T) {
 		"POST /board/rules/{id}/reject":     "/board/rules/rul_x/reject?customer=local",
 		"POST /board/rules/{id}/remove":     "/board/rules/rul_x/remove?customer=local",
 		"POST /board/notes":                 "/board/notes?customer=local",
+		"POST /board/learned/rollback":      "/board/learned/rollback?customer=local",
 	}
 	for pattern := range webPermissions() {
 		if !strings.HasPrefix(pattern, "GET ") {
@@ -165,6 +167,7 @@ func TestGetRoutesChangeNothing(t *testing.T) {
 		"GET /board/events":                {"/board/events" + q},
 		"GET /board/rules":                 {"/board/rules" + q},
 		"GET /board/notes":                 {"/board/notes" + q + "&notes=x&version=0&token=" + everyone.session.FormToken},
+		"GET /board/learned":               {"/board/learned" + q + "&loop=sizes&of=test&version=1&token=" + everyone.session.FormToken},
 		"GET " + livePath:                  {livePath + q + "&view=blockers"},
 		"GET " + EventsPath:                {EventsPath},
 	}

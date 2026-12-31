@@ -105,6 +105,10 @@ var webRoutes = []webRoute{
 		pattern: "GET /board/notes", method: http.MethodGet, path: "/board/notes", status: http.StatusSeeOther,
 		allowed: readers,
 	},
+	{
+		pattern: "GET /board/learned", method: http.MethodGet, path: "/board/learned", status: http.StatusSeeOther,
+		allowed: readers,
+	},
 	// The posts carry no form token, so even an operator is refused.
 	{
 		pattern: "POST /board/rules", method: http.MethodPost, path: "/board/rules", status: http.StatusForbidden,
@@ -125,6 +129,10 @@ var webRoutes = []webRoute{
 	{
 		pattern: "POST /board/rules/{id}/remove", method: http.MethodPost, path: "/board/rules/rul_1/remove",
 		status: http.StatusForbidden, allowed: readers,
+	},
+	{
+		pattern: "POST /board/learned/rollback", method: http.MethodPost, path: "/board/learned/rollback", status: http.StatusForbidden,
+		allowed: []string{"admin"},
 	},
 	{
 		pattern: "POST /board/notes", method: http.MethodPost, path: "/board/notes", status: http.StatusForbidden,
