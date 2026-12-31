@@ -118,3 +118,21 @@ func TestARestartedAgentWatchesItsSteps(t *testing.T) {
 		t.Error("the peak of a step that was not followed from its start is said to be without caches")
 	}
 }
+
+// What a step used between the last look at it and its end is counted.
+func TestAStepsLastUseIsCounted(t *testing.T) {
+	dir := t.TempDir()
+	step := stepPeak{dir: dir}
+	looks := 0
+	err := waitEmpty(t.Context(), dir, func() {
+		_ = step.look()
+		looks++
+		endStep(t, dir, "4096")
+	})
+	if err != nil || looks != 1 || step.most().MemoryBytes != 0 {
+		t.Fatalf("waited with %v, %d looks, %+v; want the end after one look that saw nothing", err, looks, step.most())
+	}
+	if err := step.count(); err != nil || step.most().MemoryBytes != 4096 {
+		t.Errorf("counted %+v, %v, want 4096", step.most(), err)
+	}
+}

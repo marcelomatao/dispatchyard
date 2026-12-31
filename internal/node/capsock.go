@@ -140,10 +140,10 @@ func (s *capServer) answer(ctx context.Context, conn net.Conn) {
 // brokers take it, and removes its cgroup. Its cap holds whether or not
 // the brokers can be reached: it is the kernel's to keep.
 func (s *capServer) watch(ctx context.Context, id string, step *stepPeak) {
-	var err error
-	if waitEmpty(ctx, step.dir, func() { err = step.look() }) != nil {
+	if waitEmpty(ctx, step.dir, func() { _ = step.look() }) != nil {
 		return
 	}
+	err := step.count()
 	p := step.most()
 	if p.MemoryBytes > 0 || err == nil {
 		err = s.pending.keep(id, p)

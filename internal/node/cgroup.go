@@ -150,6 +150,12 @@ func (s *stepPeak) look() error {
 		s.use = max(s.use, n)
 		s.looks++
 	}
+	return s.count()
+}
+
+// count reads the most the kernel counted. The kernel keeps it once the
+// step has ended, so a last reading then misses nothing.
+func (s *stepPeak) count() error {
 	n, err := peak(s.dir)
 	s.kernel = max(s.kernel, n)
 	return err
