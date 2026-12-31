@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,7 +117,9 @@ func newWorld(t *testing.T) *world {
 	go func() { served <- runner.Serve(ctx, filepath.Join(dir, "s"), f) }()
 	t.Cleanup(func() { cancel(); <-served })
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(dir, "s")); err == nil {
+		// Its file is there a moment before it answers.
+		if c, err := (&net.Dialer{}).DialContext(t.Context(), "unix", filepath.Join(dir, "s")); err == nil {
+			_ = c.Close()
 			break
 		} else if time.Now().After(deadline) {
 			t.Fatal(err)
