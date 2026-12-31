@@ -44,7 +44,7 @@ type Reader interface {
 }
 
 // Every loop reads its log before its batch.
-var _ = []Reader{(*Sizes)(nil), (*Placement)(nil), (*Quota)(nil), (*Models)(nil)}
+var _ = []Reader{(*Sizes)(nil), (*Placement)(nil), (*Quota)(nil), (*Models)(nil), (*Changes)(nil)}
 
 // readLog reads customer c's log up to its end into the views of leases and
 // values.
@@ -60,6 +60,11 @@ func readValues(ctx context.Context, c eventlog.CustomerID, values *learned.Serv
 		return fmt.Errorf("learning: read the values: %w", err)
 	}
 	return nil
+}
+
+// All returns every loop on store, for brokers whose lease policy is policy.
+func All(store eventlog.Store, clock func() time.Time, policy lease.Policy) []Loop {
+	return []Loop{NewSizes(store, clock, policy), NewPlacement(store, clock), NewQuota(store, clock), NewModels(store, clock, policy), NewChanges(store, clock)}
 }
 
 // Options configure Start.

@@ -1,7 +1,6 @@
 package lease
 
 import (
-	"encoding/json"
 	"maps"
 	"math"
 	"slices"
@@ -66,13 +65,11 @@ func (v *View) toSpare(use func(account string) bool, now time.Time) map[string]
 				left = 0
 				break
 			}
-			known, _ := v.learned.Of(QuotaLoop, RateOf(a.Name, q.Name)...)
-			last, ok := known.Now()
-			var r Rate
-			if !ok || json.Unmarshal(last.Data, &r) != nil {
+			unused, ok := v.Forecast(a.Name, q, now)
+			if !ok {
 				return nil
 			}
-			left = min(left, forecastSpare(q, r, now))
+			left = min(left, unused)
 		}
 		if at, ok := went[a.Name]; ok && len(a.Quotas) > 0 && !at.Before(a.ReportedAt) {
 			continue

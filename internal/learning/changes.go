@@ -38,6 +38,11 @@ func NewChanges(store eventlog.Store, clock func() time.Time) *Changes {
 // Name is lease.ChangesLoop.
 func (*Changes) Name() string { return lease.ChangesLoop }
 
+// ReadLog is Reader's.
+func (l *Changes) ReadLog(ctx context.Context, c eventlog.CustomerID) error {
+	return readLog(ctx, c, l.leases, l.values)
+}
+
 // change is one claimed change.
 type change struct {
 	at       time.Time

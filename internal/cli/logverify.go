@@ -52,6 +52,9 @@ type logVerifyFlags struct {
 	all                         bool
 	checkpoints                 string
 	keys                        fileList
+	// copied reads a SQLite log from a copy, so that its files stay as they
+	// are.
+	copied bool
 }
 
 // fileList is a flag that may be given more than once.
@@ -74,10 +77,7 @@ func runLogVerify(ctx context.Context, name string, args []string, stdout, stder
 		printf(stderr, logVerifyUsage, name)
 		fs.PrintDefaults()
 	}
-	fs.StringVar(&fl.sqlite, "sqlite", "", "the local-mode log `file`")
-	fs.StringVar(&fl.pgSchema, "postgres-schema", "", "the cluster-mode Postgres `schema`")
-	fs.StringVar(&fl.pgDSNFile, "postgres-dsn-file", "", "a `file` holding the Postgres DSN, readable by its owner only")
-	fs.StringVar(&fl.customer, "customer", "", "the customer `id` whose log to verify")
+	fl.storeFlags(fs)
 	fs.BoolVar(&fl.all, "all", false, "verify every customer in the log")
 	fs.StringVar(&fl.checkpoints, "checkpoints", "", "the checkpoint `folder`")
 	fs.Var(&fl.keys, "checkpoint-key", "a trusted checkpoint public key `file` ID.pub; may be repeated")
@@ -97,6 +97,14 @@ func runLogVerify(ctx context.Context, name string, args []string, stdout, stder
 		return 1
 	}
 	return 0
+}
+
+// storeFlags adds the flags that name a customer's log.
+func (fl *logVerifyFlags) storeFlags(fs *flag.FlagSet) {
+	fs.StringVar(&fl.sqlite, "sqlite", "", "the local-mode log `file`")
+	fs.StringVar(&fl.pgSchema, "postgres-schema", "", "the cluster-mode Postgres `schema`")
+	fs.StringVar(&fl.pgDSNFile, "postgres-dsn-file", "", "a `file` holding the Postgres DSN, readable by its owner only")
+	fs.StringVar(&fl.customer, "customer", "", "the customer `id` whose log to read")
 }
 
 // check returns the first usage error in the flags.
@@ -213,7 +221,11 @@ func (fl *logVerifyFlags) open(ctx context.Context) (eventlog.Store, []eventlog.
 	if _, err := os.Stat(fl.sqlite); err != nil {
 		return nil, nil, nil, fmt.Errorf("open the log: %w", err)
 	}
-	s, err := sqlite.Open(ctx, fl.sqlite)
+	open := sqlite.Open
+	if fl.copied {
+		open = sqlite.OpenCopy
+	}
+	s, err := open(ctx, fl.sqlite)
 	if err != nil {
 		return nil, nil, nil, err
 	}

@@ -55,6 +55,7 @@ type Store struct {
 	mu     sync.Mutex // held for a whole append, so appends never interleave
 	writer *sql.DB    // one connection: every write goes through it
 	reader *sql.DB    // read-only connections
+	dir    string     // the folder OpenCopy made for the file, if it did
 
 	notifyMu sync.Mutex
 	notify   chan struct{} // closed and replaced after every committed append
@@ -96,13 +97,17 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
-// Close closes the database. The Store may not be used afterwards.
+// Close closes the database, and removes the copy that OpenCopy made. The
+// Store may not be used afterwards.
 func (s *Store) Close() error {
 	var errs []error
 	for _, db := range []*sql.DB{s.writer, s.reader} {
 		if db != nil {
 			errs = append(errs, db.Close())
 		}
+	}
+	if s.dir != "" {
+		errs = append(errs, os.RemoveAll(s.dir))
 	}
 	return errors.Join(errs...)
 }
@@ -179,8 +184,7 @@ func version(ctx context.Context, q queryRower) (int, error) {
 }
 
 // prepareFile creates the database file with mode 0600 if it is missing, and
-// checks that it and any -wal or -shm file are regular files only their owner
-// may use. SQLite creates the -wal and -shm files with the database's mode.
+// checks it with the ones beside it as checkFiles does. SQLite creates the -wal and -shm files with the database's mode.
 func prepareFile(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the operator names the database file
 	switch {
@@ -191,6 +195,12 @@ func prepareFile(path string) error {
 	case !errors.Is(err, fs.ErrExist):
 		return fmt.Errorf("sqlite: create %s: %w", path, err)
 	}
+	return checkFiles(path)
+}
+
+// checkFiles checks that the database file and any -wal or -shm file are
+// regular files only their owner may use.
+func checkFiles(path string) error {
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
 		info, err := os.Stat(p)
 		switch {
