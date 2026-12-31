@@ -51,6 +51,13 @@ dispatchyard blockers show ID
 dispatchyard blockers answer --option NUMBER ID
 ```
 
+When an answer was wrong, whoever gave it, put yours in its place. `MARK` is in the
+answer that `blockers show` prints, so that you overrule the one you read:
+
+```sh
+dispatchyard blockers overrule --answer MARK --option NUMBER ID
+```
+
 These commands call the first of these brokers:
 
 1. the one that `--socket` or `--broker` names

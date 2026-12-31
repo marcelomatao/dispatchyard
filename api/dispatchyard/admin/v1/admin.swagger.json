@@ -352,6 +352,51 @@
         ]
       }
     },
+    "/v1/customers/{customerId}/blockers/{blockerId}:overrule": {
+      "post": {
+        "summary": "OverruleAnswer puts the calling person's answer in place of the one a\nblocker has, whoever gave that, and returns the new one signed. The\ncaller names the answer they read, and is refused when the blocker has\nanother by now. It needs what AnswerBlocker needs, but for the\ndeadline, which does not matter. A rule's version stops once people\nhave overruled two of its answers.",
+        "operationId": "AdminService_OverruleAnswer",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Answer"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/googleRpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "blockerId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AdminServiceOverruleAnswerBody"
+            }
+          }
+        ],
+        "tags": [
+          "AdminService"
+        ]
+      }
+    },
     "/v1/customers/{customerId}/delegations": {
       "get": {
         "summary": "ListDelegations lists a customer's delegations, revoked and expired\nones too, in the order they were granted. Admins only.",
@@ -981,6 +1026,28 @@
           "type": "string",
           "format": "date-time",
           "description": "When the delegation ends; required."
+        }
+      }
+    },
+    "AdminServiceOverruleAnswerBody": {
+      "type": "object",
+      "properties": {
+        "signature": {
+          "type": "string",
+          "description": "The signature of the answer to overrule, as GetBlocker returned it."
+        },
+        "option": {
+          "type": "string",
+          "description": "The new answer, as in AnswerBlocker. It must say something else."
+        },
+        "text": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "ttl": {
+          "type": "string"
         }
       }
     },

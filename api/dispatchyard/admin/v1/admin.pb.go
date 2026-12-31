@@ -1681,6 +1681,100 @@ func (x *AnswerBlockerRequest) GetTtl() *durationpb.Duration {
 	return nil
 }
 
+type OverruleAnswerRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	BlockerId  string                 `protobuf:"bytes,2,opt,name=blocker_id,json=blockerId,proto3" json:"blocker_id,omitempty"`
+	// The signature of the answer to overrule, as GetBlocker returned it.
+	Signature string `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
+	// The new answer, as in AnswerBlocker. It must say something else.
+	Option        string               `protobuf:"bytes,4,opt,name=option,proto3" json:"option,omitempty"`
+	Text          string               `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
+	Reason        string               `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Ttl           *durationpb.Duration `protobuf:"bytes,7,opt,name=ttl,proto3" json:"ttl,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverruleAnswerRequest) Reset() {
+	*x = OverruleAnswerRequest{}
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverruleAnswerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverruleAnswerRequest) ProtoMessage() {}
+
+func (x *OverruleAnswerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverruleAnswerRequest.ProtoReflect.Descriptor instead.
+func (*OverruleAnswerRequest) Descriptor() ([]byte, []int) {
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *OverruleAnswerRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *OverruleAnswerRequest) GetBlockerId() string {
+	if x != nil {
+		return x.BlockerId
+	}
+	return ""
+}
+
+func (x *OverruleAnswerRequest) GetSignature() string {
+	if x != nil {
+		return x.Signature
+	}
+	return ""
+}
+
+func (x *OverruleAnswerRequest) GetOption() string {
+	if x != nil {
+		return x.Option
+	}
+	return ""
+}
+
+func (x *OverruleAnswerRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *OverruleAnswerRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *OverruleAnswerRequest) GetTtl() *durationpb.Duration {
+	if x != nil {
+		return x.Ttl
+	}
+	return nil
+}
+
 type ListAnswersRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	CustomerId string                 `protobuf:"bytes,1,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
@@ -1694,7 +1788,7 @@ type ListAnswersRequest struct {
 
 func (x *ListAnswersRequest) Reset() {
 	*x = ListAnswersRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[21]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1706,7 +1800,7 @@ func (x *ListAnswersRequest) String() string {
 func (*ListAnswersRequest) ProtoMessage() {}
 
 func (x *ListAnswersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[21]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1719,7 +1813,7 @@ func (x *ListAnswersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAnswersRequest.ProtoReflect.Descriptor instead.
 func (*ListAnswersRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{21}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListAnswersRequest) GetCustomerId() string {
@@ -1755,7 +1849,7 @@ type ListAnswersResponse struct {
 
 func (x *ListAnswersResponse) Reset() {
 	*x = ListAnswersResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[22]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1767,7 +1861,7 @@ func (x *ListAnswersResponse) String() string {
 func (*ListAnswersResponse) ProtoMessage() {}
 
 func (x *ListAnswersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[22]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1780,7 +1874,7 @@ func (x *ListAnswersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAnswersResponse.ProtoReflect.Descriptor instead.
 func (*ListAnswersResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{22}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListAnswersResponse) GetAnswers() []*Answer {
@@ -1822,7 +1916,7 @@ type Delegation struct {
 
 func (x *Delegation) Reset() {
 	*x = Delegation{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[23]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1834,7 +1928,7 @@ func (x *Delegation) String() string {
 func (*Delegation) ProtoMessage() {}
 
 func (x *Delegation) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[23]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1847,7 +1941,7 @@ func (x *Delegation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delegation.ProtoReflect.Descriptor instead.
 func (*Delegation) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{23}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Delegation) GetId() string {
@@ -1938,7 +2032,7 @@ type CreateDelegationRequest struct {
 
 func (x *CreateDelegationRequest) Reset() {
 	*x = CreateDelegationRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[24]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +2044,7 @@ func (x *CreateDelegationRequest) String() string {
 func (*CreateDelegationRequest) ProtoMessage() {}
 
 func (x *CreateDelegationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[24]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +2057,7 @@ func (x *CreateDelegationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDelegationRequest.ProtoReflect.Descriptor instead.
 func (*CreateDelegationRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{24}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CreateDelegationRequest) GetCustomerId() string {
@@ -2014,7 +2108,7 @@ type ListDelegationsRequest struct {
 
 func (x *ListDelegationsRequest) Reset() {
 	*x = ListDelegationsRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[25]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2026,7 +2120,7 @@ func (x *ListDelegationsRequest) String() string {
 func (*ListDelegationsRequest) ProtoMessage() {}
 
 func (x *ListDelegationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[25]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2039,7 +2133,7 @@ func (x *ListDelegationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDelegationsRequest.ProtoReflect.Descriptor instead.
 func (*ListDelegationsRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{25}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListDelegationsRequest) GetCustomerId() string {
@@ -2075,7 +2169,7 @@ type ListDelegationsResponse struct {
 
 func (x *ListDelegationsResponse) Reset() {
 	*x = ListDelegationsResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[26]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2087,7 +2181,7 @@ func (x *ListDelegationsResponse) String() string {
 func (*ListDelegationsResponse) ProtoMessage() {}
 
 func (x *ListDelegationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[26]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2100,7 +2194,7 @@ func (x *ListDelegationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDelegationsResponse.ProtoReflect.Descriptor instead.
 func (*ListDelegationsResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{26}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListDelegationsResponse) GetDelegations() []*Delegation {
@@ -2127,7 +2221,7 @@ type RevokeDelegationRequest struct {
 
 func (x *RevokeDelegationRequest) Reset() {
 	*x = RevokeDelegationRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[27]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2139,7 +2233,7 @@ func (x *RevokeDelegationRequest) String() string {
 func (*RevokeDelegationRequest) ProtoMessage() {}
 
 func (x *RevokeDelegationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[27]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2152,7 +2246,7 @@ func (x *RevokeDelegationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeDelegationRequest.ProtoReflect.Descriptor instead.
 func (*RevokeDelegationRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{27}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RevokeDelegationRequest) GetCustomerId() string {
@@ -2190,7 +2284,7 @@ type RuleText struct {
 
 func (x *RuleText) Reset() {
 	*x = RuleText{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[28]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2202,7 +2296,7 @@ func (x *RuleText) String() string {
 func (*RuleText) ProtoMessage() {}
 
 func (x *RuleText) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[28]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2215,7 +2309,7 @@ func (x *RuleText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleText.ProtoReflect.Descriptor instead.
 func (*RuleText) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{28}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RuleText) GetKind() string {
@@ -2272,7 +2366,7 @@ type RulePolicy struct {
 
 func (x *RulePolicy) Reset() {
 	*x = RulePolicy{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[29]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2284,7 +2378,7 @@ func (x *RulePolicy) String() string {
 func (*RulePolicy) ProtoMessage() {}
 
 func (x *RulePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[29]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2297,7 +2391,7 @@ func (x *RulePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RulePolicy.ProtoReflect.Descriptor instead.
 func (*RulePolicy) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{29}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RulePolicy) GetLanguage() string {
@@ -2335,7 +2429,7 @@ type RuleVersion struct {
 
 func (x *RuleVersion) Reset() {
 	*x = RuleVersion{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[30]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2347,7 +2441,7 @@ func (x *RuleVersion) String() string {
 func (*RuleVersion) ProtoMessage() {}
 
 func (x *RuleVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[30]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2360,7 +2454,7 @@ func (x *RuleVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleVersion.ProtoReflect.Descriptor instead.
 func (*RuleVersion) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{30}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RuleVersion) GetVersion() int32 {
@@ -2438,7 +2532,7 @@ type Rule struct {
 
 func (x *Rule) Reset() {
 	*x = Rule{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[31]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2450,7 +2544,7 @@ func (x *Rule) String() string {
 func (*Rule) ProtoMessage() {}
 
 func (x *Rule) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[31]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2463,7 +2557,7 @@ func (x *Rule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Rule.ProtoReflect.Descriptor instead.
 func (*Rule) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{31}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Rule) GetId() string {
@@ -2514,7 +2608,7 @@ type ListRulesRequest struct {
 
 func (x *ListRulesRequest) Reset() {
 	*x = ListRulesRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[32]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2526,7 +2620,7 @@ func (x *ListRulesRequest) String() string {
 func (*ListRulesRequest) ProtoMessage() {}
 
 func (x *ListRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[32]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2539,7 +2633,7 @@ func (x *ListRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRulesRequest.ProtoReflect.Descriptor instead.
 func (*ListRulesRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{32}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ListRulesRequest) GetCustomerId() string {
@@ -2575,7 +2669,7 @@ type ListRulesResponse struct {
 
 func (x *ListRulesResponse) Reset() {
 	*x = ListRulesResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[33]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2587,7 +2681,7 @@ func (x *ListRulesResponse) String() string {
 func (*ListRulesResponse) ProtoMessage() {}
 
 func (x *ListRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[33]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2600,7 +2694,7 @@ func (x *ListRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRulesResponse.ProtoReflect.Descriptor instead.
 func (*ListRulesResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{33}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListRulesResponse) GetRules() []*Rule {
@@ -2628,7 +2722,7 @@ type ProposeRulesRequest struct {
 
 func (x *ProposeRulesRequest) Reset() {
 	*x = ProposeRulesRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[34]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2640,7 +2734,7 @@ func (x *ProposeRulesRequest) String() string {
 func (*ProposeRulesRequest) ProtoMessage() {}
 
 func (x *ProposeRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[34]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2653,7 +2747,7 @@ func (x *ProposeRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeRulesRequest.ProtoReflect.Descriptor instead.
 func (*ProposeRulesRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{34}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ProposeRulesRequest) GetCustomerId() string {
@@ -2681,7 +2775,7 @@ type ProposeRulesResponse struct {
 
 func (x *ProposeRulesResponse) Reset() {
 	*x = ProposeRulesResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[35]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2693,7 +2787,7 @@ func (x *ProposeRulesResponse) String() string {
 func (*ProposeRulesResponse) ProtoMessage() {}
 
 func (x *ProposeRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[35]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2706,7 +2800,7 @@ func (x *ProposeRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeRulesResponse.ProtoReflect.Descriptor instead.
 func (*ProposeRulesResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{35}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ProposeRulesResponse) GetProposed() int32 {
@@ -2729,7 +2823,7 @@ type DecideRuleRequest struct {
 
 func (x *DecideRuleRequest) Reset() {
 	*x = DecideRuleRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[36]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2741,7 +2835,7 @@ func (x *DecideRuleRequest) String() string {
 func (*DecideRuleRequest) ProtoMessage() {}
 
 func (x *DecideRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[36]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2754,7 +2848,7 @@ func (x *DecideRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideRuleRequest.ProtoReflect.Descriptor instead.
 func (*DecideRuleRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{36}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DecideRuleRequest) GetCustomerId() string {
@@ -2787,7 +2881,7 @@ type DecideRuleResponse struct {
 
 func (x *DecideRuleResponse) Reset() {
 	*x = DecideRuleResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[37]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2799,7 +2893,7 @@ func (x *DecideRuleResponse) String() string {
 func (*DecideRuleResponse) ProtoMessage() {}
 
 func (x *DecideRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[37]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2812,7 +2906,7 @@ func (x *DecideRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideRuleResponse.ProtoReflect.Descriptor instead.
 func (*DecideRuleResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{37}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{38}
 }
 
 // LearnedVersion is one version of a learned value.
@@ -2831,7 +2925,7 @@ type LearnedVersion struct {
 
 func (x *LearnedVersion) Reset() {
 	*x = LearnedVersion{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[38]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2843,7 +2937,7 @@ func (x *LearnedVersion) String() string {
 func (*LearnedVersion) ProtoMessage() {}
 
 func (x *LearnedVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[38]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2856,7 +2950,7 @@ func (x *LearnedVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LearnedVersion.ProtoReflect.Descriptor instead.
 func (*LearnedVersion) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{38}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *LearnedVersion) GetVersion() int32 {
@@ -2915,7 +3009,7 @@ type LearnedValue struct {
 
 func (x *LearnedValue) Reset() {
 	*x = LearnedValue{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[39]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2927,7 +3021,7 @@ func (x *LearnedValue) String() string {
 func (*LearnedValue) ProtoMessage() {}
 
 func (x *LearnedValue) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[39]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2940,7 +3034,7 @@ func (x *LearnedValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LearnedValue.ProtoReflect.Descriptor instead.
 func (*LearnedValue) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{39}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *LearnedValue) GetLoop() string {
@@ -3005,7 +3099,7 @@ type ListLearnedValuesRequest struct {
 
 func (x *ListLearnedValuesRequest) Reset() {
 	*x = ListLearnedValuesRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[40]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3017,7 +3111,7 @@ func (x *ListLearnedValuesRequest) String() string {
 func (*ListLearnedValuesRequest) ProtoMessage() {}
 
 func (x *ListLearnedValuesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[40]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3030,7 +3124,7 @@ func (x *ListLearnedValuesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLearnedValuesRequest.ProtoReflect.Descriptor instead.
 func (*ListLearnedValuesRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{40}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListLearnedValuesRequest) GetCustomerId() string {
@@ -3066,7 +3160,7 @@ type ListLearnedValuesResponse struct {
 
 func (x *ListLearnedValuesResponse) Reset() {
 	*x = ListLearnedValuesResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[41]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3078,7 +3172,7 @@ func (x *ListLearnedValuesResponse) String() string {
 func (*ListLearnedValuesResponse) ProtoMessage() {}
 
 func (x *ListLearnedValuesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[41]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3091,7 +3185,7 @@ func (x *ListLearnedValuesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLearnedValuesResponse.ProtoReflect.Descriptor instead.
 func (*ListLearnedValuesResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{41}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListLearnedValuesResponse) GetValues() []*LearnedValue {
@@ -3123,7 +3217,7 @@ type RollBackLearnedValueRequest struct {
 
 func (x *RollBackLearnedValueRequest) Reset() {
 	*x = RollBackLearnedValueRequest{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[42]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3135,7 +3229,7 @@ func (x *RollBackLearnedValueRequest) String() string {
 func (*RollBackLearnedValueRequest) ProtoMessage() {}
 
 func (x *RollBackLearnedValueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[42]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3148,7 +3242,7 @@ func (x *RollBackLearnedValueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollBackLearnedValueRequest.ProtoReflect.Descriptor instead.
 func (*RollBackLearnedValueRequest) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{42}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *RollBackLearnedValueRequest) GetCustomerId() string {
@@ -3188,7 +3282,7 @@ type RollBackLearnedValueResponse struct {
 
 func (x *RollBackLearnedValueResponse) Reset() {
 	*x = RollBackLearnedValueResponse{}
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[43]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3200,7 +3294,7 @@ func (x *RollBackLearnedValueResponse) String() string {
 func (*RollBackLearnedValueResponse) ProtoMessage() {}
 
 func (x *RollBackLearnedValueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[43]
+	mi := &file_dispatchyard_admin_v1_admin_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3213,7 +3307,7 @@ func (x *RollBackLearnedValueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollBackLearnedValueResponse.ProtoReflect.Descriptor instead.
 func (*RollBackLearnedValueResponse) Descriptor() ([]byte, []int) {
-	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{43}
+	return file_dispatchyard_admin_v1_admin_proto_rawDescGZIP(), []int{44}
 }
 
 var File_dispatchyard_admin_v1_admin_proto protoreflect.FileDescriptor
@@ -3356,7 +3450,17 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\x06option\x18\x03 \x01(\tR\x06option\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\x12+\n" +
-	"\x03ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x03ttl\"q\n" +
+	"\x03ttl\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x03ttl\"\xe6\x01\n" +
+	"\x15OverruleAnswerRequest\x12\x1f\n" +
+	"\vcustomer_id\x18\x01 \x01(\tR\n" +
+	"customerId\x12\x1d\n" +
+	"\n" +
+	"blocker_id\x18\x02 \x01(\tR\tblockerId\x12\x1c\n" +
+	"\tsignature\x18\x03 \x01(\tR\tsignature\x12\x16\n" +
+	"\x06option\x18\x04 \x01(\tR\x06option\x12\x12\n" +
+	"\x04text\x18\x05 \x01(\tR\x04text\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12+\n" +
+	"\x03ttl\x18\a \x01(\v2\x19.google.protobuf.DurationR\x03ttl\"q\n" +
 	"\x12ListAnswersRequest\x12\x1f\n" +
 	"\vcustomer_id\x18\x01 \x01(\tR\n" +
 	"customerId\x12\x1b\n" +
@@ -3494,7 +3598,7 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\x19BLOCKER_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12BLOCKER_STATE_OPEN\x10\x01\x12\x1a\n" +
 	"\x16BLOCKER_STATE_ANSWERED\x10\x02\x12\x1f\n" +
-	"\x1bBLOCKER_STATE_PAST_DEADLINE\x10\x032\xed\x10\n" +
+	"\x1bBLOCKER_STATE_PAST_DEADLINE\x10\x032\xcc\x11\n" +
 	"\fAdminService\x12U\n" +
 	"\x06Health\x12$.dispatchyard.admin.v1.HealthRequest\x1a%.dispatchyard.admin.v1.HealthResponse\x12X\n" +
 	"\aVersion\x12%.dispatchyard.admin.v1.VersionRequest\x1a&.dispatchyard.admin.v1.VersionResponse\x12_\n" +
@@ -3506,7 +3610,8 @@ const file_dispatchyard_admin_v1_admin_proto_rawDesc = "" +
 	"\fListBlockers\x12*.dispatchyard.admin.v1.ListBlockersRequest\x1a+.dispatchyard.admin.v1.ListBlockersResponse\x12V\n" +
 	"\n" +
 	"GetBlocker\x12(.dispatchyard.admin.v1.GetBlockerRequest\x1a\x1e.dispatchyard.admin.v1.Blocker\x12[\n" +
-	"\rAnswerBlocker\x12+.dispatchyard.admin.v1.AnswerBlockerRequest\x1a\x1d.dispatchyard.admin.v1.Answer\x12d\n" +
+	"\rAnswerBlocker\x12+.dispatchyard.admin.v1.AnswerBlockerRequest\x1a\x1d.dispatchyard.admin.v1.Answer\x12]\n" +
+	"\x0eOverruleAnswer\x12,.dispatchyard.admin.v1.OverruleAnswerRequest\x1a\x1d.dispatchyard.admin.v1.Answer\x12d\n" +
 	"\vListAnswers\x12).dispatchyard.admin.v1.ListAnswersRequest\x1a*.dispatchyard.admin.v1.ListAnswersResponse\x12e\n" +
 	"\x10CreateDelegation\x12..dispatchyard.admin.v1.CreateDelegationRequest\x1a!.dispatchyard.admin.v1.Delegation\x12p\n" +
 	"\x0fListDelegations\x12-.dispatchyard.admin.v1.ListDelegationsRequest\x1a..dispatchyard.admin.v1.ListDelegationsResponse\x12e\n" +
@@ -3535,7 +3640,7 @@ func file_dispatchyard_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_dispatchyard_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
+var file_dispatchyard_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
 	(Level)(0),                           // 0: dispatchyard.admin.v1.Level
 	(BlockerState)(0),                    // 1: dispatchyard.admin.v1.BlockerState
@@ -3561,128 +3666,132 @@ var file_dispatchyard_admin_v1_admin_proto_goTypes = []any{
 	(*ListBlockersResponse)(nil),         // 21: dispatchyard.admin.v1.ListBlockersResponse
 	(*GetBlockerRequest)(nil),            // 22: dispatchyard.admin.v1.GetBlockerRequest
 	(*AnswerBlockerRequest)(nil),         // 23: dispatchyard.admin.v1.AnswerBlockerRequest
-	(*ListAnswersRequest)(nil),           // 24: dispatchyard.admin.v1.ListAnswersRequest
-	(*ListAnswersResponse)(nil),          // 25: dispatchyard.admin.v1.ListAnswersResponse
-	(*Delegation)(nil),                   // 26: dispatchyard.admin.v1.Delegation
-	(*CreateDelegationRequest)(nil),      // 27: dispatchyard.admin.v1.CreateDelegationRequest
-	(*ListDelegationsRequest)(nil),       // 28: dispatchyard.admin.v1.ListDelegationsRequest
-	(*ListDelegationsResponse)(nil),      // 29: dispatchyard.admin.v1.ListDelegationsResponse
-	(*RevokeDelegationRequest)(nil),      // 30: dispatchyard.admin.v1.RevokeDelegationRequest
-	(*RuleText)(nil),                     // 31: dispatchyard.admin.v1.RuleText
-	(*RulePolicy)(nil),                   // 32: dispatchyard.admin.v1.RulePolicy
-	(*RuleVersion)(nil),                  // 33: dispatchyard.admin.v1.RuleVersion
-	(*Rule)(nil),                         // 34: dispatchyard.admin.v1.Rule
-	(*ListRulesRequest)(nil),             // 35: dispatchyard.admin.v1.ListRulesRequest
-	(*ListRulesResponse)(nil),            // 36: dispatchyard.admin.v1.ListRulesResponse
-	(*ProposeRulesRequest)(nil),          // 37: dispatchyard.admin.v1.ProposeRulesRequest
-	(*ProposeRulesResponse)(nil),         // 38: dispatchyard.admin.v1.ProposeRulesResponse
-	(*DecideRuleRequest)(nil),            // 39: dispatchyard.admin.v1.DecideRuleRequest
-	(*DecideRuleResponse)(nil),           // 40: dispatchyard.admin.v1.DecideRuleResponse
-	(*LearnedVersion)(nil),               // 41: dispatchyard.admin.v1.LearnedVersion
-	(*LearnedValue)(nil),                 // 42: dispatchyard.admin.v1.LearnedValue
-	(*ListLearnedValuesRequest)(nil),     // 43: dispatchyard.admin.v1.ListLearnedValuesRequest
-	(*ListLearnedValuesResponse)(nil),    // 44: dispatchyard.admin.v1.ListLearnedValuesResponse
-	(*RollBackLearnedValueRequest)(nil),  // 45: dispatchyard.admin.v1.RollBackLearnedValueRequest
-	(*RollBackLearnedValueResponse)(nil), // 46: dispatchyard.admin.v1.RollBackLearnedValueResponse
-	(*timestamppb.Timestamp)(nil),        // 47: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),          // 48: google.protobuf.Duration
+	(*OverruleAnswerRequest)(nil),        // 24: dispatchyard.admin.v1.OverruleAnswerRequest
+	(*ListAnswersRequest)(nil),           // 25: dispatchyard.admin.v1.ListAnswersRequest
+	(*ListAnswersResponse)(nil),          // 26: dispatchyard.admin.v1.ListAnswersResponse
+	(*Delegation)(nil),                   // 27: dispatchyard.admin.v1.Delegation
+	(*CreateDelegationRequest)(nil),      // 28: dispatchyard.admin.v1.CreateDelegationRequest
+	(*ListDelegationsRequest)(nil),       // 29: dispatchyard.admin.v1.ListDelegationsRequest
+	(*ListDelegationsResponse)(nil),      // 30: dispatchyard.admin.v1.ListDelegationsResponse
+	(*RevokeDelegationRequest)(nil),      // 31: dispatchyard.admin.v1.RevokeDelegationRequest
+	(*RuleText)(nil),                     // 32: dispatchyard.admin.v1.RuleText
+	(*RulePolicy)(nil),                   // 33: dispatchyard.admin.v1.RulePolicy
+	(*RuleVersion)(nil),                  // 34: dispatchyard.admin.v1.RuleVersion
+	(*Rule)(nil),                         // 35: dispatchyard.admin.v1.Rule
+	(*ListRulesRequest)(nil),             // 36: dispatchyard.admin.v1.ListRulesRequest
+	(*ListRulesResponse)(nil),            // 37: dispatchyard.admin.v1.ListRulesResponse
+	(*ProposeRulesRequest)(nil),          // 38: dispatchyard.admin.v1.ProposeRulesRequest
+	(*ProposeRulesResponse)(nil),         // 39: dispatchyard.admin.v1.ProposeRulesResponse
+	(*DecideRuleRequest)(nil),            // 40: dispatchyard.admin.v1.DecideRuleRequest
+	(*DecideRuleResponse)(nil),           // 41: dispatchyard.admin.v1.DecideRuleResponse
+	(*LearnedVersion)(nil),               // 42: dispatchyard.admin.v1.LearnedVersion
+	(*LearnedValue)(nil),                 // 43: dispatchyard.admin.v1.LearnedValue
+	(*ListLearnedValuesRequest)(nil),     // 44: dispatchyard.admin.v1.ListLearnedValuesRequest
+	(*ListLearnedValuesResponse)(nil),    // 45: dispatchyard.admin.v1.ListLearnedValuesResponse
+	(*RollBackLearnedValueRequest)(nil),  // 46: dispatchyard.admin.v1.RollBackLearnedValueRequest
+	(*RollBackLearnedValueResponse)(nil), // 47: dispatchyard.admin.v1.RollBackLearnedValueResponse
+	(*timestamppb.Timestamp)(nil),        // 48: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),          // 49: google.protobuf.Duration
 }
 var file_dispatchyard_admin_v1_admin_proto_depIdxs = []int32{
 	2,  // 0: dispatchyard.admin.v1.HealthResponse.status:type_name -> dispatchyard.admin.v1.HealthResponse.Status
-	47, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
+	48, // 1: dispatchyard.admin.v1.Customer.create_time:type_name -> google.protobuf.Timestamp
 	7,  // 2: dispatchyard.admin.v1.ListCustomersResponse.customers:type_name -> dispatchyard.admin.v1.Customer
 	11, // 3: dispatchyard.admin.v1.ListAgentsResponse.agents:type_name -> dispatchyard.admin.v1.Agent
-	48, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
-	47, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
-	47, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
-	47, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
+	49, // 4: dispatchyard.admin.v1.Session.heartbeat_interval:type_name -> google.protobuf.Duration
+	48, // 5: dispatchyard.admin.v1.Session.register_time:type_name -> google.protobuf.Timestamp
+	48, // 6: dispatchyard.admin.v1.Session.last_seen_time:type_name -> google.protobuf.Timestamp
+	48, // 7: dispatchyard.admin.v1.Session.stale_time:type_name -> google.protobuf.Timestamp
 	14, // 8: dispatchyard.admin.v1.ListSessionsResponse.sessions:type_name -> dispatchyard.admin.v1.Session
 	0,  // 9: dispatchyard.admin.v1.Blocker.level:type_name -> dispatchyard.admin.v1.Level
 	1,  // 10: dispatchyard.admin.v1.Blocker.state:type_name -> dispatchyard.admin.v1.BlockerState
-	47, // 11: dispatchyard.admin.v1.Blocker.raise_time:type_name -> google.protobuf.Timestamp
-	47, // 12: dispatchyard.admin.v1.Blocker.deadline_time:type_name -> google.protobuf.Timestamp
+	48, // 11: dispatchyard.admin.v1.Blocker.raise_time:type_name -> google.protobuf.Timestamp
+	48, // 12: dispatchyard.admin.v1.Blocker.deadline_time:type_name -> google.protobuf.Timestamp
 	18, // 13: dispatchyard.admin.v1.Blocker.evidence:type_name -> dispatchyard.admin.v1.Evidence
 	19, // 14: dispatchyard.admin.v1.Blocker.answer:type_name -> dispatchyard.admin.v1.Answer
-	47, // 15: dispatchyard.admin.v1.Evidence.seen_time:type_name -> google.protobuf.Timestamp
+	48, // 15: dispatchyard.admin.v1.Evidence.seen_time:type_name -> google.protobuf.Timestamp
 	0,  // 16: dispatchyard.admin.v1.Answer.level:type_name -> dispatchyard.admin.v1.Level
-	47, // 17: dispatchyard.admin.v1.Answer.sign_in_time:type_name -> google.protobuf.Timestamp
-	47, // 18: dispatchyard.admin.v1.Answer.answer_time:type_name -> google.protobuf.Timestamp
-	47, // 19: dispatchyard.admin.v1.Answer.expire_time:type_name -> google.protobuf.Timestamp
+	48, // 17: dispatchyard.admin.v1.Answer.sign_in_time:type_name -> google.protobuf.Timestamp
+	48, // 18: dispatchyard.admin.v1.Answer.answer_time:type_name -> google.protobuf.Timestamp
+	48, // 19: dispatchyard.admin.v1.Answer.expire_time:type_name -> google.protobuf.Timestamp
 	0,  // 20: dispatchyard.admin.v1.ListBlockersRequest.levels:type_name -> dispatchyard.admin.v1.Level
 	1,  // 21: dispatchyard.admin.v1.ListBlockersRequest.states:type_name -> dispatchyard.admin.v1.BlockerState
-	47, // 22: dispatchyard.admin.v1.ListBlockersRequest.deadline_before:type_name -> google.protobuf.Timestamp
+	48, // 22: dispatchyard.admin.v1.ListBlockersRequest.deadline_before:type_name -> google.protobuf.Timestamp
 	17, // 23: dispatchyard.admin.v1.ListBlockersResponse.blockers:type_name -> dispatchyard.admin.v1.Blocker
-	48, // 24: dispatchyard.admin.v1.AnswerBlockerRequest.ttl:type_name -> google.protobuf.Duration
-	19, // 25: dispatchyard.admin.v1.ListAnswersResponse.answers:type_name -> dispatchyard.admin.v1.Answer
-	0,  // 26: dispatchyard.admin.v1.Delegation.max_level:type_name -> dispatchyard.admin.v1.Level
-	47, // 27: dispatchyard.admin.v1.Delegation.grant_time:type_name -> google.protobuf.Timestamp
-	47, // 28: dispatchyard.admin.v1.Delegation.expire_time:type_name -> google.protobuf.Timestamp
-	47, // 29: dispatchyard.admin.v1.Delegation.revoke_time:type_name -> google.protobuf.Timestamp
-	0,  // 30: dispatchyard.admin.v1.CreateDelegationRequest.max_level:type_name -> dispatchyard.admin.v1.Level
-	47, // 31: dispatchyard.admin.v1.CreateDelegationRequest.expire_time:type_name -> google.protobuf.Timestamp
-	26, // 32: dispatchyard.admin.v1.ListDelegationsResponse.delegations:type_name -> dispatchyard.admin.v1.Delegation
-	32, // 33: dispatchyard.admin.v1.RuleText.policy:type_name -> dispatchyard.admin.v1.RulePolicy
-	31, // 34: dispatchyard.admin.v1.RuleVersion.rule:type_name -> dispatchyard.admin.v1.RuleText
-	47, // 35: dispatchyard.admin.v1.RuleVersion.propose_time:type_name -> google.protobuf.Timestamp
-	47, // 36: dispatchyard.admin.v1.RuleVersion.confirm_time:type_name -> google.protobuf.Timestamp
-	33, // 37: dispatchyard.admin.v1.Rule.in_force:type_name -> dispatchyard.admin.v1.RuleVersion
-	33, // 38: dispatchyard.admin.v1.Rule.waiting:type_name -> dispatchyard.admin.v1.RuleVersion
-	33, // 39: dispatchyard.admin.v1.Rule.stopped:type_name -> dispatchyard.admin.v1.RuleVersion
-	33, // 40: dispatchyard.admin.v1.Rule.before:type_name -> dispatchyard.admin.v1.RuleVersion
-	34, // 41: dispatchyard.admin.v1.ListRulesResponse.rules:type_name -> dispatchyard.admin.v1.Rule
-	31, // 42: dispatchyard.admin.v1.ProposeRulesRequest.rules:type_name -> dispatchyard.admin.v1.RuleText
-	47, // 43: dispatchyard.admin.v1.LearnedVersion.learn_time:type_name -> google.protobuf.Timestamp
-	41, // 44: dispatchyard.admin.v1.LearnedValue.now:type_name -> dispatchyard.admin.v1.LearnedVersion
-	41, // 45: dispatchyard.admin.v1.LearnedValue.before:type_name -> dispatchyard.admin.v1.LearnedVersion
-	47, // 46: dispatchyard.admin.v1.LearnedValue.roll_back_time:type_name -> google.protobuf.Timestamp
-	42, // 47: dispatchyard.admin.v1.ListLearnedValuesResponse.values:type_name -> dispatchyard.admin.v1.LearnedValue
-	3,  // 48: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
-	5,  // 49: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
-	8,  // 50: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
-	9,  // 51: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
-	12, // 52: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
-	15, // 53: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
-	20, // 54: dispatchyard.admin.v1.AdminService.ListBlockers:input_type -> dispatchyard.admin.v1.ListBlockersRequest
-	22, // 55: dispatchyard.admin.v1.AdminService.GetBlocker:input_type -> dispatchyard.admin.v1.GetBlockerRequest
-	23, // 56: dispatchyard.admin.v1.AdminService.AnswerBlocker:input_type -> dispatchyard.admin.v1.AnswerBlockerRequest
-	24, // 57: dispatchyard.admin.v1.AdminService.ListAnswers:input_type -> dispatchyard.admin.v1.ListAnswersRequest
-	27, // 58: dispatchyard.admin.v1.AdminService.CreateDelegation:input_type -> dispatchyard.admin.v1.CreateDelegationRequest
-	28, // 59: dispatchyard.admin.v1.AdminService.ListDelegations:input_type -> dispatchyard.admin.v1.ListDelegationsRequest
-	30, // 60: dispatchyard.admin.v1.AdminService.RevokeDelegation:input_type -> dispatchyard.admin.v1.RevokeDelegationRequest
-	35, // 61: dispatchyard.admin.v1.AdminService.ListRules:input_type -> dispatchyard.admin.v1.ListRulesRequest
-	37, // 62: dispatchyard.admin.v1.AdminService.ProposeRules:input_type -> dispatchyard.admin.v1.ProposeRulesRequest
-	39, // 63: dispatchyard.admin.v1.AdminService.ConfirmRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
-	39, // 64: dispatchyard.admin.v1.AdminService.RejectRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
-	39, // 65: dispatchyard.admin.v1.AdminService.RollBackRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
-	39, // 66: dispatchyard.admin.v1.AdminService.RemoveRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
-	43, // 67: dispatchyard.admin.v1.AdminService.ListLearnedValues:input_type -> dispatchyard.admin.v1.ListLearnedValuesRequest
-	45, // 68: dispatchyard.admin.v1.AdminService.RollBackLearnedValue:input_type -> dispatchyard.admin.v1.RollBackLearnedValueRequest
-	4,  // 69: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
-	6,  // 70: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
-	7,  // 71: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
-	10, // 72: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
-	13, // 73: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
-	16, // 74: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
-	21, // 75: dispatchyard.admin.v1.AdminService.ListBlockers:output_type -> dispatchyard.admin.v1.ListBlockersResponse
-	17, // 76: dispatchyard.admin.v1.AdminService.GetBlocker:output_type -> dispatchyard.admin.v1.Blocker
-	19, // 77: dispatchyard.admin.v1.AdminService.AnswerBlocker:output_type -> dispatchyard.admin.v1.Answer
-	25, // 78: dispatchyard.admin.v1.AdminService.ListAnswers:output_type -> dispatchyard.admin.v1.ListAnswersResponse
-	26, // 79: dispatchyard.admin.v1.AdminService.CreateDelegation:output_type -> dispatchyard.admin.v1.Delegation
-	29, // 80: dispatchyard.admin.v1.AdminService.ListDelegations:output_type -> dispatchyard.admin.v1.ListDelegationsResponse
-	26, // 81: dispatchyard.admin.v1.AdminService.RevokeDelegation:output_type -> dispatchyard.admin.v1.Delegation
-	36, // 82: dispatchyard.admin.v1.AdminService.ListRules:output_type -> dispatchyard.admin.v1.ListRulesResponse
-	38, // 83: dispatchyard.admin.v1.AdminService.ProposeRules:output_type -> dispatchyard.admin.v1.ProposeRulesResponse
-	40, // 84: dispatchyard.admin.v1.AdminService.ConfirmRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
-	40, // 85: dispatchyard.admin.v1.AdminService.RejectRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
-	40, // 86: dispatchyard.admin.v1.AdminService.RollBackRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
-	40, // 87: dispatchyard.admin.v1.AdminService.RemoveRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
-	44, // 88: dispatchyard.admin.v1.AdminService.ListLearnedValues:output_type -> dispatchyard.admin.v1.ListLearnedValuesResponse
-	46, // 89: dispatchyard.admin.v1.AdminService.RollBackLearnedValue:output_type -> dispatchyard.admin.v1.RollBackLearnedValueResponse
-	69, // [69:90] is the sub-list for method output_type
-	48, // [48:69] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	49, // 24: dispatchyard.admin.v1.AnswerBlockerRequest.ttl:type_name -> google.protobuf.Duration
+	49, // 25: dispatchyard.admin.v1.OverruleAnswerRequest.ttl:type_name -> google.protobuf.Duration
+	19, // 26: dispatchyard.admin.v1.ListAnswersResponse.answers:type_name -> dispatchyard.admin.v1.Answer
+	0,  // 27: dispatchyard.admin.v1.Delegation.max_level:type_name -> dispatchyard.admin.v1.Level
+	48, // 28: dispatchyard.admin.v1.Delegation.grant_time:type_name -> google.protobuf.Timestamp
+	48, // 29: dispatchyard.admin.v1.Delegation.expire_time:type_name -> google.protobuf.Timestamp
+	48, // 30: dispatchyard.admin.v1.Delegation.revoke_time:type_name -> google.protobuf.Timestamp
+	0,  // 31: dispatchyard.admin.v1.CreateDelegationRequest.max_level:type_name -> dispatchyard.admin.v1.Level
+	48, // 32: dispatchyard.admin.v1.CreateDelegationRequest.expire_time:type_name -> google.protobuf.Timestamp
+	27, // 33: dispatchyard.admin.v1.ListDelegationsResponse.delegations:type_name -> dispatchyard.admin.v1.Delegation
+	33, // 34: dispatchyard.admin.v1.RuleText.policy:type_name -> dispatchyard.admin.v1.RulePolicy
+	32, // 35: dispatchyard.admin.v1.RuleVersion.rule:type_name -> dispatchyard.admin.v1.RuleText
+	48, // 36: dispatchyard.admin.v1.RuleVersion.propose_time:type_name -> google.protobuf.Timestamp
+	48, // 37: dispatchyard.admin.v1.RuleVersion.confirm_time:type_name -> google.protobuf.Timestamp
+	34, // 38: dispatchyard.admin.v1.Rule.in_force:type_name -> dispatchyard.admin.v1.RuleVersion
+	34, // 39: dispatchyard.admin.v1.Rule.waiting:type_name -> dispatchyard.admin.v1.RuleVersion
+	34, // 40: dispatchyard.admin.v1.Rule.stopped:type_name -> dispatchyard.admin.v1.RuleVersion
+	34, // 41: dispatchyard.admin.v1.Rule.before:type_name -> dispatchyard.admin.v1.RuleVersion
+	35, // 42: dispatchyard.admin.v1.ListRulesResponse.rules:type_name -> dispatchyard.admin.v1.Rule
+	32, // 43: dispatchyard.admin.v1.ProposeRulesRequest.rules:type_name -> dispatchyard.admin.v1.RuleText
+	48, // 44: dispatchyard.admin.v1.LearnedVersion.learn_time:type_name -> google.protobuf.Timestamp
+	42, // 45: dispatchyard.admin.v1.LearnedValue.now:type_name -> dispatchyard.admin.v1.LearnedVersion
+	42, // 46: dispatchyard.admin.v1.LearnedValue.before:type_name -> dispatchyard.admin.v1.LearnedVersion
+	48, // 47: dispatchyard.admin.v1.LearnedValue.roll_back_time:type_name -> google.protobuf.Timestamp
+	43, // 48: dispatchyard.admin.v1.ListLearnedValuesResponse.values:type_name -> dispatchyard.admin.v1.LearnedValue
+	3,  // 49: dispatchyard.admin.v1.AdminService.Health:input_type -> dispatchyard.admin.v1.HealthRequest
+	5,  // 50: dispatchyard.admin.v1.AdminService.Version:input_type -> dispatchyard.admin.v1.VersionRequest
+	8,  // 51: dispatchyard.admin.v1.AdminService.CreateCustomer:input_type -> dispatchyard.admin.v1.CreateCustomerRequest
+	9,  // 52: dispatchyard.admin.v1.AdminService.ListCustomers:input_type -> dispatchyard.admin.v1.ListCustomersRequest
+	12, // 53: dispatchyard.admin.v1.AdminService.ListAgents:input_type -> dispatchyard.admin.v1.ListAgentsRequest
+	15, // 54: dispatchyard.admin.v1.AdminService.ListSessions:input_type -> dispatchyard.admin.v1.ListSessionsRequest
+	20, // 55: dispatchyard.admin.v1.AdminService.ListBlockers:input_type -> dispatchyard.admin.v1.ListBlockersRequest
+	22, // 56: dispatchyard.admin.v1.AdminService.GetBlocker:input_type -> dispatchyard.admin.v1.GetBlockerRequest
+	23, // 57: dispatchyard.admin.v1.AdminService.AnswerBlocker:input_type -> dispatchyard.admin.v1.AnswerBlockerRequest
+	24, // 58: dispatchyard.admin.v1.AdminService.OverruleAnswer:input_type -> dispatchyard.admin.v1.OverruleAnswerRequest
+	25, // 59: dispatchyard.admin.v1.AdminService.ListAnswers:input_type -> dispatchyard.admin.v1.ListAnswersRequest
+	28, // 60: dispatchyard.admin.v1.AdminService.CreateDelegation:input_type -> dispatchyard.admin.v1.CreateDelegationRequest
+	29, // 61: dispatchyard.admin.v1.AdminService.ListDelegations:input_type -> dispatchyard.admin.v1.ListDelegationsRequest
+	31, // 62: dispatchyard.admin.v1.AdminService.RevokeDelegation:input_type -> dispatchyard.admin.v1.RevokeDelegationRequest
+	36, // 63: dispatchyard.admin.v1.AdminService.ListRules:input_type -> dispatchyard.admin.v1.ListRulesRequest
+	38, // 64: dispatchyard.admin.v1.AdminService.ProposeRules:input_type -> dispatchyard.admin.v1.ProposeRulesRequest
+	40, // 65: dispatchyard.admin.v1.AdminService.ConfirmRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	40, // 66: dispatchyard.admin.v1.AdminService.RejectRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	40, // 67: dispatchyard.admin.v1.AdminService.RollBackRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	40, // 68: dispatchyard.admin.v1.AdminService.RemoveRule:input_type -> dispatchyard.admin.v1.DecideRuleRequest
+	44, // 69: dispatchyard.admin.v1.AdminService.ListLearnedValues:input_type -> dispatchyard.admin.v1.ListLearnedValuesRequest
+	46, // 70: dispatchyard.admin.v1.AdminService.RollBackLearnedValue:input_type -> dispatchyard.admin.v1.RollBackLearnedValueRequest
+	4,  // 71: dispatchyard.admin.v1.AdminService.Health:output_type -> dispatchyard.admin.v1.HealthResponse
+	6,  // 72: dispatchyard.admin.v1.AdminService.Version:output_type -> dispatchyard.admin.v1.VersionResponse
+	7,  // 73: dispatchyard.admin.v1.AdminService.CreateCustomer:output_type -> dispatchyard.admin.v1.Customer
+	10, // 74: dispatchyard.admin.v1.AdminService.ListCustomers:output_type -> dispatchyard.admin.v1.ListCustomersResponse
+	13, // 75: dispatchyard.admin.v1.AdminService.ListAgents:output_type -> dispatchyard.admin.v1.ListAgentsResponse
+	16, // 76: dispatchyard.admin.v1.AdminService.ListSessions:output_type -> dispatchyard.admin.v1.ListSessionsResponse
+	21, // 77: dispatchyard.admin.v1.AdminService.ListBlockers:output_type -> dispatchyard.admin.v1.ListBlockersResponse
+	17, // 78: dispatchyard.admin.v1.AdminService.GetBlocker:output_type -> dispatchyard.admin.v1.Blocker
+	19, // 79: dispatchyard.admin.v1.AdminService.AnswerBlocker:output_type -> dispatchyard.admin.v1.Answer
+	19, // 80: dispatchyard.admin.v1.AdminService.OverruleAnswer:output_type -> dispatchyard.admin.v1.Answer
+	26, // 81: dispatchyard.admin.v1.AdminService.ListAnswers:output_type -> dispatchyard.admin.v1.ListAnswersResponse
+	27, // 82: dispatchyard.admin.v1.AdminService.CreateDelegation:output_type -> dispatchyard.admin.v1.Delegation
+	30, // 83: dispatchyard.admin.v1.AdminService.ListDelegations:output_type -> dispatchyard.admin.v1.ListDelegationsResponse
+	27, // 84: dispatchyard.admin.v1.AdminService.RevokeDelegation:output_type -> dispatchyard.admin.v1.Delegation
+	37, // 85: dispatchyard.admin.v1.AdminService.ListRules:output_type -> dispatchyard.admin.v1.ListRulesResponse
+	39, // 86: dispatchyard.admin.v1.AdminService.ProposeRules:output_type -> dispatchyard.admin.v1.ProposeRulesResponse
+	41, // 87: dispatchyard.admin.v1.AdminService.ConfirmRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	41, // 88: dispatchyard.admin.v1.AdminService.RejectRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	41, // 89: dispatchyard.admin.v1.AdminService.RollBackRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	41, // 90: dispatchyard.admin.v1.AdminService.RemoveRule:output_type -> dispatchyard.admin.v1.DecideRuleResponse
+	45, // 91: dispatchyard.admin.v1.AdminService.ListLearnedValues:output_type -> dispatchyard.admin.v1.ListLearnedValuesResponse
+	47, // 92: dispatchyard.admin.v1.AdminService.RollBackLearnedValue:output_type -> dispatchyard.admin.v1.RollBackLearnedValueResponse
+	71, // [71:93] is the sub-list for method output_type
+	49, // [49:71] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_dispatchyard_admin_v1_admin_proto_init() }
@@ -3696,7 +3805,7 @@ func file_dispatchyard_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dispatchyard_admin_v1_admin_proto_rawDesc), len(file_dispatchyard_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   44,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

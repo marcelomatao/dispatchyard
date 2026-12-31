@@ -379,6 +379,36 @@ Flags:
         how long the answer holds (default: the broker's, a day; a week at most)
 ```
 
+## dispatchyard blockers overrule
+
+```
+usage: dispatchyard blockers overrule [flags] ID
+
+put your answer in place of the one a blocker has.
+
+Flags:
+  -answer mark
+        the mark of the answer to overrule, as blockers show prints it
+  -broker URL
+        a cluster broker's https URL, called with the sign-in of dispatchyard login (default, when neither variable of --socket is set: the broker login was given)
+  -customer id
+        the customer id (default: the install's own over a local socket)
+  -json
+        print the admin API's JSON instead of text
+  -note string
+        why, kept sealed with the answer; it is not signed
+  -option number
+        the number of the option to answer with, as blockers show lists them
+  -socket path
+        path of a local broker's admin socket (default $DISPATCHYARD_SOCKET, then the one that dispatchyard up runs from $DISPATCHYARD_HOME, then, if you never signed in to a cluster's broker, the one it runs from ~/.dispatchyard)
+  -text text
+        the text to answer with, for a blocker that offers no options
+  -timeout duration
+        how long to wait for the broker (default 1m0s)
+  -ttl duration
+        how long the answer holds (default: the broker's, a day; a week at most)
+```
+
 ## dispatchyard agents list
 
 ```

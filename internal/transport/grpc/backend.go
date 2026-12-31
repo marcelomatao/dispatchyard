@@ -145,6 +145,8 @@ var codeOf = []struct {
 	{rules.ErrNotBefore, codes.FailedPrecondition},
 	{learned.ErrNotNow, codes.FailedPrecondition},
 	{answer.ErrAnswered, codes.FailedPrecondition},
+	{answer.ErrNotAnswered, codes.FailedPrecondition},
+	{answer.ErrReplaced, codes.FailedPrecondition},
 	{answer.ErrPastDeadline, codes.FailedPrecondition},
 	{sealing.ErrKeyDestroyed, codes.FailedPrecondition},
 	{answer.ErrNoSigner, codes.Unavailable},

@@ -112,6 +112,23 @@ UNAUTHENTICATED: sign in again.
 
 Gives back [Answer](#answer).
 
+## POST /v1/customers/{customerId}/blockers/{blockerId}:overrule
+
+OverruleAnswer puts the calling person's answer in place of the one a
+blocker has, whoever gave that, and returns the new one signed. The
+caller names the answer they read, and is refused when the blocker has
+another by now. It needs what AnswerBlocker needs, but for the
+deadline, which does not matter. A rule's version stops once people
+have overruled two of its answers.
+
+| Parameter | Where | Type | Required | What it is |
+|---|---|---|---|---|
+| `customerId` | path | string | yes |  |
+| `blockerId` | path | string | yes |  |
+| `body` | body | [OverruleAnswerBody](#overruleanswerbody) | yes |  |
+
+Gives back [Answer](#answer).
+
 ## GET /v1/customers/{customerId}/delegations
 
 ListDelegations lists a customer's delegations, revoked and expired
@@ -312,6 +329,16 @@ the rule has changed since, the call is refused as FAILED_PRECONDITION.
 | `agents` | list of string |  | The registered agents of the customer whose blockers it may answer, 1 to 64 of them, never the manager agent itself. |
 | `expireTime` | string |  | When the delegation ends; required. |
 | `maxLevel` | [Level](#level) |  | The highest level it may answer: A, B or C. |
+
+### OverruleAnswerBody
+
+| Field | Type | Required | What it is |
+|---|---|---|---|
+| `option` | string |  | The new answer, as in AnswerBlocker. It must say something else. |
+| `reason` | string |  |  |
+| `signature` | string |  | The signature of the answer to overrule, as GetBlocker returned it. |
+| `text` | string |  |  |
+| `ttl` | string |  |  |
 
 ### ProposeRulesBody
 

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,6 +25,16 @@ func TestTheReferenceIsMadeFromTheCode(t *testing.T) {
 	there, err := os.ReadDir(filepath.Join(root, "docs/reference"))
 	if err != nil || len(there) != len(pages) {
 		t.Errorf("docs/reference has %d pages, want %d: %v", len(there), len(pages), err)
+	}
+}
+
+// A command that the page of commands leaves out fails it.
+func TestTheReferenceLacksNoCommand(t *testing.T) {
+	all := asked
+	t.Cleanup(func() { asked = all })
+	asked = slices.DeleteFunc(slices.Clone(all), func(c string) bool { return c == "rules reject" })
+	if _, err := commandsPage(""); err == nil || !strings.Contains(err.Error(), "rules reject") {
+		t.Errorf("commandsPage without a command = %v", err)
 	}
 }
 

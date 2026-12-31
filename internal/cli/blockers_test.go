@@ -181,6 +181,53 @@ func TestBlockersAnswer(t *testing.T) {
 	}
 }
 
+// Overruling takes the mark of the answer that was read, and is refused once
+// the blocker has another.
+func TestBlockersOverrule(t *testing.T) {
+	f := &fakeAdmin{blockers: testBlockers()}
+	sock := serveSocket(t, f)
+	_, shown, _ := runCLI(t, "blockers", "show", "blk-2", "--socket", sock)
+	_, mark, ok := strings.Cut(shown, "Mark      ")
+	if mark, _, _ = strings.Cut(mark, "\n"); !ok || len(mark) != 8 {
+		t.Fatalf("blockers show prints no mark:\n%s", shown)
+	}
+	for name, tc := range map[string]struct {
+		args []string
+		code int
+		want string
+	}{
+		"no answer named":      {[]string{"blk-2", "--text", "stop"}, 2, "--answer"},
+		"another answer named": {[]string{"blk-2", "--text", "stop", "--answer", "00000000"}, 1, "another answer"},
+		"nothing to overrule":  {[]string{"blk-1", "--option", "1", "--answer", mark}, 2, "has no answer"},
+		"nothing to say":       {[]string{"blk-2", "--answer", mark}, 2, "--option"},
+	} {
+		code, _, errOut := runCLI(t, append([]string{"blockers", "overrule", "--socket", sock}, tc.args...)...)
+		if code != tc.code || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%s: exit %d, %q; want %d and %q", name, code, errOut, tc.code, tc.want)
+		}
+	}
+	if len(f.overruled) != 0 {
+		t.Fatalf("OverruleAnswer was asked %v", f.overruled)
+	}
+
+	code, out, errOut := runCLI(t, "blockers", "overrule", "blk-2", "--answer", mark, "--text", "stop", "--note", "it broke", "--ttl", "1h",
+		"--socket", sock)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if len(f.answered) != 0 || len(f.overruled) != 1 {
+		t.Fatalf("called AnswerBlocker %d times and OverruleAnswer %d times, want never and once", len(f.answered), len(f.overruled))
+	}
+	req := f.overruled[0]
+	if req.GetCustomerId() != "local" || req.GetBlockerId() != "blk-2" || req.GetSignature() != "sig" ||
+		req.GetText() != "stop" || req.GetReason() != "it broke" || req.GetTtl().AsDuration() != time.Hour {
+		t.Errorf("OverruleAnswer was asked %v", req)
+	}
+	if !strings.Contains(out, "Overruled the answer to blocker blk-2.\n") || !strings.Contains(out, "Text      stop\n") {
+		t.Errorf("blockers overrule printed:\n%s", out)
+	}
+}
+
 func TestBlockersAnswerUsage(t *testing.T) {
 	f := &fakeAdmin{blockers: testBlockers()}
 	sock := serveSocket(t, f)

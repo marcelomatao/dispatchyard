@@ -105,6 +105,7 @@ func adminPermissions() Permissions {
 		adminv1.AdminService_ListBlockers_FullMethodName:     role.Read,
 		adminv1.AdminService_GetBlocker_FullMethodName:       role.Read,
 		adminv1.AdminService_AnswerBlocker_FullMethodName:    role.Answer,
+		adminv1.AdminService_OverruleAnswer_FullMethodName:   role.Answer,
 		adminv1.AdminService_ListAnswers_FullMethodName:      role.Read,
 		adminv1.AdminService_CreateDelegation_FullMethodName: role.Manage,
 		adminv1.AdminService_ListDelegations_FullMethodName:  role.Manage,

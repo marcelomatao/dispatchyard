@@ -195,6 +195,15 @@ var endpoints = []endpoint{
 		allowed: operators, okCode: codes.NotFound,
 	},
 	{
+		method: adminv1.AdminService_OverruleAnswer_FullMethodName, route: "POST /v1/customers/{customerId}/blockers/{blockerId}:overrule",
+		body: `{"option": "yes"}`,
+		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
+			_, err := c.OverruleAnswer(ctx, &adminv1.OverruleAnswerRequest{CustomerId: "local", BlockerId: noBlocker, Option: "yes"})
+			return err
+		},
+		allowed: operators, okCode: codes.NotFound,
+	},
+	{
 		method: adminv1.AdminService_ListAnswers_FullMethodName, route: "GET /v1/customers/{customerId}/answers",
 		call: func(ctx context.Context, c adminv1.AdminServiceClient) error {
 			_, err := c.ListAnswers(ctx, &adminv1.ListAnswersRequest{CustomerId: "local"})

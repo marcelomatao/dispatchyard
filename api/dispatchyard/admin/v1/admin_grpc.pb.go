@@ -34,6 +34,7 @@ const (
 	AdminService_ListBlockers_FullMethodName         = "/dispatchyard.admin.v1.AdminService/ListBlockers"
 	AdminService_GetBlocker_FullMethodName           = "/dispatchyard.admin.v1.AdminService/GetBlocker"
 	AdminService_AnswerBlocker_FullMethodName        = "/dispatchyard.admin.v1.AdminService/AnswerBlocker"
+	AdminService_OverruleAnswer_FullMethodName       = "/dispatchyard.admin.v1.AdminService/OverruleAnswer"
 	AdminService_ListAnswers_FullMethodName          = "/dispatchyard.admin.v1.AdminService/ListAnswers"
 	AdminService_CreateDelegation_FullMethodName     = "/dispatchyard.admin.v1.AdminService/CreateDelegation"
 	AdminService_ListDelegations_FullMethodName      = "/dispatchyard.admin.v1.AdminService/ListDelegations"
@@ -99,6 +100,13 @@ type AdminServiceClient interface {
 	// broker is set otherwise. A sign-in too old is refused as
 	// UNAUTHENTICATED: sign in again.
 	AnswerBlocker(ctx context.Context, in *AnswerBlockerRequest, opts ...grpc.CallOption) (*Answer, error)
+	// OverruleAnswer puts the calling person's answer in place of the one a
+	// blocker has, whoever gave that, and returns the new one signed. The
+	// caller names the answer they read, and is refused when the blocker has
+	// another by now. It needs what AnswerBlocker needs, but for the
+	// deadline, which does not matter. A rule's version stops once people
+	// have overruled two of its answers.
+	OverruleAnswer(ctx context.Context, in *OverruleAnswerRequest, opts ...grpc.CallOption) (*Answer, error)
 	// ListAnswers lists the answers recorded for a customer's blockers, in
 	// the order they were given.
 	ListAnswers(ctx context.Context, in *ListAnswersRequest, opts ...grpc.CallOption) (*ListAnswersResponse, error)
@@ -235,6 +243,16 @@ func (c *adminServiceClient) AnswerBlocker(ctx context.Context, in *AnswerBlocke
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Answer)
 	err := c.cc.Invoke(ctx, AdminService_AnswerBlocker_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) OverruleAnswer(ctx context.Context, in *OverruleAnswerRequest, opts ...grpc.CallOption) (*Answer, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Answer)
+	err := c.cc.Invoke(ctx, AdminService_OverruleAnswer_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -412,6 +430,13 @@ type AdminServiceServer interface {
 	// broker is set otherwise. A sign-in too old is refused as
 	// UNAUTHENTICATED: sign in again.
 	AnswerBlocker(context.Context, *AnswerBlockerRequest) (*Answer, error)
+	// OverruleAnswer puts the calling person's answer in place of the one a
+	// blocker has, whoever gave that, and returns the new one signed. The
+	// caller names the answer they read, and is refused when the blocker has
+	// another by now. It needs what AnswerBlocker needs, but for the
+	// deadline, which does not matter. A rule's version stops once people
+	// have overruled two of its answers.
+	OverruleAnswer(context.Context, *OverruleAnswerRequest) (*Answer, error)
 	// ListAnswers lists the answers recorded for a customer's blockers, in
 	// the order they were given.
 	ListAnswers(context.Context, *ListAnswersRequest) (*ListAnswersResponse, error)
@@ -490,6 +515,9 @@ func (UnimplementedAdminServiceServer) GetBlocker(context.Context, *GetBlockerRe
 }
 func (UnimplementedAdminServiceServer) AnswerBlocker(context.Context, *AnswerBlockerRequest) (*Answer, error) {
 	return nil, status.Error(codes.Unimplemented, "method AnswerBlocker not implemented")
+}
+func (UnimplementedAdminServiceServer) OverruleAnswer(context.Context, *OverruleAnswerRequest) (*Answer, error) {
+	return nil, status.Error(codes.Unimplemented, "method OverruleAnswer not implemented")
 }
 func (UnimplementedAdminServiceServer) ListAnswers(context.Context, *ListAnswersRequest) (*ListAnswersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAnswers not implemented")
@@ -706,6 +734,24 @@ func _AdminService_AnswerBlocker_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AdminServiceServer).AnswerBlocker(ctx, req.(*AnswerBlockerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_OverruleAnswer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OverruleAnswerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).OverruleAnswer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_OverruleAnswer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).OverruleAnswer(ctx, req.(*OverruleAnswerRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -968,6 +1014,10 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AnswerBlocker",
 			Handler:    _AdminService_AnswerBlocker_Handler,
+		},
+		{
+			MethodName: "OverruleAnswer",
+			Handler:    _AdminService_OverruleAnswer_Handler,
 		},
 		{
 			MethodName: "ListAnswers",
