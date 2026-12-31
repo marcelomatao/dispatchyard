@@ -1,6 +1,6 @@
 // Package slack is the notifier plugin for Slack: it posts each blocker
-// that needs a person to one channel, with its question and a link to it
-// on the board, and never its evidence.
+// that needs a person to its customer's channel, with its question and a
+// link to it on the board, and never its evidence.
 package slack
 
 import (
@@ -37,7 +37,7 @@ const maxQuestion = 1000
 
 var channelPattern = regexp.MustCompile(`^[CG][A-Z0-9]{4,20}$`)
 
-// Notifier serves the Plugin and Notifier services for one Slack channel.
+// Notifier serves the Plugin and Notifier services for Slack.
 type Notifier struct {
 	pluginv1.UnimplementedPluginServer
 	notifierv1.UnimplementedNotifierServer
@@ -47,10 +47,10 @@ type Notifier struct {
 }
 
 type config struct {
-	api     *url.URL
-	token   string
-	channel string
-	http    *http.Client
+	api      *url.URL
+	token    string
+	channels channels
+	http     *http.Client
 }
 
 // New returns a notifier that posts once it is configured.
@@ -62,7 +62,8 @@ func (*Notifier) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1
 }
 
 // Configure takes the grants: token, a bot token that may post to channel,
-// a channel's id, and api, Slack's Web API, https://slack.com/api.
+// a channel's id or each customer's (see parseChannels), and api, Slack's
+// Web API, https://slack.com/api.
 func (n *Notifier) Configure(_ context.Context, r *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
 	g := map[string]string{}
 	for _, gr := range r.GetGrants() {
@@ -89,10 +90,11 @@ func configure(g map[string]string) (*config, error) {
 	if g["token"] == "" {
 		return nil, errors.New("slack: the token is empty")
 	}
-	if !channelPattern.MatchString(g["channel"]) {
-		return nil, errors.New("slack: channel is not a channel's id, such as C0123ABCD")
+	to, err := parseChannels(g["channel"])
+	if err != nil {
+		return nil, err
 	}
-	return &config{api: u, token: g["token"], channel: g["channel"], http: &http.Client{
+	return &config{api: u, token: g["token"], channels: to, http: &http.Client{
 		Timeout:   15 * time.Second,
 		Transport: &http.Transport{Proxy: nil},
 		// A redirect could carry the token elsewhere.
@@ -105,7 +107,7 @@ func loopback(host string) bool {
 	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
-// Notify posts the blocker to the channel.
+// Notify posts the blocker to its customer's channel.
 func (n *Notifier) Notify(ctx context.Context, r *notifierv1.NotifyRequest) (*notifierv1.NotifyResponse, error) {
 	n.mu.Lock()
 	cfg := n.cfg
@@ -116,8 +118,12 @@ func (n *Notifier) Notify(ctx context.Context, r *notifierv1.NotifyRequest) (*no
 	if r.GetBlockerId() == "" || r.GetCustomer() == "" || r.GetQuestion() == "" {
 		return nil, status.Error(codes.InvalidArgument, "slack: a blocker to tell of names its id, its customer and its question")
 	}
+	channel, ok := cfg.channels.of(r.GetCustomer())
+	if !ok {
+		return nil, status.Error(codes.FailedPrecondition, "slack: the grant channel names no channel for this blocker's customer")
+	}
 	body, err := json.Marshal(map[string]any{
-		"channel": cfg.channel, "text": message(r),
+		"channel": channel, "text": message(r),
 		"unfurl_links": false, "unfurl_media": false,
 	})
 	if err != nil {

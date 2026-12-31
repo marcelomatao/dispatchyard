@@ -1,5 +1,9 @@
 {{define "content"}}
-<form method="get" action="/board/blockers" class="choose">
+{{with .Page.Customers}}<ul id="customers">
+{{range .}}<li><a href="/board/blockers?customer={{.ID}}">{{.ID}}</a></li>
+{{end}}</ul>
+{{end}}{{if .Page.More}}<p>There are more: name the one to open.</p>
+{{end}}<form method="get" action="/board/blockers" class="choose">
 <label for="customer">Customer</label>
 <input id="customer" name="customer" required maxlength="1024">
 <button type="submit">Open</button>

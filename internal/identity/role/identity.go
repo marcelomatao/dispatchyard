@@ -5,8 +5,10 @@ import (
 	"fmt"
 )
 
-// Identity is who is calling and the roles they hold. Build one with
-// NewIdentity, LocalOwner or a Mapping. The zero Identity holds no role.
+// Identity is who is calling and the roles they hold, for every customer. A
+// person may hold more for some customers: For narrows an identity to one
+// customer, with those. Build one with NewIdentity, LocalOwner or a Mapping.
+// The zero Identity holds no role.
 type Identity struct {
 	// Name says who it is in logs and on pages: an email, a subject or a
 	// local user id. It grants nothing.
@@ -15,6 +17,8 @@ type Identity struct {
 	roles    uint8 // bit r set for each role r held
 	maxLevel Level // the highest level an operator may answer; 0 otherwise
 	signIn   SignIn
+	scoped   *scopes // what they hold for some customers; nil for none
+	within   string  // the customer For narrowed it to
 }
 
 // NewIdentity returns the identity called name holding roles. maxLevel is

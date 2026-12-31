@@ -91,14 +91,15 @@ func (v *View) roomToQueue(agent string, step Step) error {
 			}
 		}
 	}
+	most := v.policy.limits(v.customer)
 	what := "waiting"
 	if held {
 		what = "calls that can wait"
 	}
 	switch {
-	case mine >= v.policy.QueuedPerAgent:
+	case mine >= most.QueuedPerAgent:
 		return fmt.Errorf("%w: %s has %d %s, its most", ErrQueueFull, agent, mine, what)
-	case all >= v.policy.QueuedPerCustomer:
+	case all >= most.QueuedPerCustomer:
 		return fmt.Errorf("%w: the customer has %d %s, its most", ErrQueueFull, all, what)
 	}
 	return nil

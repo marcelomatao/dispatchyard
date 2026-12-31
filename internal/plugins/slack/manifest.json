@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "needs": [
     {"name": "token", "kind": "secret", "why": "a Slack bot token that may post to the channel (chat:write)"},
-    {"name": "channel", "kind": "setting", "why": "the id of the channel blockers are posted to, such as C0123ABCD"},
+    {"name": "channel", "kind": "setting", "why": "the id of the channel blockers are posted to, such as C0123ABCD, or one for each customer, such as acme=C0123ABCD, globex=C0456EFGH"},
     {"name": "api", "kind": "setting", "why": "Slack's Web API, https://slack.com/api"},
     {"name": "server", "kind": "network", "why": "the host and port of Slack's Web API, slack.com:443"}
   ]

@@ -33,6 +33,16 @@ func TestLoadLeasePolicy(t *testing.T) {
 	}
 }
 
+func TestLoadLeasePolicyOfACustomer(t *testing.T) {
+	p, err := LoadLeasePolicy(writeFile(t, `{"leases_per_agent": 2, "customers": {"acme": {"leases_per_customer": 64, "queued_per_agent": 3}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (lease.Limits{PerCustomer: 64, QueuedPerAgent: 3}); p.Customers["acme"] != want || len(p.Customers) != 1 || p.PerAgent != 2 {
+		t.Errorf("the customers' limits = %+v beside %d per agent", p.Customers, p.PerAgent)
+	}
+}
+
 func TestLoadLeasePolicyRefuses(t *testing.T) {
 	for name, file := range map[string]string{
 		"not JSON":                     `{`,
@@ -54,6 +64,10 @@ func TestLoadLeasePolicyRefuses(t *testing.T) {
 		"no queue":                     `{"queued_per_agent": 0}`,
 		"a smaller customer queue":     `{"queued_per_agent": 8, "queued_per_customer": 4}`,
 		"stale at once":                `{"stale_after_seconds": 0}`,
+		"a customer with no leases":    `{"customers": {"acme": {"leases_per_customer": 0}}}`,
+		"a customer's smaller limit":   `{"customers": {"acme": {"leases_per_agent": 64}}}`,
+		"a customer's unknown key":     `{"customers": {"acme": {"leases": 2}}}`,
+		"a customer that is no id":     `{"customers": {"Acme Inc": {"leases_per_agent": 2}}}`,
 	} {
 		if _, err := LoadLeasePolicy(writeFile(t, file)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: error = %v, want ErrInvalid", name, err)

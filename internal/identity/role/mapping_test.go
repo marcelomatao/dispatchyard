@@ -108,6 +108,11 @@ func TestNewMappingRefuses(t *testing.T) {
 			grants:  []Grant{{Group: "ops", Roles: []Role{Viewer}}, {Group: "ops", Roles: []Role{Auditor}}},
 			wantMsg: `group 2: "ops" is already mapped`,
 		},
+		{
+			name:    "customers that name none",
+			grants:  []Grant{{Group: "ops", Roles: []Role{Viewer}, Customers: []string{}}},
+			wantMsg: "group 1: its customers name none",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

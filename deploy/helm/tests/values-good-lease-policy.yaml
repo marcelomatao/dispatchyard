@@ -7,3 +7,5 @@ leasePolicy:
   eased_at_percent: 70
   leases_per_agent: 4
   leases_per_customer: 40
+  customers:
+    acme: {leases_per_customer: 80}

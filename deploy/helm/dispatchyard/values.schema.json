@@ -70,7 +70,12 @@
                 "items": {"enum": ["viewer", "operator", "admin", "auditor"]},
                 "minItems": 1
               },
-              "max_level": {"type": "string"}
+              "max_level": {"type": "string"},
+              "customers": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"},
+                "minItems": 1
+              }
             },
             "additionalProperties": false,
             "required": ["group", "roles"]
@@ -93,7 +98,7 @@
               "issuer": {"type": "string", "minLength": 1},
               "client_id": {"type": "string", "minLength": 1},
               "owner": {"type": "string", "minLength": 1},
-              "customer": {"type": "string", "minLength": 1}
+              "customer": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"}
             },
             "additionalProperties": false,
             "required": ["name", "issuer", "client_id", "owner", "customer"]
@@ -171,6 +176,20 @@
         "estimate_times": {"type": "integer", "minimum": 1},
         "learned_sizes": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
         "learned_quota": {"type": "boolean"},
+        "customers": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "leases_per_agent": {"type": "integer", "minimum": 1},
+              "leases_per_customer": {"type": "integer", "minimum": 1},
+              "queued_per_agent": {"type": "integer", "minimum": 1},
+              "queued_per_customer": {"type": "integer", "minimum": 1}
+            },
+            "additionalProperties": false
+          }
+        },
         "models": {
           "type": "object",
           "propertyNames": {"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64},
@@ -381,7 +400,7 @@
               },
               "audience": {"type": "string", "minLength": 1},
               "serviceAccount": {"type": "string", "pattern": "^[^/:]+/[^/:]+$"},
-              "customer": {"type": "string", "minLength": 1}
+              "customer": {"type": "string", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"}
             },
             "required": ["name", "issuer", "keys", "audience", "serviceAccount", "customer"],
             "additionalProperties": false

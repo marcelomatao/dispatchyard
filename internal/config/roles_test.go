@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +37,36 @@ func TestLoadRolesAccepts(t *testing.T) {
 		if !slices.Equal(id.Roles(), tc.roles) || id.MaxLevel() != tc.max {
 			t.Errorf("groups %v: roles %v up to %v, want %v up to %v",
 				tc.groups, id.Roles(), id.MaxLevel(), tc.roles, tc.max)
+		}
+	}
+}
+
+// "customers" makes an entry's roles count for those customers alone, and
+// names one or more when it is given.
+func TestLoadRolesOfSomeCustomers(t *testing.T) {
+	m, err := LoadRoles(writeFile(t, `{"groups": [{"group": "acme-people", "roles": ["viewer"], "customers": ["acme", "globex"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := m.Identity("ada", []string{"acme-people"})
+	for c, want := range map[string]int{"": 0, "acme": 1, "globex": 1, "initech": 0} {
+		if got := id.For(c).Roles(); len(got) != want {
+			t.Errorf("for %q: %v, want %d roles", c, got, want)
+		}
+	}
+	for name, customers := range map[string]string{
+		"an empty list": `[]`, "null": `null`, "an empty id": `[""]`, "a space": `["acme "]`, "not a list": `"acme"`, "a number": `[1]`,
+		"a list, then null": `["acme"], "customers": null`, "null, then a list": `null, "customers": ["acme"]`,
+		"a list, then an empty one": `["acme"], "customers": []`,
+	} {
+		if _, err := LoadRoles(writeFile(t, `{"groups": [{"group": "g", "roles": ["viewer"], "customers": `+customers+`}]}`)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v, want ErrInvalid", name, err)
+		}
+	}
+	for _, c := range []string{"*", "Acme", "acme,globex", "_customers"} {
+		_, err := LoadRoles(writeFile(t, `{"groups": [{"group": "g", "roles": ["viewer"], "customers": ["acme", "`+c+`"]}]}`))
+		if want := fmt.Sprintf("group 1: customers: id 2 %q is not a customer's id", c); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want ErrInvalid with %q", c, err, want)
 		}
 	}
 }

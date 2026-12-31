@@ -55,8 +55,8 @@ const (
 // id and not expired. Its groups give the caller roles through the roles
 // file, and its auth_time is when they signed in. A call without a good
 // token is UNAUTHENTICATED (401), and one the caller's roles do not allow
-// PERMISSION_DENIED (403). Roles are the same for every customer: anyone
-// who may read may read any customer.
+// PERMISSION_DENIED (403). A role counts for every customer, or for those that
+// the roles file names beside it: for any other, such a caller is denied.
 type AdminServiceClient interface {
 	// Health reports whether this broker is serving calls.
 	Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
@@ -66,12 +66,10 @@ type AdminServiceClient interface {
 	// Admins only. A customer the broker's settings name exists already.
 	CreateCustomer(ctx context.Context, in *CreateCustomerRequest, opts ...grpc.CallOption) (*Customer, error)
 	// ListCustomers lists the customers the settings name, then those
-	// created, in the order they were created.
+	// created, in the order they were created: those the caller may read.
 	ListCustomers(ctx context.Context, in *ListCustomersRequest, opts ...grpc.CallOption) (*ListCustomersResponse, error)
 	// ListAgents lists a customer's agents that have registered a session,
-	// by name, with how many of their sessions are live and stale. Anyone
-	// with the read permission may read any customer's agents: roles are
-	// the same for every customer.
+	// by name, with how many of their sessions are live and stale.
 	ListAgents(ctx context.Context, in *ListAgentsRequest, opts ...grpc.CallOption) (*ListAgentsResponse, error)
 	// ListSessions lists a customer's agent sessions, stale ones included,
 	// by agent name, then by when they registered.
@@ -262,8 +260,8 @@ func (c *adminServiceClient) RevokeDelegation(ctx context.Context, in *RevokeDel
 // id and not expired. Its groups give the caller roles through the roles
 // file, and its auth_time is when they signed in. A call without a good
 // token is UNAUTHENTICATED (401), and one the caller's roles do not allow
-// PERMISSION_DENIED (403). Roles are the same for every customer: anyone
-// who may read may read any customer.
+// PERMISSION_DENIED (403). A role counts for every customer, or for those that
+// the roles file names beside it: for any other, such a caller is denied.
 type AdminServiceServer interface {
 	// Health reports whether this broker is serving calls.
 	Health(context.Context, *HealthRequest) (*HealthResponse, error)
@@ -273,12 +271,10 @@ type AdminServiceServer interface {
 	// Admins only. A customer the broker's settings name exists already.
 	CreateCustomer(context.Context, *CreateCustomerRequest) (*Customer, error)
 	// ListCustomers lists the customers the settings name, then those
-	// created, in the order they were created.
+	// created, in the order they were created: those the caller may read.
 	ListCustomers(context.Context, *ListCustomersRequest) (*ListCustomersResponse, error)
 	// ListAgents lists a customer's agents that have registered a session,
-	// by name, with how many of their sessions are live and stale. Anyone
-	// with the read permission may read any customer's agents: roles are
-	// the same for every customer.
+	// by name, with how many of their sessions are live and stale.
 	ListAgents(context.Context, *ListAgentsRequest) (*ListAgentsResponse, error)
 	// ListSessions lists a customer's agent sessions, stale ones included,
 	// by agent name, then by when they registered.
