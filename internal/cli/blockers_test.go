@@ -36,7 +36,7 @@ func testBlockers() []*adminv1.Blocker {
 		{
 			Id: "blk-2", Agent: "\x1b]0;owned\x07docs-bot", SessionId: "s-2", Level: adminv1.Level_LEVEL_B,
 			State: adminv1.BlockerState_BLOCKER_STATE_ANSWERED, RaiseTime: timestamppb.New(raisedAt),
-			Question: "\x1b[2J\x1b[HSay \u202eyes", Options: nil, HoldsUp: "docs",
+			Question: "\x1b[2J\x1b[HSay \u202eyes", Options: nil, HoldsUp: "docs", Kind: "say-yes", Repo: "acme/\x1b[2Jdocs",
 			Answer: &adminv1.Answer{
 				BlockerId: "blk-2", Level: adminv1.Level_LEVEL_B, Text: "go ahead", Reason: "fine",
 				AnsweredBy: "uid=1000", AnswererKind: "person", SignInMethod: "local-socket",
@@ -121,7 +121,7 @@ func TestBlockersShow(t *testing.T) {
 		t.Errorf("blockers show printed agent text raw:\n%q", out)
 	}
 	for _, want := range []string{
-		"Question:\n  Say yes\n", "Answer:\n", "Text      go ahead\n",
+		"Kind        say-yes\n", "Repository  acme/docs\n", "Question:\n  Say yes\n", "Answer:\n", "Text      go ahead\n",
 		"By        uid=1000 (person, signed in by local-socket at " + shown(raisedAt) + ")\n",
 		"Key       key-1\n", "Reason    fine\n",
 	} {

@@ -9,6 +9,8 @@
 <dt>Raised</dt><dd>{{with .Raised}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</dd>
 <dt>Deadline</dt><dd id="deadline">{{with .Deadline}}<time datetime="{{.ISO}}">{{.Text}}</time>{{else}}none{{end}}</dd>
 <dt>Holds up</dt><dd id="holds-up" class="agent-text">{{.HoldsUp}}</dd>
+{{with .Kind}}<dt>Kind</dt><dd id="kind" class="agent-text">{{.}}</dd>{{end}}
+{{with .Repo}}<dt>Repository</dt><dd id="repo" class="agent-text">{{.}}</dd>{{end}}
 </dl>
 {{with .Options}}
 <h2>Options</h2>

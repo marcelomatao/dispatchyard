@@ -61,12 +61,12 @@ func (c Checks) fresh(b Blocker, now time.Time) error {
 }
 
 // duplicate reports whether b repeats earlier: the same customer and agent,
-// the same question and the same options in any order, once masked, while
-// earlier is still open at now. Its session, level, deadline, what it holds
+// the same kind and repository, the same question and the same options in any
+// order, once masked, while earlier is still open at now. Its session, level, deadline, what it holds
 // up and its evidence may differ: the person would be asked the same thing.
 func (c Checks) duplicate(b, earlier Blocker, now time.Time) bool {
 	return c.open(earlier, now) && b.Customer == earlier.Customer && b.Agent == earlier.Agent &&
-		b.Question == earlier.Question && sameOptions(b.Options, earlier.Options)
+		b.Kind == earlier.Kind && b.Repo == earlier.Repo && b.Question == earlier.Question && sameOptions(b.Options, earlier.Options)
 }
 
 // open reports whether b may still be repeated at now: its deadline, if

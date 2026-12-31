@@ -109,6 +109,12 @@ func printBlocker(w io.Writer, b *adminv1.Blocker) error {
 	fields.row("Raised", timeText(b.GetRaiseTime()))
 	fields.row("Deadline", timeText(b.GetDeadlineTime()))
 	fields.row("Holds up", b.GetHoldsUp())
+	if b.GetKind() != "" {
+		fields.row("Kind", b.GetKind())
+	}
+	if b.GetRepo() != "" {
+		fields.row("Repository", b.GetRepo())
+	}
 	if err := fields.flush(); err != nil {
 		return err
 	}

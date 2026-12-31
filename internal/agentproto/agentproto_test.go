@@ -387,16 +387,20 @@ func TestWhatAPluginSaysIsChecked(t *testing.T) {
 	}
 }
 
-// Other words are another question, also with the same id: they do not get the
+// Other words are another question, also with the same id, and so are the same
+// for another repository or of another kind: they do not get the
 // answer to the ones before, not from another broker either.
 func TestAnAnswerIsForItsWords(t *testing.T) {
 	w := newWorld(t)
 	w.plugin.questions = []*agentprotocolv1.Question{question("task-1", "Delete the old index?", "yes", "no")}
 	w.sync()
 	w.answer(w.raised()[0].ID, "yes", "")
-	for i, q := range []*agentprotocolv1.Question{question("task-1", "Delete the database?", "yes", "no"), question("task-1", "Delete the old index?", "yes", "later")} {
+	elsewhere, ofAKind := question("task-1", "Delete the old index?", "yes", "no"), question("task-1", "Delete the old index?", "yes", "no")
+	elsewhere.Repo, ofAKind.Kind = "acme/prod", "delete-index"
+	for i, q := range []*agentprotocolv1.Question{question("task-1", "Delete the database?", "yes", "no"),
+		question("task-1", "Delete the old index?", "yes", "later"), elsewhere, ofAKind} {
 		w.plugin.questions = []*agentprotocolv1.Question{q}
-		if i == 1 {
+		if i%2 == 1 {
 			w.restart()
 		}
 		w.sync()

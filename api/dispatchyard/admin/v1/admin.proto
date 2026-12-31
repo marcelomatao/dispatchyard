@@ -274,6 +274,9 @@ message Blocker {
   repeated Evidence evidence = 11;
   // Set when the blocker is answered.
   Answer answer = 12;
+  // What a rule must cover to answer it; each empty when the agent gave none.
+  string kind = 13;
+  string repo = 14;
 }
 
 // Evidence is one piece of what an agent saw that led to a blocker.

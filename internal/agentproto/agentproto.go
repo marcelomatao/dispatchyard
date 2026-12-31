@@ -96,8 +96,8 @@ type Bridge struct {
 	over    map[string]bool // the agents over a limit, said once
 }
 
-// key names a question: what it is about, and a hash of its words and options,
-// so that other words are never taken for it.
+// key names a question: what it is about, and a hash of its words, its options,
+// its kind and its repository, so that another is never taken for it.
 type key struct{ customer, agent, about, words string }
 
 func keyOf(q *agentprotocolv1.Question) key {
@@ -105,8 +105,18 @@ func keyOf(q *agentprotocolv1.Question) key {
 	if q.GetSubject() == "" {
 		k.about = "id " + q.GetId()
 	}
-	k.words = hashOf(append([]string{q.GetQuestion()}, q.GetOptions()...)...)
+	kind, repo := covers(q)
+	k.words = hashOf(append([]string{q.GetQuestion(), kind, repo}, q.GetOptions()...)...)
 	return k
+}
+
+// covers returns the kind and the repository that q's blocker is raised with,
+// each empty when q has none that can be.
+func covers(q *agentprotocolv1.Question) (kind, repo string) {
+	if kind = q.GetKind(); !blocker.ValidKind(kind) {
+		kind = ""
+	}
+	return kind, cut(q.GetRepo(), blocker.MaxRepoLen)
 }
 
 func hashOf(parts ...string) string {
@@ -417,9 +427,12 @@ func (r *round) find(ctx context.Context, k key, q *agentprotocolv1.Question) (*
 	return a, nil
 }
 
-// asks reports whether bl has q's words, as raise records them.
+// asks reports whether bl is q, as raise records it.
 func (b *Bridge) asks(bl blocker.Blocker, k key, q *agentprotocolv1.Question) bool {
 	if bl.Question != mask.Mask(cut(q.GetQuestion(), blocker.MaxQuestionLen)) && bl.Question != mask.Mask(b.marked(k, q)) {
+		return false
+	}
+	if kind, repo := covers(q); bl.Kind != mask.Mask(kind) || bl.Repo != mask.Mask(repo) {
 		return false
 	}
 	// Options that could not be raised were left out.
@@ -476,10 +489,11 @@ func (b *Bridge) raise(ctx context.Context, k key, session string, q *agentproto
 	if in.HoldsUp == "" {
 		in.HoldsUp = "the task that " + k.agent + " works on"
 	}
-	if kind := q.GetKind(); blocker.ValidKind(kind) {
+	kind, repo := covers(q)
+	if kind != "" {
 		in.Kind = &kind
 	}
-	if repo := cut(q.GetRepo(), blocker.MaxRepoLen); repo != "" {
+	if repo != "" {
 		in.Repo = &repo
 	}
 	caller := k.caller()
