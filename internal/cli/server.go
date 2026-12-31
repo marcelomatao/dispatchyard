@@ -538,6 +538,7 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		Checkpoints: checkpoints,
 		Leading:     leading,
 		Machines:    server.Machines{Listen: s.MachineListen, CA: machineCA, Nodes: nodes},
+		Metrics:     s.MetricsListen,
 		Version:     version,
 		Logger:      log,
 	})

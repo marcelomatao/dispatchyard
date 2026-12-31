@@ -133,6 +133,17 @@ server:
       cpu: "1"
       memory: 512Mi
 
+# The Prometheus metrics page, /metrics on a port of its own in each broker's
+# pod, over plain HTTP and with no sign-in: list your monitoring in
+# ingressFrom, and nothing else reaches it. It names no customer, agent or
+# person. Off by default. The Service has no such port, since each broker has
+# numbers of its own: scrape the pods.
+metrics:
+  enabled: false
+  port: 9090
+  # Who may read it, as NetworkPolicy peers; empty lets no one in.
+  ingressFrom: []
+
 # The machines' port, where node agents join, with a one-time code or their
 # node's token, and then
 # report each machine's room with their own certificates. Off by default, and

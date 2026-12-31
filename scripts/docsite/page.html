@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'">
+<title>{{if .Home}}Dispatchyard docs{{else}}{{.Title}} · Dispatchyard{{end}}</title>
+<link rel="stylesheet" href="{{.Up}}style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header><a href="{{.Up}}index.html">Dispatchyard</a></header>
+<div class="columns">
+<nav aria-label="Contents">
+<details open><summary>Contents</summary>
+{{.Contents}}</details>
+</nav>
+<main id="content">
+{{.Body}}<footer><a href="{{.Edit}}">This page's source</a></footer>
+</main>
+</div>
+</body>
+</html>

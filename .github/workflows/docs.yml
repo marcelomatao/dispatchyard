@@ -1,0 +1,31 @@
+# The docs site, made from docs/ on every change to it. It is kept with the
+# run, to look at; it is published nowhere.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [docs/**, deploy/helm/README.md, SECURITY.md, scripts/docsite/**, .github/workflows/docs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go run ./scripts/docsite -out site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: site
+          if-no-files-found: error

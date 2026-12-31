@@ -150,6 +150,14 @@ expect_line values-good-machines.yaml service.yaml '^      port: 8444$' "$machin
 expect_line values-good-machines.yaml service.yaml '^      targetPort: machines$' "$machines"
 expect_line values-good-machines.yaml networkpolicy.yaml '^        - \{port: machines, protocol: TCP\}$' "$machines"
 expect_line values-good-machines.yaml networkpolicy.yaml '^            cidr: 203\.0\.113\.0/24$' "$machines"
+# The metrics page: off by default; on, a port on the pod alone, and its own
+# ingress rule.
+expect_json values-good.yaml 'has("metrics_listen") | not' "$good"
+metrics="$here/values-good-metrics.yaml"
+expect_json values-good-metrics.yaml '.metrics_listen == ":9090"' "$good" "$metrics"
+expect_line values-good-metrics.yaml deployment.yaml '^              containerPort: 9090$' "$metrics"
+expect_line values-good-metrics.yaml networkpolicy.yaml '^        - \{port: metrics, protocol: TCP\}$' "$metrics"
+expect_line values-good-metrics.yaml networkpolicy.yaml '^              kubernetes.io/metadata.name: monitoring$' "$metrics"
 # The clusters whose nodes join with their tokens: a file of them, with each
 # one's public keys beside it.
 clusters="$here/values-good-machine-clusters.yaml"

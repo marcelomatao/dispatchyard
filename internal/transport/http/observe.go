@@ -57,6 +57,26 @@ func observeHandler(r *observe.Requests, next http.Handler) http.Handler {
 	})
 }
 
+// Observed counts and times the requests to mux with r, named by their method
+// and the pattern of mux that they matched. A stream counts once it ends.
+func Observed(r *observe.Requests, mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, pattern := mux.Handler(req)
+		if pattern == "" {
+			pattern = unmatched
+		}
+		name := knownMethod(req.Method) + " " + pattern
+		ctx, rec := r.Start(propagator.Extract(req.Context(), propagation.HeaderCarrier(req.Header)), transport, name)
+		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
+		mux.ServeHTTP(sw, req.WithContext(ctx))
+		var err error
+		if sw.code >= http.StatusInternalServerError {
+			err = errors.New(http.StatusText(sw.code))
+		}
+		rec.End(ctx, name, strconv.Itoa(sw.code), err)
+	})
+}
+
 // routeMiddleware runs inside the gateway once a route has matched, and
 // leaves the route's method and path pattern for observeHandler.
 func routeMiddleware(next runtime.HandlerFunc) runtime.HandlerFunc {

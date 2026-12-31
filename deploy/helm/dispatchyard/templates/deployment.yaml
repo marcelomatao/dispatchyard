@@ -109,6 +109,11 @@ spec:
               containerPort: {{ .Values.machines.port }}
               protocol: TCP
             {{- end }}
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
           env:
             - name: DISPATCHYARD_OIDC_CLIENT_SECRET
               valueFrom:

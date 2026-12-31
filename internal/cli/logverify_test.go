@@ -227,6 +227,63 @@ func TestLogVerifyChecksCheckpoints(t *testing.T) {
 	}
 }
 
+// The steps of docs/production.md after a restore that lost events: log verify
+// says where the log ends, the old checkpoints are moved away and kept, and
+// the broker signs new ones of the log as it is.
+func TestCheckpointsStartAgainAfterARestoreThatLostEvents(t *testing.T) {
+	_, checkpoints, key := signedSQLiteLog(t) // of 5 events
+	path := sqliteLog(t, 3, "acme")           // the restored backup
+	verified := func(folder string) (int, string) {
+		code, stdout, _ := runCLI(t, "log", "verify", "--sqlite", path, "--customer", "acme", "--checkpoints", folder, "--checkpoint-key", key)
+		return code, stdout
+	}
+	take := func() error {
+		log, err := sqlite.Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer log.Close() //nolint:errcheck // a test's log
+		store, err := checkpoint.NewFolderStore(checkpoints)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signer, err := checkpoint.LoadSigner(filepath.Dir(key), "k1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := checkpoint.NewCheckpointer(log, store, signer, checkpoint.Policy{Every: 1000}, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = c.Tick(t.Context(), "acme")
+		return err
+	}
+	const early = "customer \"acme\": broken at seq 5: checkpoint: log ends before a checkpoint: the log ends at seq 3\n"
+	guide, err := os.ReadFile("../../docs/production.md")
+	if err != nil || !strings.Contains(string(guide), "broken at seq 5: checkpoint: log ends before a checkpoint: the log ends at seq 3\n") {
+		t.Errorf("docs/production.md does not show the line, %v", err)
+	}
+	if code, out := verified(checkpoints); code != 1 || out != early {
+		t.Fatalf("after the restore: exit %d, %q", code, out)
+	}
+	if err := take(); !errors.Is(err, checkpoint.ErrTruncated) {
+		t.Errorf("a broker on the restored log: %v, want ErrTruncated", err)
+	}
+	old := checkpoints + "-lost"
+	if err := os.Rename(checkpoints, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := take(); err != nil {
+		t.Fatalf("the first checkpoint after the move: %v", err)
+	}
+	if code, out := verified(checkpoints); code != 0 {
+		t.Errorf("with the new checkpoints: exit %d, %q; want 0", code, out)
+	}
+	if code, out := verified(old); code != 1 || out != early {
+		t.Errorf("the old checkpoints no longer show what was signed: exit %d, %q", code, out)
+	}
+}
+
 func TestLogVerifyCheckpointErrors(t *testing.T) {
 	path, checkpoints, key := signedSQLiteLog(t)
 	base := []string{"ctl", "log", "verify", "--sqlite", path, "--customer", "acme"}
