@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -51,13 +52,14 @@ func TestApart(t *testing.T) {
 }
 
 // A policy that does not end, or that fills the memory, ends with its call,
-// and the next call is answered. It is then not run again for a while.
+// and the next call is answered. It is then not run again for a while. Where
+// the system limits memory, a policy that fills it ends before its time.
 func TestApartEndsWhatDoesNot(t *testing.T) {
 	a := newApart(os.Args[0])
 	for _, text := range []string{"hang", "fill"} {
 		start := time.Now()
 		r, err := a.Check(t.Context(), &policyv1.CheckRequest{Policy: text})
-		if took := time.Since(start); err != nil || r.GetProblem() != errEnded.Error() || took > policyWait || text == "fill" && took > wait {
+		if took := time.Since(start); err != nil || r.GetProblem() != errEnded.Error() || took > policyWait || text == "fill" && runtime.GOOS == "linux" && took > wait {
 			t.Errorf("Check of %q = %v, %v after %v", text, r, err, took)
 		}
 		start = time.Now()
