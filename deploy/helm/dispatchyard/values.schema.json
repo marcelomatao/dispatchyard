@@ -171,6 +171,36 @@
         "estimate_times": {"type": "integer", "minimum": 1},
         "learned_sizes": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
         "learned_quota": {"type": "boolean"},
+        "models": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "options": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "account": {"type": "string", "minLength": 1},
+                    "model": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$"},
+                    "succeeded": {"type": "number", "minimum": 0},
+                    "failed": {"type": "number", "minimum": 0},
+                    "cost": {"type": "number", "exclusiveMinimum": 0},
+                    "unsafe": {"type": "boolean"}
+                  },
+                  "required": ["account", "model", "cost"],
+                  "additionalProperties": false
+                }
+              },
+              "learn": {"type": "boolean"},
+              "explore": {"type": "number", "minimum": 0, "maximum": 0.2}
+            },
+            "required": ["options"],
+            "additionalProperties": false
+          }
+        },
         "learned_placement": {"type": "array", "uniqueItems": true, "items": {"enum": ["build", "test", "render"]}},
         "queued_per_agent": {"type": "integer", "minimum": 1},
         "queued_per_customer": {"type": "integer", "minimum": 1},

@@ -33,6 +33,10 @@ type Lease struct {
 	Machine  string    `json:"machine"`
 	Account  string    `json:"account"`
 	LapsesAt time.Time `json:"lapses_at"`
+	// Model is what the broker chose for a model call, empty when its agent
+	// chooses, and Explored whether it is another than the best.
+	Model    string `json:"model,omitempty"`
+	Explored bool   `json:"explored,omitempty"`
 	// Room is what the grant holds on its machine for the step: Room's
 	// memory is the step's cap.
 	Room Room `json:"room"`
@@ -92,6 +96,9 @@ type View struct {
 	resources *resource.View
 	tight     map[string]bool
 	learned   *learned.View
+	// explored says of each class's last calls that the broker chose the
+	// model of, oldest first, which it explored with.
+	explored map[string][]bool
 }
 
 var _ views.View = (*View)(nil)
@@ -101,7 +108,8 @@ func NewView() *View { return newView(DefaultPolicy()) }
 
 func newView(p Policy) *View {
 	return &View{policy: p, leases: make(map[string]*Lease), sessions: agentsession.NewView(),
-		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView()}
+		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView(),
+		explored: make(map[string][]bool)}
 }
 
 // Apply changes the view by one event. The agent sessions' events go to
@@ -153,6 +161,10 @@ func (v *View) Apply(e eventlog.Event) error {
 				d.LeaseID, d.Machine, d.Account)
 		}
 		l.Machine, l.Account, l.LapsesAt, l.Reason, l.GrantedAt = d.Machine, d.Account, d.LapsesAt, "", e.Time
+		l.Model, l.Explored = d.Model, d.Explored
+		if d.Model != "" {
+			v.noteExplored(l.Step.TaskClass, d.Explored)
+		}
 		switch {
 		case d.Room != nil:
 			l.Room = *d.Room
@@ -383,11 +395,12 @@ func (v *View) Tight(name string) bool { return v.tight[name] }
 func (v *View) Session(id string) (agentsession.Session, bool) { return v.sessions.Session(id) }
 
 type snapshot struct {
-	Sessions  json.RawMessage `json:"sessions"`
-	Resources json.RawMessage `json:"resources"`
-	Tight     []string        `json:"tight"`
-	Leases    []Lease         `json:"leases"`
-	Learned   json.RawMessage `json:"learned"`
+	Sessions  json.RawMessage   `json:"sessions"`
+	Resources json.RawMessage   `json:"resources"`
+	Tight     []string          `json:"tight"`
+	Leases    []Lease           `json:"leases"`
+	Learned   json.RawMessage   `json:"learned"`
+	Explored  map[string][]bool `json:"explored,omitempty"`
 }
 
 // Snapshot returns the whole state.
@@ -411,7 +424,7 @@ func (v *View) Snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values})
+	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values, Explored: v.explored})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -446,6 +459,9 @@ func (v *View) Restore(b []byte) error {
 		}
 		leases[l.ID] = &l
 	}
-	v.leases, v.sessions, v.resources, v.tight, v.learned = leases, sessions, resources, tight, values
+	if snap.Explored == nil {
+		snap.Explored = make(map[string][]bool)
+	}
+	v.leases, v.sessions, v.resources, v.tight, v.learned, v.explored = leases, sessions, resources, tight, values, snap.Explored
 	return nil
 }

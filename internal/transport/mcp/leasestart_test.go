@@ -29,7 +29,7 @@ func (f *fakeStarter) Start(_ context.Context, h lease.Holder, id string, own *l
 	switch id {
 	case "lse_ok":
 		return modelkey.Started{
-			Lease:   lease.Lease{ID: id, State: lease.Running, Account: "openai"},
+			Lease:   lease.Lease{ID: id, State: lease.Running, Account: "openai", Model: "gpt-x"},
 			Wrapped: "s.wrap", VaultAddress: "https://bao.example.com:8200",
 		}, nil
 	case "lse_other":
@@ -76,7 +76,7 @@ func TestLeaseStartOnTheSocket(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)
 	}
-	want := LeaseStarted{LeaseID: "lse_ok", State: "running", Account: "openai", Wrapped: "s.wrap",
+	want := LeaseStarted{LeaseID: "lse_ok", State: "running", Account: "openai", Model: "gpt-x", Wrapped: "s.wrap",
 		VaultAddress: "https://bao.example.com:8200"}
 	if got != want || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("answer %+v, cache %q; want %+v, no-store", got, rec.Header().Get("Cache-Control"), want)

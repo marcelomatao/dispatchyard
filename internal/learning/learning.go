@@ -44,7 +44,7 @@ type Reader interface {
 }
 
 // Every loop reads its log before its batch.
-var _ = []Reader{(*Sizes)(nil), (*Placement)(nil), (*Quota)(nil)}
+var _ = []Reader{(*Sizes)(nil), (*Placement)(nil), (*Quota)(nil), (*Models)(nil)}
 
 // readLog reads customer c's log up to its end into the views of leases and
 // values.

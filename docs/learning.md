@@ -107,6 +107,60 @@ In the queue, the calls that can wait are counted apart from all other leases, e
 to `queued_per_agent` and `queued_per_customer`, so many of them leave the others'
 places free.
 
+## Which model a call goes to
+
+An agent says what a model call is for with `task_class` in `request_lease`, such as
+`code-review`. For the classes you list in the lease policy file, the broker chooses
+the model, and the account with it:
+
+```json
+{
+  "models": {
+    "code-review": {
+      "learn": true,
+      "explore": 0.05,
+      "options": [
+        {"account": "claude", "model": "MODEL-1", "succeeded": 45, "failed": 5, "cost": 3},
+        {"account": "openai", "model": "MODEL-2", "succeeded": 40, "failed": 10, "cost": 1},
+        {"account": "openai", "model": "MODEL-3", "cost": 1, "unsafe": true}
+      ]
+    }
+  }
+}
+```
+
+- `succeeded` and `failed` are the counts of your own evaluation, which the choice
+  starts from. `cost` is what a call costs, in one unit for the whole class.
+- **The best model** costs the least for each success, among those within five points
+  of the likeliest to succeed.
+- `unsafe` marks a model that failed your safety checks. It is never chosen.
+- `learn` adds how the calls went. The agent tells it with `release`, as `outcome`:
+  whether the result passed the task's tests and review. It may say so in a second
+  call, once it is known.
+- `explore` is the largest share of the class's last 100 calls that may try another
+  model than the best, 0.2 at most. Only calls whose agent gives them `level` A or B
+  do. Calls of level C or D, or of none, always get the best model.
+
+A call of such a class that can wait does so for quota to spare of the accounts of its
+own safe options, and goes to the best of those that have it.
+
+`dispatchyard exec` gives the step the model's name in `DISPATCHYARD_MODEL`. A call of
+any other class gets an account, and its agent chooses the model.
+
+Outcomes are what agents say, so what they can move is bounded:
+
+- **One agent's outcomes weigh a fifth at most** of all that a class goes by: your
+  evaluation and everyone's outcomes. An agent that is alone weighs a quarter of your
+  evaluation. With fewer than five agents and no evaluation, nothing is learned.
+- **A call of level C or D** goes by your evaluation and the outcomes of calls of
+  level C and D alone. Any other call goes by all outcomes.
+
+Within that, an agent that calls every result good still makes its model look better
+for everyone's calls of the class. It also says itself which level a call has, and
+each agent name counts apart, so someone who runs several has a fifth for each. For a
+class that matters, evaluate many calls, check outcomes against your own reviews, or
+leave `learn` out to go by the evaluation alone.
+
 ## See it, and go back a version
 
 The board's **Learned** page shows every value, how many runs stand behind it, why

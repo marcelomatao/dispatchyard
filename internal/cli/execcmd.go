@@ -15,7 +15,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/node"
+	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
 
 const execUsage = `usage: dispatchyard exec --lease ID [--socket PATH] -- COMMAND [ARGS...]
@@ -175,7 +177,7 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 		if len(names) > 0 {
 			return nil, fmt.Errorf("lease %s started with no key, since the broker has no vault, so --key-env has none to give", id)
 		}
-		return stepEnviron(), nil
+		return withModel(stepEnviron(), started.Model), nil
 	}
 	if b.broker != "" && !b.brokerKey {
 		return nil, fmt.Errorf("lease %s is running with no key: the broker offered one, which this command takes only with --key-from-broker; "+
@@ -185,11 +187,25 @@ func prepare(ctx context.Context, socket string, b brokerOptions, names []string
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
 	}
-	env, err := keyEnv(stepEnviron(), fields, names)
+	env, err := keyEnv(withModel(stepEnviron(), started.Model), fields, names)
 	if err != nil {
 		return nil, fmt.Errorf("lease %s is running with no key: %w; release it", id, err)
 	}
 	return env, nil
+}
+
+// modelEnv is where a model call's step finds the model that the broker
+// chose for it.
+const modelEnv = "DISPATCHYARD_MODEL"
+
+// withModel is env with the model that the broker chose, if it chose one
+// that can be a model's name, and with no other in its place.
+func withModel(env []string, model string) []string {
+	env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, modelEnv+"=") })
+	if lease.ValidModel(model) {
+		env = append(env, modelEnv+"="+model)
+	}
+	return env
 }
 
 // prepareOwnKey is prepare for a model call whose step gets its key from
@@ -206,7 +222,10 @@ func prepareOwnKey(ctx context.Context, b brokerOptions, names []string, id stri
 	}
 	env, err := keyEnv(stepEnviron(), key.fields, names)
 	if err == nil {
-		_, err = startModelCall(ctx, b, id, key)
+		var started mcptransport.LeaseStarted
+		if started, err = startModelCall(ctx, b, id, key); err == nil {
+			env = withModel(env, started.Model)
+		}
 	}
 	if err != nil {
 		if gerr := key.giveUp(ctx); gerr != nil {

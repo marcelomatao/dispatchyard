@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -16,7 +17,8 @@ func TestLoadLeasePolicy(t *testing.T) {
 	}
 	p, err = LoadLeasePolicy(writeFile(t, `{"floors": {"test": {"memory_bytes": 2147483648, "disk_bytes": 1073741824}},
 		"tight_at_percent": 85, "eased_at_percent": 70, "leases_per_agent": 2,
-		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40, "stale_after_seconds": 90, "learned_sizes": ["test", "build"], "learned_placement": ["render"], "learned_quota": true}`))
+		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40, "stale_after_seconds": 90, "learned_sizes": ["test", "build"], "learned_placement": ["render"], "learned_quota": true,
+		"models": {"code-review": {"learn": true, "explore": 0.1, "options": [{"account": "claude", "model": "m-1", "succeeded": 9, "failed": 1, "cost": 0.5}]}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +26,9 @@ func TestLoadLeasePolicy(t *testing.T) {
 	if p.Floors["test"] != (lease.Amounts{MemoryBytes: 2 << 30, DiskBytes: 1 << 30}) || p.Floors["build"] != def.Floors["build"] ||
 		p.EnterTight != 0.85 || p.LeaveTight != 0.70 || p.PerAgent != 2 || p.PerCustomer != def.PerCustomer ||
 		p.EstimateTimes != 8 || p.QueuedPerAgent != 4 || p.QueuedPerCustomer != 40 || p.StaleAfter != 90*time.Second ||
-		!slices.Equal(p.LearnedSizes, []string{"test", "build"}) || !slices.Equal(p.LearnedPlacement, []string{"render"}) || !p.LearnedQuota {
+		!slices.Equal(p.LearnedSizes, []string{"test", "build"}) || !slices.Equal(p.LearnedPlacement, []string{"render"}) || !p.LearnedQuota ||
+		!reflect.DeepEqual(p.Models, map[string]lease.ModelChoice{"code-review": {Learn: true, Explore: 0.1,
+			Models: []lease.ModelOption{{Account: "claude", Model: "m-1", Evaluated: lease.Record{Succeeded: 9, Failed: 1}, Cost: 0.5}}}}) {
 		t.Errorf("policy = %+v; want the file's values over the defaults", p)
 	}
 }
@@ -43,6 +47,8 @@ func TestLoadLeasePolicyRefuses(t *testing.T) {
 		"no memory for tests":          `{"floors": {"test": {"memory_bytes": 0, "disk_bytes": 1}}}`,
 		"a learned size of a call":     `{"learned_sizes": ["model_call"]}`,
 		"a learned machine for a call": `{"learned_placement": ["model_call"]}`,
+		"models that are all unsafe":   `{"models": {"x": {"options": [{"account": "a", "model": "m", "cost": 1, "unsafe": true}]}}}`,
+		"too much exploring":           `{"models": {"x": {"explore": 0.5, "options": [{"account": "a", "model": "m", "cost": 1}]}}}`,
 		"an unknown learned size":      `{"learned_sizes": ["tests"]}`,
 		"no estimate":                  `{"estimate_times": 0}`,
 		"no queue":                     `{"queued_per_agent": 0}`,

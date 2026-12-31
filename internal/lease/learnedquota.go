@@ -2,7 +2,9 @@ package lease
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/marcelomatao/dispatchyard/internal/resource"
@@ -42,47 +44,56 @@ func (v *View) waits(l Lease, now time.Time) bool {
 	return v.policy.mayHold(l.Step) && !now.IsZero() && (l.RequestedAt.IsZero() || now.Sub(l.RequestedAt) < CanWaitFor)
 }
 
-// admitWaiting picks for a step that can wait the account with the largest
-// share of its scarcest quota forecast to go unused before it resets, or
-// says that it waits. An account takes one such call for each report it makes
-// of its quotas, since a report cannot hold the use of a call that went after
-// it. forecast is false when some account with quota left
-// has a quota whose use was never learned: then nothing is known to wait
-// for.
-func (v *View) admitWaiting(now time.Time) (d decision, forecast bool) {
-	best, most, went := "", spareEnough, v.lastHeldBack()
+// toSpare returns the accounts, of those that use allows, that a step that
+// can wait may go to, each with the share of its scarcest quota that is
+// forecast to go unused before it resets. It is empty when the step waits,
+// and nil when some account of them with quota left has a quota whose use was
+// never learned: then nothing is known to wait for. An account takes one such
+// step for each report it makes of its quotas, since a report cannot hold the
+// use of a step that went after it.
+func (v *View) toSpare(use func(account string) bool, now time.Time) map[string]float64 {
+	spare, went := map[string]float64{}, v.lastHeldBack()
 	for _, a := range v.resources.Accounts() {
-		if a.BrokerOnly {
+		if a.BrokerOnly || !use(a.Name) {
 			continue
 		}
-		spare := math.Inf(1)
+		left := math.Inf(1)
 		for _, q := range a.Quotas {
 			if !now.Before(q.ResetsAt) {
 				continue // it has reset, so it is all there
 			}
 			if q.Room() == 0 {
-				spare = 0
+				left = 0
 				break
 			}
 			known, _ := v.learned.Of(QuotaLoop, RateOf(a.Name, q.Name)...)
 			last, ok := known.Now()
 			var r Rate
 			if !ok || json.Unmarshal(last.Data, &r) != nil {
-				return decision{}, false
+				return nil
 			}
-			spare = min(spare, forecastSpare(q, r, now))
+			left = min(left, forecastSpare(q, r, now))
 		}
 		if at, ok := went[a.Name]; ok && len(a.Quotas) > 0 && !at.Before(a.ReportedAt) {
 			continue
 		}
-		if spare > most {
-			best, most = a.Name, spare
+		if left > spareEnough {
+			spare[a.Name] = left
 		}
 	}
-	if best == "" {
-		return decision{reason: reasonWaits}, true
+	return spare
+}
+
+// mostSpare is the account of spare with the most to spare, the first by
+// name among equals.
+func mostSpare(spare map[string]float64) string {
+	best, most := "", 0.0
+	for _, name := range slices.Sorted(maps.Keys(spare)) {
+		if spare[name] > most {
+			best, most = name, spare[name]
+		}
 	}
-	return decision{account: best}, true
+	return best
 }
 
 // lastHeldBack is when each account was last granted to a call that the
