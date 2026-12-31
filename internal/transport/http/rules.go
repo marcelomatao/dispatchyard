@@ -45,7 +45,10 @@ type rulesPage struct {
 type ruleRow struct {
 	ID, Kind, Repo, Answer, Reason string
 	Options                        []string
-	N                              int
+	// Language and Policy are what chooses the answer instead, and Answer is
+	// then empty.
+	Language, Policy string
+	N                int
 	// By is who proposed it, "" for the broker, from the answers to the
 	// blockers From.
 	By          string
@@ -61,8 +64,9 @@ type ruleRow struct {
 	Confirm, Reject, Remove, Rollback string
 }
 
-// blockerLink is a blocker a rule comes from.
-type blockerLink struct{ ID, Href string }
+// blockerLink is a blocker a rule comes from, with its question, which is ""
+// when it cannot be read.
+type blockerLink struct{ ID, Href, Question string }
 
 func rulesHref(c eventlog.CustomerID, more ...string) string {
 	return "/board/rules" + strings.Join(more, "") + "?" + url.Values{"customer": {string(c)}}.Encode()
@@ -110,15 +114,16 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 		}
 		back := func(row ruleRow) ruleRow {
 			if st.Before != nil {
-				row.Before, row.Rollback = st.Before.Rule.Answer, do("rollback", mayConfirm)
+				row.Before, row.Rollback = answerOf(st.Before.Rule), do("rollback", mayConfirm)
 			}
 			row.Remove = do("remove", mayPropose)
 			return row
 		}
 		if v := st.Waiting; v != nil {
 			row := rowOf(c, st.ID, v)
+			b.readQuestions(r.Context(), c, row.From)
 			if st.InForce != nil {
-				row.Now = st.InForce.Rule.Answer
+				row.Now = answerOf(st.InForce.Rule)
 			}
 			row.Confirm, row.Reject = do("confirm", mayConfirm), do("reject", mayPropose)
 			p.Waiting = append(p.Waiting, row)
@@ -133,10 +138,38 @@ func (b *board) renderRules(w http.ResponseWriter, r *http.Request, status int, 
 	b.render(w, r, status, "rules", view{Title: "Rules", Customer: c, Page: p})
 }
 
+// readQuestions fills in the questions of customer c's blockers from. One it
+// cannot read is logged and stays a link alone, so that the rule can still be
+// decided.
+func (b *board) readQuestions(ctx context.Context, c eventlog.CustomerID, from []blockerLink) {
+	if b.Blockers == nil {
+		return
+	}
+	for i := range from {
+		bl, _, err := b.Blockers.Blocker(ctx, c, from[i].ID)
+		if err != nil {
+			b.log.WarnContext(ctx, "a rule's blocker not read", "blocker", from[i].ID, "err", err)
+			continue
+		}
+		from[i].Question = bl.Question
+	}
+}
+
+// answerOf says what r answers, in a few words.
+func answerOf(r rules.Rule) string {
+	if r.Policy != nil {
+		return "what its " + r.Policy.Language + " policy chooses"
+	}
+	return r.Answer
+}
+
 func rowOf(c eventlog.CustomerID, id string, v *rules.Version) ruleRow {
 	row := ruleRow{ID: id, Kind: v.Rule.Kind, Repo: v.Rule.Repo, Options: v.Rule.Options, Answer: v.Rule.Answer, Reason: v.Rule.Reason,
 		N: v.N, By: v.ProposedBy, Proposed: stampOf(v.ProposedAt), ConfirmedBy: v.ConfirmedBy, Confirmed: stampOf(v.ConfirmedAt),
 		Overruled: v.Reversed}
+	if p := v.Rule.Policy; p != nil {
+		row.Language, row.Policy = p.Language, p.Text
+	}
 	for _, bl := range v.Answers {
 		row.From = append(row.From, blockerLink{ID: bl, Href: blockerHref(c, bl)})
 	}

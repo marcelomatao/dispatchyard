@@ -136,6 +136,11 @@ value to set and why.
 {{- fail (printf "plugins.%s is %q, which is not a plugin in plugins.approvals.plugins" $role $name) -}}
 {{- end -}}
 {{- end -}}
+{{- range $language, $name := .policies -}}
+{{- if not (has $name $names) -}}
+{{- fail (printf "plugins.policies gives %s to %q, which is not a plugin in plugins.approvals.plugins" $language $name) -}}
+{{- end -}}
+{{- end -}}
 {{- range $machine, $name := .runners -}}
 {{- if not (has $name $names) -}}
 {{- fail (printf "plugins.runners gives %s to %q, which is not a plugin in plugins.approvals.plugins" $machine $name) -}}
@@ -237,6 +242,13 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- end -}}
 {{- with $v.plugins.judgment.callsAnHour -}}
 {{- $_ := set $s "judgment_calls_an_hour" (int . | toString) -}}
+{{- end -}}
+{{- if $v.plugins.policies -}}
+{{- $pairs := list -}}
+{{- range $language, $name := $v.plugins.policies -}}
+{{- $pairs = append $pairs (printf "%s=%s" $language $name) -}}
+{{- end -}}
+{{- $_ := set $s "policy_plugins" (join "," $pairs) -}}
 {{- end -}}
 {{- if $v.plugins.runners -}}
 {{- $pairs := list -}}

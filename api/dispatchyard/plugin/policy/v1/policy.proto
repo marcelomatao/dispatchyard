@@ -1,0 +1,68 @@
+// Version 1 of the policy plugins' protocol: what a plugin of kind "policy"
+// serves beside dispatchyard.plugin.v1.Plugin. It decides, by a policy that a
+// team wrote in the plugin's language and a person confirmed, which option of
+// a blocker is the answer. The broker keeps the policies and gives the plugin
+// the one to use with each call; the plugin keeps nothing, and reaches
+// nothing else. Field numbers are never reused; a change that is not backward
+// compatible goes into a v2 package beside this one.
+syntax = "proto3";
+
+package dispatchyard.plugin.policy.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/marcelomatao/dispatchyard/api/dispatchyard/plugin/policy/v1;policyv1";
+
+service Policy {
+  // Check says whether a policy's text is one the plugin can decide by,
+  // before anyone is asked to confirm it.
+  rpc Check(CheckRequest) returns (CheckResponse);
+  // Decide returns the option that the policy chooses for a blocker. It
+  // depends on nothing but the request: the same one always gets the same
+  // answer. INVALID_ARGUMENT is a policy that Check would refuse, or a
+  // blocker with no options.
+  rpc Decide(DecideRequest) returns (DecideResponse);
+}
+
+message CheckRequest {
+  string policy = 1;
+}
+
+message CheckResponse {
+  // What is wrong with the policy, for the person who wrote it, or empty
+  // when nothing is.
+  string problem = 1;
+}
+
+message DecideRequest {
+  string policy = 1;
+  Blocker blocker = 2;
+}
+
+// Blocker is the question to decide. The agent that raised it wrote every
+// field but agent and raised_at.
+message Blocker {
+  string agent = 1;
+  string kind = 2;
+  string repo = 3;
+  string question = 4;
+  string holds_up = 5;
+  repeated string options = 6;
+  repeated Evidence evidence = 7;
+  google.protobuf.Timestamp raised_at = 8;
+}
+
+message Evidence {
+  string text = 1;
+  string source = 2;
+  google.protobuf.Timestamp seen_at = 3;
+}
+
+message DecideResponse {
+  // The option chosen, one of the blocker's, or empty when the policy chooses
+  // none, or more than one: then the blocker waits for someone else.
+  string option = 1;
+  // Why there is none, when the policy failed on this blocker rather than
+  // chose nothing.
+  string problem = 2;
+}

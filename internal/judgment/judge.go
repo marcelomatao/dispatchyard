@@ -202,7 +202,7 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	if err != nil {
 		return nil, fmt.Errorf("judgment: read what was judged: %w", err)
 	}
-	var out, before []blocker.Blocker
+	var out, theirs, before []blocker.Blocker
 	still := make(map[string]bool)
 	for _, st := range all {
 		if judged[st.ID] && !firstTime {
@@ -215,18 +215,31 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 		if !Judges(b) {
 			continue
 		}
-		// A rule comes first, also one confirmed a moment ago.
-		if byRule, err := j.byRule.Answer(ctx, b); err != nil {
-			return nil, err
-		} else if byRule {
+		// A rule comes first, also one confirmed a moment ago. Its policy is
+		// for the rules' own sweep to ask.
+		byRule, err := j.byRule.AnswerWithoutPolicy(ctx, b)
+		if err != nil {
+			j.opts.Logger.WarnContext(ctx, "judgment: answer by a rule", "customer", string(c), "blocker", b.ID, "err", err)
+		}
+		if byRule {
 			continue
 		}
 		if judged[b.ID] {
 			before = append(before, b)
 			continue
 		}
+		// Where the team has a rule for the blocker, or a policy for its kind
+		// and repository, no model chooses in its place.
+		ruled, err := j.byRule.Covers(ctx, b)
+		if err != nil {
+			return nil, err
+		}
 		still[b.ID] = true
-		out = append(out, b)
+		if ruled {
+			theirs = append(theirs, b)
+		} else {
+			out = append(out, b)
+		}
 	}
 	j.mu.Lock()
 	kept := make(map[string]bool)
@@ -237,7 +250,7 @@ func (j *Judge) open(ctx context.Context, c eventlog.CustomerID) ([]blocker.Bloc
 	}
 	j.left[c] = kept
 	j.mu.Unlock()
-	j.leave(ctx, c, before)
+	j.leave(ctx, c, slices.Concat(before, theirs))
 	return out, nil
 }
 
@@ -366,7 +379,7 @@ func (j *Judge) newDigest(ctx context.Context, c eventlog.CustomerID, bs []block
 			return agent.Digest{}, err
 		}
 		for _, st := range have {
-			if st.InForce != nil {
+			if st.InForce != nil && st.InForce.Rule.Policy == nil {
 				r := st.InForce.Rule
 				d.Rules = append(d.Rules, agent.Rule{Kind: r.Kind, Repo: r.Repo, Answer: r.Answer, Reason: r.Reason})
 			}

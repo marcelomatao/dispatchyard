@@ -10,6 +10,9 @@ model is sure. It is off until you name a model.
 - Only blockers of levels A and B that offer options and that no [rule](rules.md) in force
   covers. Levels C and D never reach it. This limit is in the broker's code, and
   no setting changes it.
+- No blocker of a kind and repository that a rule with a
+  [policy](rules.md#let-a-policy-choose) is in force for, at any level and with
+  any options. What the policy does not decide waits for people.
 - Only with one of the options the blocker offers. It writes no answer of its
   own.
 - Only what a model says it is sure of. Everything else waits for people on the

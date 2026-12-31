@@ -31,7 +31,10 @@ type broker struct {
 	raised   int
 }
 
-func newBroker(t *testing.T) *broker {
+func newBroker(t *testing.T) *broker { t.Helper(); return newBrokerWith(t, nil) }
+
+// newBrokerWith is newBroker with policy plugins.
+func newBrokerWith(t *testing.T, ps rules.Policies) *broker {
 	t.Helper()
 	clock := func() time.Time { return now }
 	b := &broker{store: memory.New(), keys: newKeys(t), sessions: map[eventlog.CustomerID]string{}}
@@ -39,7 +42,7 @@ func newBroker(t *testing.T) *broker {
 	if b.signer, err = answer.NewSigner(bytes.Repeat([]byte{7}, 32)); err != nil {
 		t.Fatal(err)
 	}
-	b.rules = rules.NewService(b.store, b.keys, rules.Options{Clock: clock})
+	b.rules = rules.NewService(b.store, b.keys, rules.Options{Clock: clock, Policies: ps})
 	b.blockers = blocker.NewService(b.store, b.keys, blocker.Options{Clock: clock})
 	b.answers = answer.NewService(b.store, b.keys, b.signer, answer.ServiceOptions{Clock: clock})
 	b.byRule = rules.NewAnswers(b.rules, b.answers)
@@ -172,6 +175,44 @@ func TestARuleAnswersNothingElse(t *testing.T) {
 			t.Errorf("%s was answered: %+v", name, rec)
 		}
 	}
+}
+
+// What a rule keeps from the judgment agent: one with an answer the blockers
+// it may answer, and one with a policy all of its kind and repository.
+func TestWhatRulesKeepFromAModel(t *testing.T) {
+	b := newBrokerWith(t, rules.Policies{"toy": &toy{}})
+	raise := func(change func(*blocker.Input)) blocker.Blocker { t.Helper(); return b.raise(t, "acme", change) }
+	other := "another"
+	more := []string{"retry", "stop", "skip the test"}
+	cases := map[string]struct {
+		bl                 blocker.Blocker
+		byAnswer, byPolicy bool
+	}{
+		"what it may answer":     {raise(nil), true, true},
+		"level B":                {raise(func(in *blocker.Input) { in.Level = "B" }), false, true},
+		"one more option":        {raise(func(in *blocker.Input) { in.Options = more }), false, true},
+		"level B, other options": {raise(func(in *blocker.Input) { in.Level, in.Options = "B", more }), false, true},
+		"another kind":           {raise(func(in *blocker.Input) { in.Kind = &other }), false, false},
+		"another repository":     {raise(func(in *blocker.Input) { in.Repo = &other }), false, false},
+		"no kind":                {raise(func(in *blocker.Input) { in.Kind = nil }), false, false},
+		"another customer":       {b.raise(t, "globex", nil), false, false},
+	}
+	check := func(byPolicy bool) {
+		t.Helper()
+		for name, c := range cases {
+			want := c.byAnswer
+			if byPolicy {
+				want = c.byPolicy
+			}
+			if got, err := b.byRule.Covers(t.Context(), c.bl); err != nil || got != want {
+				t.Errorf("%s: Covers = %v, %v; want %v", name, got, err, want)
+			}
+		}
+	}
+	b.confirm(t, "acme", retry)
+	check(false)
+	b.confirm(t, "acme", withPolicy("none"))
+	check(true)
 }
 
 // beforeAppend is a store on which something else happens just before the

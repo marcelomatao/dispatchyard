@@ -14,6 +14,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/modelaccount"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
 	"github.com/marcelomatao/dispatchyard/internal/resource"
+	"github.com/marcelomatao/dispatchyard/internal/rules"
 	"github.com/marcelomatao/dispatchyard/internal/steprun"
 	mcptransport "github.com/marcelomatao/dispatchyard/internal/transport/mcp"
 )
@@ -60,6 +61,8 @@ type AgentSessions struct {
 	// ModelAccounts is the plugin that calls models for the broker. Nil
 	// calls none.
 	ModelAccounts modelaccountv1.ModelAccountClient
+	// Policies decide for the rules that hold a policy, by language.
+	Policies rules.Policies
 	// Judgment is with what the judgment agent answers, through
 	// ModelAccounts, the blockers that no rule covers and a model may. Nil
 	// leaves them all to people.
@@ -185,14 +188,18 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				if _, err := keys.RevokeReleased(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "leases: revoke the keys of released model calls", "customer", string(c), "err", err)
 				}
-				if byRule == nil {
+				if proposer == nil {
 					continue
-				}
-				if _, err := byRule.Sweep(ctx, c); err != nil && ctx.Err() == nil {
-					log.WarnContext(ctx, "rules: answer the open blockers they cover", "customer", string(c), "err", err)
 				}
 				if _, err := proposer.Sweep(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "rules: propose from people's answers", "customer", string(c), "err", err)
+				}
+			}
+			// One sweep for all, after the leases of every customer: it
+			// bounds the time that policies take.
+			if byRule != nil {
+				if _, err := byRule.Sweep(ctx, customers...); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "rules: answer the open blockers they cover", "err", err)
 				}
 			}
 		}

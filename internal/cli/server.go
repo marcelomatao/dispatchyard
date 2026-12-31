@@ -161,6 +161,12 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				return 1
 			}
 			defer stopAccounts()
+			stopPolicies, err := openPolicies(ctx, at, settings.Policies(), &sessions, log)
+			if err != nil {
+				log.ErrorContext(ctx, "server failed", "err", err)
+				return 1
+			}
+			defer stopPolicies()
 			if err := openJudgment(settings, &sessions); err != nil {
 				log.ErrorContext(ctx, "server failed", "err", err)
 				return 1
@@ -420,6 +426,12 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 1
 	}
 	defer stopAccounts()
+	stopPolicies, err := openPolicies(ctx, at, s.Policies(), &sessions, log)
+	if err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
+	defer stopPolicies()
 	if err := openJudgment(s, &sessions); err != nil {
 		log.ErrorContext(ctx, "server failed", "err", err)
 		return 1
