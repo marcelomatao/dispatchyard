@@ -66,13 +66,7 @@ func (v *View) applyKey(e eventlog.Event) error {
 
 // Unrevoked returns the released leases whose key is not revoked yet.
 func (v *View) Unrevoked() []Lease {
-	var out []Lease
-	for _, l := range v.Leases() {
-		if l.State == Released && l.KeyID != "" && !l.KeyRevoked {
-			out = append(out, l)
-		}
-	}
-	return out
+	return some(v.leases, func(l *Lease) bool { return l.State == Released && l.KeyID != "" && !l.KeyRevoked })
 }
 
 // Startable returns h's own lease id when its agent may start it itself:
@@ -114,7 +108,7 @@ func (s *Service) StartAccount(ctx context.Context, h Holder, id string, key *Ke
 		now := s.clock()
 		events := []eventlog.Event{started(h.Customer, "agent:"+h.Agent, id, now)}
 		if key != nil {
-			for _, l := range v.Leases() {
+			for _, l := range v.leases {
 				if l.KeyID == key.ID {
 					return nil, fmt.Errorf("%w: lease %s's key is another lease's", ErrMove, id)
 				}

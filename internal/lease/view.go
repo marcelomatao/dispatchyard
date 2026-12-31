@@ -2,7 +2,6 @@ package lease
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,7 +88,8 @@ type Lease struct {
 	KeyRevoked   bool      `json:"key_revoked,omitempty"`
 }
 
-// View is one customer's leases, built from the log, with the agents'
+// View is one customer's leases, built from the log (every one that is not
+// released, and the latest of the others: see forget.go), with the agents'
 // sessions they are for, the machines and model accounts they hold, which
 // machines are tight under its policy, and what was learned. Make one with NewView.
 // It is a views.View: it changes only by Apply.
@@ -97,6 +97,10 @@ type View struct {
 	policy    Policy
 	customer  eventlog.CustomerID
 	leases    map[string]*Lease
+	open      map[string]*Lease // those of leases that are not released
+	fresh     int               // releases since the view last forgot any
+	forgotten int
+	keepAll   bool
 	sessions  *agentsession.View
 	resources *resource.View
 	tight     map[string]bool
@@ -112,7 +116,7 @@ var _ views.View = (*View)(nil)
 func NewView() *View { return newView(DefaultPolicy()) }
 
 func newView(p Policy) *View {
-	return &View{policy: p, leases: make(map[string]*Lease), sessions: agentsession.NewView(),
+	return &View{policy: p, leases: make(map[string]*Lease), open: make(map[string]*Lease), sessions: agentsession.NewView(),
 		resources: resource.NewView(), tight: make(map[string]bool), learned: learned.NewView(),
 		explored: make(map[string][]bool)}
 }
@@ -123,7 +127,8 @@ func newView(p Policy) *View {
 // kinds leave it as it was. An event of
 // its own that it cannot read, that names a lease it does not hold, or
 // that moves a lease in a way a lease cannot move, is an error: the log
-// disagrees with itself.
+// disagrees with itself. Once it has forgotten leases, what is said of a
+// released lease that it does not hold is left out instead.
 func (v *View) Apply(e eventlog.Event) error {
 	v.customer = e.Customer // a view is of one customer's log
 	switch e.Type {
@@ -145,10 +150,11 @@ func (v *View) Apply(e eventlog.Event) error {
 		if _, ok := v.leases[d.LeaseID]; ok {
 			return fmt.Errorf("lease: lease %q requested twice", d.LeaseID)
 		}
-		v.leases[d.LeaseID] = &Lease{
+		l := &Lease{
 			ID: d.LeaseID, SessionID: d.SessionID, Agent: d.Agent, Owner: d.Owner, Step: d.Step,
 			Estimate: d.Estimate, State: Requested, RequestedAt: e.Time, MovedAt: e.Time, StartHash: d.StartHash,
 		}
+		v.hold(l)
 	case TypeQueued:
 		var d reasonData
 		l, err := v.move(e, &d, &d.LeaseID, Queued)
@@ -195,6 +201,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		l.Reason, l.Used, l.Asked = d.Reason, d.Used, ""
 		l.ended(e.Time)
+		v.released(l)
 	case TypeTakenBack:
 		var d reasonData
 		l, err := v.move(e, &d, &d.LeaseID, TakenBack)
@@ -215,6 +222,9 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l, ok := v.leases[d.LeaseID]
+		if !ok && v.forgotten > 0 {
+			return nil
+		}
 		if !ok || l.State != Released || l.Change != nil {
 			return fmt.Errorf("lease: a change claimed for lease %q, which is not released or has one", d.LeaseID)
 		}
@@ -225,6 +235,9 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l, ok := v.leases[d.LeaseID]
+		if !ok && v.forgotten > 0 {
+			return nil
+		}
 		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Peak != nil {
 			return fmt.Errorf("lease: lease %q measured by machine %q, which it does not hold, or twice",
 				d.LeaseID, d.Machine)
@@ -238,6 +251,9 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l, ok := v.leases[d.LeaseID]
+		if !ok && v.forgotten > 0 {
+			return nil
+		}
 		if !ok || !l.takesOutcome(e.Actor) || (d.Outcome != Succeeded && d.Outcome != Failed) {
 			return fmt.Errorf("lease: an outcome %q of lease %q, whose step never started, or that has one", d.Outcome, d.LeaseID)
 		}
@@ -255,6 +271,9 @@ func (v *View) Apply(e eventlog.Event) error {
 			return err
 		}
 		l, ok := v.leases[d.LeaseID]
+		if !ok && v.forgotten > 0 {
+			return nil
+		}
 		if !ok || l.Machine == "" || l.Machine != d.Machine || l.Pod != "" || !podUID.MatchString(d.PodUID) {
 			return fmt.Errorf("lease: lease %q placed in a pod on machine %q, which it does not hold, or twice", d.LeaseID, d.Machine)
 		}
@@ -274,7 +293,7 @@ func (v *View) Apply(e eventlog.Event) error {
 		}
 		// A heartbeat answers the question its silence raised.
 		if e.Type == agentsession.TypeHeartbeat {
-			for _, l := range v.leases {
+			for _, l := range v.open {
 				if l.SessionID == e.Subject {
 					l.Asked = ""
 				}
@@ -320,16 +339,20 @@ func (v *View) held(e eventlog.Event, d any, id *string) (*Lease, error) {
 }
 
 // Silent returns the leases holding room whose session was marked stale
-// and whose owner has not been asked about it since.
+// and whose owner has not been asked about it since. A session the view does
+// not hold went stale long ago, as when a lease waited in the queue for longer
+// than a stale session is kept: its lease's owner is asked once.
 func (v *View) Silent() []Lease {
-	var out []Lease
-	for _, l := range v.Leases() {
-		s, ok := v.sessions.Session(l.SessionID)
-		if l.State.HoldsRoom() && ok && s.Stale && l.AskedAt.Before(s.MarkedStaleAt) {
-			out = append(out, l)
+	return some(v.open, func(l *Lease) bool {
+		if !l.State.HoldsRoom() {
+			return false
 		}
-	}
-	return out
+		s, ok := v.sessions.Session(l.SessionID)
+		if !ok {
+			return l.AskedAt.IsZero()
+		}
+		return s.Stale && l.AskedAt.Before(s.MarkedStaleAt)
+	})
 }
 
 // move decodes e's data into d and moves the lease its id names to to.
@@ -371,27 +394,16 @@ func (v *View) Lease(id string) (Lease, bool) {
 	return *l, true
 }
 
-// Leases returns every lease, released ones too, by when it was requested.
-func (v *View) Leases() []Lease {
-	out := make([]Lease, 0, len(v.leases))
-	for _, l := range v.leases {
-		out = append(out, *l)
-	}
-	slices.SortFunc(out, func(a, b Lease) int {
-		return cmp.Or(a.RequestedAt.Compare(b.RequestedAt), cmp.Compare(a.ID, b.ID))
-	})
-	return out
-}
+// Leases returns every lease the view holds, released ones too, by when it was
+// requested.
+func (v *View) Leases() []Lease { return some(v.leases, func(*Lease) bool { return true }) }
+
+// Open returns every lease that is not released, by when it was requested.
+func (v *View) Open() []Lease { return some(v.open, func(*Lease) bool { return true }) }
 
 // Lapsed returns the granted leases whose grant lapsed by now unstarted.
 func (v *View) Lapsed(now time.Time) []Lease {
-	var out []Lease
-	for _, l := range v.Leases() {
-		if l.State == Granted && !now.Before(l.LapsesAt) {
-			out = append(out, l)
-		}
-	}
-	return out
+	return some(v.open, func(l *Lease) bool { return l.State == Granted && !now.Before(l.LapsesAt) })
 }
 
 // Tight reports whether the machine called name is tight.
@@ -405,6 +417,8 @@ type snapshot struct {
 	Resources json.RawMessage   `json:"resources"`
 	Tight     []string          `json:"tight"`
 	Leases    []Lease           `json:"leases"`
+	Fresh     int               `json:"fresh,omitempty"`
+	Forgotten int               `json:"forgotten,omitempty"`
 	Learned   json.RawMessage   `json:"learned"`
 	Explored  map[string][]bool `json:"explored,omitempty"`
 }
@@ -430,7 +444,8 @@ func (v *View) Snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(), Learned: values, Explored: v.explored})
+	return json.Marshal(snapshot{Sessions: sessions, Resources: resources, Tight: tight, Leases: v.Leases(),
+		Fresh: v.fresh, Forgotten: v.forgotten, Learned: values, Explored: v.explored})
 }
 
 // Restore replaces the state with one Snapshot returned.
@@ -455,7 +470,7 @@ func (v *View) Restore(b []byte) error {
 	for _, name := range snap.Tight {
 		tight[name] = true
 	}
-	leases := make(map[string]*Lease, len(snap.Leases))
+	leases, open := make(map[string]*Lease, len(snap.Leases)), make(map[string]*Lease)
 	for _, l := range snap.Leases {
 		if _, ok := leases[l.ID]; ok {
 			return errors.New("lease: restore: a lease is in the snapshot twice")
@@ -464,10 +479,14 @@ func (v *View) Restore(b []byte) error {
 			return fmt.Errorf("lease: restore: lease %q is in state %q", l.ID, l.State)
 		}
 		leases[l.ID] = &l
+		if l.State != Released {
+			open[l.ID] = &l
+		}
 	}
 	if snap.Explored == nil {
 		snap.Explored = make(map[string][]bool)
 	}
-	v.leases, v.sessions, v.resources, v.tight, v.learned, v.explored = leases, sessions, resources, tight, values, snap.Explored
+	v.leases, v.open, v.fresh, v.forgotten = leases, open, snap.Fresh, snap.Forgotten
+	v.sessions, v.resources, v.tight, v.learned, v.explored = sessions, resources, tight, values, snap.Explored
 	return nil
 }

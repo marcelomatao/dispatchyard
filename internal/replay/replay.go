@@ -159,8 +159,8 @@ func newRun(c eventlog.CustomerID, p lease.Policy) *run {
 		m.Learn = true
 		all.Models[class] = m
 	}
-	r.fixed = lease.NewService(r.log, lease.Options{Clock: clock, Policy: fixed})
-	r.learned = lease.NewService(r.log, lease.Options{Clock: clock, Policy: all})
+	r.fixed = lease.NewService(r.log, lease.Options{Clock: clock, Policy: fixed, KeepAll: true})
+	r.learned = lease.NewService(r.log, lease.Options{Clock: clock, Policy: all, KeepAll: true})
 	r.values = learned.NewService(r.log, clock)
 	r.loops = learning.All(r.log, clock, p)
 	return r

@@ -69,6 +69,9 @@ type Options struct {
 	// Policy is what admission decides by. One with no floors means
 	// DefaultPolicy.
 	Policy Policy
+	// KeepAll keeps every released lease in memory, not only the latest: for
+	// reading one log once, as a replay does, never for a broker.
+	KeepAll bool
 }
 
 // Service makes the moves of leases, as events in each customer's log. It
@@ -96,7 +99,7 @@ func NewService(store eventlog.Store, opts Options) *Service {
 	if p.QueuedPerAgent == 0 && p.QueuedPerCustomer == 0 {
 		p.QueuedPerAgent, p.QueuedPerCustomer = d.QueuedPerAgent, d.QueuedPerCustomer
 	}
-	s := &Service{logs: newLogs(store, func() *View { return newView(p) }), clock: opts.Clock, lapse: opts.GrantLapse}
+	s := &Service{logs: newLogs(store, func() *View { v := newView(p); v.keepAll = opts.KeepAll; return v }), clock: opts.Clock, lapse: opts.GrantLapse}
 	if s.clock == nil {
 		s.clock = time.Now
 	}

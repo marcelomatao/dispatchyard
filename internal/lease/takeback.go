@@ -37,7 +37,7 @@ func (s *Service) TakeBack(ctx context.Context, c eventlog.CustomerID) (int, err
 func (v *View) toTakeBack() []Lease {
 	last := make(map[string]Lease)
 	asked := make(map[string]bool)
-	for _, l := range v.Leases() {
+	for _, l := range v.Open() {
 		if l.Machine == "" || !v.tight[l.Machine] || !l.State.HoldsRoom() {
 			continue
 		}

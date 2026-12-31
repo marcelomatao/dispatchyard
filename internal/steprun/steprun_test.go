@@ -305,6 +305,27 @@ func TestRunStopsTheStepOfAReleasedLease(t *testing.T) {
 	}
 }
 
+// A step whose lease is no longer known, released long ago, is stopped as
+// that of a released one is.
+func TestTheStepOfAForgottenLeaseIsStopped(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		w.svc.watch(ctx, cancel, acme, w.svc.runners[Machine{Customer: acme, Name: "builder-1"}], "lse_FORGOTTEN")
+	}()
+	defer func() { cancel(); <-watched }()
+	select {
+	case id := <-w.runner.stopped:
+		if id != "lse_FORGOTTEN" {
+			t.Errorf("stopped %s", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the step was not stopped")
+	}
+}
+
 // Cancelling a run, as when exec is interrupted, cancels the runner's.
 func TestCancellingARunCancelsTheRunners(t *testing.T) {
 	w := newWorld(t)

@@ -1,0 +1,22 @@
+{
+  "about": "A guess, until the busiest hour of a real installation is measured: 40 agents that take a lease every minute and ask a person about one lease in 20, times a safety factor of 3.",
+  "peak": {"agents": 40, "leases_per_agent_hour": 60, "blockers_per_lease": 0.05},
+  "safety": 3,
+  "duration": "24h",
+  "customers": 3,
+  "machines": 5,
+  "p99_ms": {
+    "register": 500,
+    "heartbeat": 500,
+    "request_lease": 1000,
+    "release": 1000,
+    "raise_blocker": 2000,
+    "answer_blocker": 1000,
+    "answer_arrives": 2000,
+    "restart": 60000
+  },
+  "errors_per_million": 10,
+  "memory_mb": 1024,
+  "growth_mb_per_hour": 1,
+  "growth_after": "6h"
+}

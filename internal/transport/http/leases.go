@@ -122,6 +122,7 @@ func (b *board) listLeases(ctx context.Context, c eventlog.CustomerID, token str
 		if len(released) > releasedShown {
 			out.Older, released = len(released)-releasedShown, released[:releasedShown]
 		}
+		out.Older += v.Forgotten()
 		for _, l := range released {
 			out.Released = append(out.Released, leaseRowOf(l))
 		}
