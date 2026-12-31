@@ -21,9 +21,10 @@ import (
 // Each report replaces the one before it for the same machine or account.
 const (
 	// TypeMachineReported is a machine's room: {"machine", "memory",
-	// "disk", "cpu_millis", "gpus": [{"name", "memory"}]}, each amount
-	// {"total", "free"}, memory and disk in bytes, the processor in
-	// thousandths of a core.
+	// "disk", "cpu_millis", "gpus": [{"name", "memory"}], "steps":
+	// [{"lease_id", "memory_bytes"}]}, each amount {"total", "free"},
+	// memory and disk in bytes, the processor in thousandths of a core.
+	// Steps is left out when no step was measured.
 	TypeMachineReported = "dev.dispatchyard.resource.machine.reported"
 	// TypeAccountReported is a model account's room: {"account",
 	// "provider", "quotas": [{"name", "limit", "used", "resets_at"}]},
@@ -59,6 +60,18 @@ type Machine struct {
 	Disk   Amount `json:"disk"`
 	CPU    Amount `json:"cpu_millis"`
 	GPUs   []GPU  `json:"gpus"`
+	// Steps is the memory each leased step measured on the machine uses.
+	// A step that is missing was not measured, which does not mean it uses
+	// none.
+	Steps []StepUse `json:"steps,omitempty"`
+}
+
+// StepUse is the memory a leased step uses now, in bytes, without what the
+// kernel can take back at once: the part of it a machine's free memory
+// does not hold.
+type StepUse struct {
+	LeaseID     string `json:"lease_id"`
+	MemoryBytes uint64 `json:"memory_bytes"`
 }
 
 // Quota is one limit of a model account: how much of it was used since it
@@ -95,6 +108,8 @@ func MachineReported(c eventlog.CustomerID, actor string, m Machine, at time.Tim
 		m.GPUs = []GPU{}
 	}
 	slices.SortFunc(m.GPUs, func(a, b GPU) int { return cmp.Compare(a.Name, b.Name) })
+	m.Steps = slices.Clone(m.Steps)
+	slices.SortFunc(m.Steps, func(a, b StepUse) int { return cmp.Compare(a.LeaseID, b.LeaseID) })
 	return newEvent(c, actor, TypeMachineReported, m.Name, at, m), nil
 }
 

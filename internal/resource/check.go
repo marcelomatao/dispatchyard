@@ -11,6 +11,8 @@ const (
 	maxGPUs = 16
 	// maxQuotas is enough for an account of 32 models with four quotas each.
 	maxQuotas = 128
+	// MaxSteps is how many steps' memory one report may hold.
+	MaxSteps = 256
 )
 
 // ErrInvalid marks a report that cannot be true, or breaks a limit.
@@ -43,6 +45,23 @@ func (m Machine) check() error {
 		if g.Memory.Free > g.Memory.Total {
 			return fmt.Errorf("%w: graphics card %s has more memory free than in all", ErrInvalid, g.Name)
 		}
+	}
+	return m.checkSteps()
+}
+
+func (m Machine) checkSteps() error {
+	if len(m.Steps) > MaxSteps {
+		return fmt.Errorf("%w: machine %s reports %d steps, at most %d", ErrInvalid, m.Name, len(m.Steps), MaxSteps)
+	}
+	seen := make(map[string]bool, len(m.Steps))
+	for _, s := range m.Steps {
+		if err := checkName("lease", s.LeaseID); err != nil {
+			return err
+		}
+		if seen[s.LeaseID] {
+			return fmt.Errorf("%w: machine %s reports the step of lease %s twice", ErrInvalid, m.Name, s.LeaseID)
+		}
+		seen[s.LeaseID] = true
 	}
 	return nil
 }

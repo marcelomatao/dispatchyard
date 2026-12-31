@@ -88,3 +88,39 @@ func TestOpenCgroupsNeedsTheMemoryController(t *testing.T) {
 		t.Errorf("not a cgroup: %v, want ErrNoCgroups", err)
 	}
 }
+
+// A step's memory use is what its cgroup holds without the file pages and
+// kernel caches that can be taken back, which the machine's available
+// memory counts as free. Without those numbers there is no use to tell.
+func TestMemoryUseLeavesOutWhatCanBeTakenBack(t *testing.T) {
+	const stat = "anon 500\nfile 330\nshmem 30\nactive_file 100\ninactive_file 200\nslab_reclaimable 50\nslab 70\n"
+	tests := []struct {
+		name, current, stat string
+		want                uint64
+		fails               bool
+	}{
+		{name: "caches left out", current: "1000\n", stat: stat, want: 650},
+		{name: "caches read later, and larger", current: "300\n", stat: stat, want: 0},
+		{name: "no numbers of the caches", current: "1000\n", stat: "anon 500\n", fails: true},
+		{name: "a stat that is not a number", current: "1000\n", stat: strings.Replace(stat, "200", "x", 1), fails: true},
+		{name: "a use that is not a number", current: "max\n", stat: stat, fails: true},
+		{name: "no cgroup", fails: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, v := range map[string]string{"memory.current": tt.current, "memory.stat": tt.stat} {
+				if v == "" {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(v), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := memoryUse(dir)
+			if (err != nil) != tt.fails || got != tt.want {
+				t.Errorf("memoryUse = %d, %v; want %d, an error: %v", got, err, tt.want, tt.fails)
+			}
+		})
+	}
+}
