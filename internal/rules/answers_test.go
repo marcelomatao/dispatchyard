@@ -248,12 +248,18 @@ func TestSweepAnswersWhatWaited(t *testing.T) {
 // overrule records ana's answer "stop" in place of bl's.
 func (b *broker) overrule(t *testing.T, bl blocker.Blocker) {
 	t.Helper()
+	b.change(t, bl, "stop")
+}
+
+// change records ana's answer option in place of bl's.
+func (b *broker) change(t *testing.T, bl blocker.Blocker, option string) {
+	t.Helper()
 	_, st, err := b.answers.Blocker(t.Context(), bl.Customer, bl.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.answers.Reverse(t.Context(), answer.Given{
-		Customer: bl.Customer, BlockerID: bl.ID, Option: "stop", Reason: "it fails each time",
+		Customer: bl.Customer, BlockerID: bl.ID, Option: option, Reason: "it fails each time",
 		By:     answer.PersonAnswerer(operator, "https://id.example.com", "ana"),
 		SignIn: answer.SignIn{Method: answer.OIDC, At: now},
 	}, st.AnswerSeq); err != nil {

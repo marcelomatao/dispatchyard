@@ -101,8 +101,9 @@ func (a AgentSessions) answerKeys() []blockeranswer.PublicKey {
 // releases the leases whose grant lapsed before the step started, grants
 // the queued steps that have room now, in queue order, takes back a lease
 // on each machine that got tight, revokes the keys of released model calls,
-// and answers the open blockers that a rule covers, until ctx ends or stop
-// is called; stop waits for it to end.
+// answers the open blockers that a rule covers, and proposes rules from
+// people's answers, until ctx ends or stop is called; stop waits for it to
+// end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -120,7 +121,7 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	leases := lease.NewService(a.Store, lease.Options{Clock: a.Clock, Policy: a.Policy})
-	keys, byRule := a.modelKeys(a.Store), a.ruleAnswers()
+	keys, byRule, proposer := a.modelKeys(a.Store), a.ruleAnswers(), a.ruleProposer()
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -157,6 +158,9 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 				}
 				if _, err := byRule.Sweep(ctx, c); err != nil && ctx.Err() == nil {
 					log.WarnContext(ctx, "rules: answer the open blockers they cover", "customer", string(c), "err", err)
+				}
+				if _, err := proposer.Sweep(ctx, c); err != nil && ctx.Err() == nil {
+					log.WarnContext(ctx, "rules: propose from people's answers", "customer", string(c), "err", err)
 				}
 			}
 		}
