@@ -35,6 +35,10 @@ type requestLeaseIn struct {
 	// room, and whether to answer with its place in the queue.
 	Urgency       string `json:"urgency,omitempty"`
 	OutputVersion string `json:"output_version,omitempty"`
+	// TaskClass, Level and CanWait are version 4's, for model calls.
+	TaskClass string `json:"task_class,omitempty"`
+	Level     string `json:"level,omitempty"`
+	CanWait   bool   `json:"can_wait,omitempty"`
 }
 
 type releaseIn struct {
@@ -42,6 +46,8 @@ type releaseIn struct {
 	Used    amountsIn `json:"used,omitzero"`
 	// Change is version 2's: the size of the change the step made.
 	Change *lease.Change `json:"change,omitempty"`
+	// Outcome is version 4's: whether the step did what it was for.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 type leaseOut struct {
@@ -57,6 +63,9 @@ type leaseOut struct {
 	// StartToken is the lease's start token, given back only to a caller
 	// of request_lease that asks for output version 3.
 	StartToken string `json:"start_token,omitempty"`
+	// Outcome is the outcome recorded with a release, given back only to a
+	// caller that sent one.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 func leaseOf(l lease.Lease) leaseOut {
@@ -75,7 +84,8 @@ func (ts *tools) requestLease() mcp.ToolHandlerFor[requestLeaseIn, leaseOut] {
 	}
 	return asCaller(func(ctx context.Context, c Caller, in requestLeaseIn) (leaseOut, error) {
 		h := leaseHolder(c, in.SessionID)
-		step := lease.Step{Kind: in.Kind, Repo: in.Repo, Command: in.Command, Urgency: in.Urgency}
+		step := lease.Step{Kind: in.Kind, Repo: in.Repo, Command: in.Command, Urgency: in.Urgency,
+			TaskClass: in.TaskClass, Level: in.Level, CanWait: in.CanWait}
 		var l lease.Lease
 		var token string
 		var err error
@@ -119,11 +129,25 @@ func (ts *tools) release() mcp.ToolHandlerFor[releaseIn, leaseOut] {
 		if in.Change != nil {
 			change = *in.Change
 		}
-		l, err := ts.leases.Release(ctx, leaseHolder(c, ""), in.LeaseID, in.Used.amounts(), change)
+		h := leaseHolder(c, "")
+		l, err := ts.leases.Release(ctx, h, in.LeaseID, in.Used.amounts(), change)
+		if in.Outcome != "" && (err == nil || errors.Is(err, lease.ErrMove)) {
+			// With the release, or for a lease released before. An outcome its
+			// runner gave stands: then the release alone counts.
+			told, notTold := ts.leases.Outcome(ctx, h, in.LeaseID, in.Outcome)
+			if notTold == nil {
+				l, err = told, nil
+			} else if !errors.Is(notTold, lease.ErrMove) {
+				err = notTold
+			}
+		}
 		switch {
 		case errors.Is(err, lease.ErrNoLease):
 			return leaseOut{}, fmt.Errorf("no lease %s of this agent", in.LeaseID)
 		case errors.Is(err, lease.ErrMove):
+			if in.Outcome != "" {
+				return leaseOut{}, fmt.Errorf("lease %s is already released, and has its outcome or never started", in.LeaseID)
+			}
 			return leaseOut{}, fmt.Errorf("lease %s is already released", in.LeaseID)
 		case err != nil:
 			return leaseOut{}, ts.failed(ctx, "release", err)
@@ -131,6 +155,9 @@ func (ts *tools) release() mcp.ToolHandlerFor[releaseIn, leaseOut] {
 		out := leaseOf(l)
 		if in.Change != nil {
 			out.Change = l.Change
+		}
+		if in.Outcome != "" {
+			out.Outcome = l.Outcome
 		}
 		return out, nil
 	})

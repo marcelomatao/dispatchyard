@@ -24,6 +24,15 @@ type RequestLeaseInput struct {
 	Repo      string   `json:"repo"`
 	Command   string   `json:"command"`
 	Estimate  *Amounts `json:"estimate,omitempty"`
+	// TaskClass is what kind of task a model_call is for, such as
+	// "code-review", by which the broker may choose its model; Level is the
+	// highest level of decision the task touches, A to D; and CanWait marks
+	// the call as able to wait, for up to a day, for quota that would
+	// otherwise go unused. A broker before version 4 of request_lease
+	// refuses them.
+	TaskClass string `json:"task_class,omitempty"`
+	Level     string `json:"level,omitempty"`
+	CanWait   bool   `json:"can_wait,omitempty"`
 	// Dir, which is not sent, is the working copy of the step's repository.
 	// When it is set, WithLease reads from git the size of the change made
 	// by the commits under the lease and sends it with the release.
@@ -74,6 +83,11 @@ type ReleaseInput struct {
 	// Change is the size of the change the step made, as far as the agent
 	// knows it; a broker before version 2 of release refuses it.
 	Change *Change `json:"change,omitempty"`
+	// Outcome is whether the step did what it was for, "succeeded" or
+	// "failed": for a model call, whether its result passed the task's tests
+	// and review. Release may be called again with it, once, when it is
+	// known only later. A broker before version 4 of release refuses it.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // Release hands back a lease's room. It is not made again after a dropped

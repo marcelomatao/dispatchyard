@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"strings"
@@ -390,6 +391,29 @@ func TestOneAgentsRunsStayAtTheFloor(t *testing.T) {
 	b.learn(t)
 	if r, _ := b.size(t, check); r.MemoryBytes >= gib {
 		t.Errorf("after a second agent's run: %+v", r)
+	}
+}
+
+// Runs that failed teach nothing, unless they hit their cap.
+func TestFailedRunsTeachNothing(t *testing.T) {
+	failed := func(b *broker) func(context.Context, eventlog.CustomerID, string, string, uint64) error {
+		return func(ctx context.Context, c eventlog.CustomerID, machine, id string, peak uint64) error {
+			return errors.Join(b.leases.MeasuredUse(ctx, c, machine, id, peak), b.leases.OutcomeOn(ctx, c, "ssh", machine, id, lease.Failed))
+		}
+	}
+	b := newBroker(t)
+	for range 2 * MinRuns {
+		b.runMeasured(t, check, 100*mib, 0, failed(b))
+	}
+	if n := b.learn(t); n != 0 {
+		t.Errorf("%d sizes learned from runs that failed", n)
+	}
+	b.runMeasured(t, check, 100*gib, 0, failed(b))
+	if n := b.learn(t); n != 1 {
+		t.Errorf("%d sizes learned from a run that hit its cap and failed", n)
+	}
+	if r, _ := b.size(t, check); r.MemoryBytes != 6*gib {
+		t.Errorf("raised to %+v", r)
 	}
 }
 

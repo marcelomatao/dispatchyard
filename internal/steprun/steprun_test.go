@@ -1,8 +1,10 @@
 package steprun
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,8 +192,50 @@ func TestRunRunsTheStepThroughItsMachinesRunner(t *testing.T) {
 	} else if s := g.GetSignature(); s.GetSignedAtUnixNano() != 5_000_000_007 || string(s.GetEd25519()) != "sig" {
 		t.Errorf("the runner got the signature %v", s)
 	}
-	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.PeakWithoutCaches || l.Pod != testPod {
-		t.Errorf("the lease: %s, peak %v, pod %q", l.State, l.Peak, l.Pod)
+	if l := w.lease(t, id); l.State != lease.Running || l.Peak == nil || *l.Peak != 4096 || l.PeakWithoutCaches || l.Pod != testPod || l.Outcome != lease.Failed {
+		t.Errorf("the lease: %s, peak %v, pod %q, outcome %q", l.State, l.Peak, l.Pod, l.Outcome)
+	}
+}
+
+// What the runner saw stands, whatever the agent said while the step ran. An
+// outcome that is refused is logged, and the step's end is passed on.
+func TestRunRecordsHowTheStepWent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first  func(w *world, h lease.Holder, id string) error
+		want   string
+		logged bool
+	}{
+		"after the agent's": {first: func(w *world, h lease.Holder, id string) error {
+			_, err := w.leases.Outcome(t.Context(), h, id, lease.Succeeded)
+			return err
+		}, want: lease.Failed},
+		"after a runner's": {first: func(w *world, _ lease.Holder, id string) error {
+			return w.leases.OutcomeOn(t.Context(), acme, "other", "builder-1", id, lease.Succeeded)
+		}, want: lease.Succeeded, logged: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var log bytes.Buffer
+			w.svc.log = slog.New(slog.NewTextHandler(&log, nil))
+			h := w.holder(t, "build-bot")
+			id := w.granted(t, h, "builder-1")
+			var last *runnerv1.RunEvent
+			if err := w.svc.Run(t.Context(), h, id, Step{Argv: []string{"make"}}, func(e *runnerv1.RunEvent) error {
+				last = e
+				if e.GetStarted() != nil {
+					return tc.first(w, h, id)
+				}
+				return nil
+			}); err != nil || last.GetExited() == nil {
+				t.Fatalf("Run = %v, last %v", err, last)
+			}
+			if got := w.lease(t, id).Outcome; got != tc.want {
+				t.Errorf("the outcome is %s, want %s", got, tc.want)
+			}
+			if strings.Contains(log.String(), "record how a step went") != tc.logged {
+				t.Errorf("the log says %q", &log)
+			}
+		})
 	}
 }
 

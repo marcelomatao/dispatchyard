@@ -24,6 +24,8 @@ and disk the step needs.
 - **A run that reaches its cap** raises the size to one and a half times that cap,
   even if it is the first run. The raise stays for at least 10 runs. Before 10
   runs were measured, such a run only ever raises the size in force.
+- **A run that failed does not count,** unless it reached its cap. It may have ended
+  before it used what the step needs.
 - **One agent alone never brings a size below the floor.** It takes runs of at
   least two agents among the last 50.
 - **The limits are fixed.** Memory stays between an eighth of the kind's floor and

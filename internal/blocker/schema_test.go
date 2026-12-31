@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	mcpv3 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v3"
+	mcpv4 "github.com/marcelomatao/dispatchyard/api/dispatchyard/mcp/v4"
 )
 
 // schemaNode is the part of a JSON schema the limits live in.
@@ -30,7 +30,7 @@ type schemaNode struct {
 
 func raiseBlockerSchema(t *testing.T) schemaNode {
 	t.Helper()
-	tools, err := mcpv3.Tools()
+	tools, err := mcpv4.Tools()
 	if err != nil {
 		t.Fatal(err)
 	}

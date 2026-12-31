@@ -152,3 +152,47 @@ func TestIntegrationWithLeaseWaitsForTheGrant(t *testing.T) {
 		t.Fatalf("the broker holds %+v, want one lease, released by its agent", got)
 	}
 }
+
+// A real broker takes what a model call is for with its lease, and how it
+// went after the release.
+func TestIntegrationAModelCallsClassAndOutcome(t *testing.T) {
+	b := newRealBroker(t)
+	pub := b.signer.PublicKey()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	c, err := dispatchyard.Connect(ctx, dispatchyard.Options{
+		Endpoint: dispatchyard.Socket(b.sock), TrustedKeys: []verify.Key{{ID: pub.ID, PublicKey: pub.Key}}, Version: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	s, err := c.Register(ctx, dispatchyard.RegisterInput{Label: "sdk class test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := c.RequestLease(ctx, dispatchyard.RequestLeaseInput{SessionID: s.ID, Kind: "model_call", Repo: "r", Command: "review",
+		TaskClass: "code-review", Level: "B", CanWait: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leases := lease.NewService(b.log, lease.Options{})
+	if _, err := leases.Grant(ctx, mcptransport.LocalCustomer, l.ID, "", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leases.Start(ctx, mcptransport.LocalCustomer, "agent:test", l.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []dispatchyard.ReleaseInput{{LeaseID: l.ID}, {LeaseID: l.ID, Outcome: "succeeded"}} {
+		if _, err := c.Release(ctx, in); err != nil {
+			t.Fatalf("Release %+v: %v", in, err)
+		}
+	}
+	if err := leases.Read(ctx, mcptransport.LocalCustomer, func(v *lease.View) {
+		if got, _ := v.Lease(l.ID); got.Step.TaskClass != "code-review" || got.Step.Level != "B" || !got.Step.CanWait || got.Outcome != lease.Succeeded {
+			t.Errorf("the broker holds %+v", got)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
