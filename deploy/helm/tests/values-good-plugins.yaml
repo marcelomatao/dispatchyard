@@ -29,6 +29,7 @@ plugins:
     address: https://bao.example.com:8200
   notifier: slack
   modelAccounts: model-accounts
+  judgment: {model: claude/claude-haiku-5-5, topModel: claude/claude-opus-5-6, callsAnHour: 120}
   egress:
     to:
       - ipBlock:

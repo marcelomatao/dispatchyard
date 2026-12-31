@@ -20,6 +20,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
 )
 
 // The measures' keys, in the order Compute returns them.
@@ -113,7 +114,7 @@ const readSize = 500
 
 // Compute returns the seven measures of customer c over w, from c's log as
 // far as its head when Compute starts. It reads only the events' clear
-// fields: their type, subject, actor and time.
+// fields: their type, subject, actor and time, and the calls of a digest.
 func Compute(ctx context.Context, log Log, c eventlog.CustomerID, w Window) ([]Measure, error) {
 	head, err := log.Head(ctx, c)
 	if err != nil {
@@ -134,6 +135,9 @@ func Compute(ctx context.Context, log Log, c eventlog.CustomerID, w Window) ([]M
 		}
 		from = evs[len(evs)-1].Seq + 1
 	}
+	if t.badCalls != nil {
+		return nil, fmt.Errorf("measures: %w", t.badCalls)
+	}
 	return t.measures(), nil
 }
 
@@ -146,6 +150,9 @@ type tally struct {
 	byAgent  int                  // of them, answers given without a person
 	inWindow map[string]bool      // the blockers those answers are for
 	reversed int                  // of the answers, those a person reversed since
+	digests  int                  // digests judged in the window
+	calls    int                  // model calls they took
+	badCalls error                // the first digest that did not read
 }
 
 func (t *tally) add(e eventlog.Event) {
@@ -166,6 +173,15 @@ func (t *tally) add(e eventlog.Event) {
 		if ok {
 			t.blocked = append(t.blocked, max(e.Time.Sub(raised), 0))
 		}
+	case judgment.JudgedType:
+		if !t.window.contains(e.Time) {
+			return
+		}
+		calls, err := judgment.CallsOf(e)
+		if t.badCalls == nil {
+			t.badCalls = err
+		}
+		t.digests, t.calls = t.digests+1, t.calls+len(calls)
 	case blocker.ReversedType:
 		// Once for each answer, however late and however many times.
 		if t.inWindow[e.Subject] {
@@ -178,7 +194,7 @@ func (t *tally) add(e eventlog.Event) {
 func (t *tally) measures() []Measure {
 	ms := []Measure{
 		{Key: CoordinationCalls, Name: "Model calls an hour spent on coordination", Direction: Down,
-			Unit: PerHour, Of: "model calls", OfOne: "model call", FedBy: "model calls recorded by the model-account plugins"},
+			Unit: PerHour, Of: "model calls", OfOne: "model call"},
 		{Key: BlockedTime, Name: "Median time an agent sits blocked", Direction: Down,
 			Unit: Seconds, Of: "blockers answered", OfOne: "blocker answered"},
 		{Key: AnsweredWithoutPerson, Name: "Share of blockers answered without a person", Direction: Up,
@@ -194,6 +210,9 @@ func (t *tally) measures() []Measure {
 	}
 	for i := range ms {
 		ms[i].Window = t.window
+	}
+	if t.digests > 0 {
+		ms[0].HasValue, ms[0].Value, ms[0].Count = true, float64(t.calls)/t.window.To.Sub(t.window.From).Hours(), t.calls
 	}
 	if n := len(t.blocked); n > 0 {
 		slices.Sort(t.blocked)

@@ -63,6 +63,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 			"serves on its listen address, over TLS, with sign-in for people")
 	return func(ctx context.Context, version string, _, stderr io.Writer) int {
 		var policyFile, copyFile, notifierName, accountsName string
+		var settings config.Settings
 		var at pluginPlace
 		if *configPath != "" || os.Getenv("DISPATCHYARD_MODE") != "" {
 			s, err := config.Load(*configPath, os.Environ())
@@ -77,7 +78,7 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				*dataDir = s.DataDir
 			}
 			policyFile, copyFile = s.LeasePolicyFile, s.CheckpointCopyFile
-			notifierName, accountsName = s.NotifierPlugin, s.ModelAccountsPlugin
+			notifierName, accountsName, settings = s.NotifierPlugin, s.ModelAccountsPlugin, s
 			if err := checkPlugins(s.PluginsFile, s.PluginsDir); err != nil {
 				printf(stderr, "dispatchyard server: %v\n", err)
 				return 2
@@ -160,6 +161,10 @@ func serverFlags(fs *flag.FlagSet) runFunc {
 				return 1
 			}
 			defer stopAccounts()
+			if err := openJudgment(settings, &sessions); err != nil {
+				log.ErrorContext(ctx, "server failed", "err", err)
+				return 1
+			}
 			if checkpoints, err = openLocalCheckpoints(*dataDir); err != nil {
 				log.ErrorContext(ctx, "open the key that signs checkpoints of the log", "err", err)
 				return 1
@@ -415,6 +420,10 @@ func runCluster(ctx context.Context, fs *flag.FlagSet, s config.Settings, versio
 		return 1
 	}
 	defer stopAccounts()
+	if err := openJudgment(s, &sessions); err != nil {
+		log.ErrorContext(ctx, "server failed", "err", err)
+		return 1
+	}
 	signIn.Store, sessions.Policy = people, policy
 	leading, err := clusterLeading(sessions)
 	if err != nil {

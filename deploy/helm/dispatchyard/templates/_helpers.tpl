@@ -229,6 +229,15 @@ PGPASSWORD, set from a Secret, so it is never in a value or a ConfigMap.
 {{- with $v.plugins.modelAccounts -}}
 {{- $_ := set $s "model_accounts_plugin" . -}}
 {{- end -}}
+{{- with $v.plugins.judgment.model -}}
+{{- $_ := set $s "judgment_model" . -}}
+{{- end -}}
+{{- with $v.plugins.judgment.topModel -}}
+{{- $_ := set $s "judgment_top_model" . -}}
+{{- end -}}
+{{- with $v.plugins.judgment.callsAnHour -}}
+{{- $_ := set $s "judgment_calls_an_hour" (int . | toString) -}}
+{{- end -}}
 {{- if $v.plugins.runners -}}
 {{- $pairs := list -}}
 {{- range $machine, $name := $v.plugins.runners -}}

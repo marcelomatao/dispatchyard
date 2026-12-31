@@ -234,6 +234,10 @@ func (s *Settings) fields() map[string]*string {
 		"model_accounts_plugin": &s.ModelAccountsPlugin,
 		"runners":               &s.Runners,
 
+		"judgment_model":         &s.JudgmentModel,
+		"judgment_top_model":     &s.JudgmentTopModel,
+		"judgment_calls_an_hour": &s.JudgmentCallsAnHour,
+
 		"oidc_client_secret_file": &s.OIDCClientSecretFile,
 		"checkpoint_key_file":     &s.CheckpointKeyFile,
 		"checkpoint_dir":          &s.CheckpointDir,

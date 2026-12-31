@@ -1,6 +1,7 @@
 package measures
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/agentsession"
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/judgment"
 	"github.com/marcelomatao/dispatchyard/internal/store/memory"
 )
 
@@ -26,6 +28,7 @@ type logOf struct {
 	t     *testing.T
 	store *memory.Store
 	n     int
+	data  string // of the events added next; empty for none
 }
 
 func newLog(t *testing.T) *logOf { return &logOf{t: t, store: memory.New()} }
@@ -41,7 +44,7 @@ func (l *logOf) add(c eventlog.CustomerID, typ, subject, actor string, at time.T
 	l.n++
 	e := eventlog.Event{
 		ID: fmt.Sprintf("evt_%d", l.n), Source: "/test", Type: typ, Subject: subject, Time: at,
-		DataContentType: "application/json", Data: []byte(`{}`), Customer: c, Actor: actor, SchemaVersion: 1,
+		DataContentType: "application/json", Data: []byte(cmp.Or(l.data, `{}`)), Customer: c, Actor: actor, SchemaVersion: 1,
 	}.Seal(head)
 	if err := l.store.Append(l.t.Context(), head, []eventlog.Event{e}); err != nil {
 		l.t.Fatal(err)
@@ -90,7 +93,7 @@ func TestComputeOnAnEmptyLog(t *testing.T) {
 		CoordinationCalls: Down, BlockedTime: Down, AnsweredWithoutPerson: Up, AnswersReversed: Down,
 		SessionsKilledForMemory: Zero, QuotaUnused: Down, MachineUseQueued: Up,
 	}
-	recorded := []string{BlockedTime, AnsweredWithoutPerson, AnswersReversed}
+	recorded := []string{CoordinationCalls, BlockedTime, AnsweredWithoutPerson, AnswersReversed}
 	for key, m := range ms {
 		if m.Name == "" || m.Of == "" || m.Direction != wantDir[key] || m.Window != window {
 			t.Errorf("%s = %+v, want a name, what it counts, direction %v and the window", key, m, wantDir[key])
@@ -151,6 +154,26 @@ func TestComputeBlockers(t *testing.T) {
 	}
 	if m := g[AnsweredWithoutPerson]; !m.HasValue || m.Count != 1 || m.Value != 1 {
 		t.Errorf("globex's answered without a person = %+v, want all of its one", m)
+	}
+}
+
+// The model calls of the digests judged in the window count, failed ones
+// too, over its hours.
+func TestComputeCoordinationCalls(t *testing.T) {
+	l := newLog(t)
+	l.data = `{"calls":[{"model":"small","outcome":"done"},{"model":"top","outcome":"failed"}]}`
+	l.add("acme", judgment.JudgedType, "judgment", "broker", t0.Add(-time.Hour))
+	l.add("acme", judgment.JudgedType, "judgment", "broker", t0)
+	l.data = `{"calls":[{"model":"small","outcome":"done"}]}`
+	l.add("acme", judgment.JudgedType, "judgment", "broker", t0.Add(time.Hour))
+	l.add("globex", judgment.JudgedType, "judgment", "broker", t0.Add(time.Hour))
+	if m := compute(t, l, "acme", window)[CoordinationCalls]; !m.HasValue || m.Count != 3 || m.Unit != PerHour || m.Value != 3.0/(7*24) {
+		t.Errorf("coordination calls = %+v, want 3 in a week", m)
+	}
+	l.data = "no"
+	l.add("acme", judgment.JudgedType, "judgment", "broker", t0.Add(2*time.Hour))
+	if _, err := Compute(t.Context(), l.store, "acme", window); !errors.Is(err, judgment.ErrMalformed) {
+		t.Errorf("a digest that does not read: %v", err)
 	}
 }
 

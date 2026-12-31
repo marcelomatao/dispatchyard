@@ -45,8 +45,9 @@ type AgentSessions struct {
 	// Policy is what admission decides leases by. One with no floors
 	// means lease.DefaultPolicy.
 	Policy lease.Policy
-	// Raised, when set, is called with each new blocker that no rule
-	// answered, as blocker.Options.Raised says: the notifier, for one.
+	// Raised, when set, is called with each new blocker that people are to
+	// answer, as blocker.Options.Raised says, or by the leader once the
+	// judgment agent leaves it to them: the notifier, for one.
 	Raised func(context.Context, blocker.Blocker)
 	// Vault issues the keys of model calls' leases, which steps trade at
 	// VaultAddress. Nil starts model calls with no key.
@@ -59,6 +60,10 @@ type AgentSessions struct {
 	// ModelAccounts is the plugin that calls models for the broker. Nil
 	// calls none.
 	ModelAccounts modelaccountv1.ModelAccountClient
+	// Judgment is with what the judgment agent answers, through
+	// ModelAccounts, the blockers that no rule covers and a model may. Nil
+	// leaves them all to people.
+	Judgment *Judgment
 }
 
 // modelKeys is the service that starts model calls and revokes their keys,
@@ -125,8 +130,8 @@ func (a AgentSessions) reportQuotas(ctx context.Context, customers []eventlog.Cu
 // releases the leases whose grant lapsed before the step started, grants
 // the queued steps that have room now, in queue order, takes back a lease
 // on each machine that got tight, revokes the keys of released model calls,
-// answers the open blockers that a rule covers, and proposes rules from
-// people's answers, until ctx ends or stop is called; stop waits for it to
+// answers the open blockers that a rule covers, proposes rules from people's
+// answers, and has the judgment agent judge the other blockers, until ctx ends or stop is called; stop waits for it to
 // end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
@@ -149,10 +154,11 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	quotas := a.reportQuotas(ctx, customers, log)
+	quotas, judged := a.reportQuotas(ctx, customers, log), a.judge(ctx, customers, log)
 	go func() {
 		defer close(done)
 		defer quotas()
+		defer judged()
 		// It ends only when ctx does; each failed sweep is logged.
 		for {
 			select {
