@@ -10,6 +10,7 @@ import (
 	"github.com/marcelomatao/dispatchyard/internal/blocker"
 	blockeranswer "github.com/marcelomatao/dispatchyard/internal/blocker/answer"
 	"github.com/marcelomatao/dispatchyard/internal/eventlog"
+	"github.com/marcelomatao/dispatchyard/internal/learning"
 	"github.com/marcelomatao/dispatchyard/internal/lease"
 	"github.com/marcelomatao/dispatchyard/internal/modelaccount"
 	"github.com/marcelomatao/dispatchyard/internal/modelkey"
@@ -23,6 +24,9 @@ import (
 // heartbeats stopped. It is well under a heartbeat interval, so a session
 // is marked soon after its deadline.
 const sweepEvery = 5 * time.Second
+
+// learningStops is how long a stopping broker waits for the learning loops.
+const learningStops = 2 * time.Second
 
 // AgentSessions configures agents' sessions: the log the MCP tools record
 // them in, and the sweeper that marks them stale.
@@ -134,8 +138,8 @@ func (a AgentSessions) reportQuotas(ctx context.Context, customers []eventlog.Cu
 // the queued steps that have room now, in queue order, takes back a lease
 // on each machine that got tight, revokes the keys of released model calls,
 // answers the open blockers that a rule covers, proposes rules from people's
-// answers, and has the judgment agent judge the other blockers, until ctx ends or stop is called; stop waits for it to
-// end.
+// answers, has the judgment agent judge the other blockers, and runs the
+// learning loops, until ctx ends or stop is called; stop waits for it to end.
 // With no Store it does nothing.
 func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.CustomerID,
 	log *slog.Logger) (stop func()) {
@@ -158,10 +162,13 @@ func (a AgentSessions) startSweeper(ctx context.Context, customers []eventlog.Cu
 		log = slog.New(slog.DiscardHandler)
 	}
 	quotas, judged := a.reportQuotas(ctx, customers, log), a.judge(ctx, customers, log)
+	stopLearning := learning.Start(ctx, []learning.Loop{learning.NewSizes(a.Store, a.Clock, a.Policy)},
+		learning.Options{Customers: customers, Logger: log})
 	go func() {
 		defer close(done)
 		defer quotas()
 		defer judged()
+		defer stopLearning(learningStops)
 		// It ends only when ctx does; each failed sweep is logged.
 		for {
 			select {

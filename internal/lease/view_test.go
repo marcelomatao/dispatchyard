@@ -24,7 +24,7 @@ func moveEvent(id string, to State, at time.Time) eventlog.Event {
 	case Queued:
 		return queued(acme, id, "no room", at)
 	case Granted:
-		return granted(acme, id, "builder-1", "", at.Add(time.Minute), at)
+		return granted(acme, id, decision{machine: "builder-1"}, at.Add(time.Minute), at)
 	case Running:
 		return started(acme, "node:builder-1", id, at)
 	case Released:
@@ -86,14 +86,14 @@ func TestViewBuildsALease(t *testing.T) {
 	applyAll(t, v, []eventlog.Event{
 		requested(buildBot(), "l1", testStep(), est, "", t0),
 		queued(acme, "l1", "no machine has room", t0.Add(time.Second)),
-		granted(acme, "l1", "builder-1", "", t0.Add(3*time.Minute), t0.Add(2*time.Minute)),
+		granted(acme, "l1", decision{machine: "builder-1"}, t0.Add(3*time.Minute), t0.Add(2*time.Minute)),
 		started(acme, "node:builder-1", "l1", t0.Add(150*time.Second)),
 		released(acme, "agent:build-bot", "l1", ReasonReleased, Amounts{MemoryBytes: 6 << 30}, t0.Add(time.Hour)),
 	})
 	got, _ := v.Lease("l1")
 	want := Lease{
 		ID: "l1", SessionID: "s1", Agent: "build-bot", Owner: "ops", Step: testStep(), Estimate: est,
-		State: Released, Reason: ReasonReleased, Machine: "builder-1", LapsesAt: t0.Add(3 * time.Minute),
+		State: Released, Reason: ReasonReleased, Machine: "builder-1", Room: Room{MemoryBytes: 8 * gib, DiskBytes: 5 * gib}, LapsesAt: t0.Add(3 * time.Minute),
 		Used: Amounts{MemoryBytes: 6 << 30}, RequestedAt: t0, GrantedAt: t0.Add(2 * time.Minute), MovedAt: t0.Add(time.Hour),
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -105,8 +105,8 @@ func TestViewBuildsALease(t *testing.T) {
 // lease is released for a known reason only.
 func TestViewRefusesBadMoves(t *testing.T) {
 	bad := map[string]eventlog.Event{
-		"a grant of nothing":      granted(acme, "l1", "", "", t0, t0),
-		"a grant of both":         granted(acme, "l1", "builder-1", "anthropic-main", t0, t0),
+		"a grant of nothing":      granted(acme, "l1", decision{}, t0, t0),
+		"a grant of both":         granted(acme, "l1", decision{machine: "builder-1", account: "anthropic-main"}, t0, t0),
 		"a release for no reason": released(acme, "broker", "l1", "because", Amounts{}, t0),
 	}
 	for name, e := range bad {

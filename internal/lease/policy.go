@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"time"
 )
 
@@ -12,11 +13,14 @@ import (
 // room at once.
 type Policy struct {
 	// Floors is the least room a step of each kind is given, until
-	// learned sizes replace them. A step whose own estimate is larger is
+	// a learned size replaces it. A step whose own estimate is larger is
 	// given its estimate, so the estimate does set its cap and the room
 	// it holds, up to EstimateTimes its floor. Every kind of step that
 	// runs on a machine has a memory floor above zero.
 	Floors map[string]Amounts
+	// LearnedSizes are the kinds of step whose learned sizes are used in
+	// place of their floors; every other kind keeps its floor.
+	LearnedSizes []string
 	// EstimateTimes is how many times its kind's floor a step's own
 	// estimate of memory or disk may be; a larger estimate is refused. It
 	// bounds what an agent can claim for itself.
@@ -74,6 +78,11 @@ func (p Policy) Check() error {
 				"needs some", kind)
 		}
 	}
+	for _, kind := range p.LearnedSizes {
+		if kind == "model_call" || !slices.Contains(kinds, kind) {
+			return fmt.Errorf("lease: learned sizes for %q; want a kind of step that runs on a machine", kind)
+		}
+	}
 	if p.EstimateTimes < 1 {
 		return fmt.Errorf("lease: an estimate may be %d times its floor; want 1 or more", p.EstimateTimes)
 	}
@@ -122,11 +131,9 @@ func timesUpTo(a, b uint64) uint64 {
 
 // size is the room a step of kind is given: its floor, or the step's own
 // estimate where that is larger, for each of memory and disk.
-func (p Policy) size(kind string, estimate Amounts) Amounts {
-	s := p.Floors[kind]
-	s.MemoryBytes = max(s.MemoryBytes, estimate.MemoryBytes)
-	s.DiskBytes = max(s.DiskBytes, estimate.DiskBytes)
-	return s
+func (p Policy) size(kind string, estimate Amounts) Room {
+	f := p.Floors[kind]
+	return Room{MemoryBytes: max(f.MemoryBytes, estimate.MemoryBytes), DiskBytes: max(f.DiskBytes, estimate.DiskBytes)}
 }
 
 // tight reports whether a machine is tight after a report of used of

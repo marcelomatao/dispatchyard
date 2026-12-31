@@ -56,7 +56,7 @@ func (s *Service) PodsOn(ctx context.Context, c eventlog.CustomerID, machine str
 	err := s.Read(ctx, c, func(v *View) {
 		for _, l := range v.Leases() {
 			if l.State == Running && l.Machine == machine && machine != "" && l.Pod != "" {
-				out = append(out, PodHeld{LeaseID: l.ID, PodUID: l.Pod, MemoryBytes: v.policy.size(l.Step.Kind, l.Estimate).MemoryBytes})
+				out = append(out, PodHeld{LeaseID: l.ID, PodUID: l.Pod, MemoryBytes: l.Room.MemoryBytes})
 			}
 		}
 	})

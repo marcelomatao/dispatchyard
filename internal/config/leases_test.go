@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,14 +16,15 @@ func TestLoadLeasePolicy(t *testing.T) {
 	}
 	p, err = LoadLeasePolicy(writeFile(t, `{"floors": {"test": {"memory_bytes": 2147483648, "disk_bytes": 1073741824}},
 		"tight_at_percent": 85, "eased_at_percent": 70, "leases_per_agent": 2,
-		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40, "stale_after_seconds": 90}`))
+		"estimate_times": 8, "queued_per_agent": 4, "queued_per_customer": 40, "stale_after_seconds": 90, "learned_sizes": ["test", "build"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	def := lease.DefaultPolicy()
 	if p.Floors["test"] != (lease.Amounts{MemoryBytes: 2 << 30, DiskBytes: 1 << 30}) || p.Floors["build"] != def.Floors["build"] ||
 		p.EnterTight != 0.85 || p.LeaveTight != 0.70 || p.PerAgent != 2 || p.PerCustomer != def.PerCustomer ||
-		p.EstimateTimes != 8 || p.QueuedPerAgent != 4 || p.QueuedPerCustomer != 40 || p.StaleAfter != 90*time.Second {
+		p.EstimateTimes != 8 || p.QueuedPerAgent != 4 || p.QueuedPerCustomer != 40 || p.StaleAfter != 90*time.Second ||
+		!slices.Equal(p.LearnedSizes, []string{"test", "build"}) {
 		t.Errorf("policy = %+v; want the file's values over the defaults", p)
 	}
 }
@@ -39,6 +41,8 @@ func TestLoadLeasePolicyRefuses(t *testing.T) {
 		"no lease per agent":       `{"leases_per_agent": 0}`,
 		"a negative floor":         `{"floors": {"test": {"memory_bytes": -1}}}`,
 		"no memory for tests":      `{"floors": {"test": {"memory_bytes": 0, "disk_bytes": 1}}}`,
+		"a learned size of a call": `{"learned_sizes": ["model_call"]}`,
+		"an unknown learned size":  `{"learned_sizes": ["tests"]}`,
 		"no estimate":              `{"estimate_times": 0}`,
 		"no queue":                 `{"queued_per_agent": 0}`,
 		"a smaller customer queue": `{"queued_per_agent": 8, "queued_per_customer": 4}`,

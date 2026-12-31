@@ -108,11 +108,12 @@ func (g *cgroups) capped() map[string]string {
 }
 
 // waitEmpty returns once no process is left in the cgroup dir, or ctx is
-// done.
-func waitEmpty(ctx context.Context, dir string) error {
+// done. It calls look each time before it looks.
+func waitEmpty(ctx context.Context, dir string, look func()) error {
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
 	for {
+		look()
 		b, err := os.ReadFile(filepath.Join(dir, "cgroup.events")) //nolint:gosec // the agent's own cgroup
 		if err != nil {
 			return err
@@ -128,7 +129,44 @@ func waitEmpty(ctx context.Context, dir string) error {
 	}
 }
 
-// peak returns the most memory the cgroup dir's processes used, in bytes.
+// stepPeak follows the most memory that the step in the cgroup dir uses.
+type stepPeak struct {
+	dir string
+	// whole is whether the step was followed since it started.
+	whole bool
+	// use is the most seen that memoryUse gave in looks readings, and
+	// kernel the most the kernel counted, file caches included.
+	use, kernel uint64
+	looks       int
+}
+
+// minLooks is how many readings it takes to know what a step used: the most
+// of fewer may be far below what it reached in between.
+const minLooks = 5
+
+// look measures the step once more. Its error is that of the kernel's count.
+func (s *stepPeak) look() error {
+	if n, err := memoryUse(s.dir); err == nil {
+		s.use = max(s.use, n)
+		s.looks++
+	}
+	n, err := peak(s.dir)
+	s.kernel = max(s.kernel, n)
+	return err
+}
+
+// most is the step's peak: the most seen without the caches that can be
+// taken back, or, for a step that was not followed from its start, or for
+// too short a time, the kernel's count, which is never too low.
+func (s *stepPeak) most() Peak {
+	if s.whole && s.use > 0 && s.looks >= minLooks {
+		return Peak{MemoryBytes: s.use, WithoutCaches: true}
+	}
+	return Peak{MemoryBytes: s.kernel}
+}
+
+// peak returns the most memory the cgroup dir's processes used, in bytes,
+// file caches included.
 func peak(dir string) (uint64, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "memory.peak")) //nolint:gosec // the agent's own cgroup
 	if err != nil {

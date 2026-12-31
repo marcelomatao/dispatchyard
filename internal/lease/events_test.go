@@ -31,15 +31,15 @@ func TestEventDataIsTheDocumentedJSON(t *testing.T) {
 				`"estimate":{"memory_bytes":4096,"disk_bytes":0,"cpu_millis":0,"tokens":10}}`},
 		TypeQueued: {queued(acme, "l1", "no machine has room", t0), "broker",
 			`{"lease_id":"l1","reason":"no machine has room"}`},
-		TypeGranted: {granted(acme, "l1", "builder-1", "", t0.Add(time.Minute), t0), "broker",
-			`{"lease_id":"l1","machine":"builder-1","account":"","lapses_at":"2026-12-22T09:01:00Z"}`},
+		TypeGranted: {granted(acme, "l1", decision{machine: "builder-1", room: Room{MemoryBytes: 4096, DiskBytes: 8192}}, t0.Add(time.Minute), t0), "broker",
+			`{"lease_id":"l1","machine":"builder-1","account":"","lapses_at":"2026-12-22T09:01:00Z","room":{"memory_bytes":4096,"disk_bytes":8192}}`},
 		TypeStarted: {started(acme, "node:builder-1", "l1", t0), "node:builder-1", `{"lease_id":"l1"}`},
 		TypeReleased: {released(acme, "agent:build-bot", "l1", ReasonReleased, Amounts{MemoryBytes: 2048}, t0), "agent:build-bot",
 			`{"lease_id":"l1","reason":"released","used":{"memory_bytes":2048,"disk_bytes":0,"cpu_millis":0,"tokens":0}}`},
 		TypeTakenBack: {takenBack(acme, "l1", "builder-1 is tight on memory", t0), "broker",
 			`{"lease_id":"l1","reason":"builder-1 is tight on memory"}`},
-		TypeMeasured: {measured(acme, "builder-1", "l1", 4096, t0), "machine:builder-1",
-			`{"lease_id":"l1","machine":"builder-1","peak_memory_bytes":4096}`},
+		TypeMeasured: {measured(acme, "builder-1", "l1", 4096, true /* withoutCaches */, t0), "machine:builder-1",
+			`{"lease_id":"l1","machine":"builder-1","peak_memory_bytes":4096,"without_caches":true}`},
 	}
 	for typ, tc := range tests {
 		if tc.e.Type != typ {

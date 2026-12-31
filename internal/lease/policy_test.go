@@ -33,7 +33,7 @@ func TestDefaultPolicyIsUsable(t *testing.T) {
 // A step gets its kind's floor, or its own estimate where that is larger.
 func TestSize(t *testing.T) {
 	p := DefaultPolicy()
-	if got := p.size("test", Amounts{}); got != p.Floors["test"] {
+	if got := p.size("test", Amounts{}); got != (Room{MemoryBytes: p.Floors["test"].MemoryBytes, DiskBytes: p.Floors["test"].DiskBytes}) {
 		t.Errorf("a test with no estimate gets %+v, want the floor", got)
 	}
 	got := p.size("test", Amounts{MemoryBytes: 12 * gib, DiskBytes: gib, Tokens: 5})

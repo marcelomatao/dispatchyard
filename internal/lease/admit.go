@@ -12,6 +12,8 @@ import (
 // to grant it on, or, when neither is set, why it waits.
 type decision struct {
 	machine, account, reason string
+	// room is what is held on the machine for the step.
+	room Room
 }
 
 // admit decides, in code alone, whether lease l can be granted now and
@@ -40,7 +42,7 @@ func (v *View) admit(l Lease, now time.Time) decision {
 	if l.Step.Kind == "model_call" {
 		return v.admitCall(now)
 	}
-	return v.admitStep(v.policy.size(l.Step.Kind, l.Estimate), now)
+	return v.admitStep(v.sizeFor(l, now), now)
 }
 
 // admitCall picks the model account whose scarcest quota has the most
@@ -76,14 +78,14 @@ func (v *View) admitCall(now time.Time) decision {
 // among those not tight that have size free and stay below the tight line
 // with it. A machine whose last report is older than the policy's
 // StaleAfter is passed over: its agent may have stopped.
-func (v *View) admitStep(size Amounts, now time.Time) decision {
+func (v *View) admitStep(size Room, now time.Time) decision {
 	machines := v.resources.Machines()
 	if len(machines) == 0 {
 		return decision{reason: "no machine has reported its room"}
 	}
 	best, bestLeft, anyEased, anyFresh := "", uint64(0), false, false
 	for _, m := range machines {
-		if !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter {
+		if v.stale(m, now) {
 			continue
 		}
 		anyFresh = true
@@ -106,7 +108,7 @@ func (v *View) admitStep(size Amounts, now time.Time) decision {
 	}
 	switch {
 	case best != "":
-		return decision{machine: best}
+		return decision{machine: best, room: size}
 	case !anyFresh:
 		return decision{reason: fmt.Sprintf("no machine has reported its room in the last %s", v.policy.StaleAfter)}
 	case !anyEased:
@@ -114,6 +116,12 @@ func (v *View) admitStep(size Amounts, now time.Time) decision {
 	}
 	return decision{reason: fmt.Sprintf("no machine has %.1f GiB of memory and %.1f GiB of disk free",
 		float64(size.MemoryBytes)/gib, float64(size.DiskBytes)/gib)}
+}
+
+// stale reports whether machine m's last report is too old at now to grant
+// on it; a zero now checks no age.
+func (v *View) stale(m resource.MachineRoom, now time.Time) bool {
+	return !now.IsZero() && now.Sub(m.ReportedAt) > v.policy.StaleAfter
 }
 
 // free is the memory and disk machine m has free for a new step: what it
@@ -131,9 +139,8 @@ func (v *View) free(m resource.MachineRoom) (mem, disk uint64) {
 		if l.Machine != m.Name || !l.State.HoldsRoom() {
 			continue
 		}
-		s := v.policy.size(l.Step.Kind, l.Estimate)
-		mem -= min(mem, s.MemoryBytes-min(s.MemoryBytes, used[l.ID]))
-		disk -= min(disk, s.DiskBytes)
+		mem -= min(mem, l.Room.MemoryBytes-min(l.Room.MemoryBytes, used[l.ID]))
+		disk -= min(disk, l.Room.DiskBytes)
 	}
 	return mem, disk
 }

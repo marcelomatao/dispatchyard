@@ -31,6 +31,8 @@ type heldLeases struct {
 	mu      sync.Mutex
 	started int
 	peak    uint64
+	// withoutCaches is what the last peak said of the caches.
+	withoutCaches bool
 	// pods are the pods of builder-1's running leases, and asked how
 	// often they were read.
 	pods  []lease.PodHeld
@@ -69,6 +71,13 @@ func (h *heldLeases) Measured(_ context.Context, _ eventlog.CustomerID, _, _ str
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.peak = peak
+	return nil
+}
+
+func (h *heldLeases) MeasuredUse(_ context.Context, _ eventlog.CustomerID, _, _ string, peak uint64) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.peak, h.withoutCaches = peak, true
 	return nil
 }
 
