@@ -3,7 +3,9 @@ package policy
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +19,10 @@ import (
 
 // This test's own program is the plugin's, when it is started for one call.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "watched" {
+		go watchMemory()
+		_, _ = words{}.Parse(context.Background(), "fill")
+	}
 	if len(os.Args) == 3 && os.Args[1] == callArg {
 		maxData = 512 << 20 // the race detector needs more than a plugin does
 		os.Exit(oneCall(os.Args[2], &server{language: words{}}, os.Stdin, os.Stdout))
@@ -67,6 +73,16 @@ func TestApartEndsWhatDoesNot(t *testing.T) {
 	}
 	if a.rests(sha256.Sum256([]byte("hang"))) || len(a.endless) != 0 {
 		t.Errorf("once their rest is over, %d policies rest", len(a.endless))
+	}
+}
+
+// Where the system limits no memory, the process ends itself.
+func TestWatchMemory(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var ended *exec.ExitError
+	if err := exec.CommandContext(ctx, os.Args[0], "watched").Run(); !errors.As(err, &ended) || ended.ExitCode() != overCode { //nolint:gosec // this program itself
+		t.Errorf("a process that fills its memory ended with %v, want code %d", err, overCode)
 	}
 }
 
