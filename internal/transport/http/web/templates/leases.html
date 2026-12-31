@@ -57,7 +57,7 @@
 <tr id="lease-{{.ID}}">
 <td>{{.Agent}}</td><td>{{.Kind}}</td><td>{{.Holds}}</td>
 <td>{{with .Moved}}<time datetime="{{.ISO}}">{{.Text}}</time>{{end}}</td>
-<td>{{.Why}}</td><td>{{.Change}}</td>
+<td>{{.Why}}</td><td>{{.Change}}{{with .Review}} <strong class="large-change">{{.}}</strong>{{end}}</td>
 </tr>
 {{- end}}
 </tbody>

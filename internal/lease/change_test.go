@@ -50,7 +50,7 @@ func TestReleaseRecordsTheClaimedChange(t *testing.T) {
 func TestViewRefusesOddClaims(t *testing.T) {
 	v := NewView()
 	applyAll(t, v, path("lse_1", Running))
-	claim := changeClaimed(acme, "agent:build-bot", "lse_1", Change{Commits: count(1)}, t0.Add(time.Minute))
+	claim := changeClaimed(acme, "agent:build-bot", "lse_1", Change{Commits: count(1)}, 0, t0.Add(time.Minute))
 	if err := v.Apply(claim); err == nil {
 		t.Error("the view took a claim for a running lease")
 	}
